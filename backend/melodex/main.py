@@ -1,0 +1,653 @@
+"""Melodex — API (FastAPI). Kontrakt: docs/API.md."""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import sqlite3
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Iterator
+from urllib.parse import parse_qs, quote
+
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
+
+from . import auth, categories, db, media, pitch, pitch_api, stats_api, stems, stems_api, text
+from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
+from .metadata import UNKNOWN_ARTIST
+from .scanner import Scanner
+from .text import fts_query
+from .zipstream import stream_zip, unique_names
+
+log = logging.getLogger("melodex")
+
+SORTS = {
+    "title": "sort_title",
+    "artist": "sort_artist, sort_title",
+    "added": "added_at",
+    "duration": "duration",
+    "plays": "plays",
+    "downloads": "downloads",
+    "random": "RANDOM()",
+}
+ZIP_MAX = 200
+
+
+# --- aplikacja i cykl życia ---------------------------------------------------
+
+def create_app(settings: Settings | None = None, *, background: bool = True) -> FastAPI:
+    settings = settings or load_settings()
+    db.init(settings.db_path)
+    with db.closing(db.connect(settings.db_path)) as conn:
+        if db.get_setting(conn, "library_dirs") is None:  # pierwszy start: wartości z instalatora
+            db.set_setting(conn, "library_dirs", [str(settings.default_music_dir)])
+        if db.get_setting(conn, "scan_interval") is None:
+            db.set_setting(conn, "scan_interval", settings.default_scan_interval)
+        auth.secret_key(conn)
+
+    scanner = Scanner(settings)
+    pitch_service = pitch.PitchService(settings.data_dir / "cache" / "pitch",
+                                       int(os.environ.get("MELODEX_PITCH_CACHE_MB", "2048")))
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if background:
+            scanner.start_async()
+            scanner.start_scheduler()
+        yield
+        scanner.stop()
+
+    app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
+                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+    app.state.settings = settings
+    app.state.scanner = scanner
+    app.state.pitch = pitch_service
+    app.state.stems = stems.StemsClient(settings.stems_socket)
+    app.state.limiter = auth.LoginLimiter()
+    _register(app)
+    pitch_api.register(app)
+    stems_api.register(app)
+    stats_api.register(app)
+
+    if settings.web_dir.is_dir():
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+    return app
+
+
+# --- zależności ----------------------------------------------------------------
+
+def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
+    conn = db.connect(request.app.state.settings.db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def require_admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> None:
+    key = auth.secret_key(conn)
+    if not auth.check_token(key, request.cookies.get(auth.COOKIE)):
+        raise HTTPException(401, "Wymagane logowanie administratora")
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def check_limit(request: Request) -> None:
+    if request.app.state.limiter.blocked(client_ip(request)):
+        raise HTTPException(429, "Za dużo nieudanych prób. Spróbuj za minutę.")
+
+
+def confirm_password(request: Request, conn: sqlite3.Connection, password: str, error: str) -> str | None:
+    """Ponowne hasło przy ważnej sesji (wspólny limit prób z logowaniem). Zwraca sprawdzony skrót z bazy."""
+    check_limit(request)
+    stored = db.get_setting(conn, "admin_password")
+    # 403, nie 401: sesja jest ważna, złe jest tylko podane hasło.
+    if not auth.verify_password(password, stored):
+        request.app.state.limiter.fail(client_ip(request))
+        raise HTTPException(403, error)
+    return stored
+
+
+# --- serializacja --------------------------------------------------------------
+
+def track_out(r: sqlite3.Row) -> dict:
+    tid = r["id"]
+    return {
+        "id": tid,
+        "title": r["title"],
+        "artist": r["artist"],
+        "main_artist": r["main_artist"] or r["artist"],
+        "album": r["album"],
+        "genre": r["genre"],
+        "year": r["year"],
+        "track_no": r["track_no"],
+        "duration": r["duration"],
+        "bitrate": r["bitrate"],
+        "sample_rate": r["sample_rate"],
+        "size": r["size"],
+        "format": r["format"],
+        "has_cover": bool(r["has_cover"]),
+        "added_at": r["added_at"],
+        "plays": r["plays"],
+        "downloads": r["downloads"],
+        "cover_url": f"/api/tracks/{tid}/cover" if r["has_cover"] else None,
+        "stream_url": f"/api/tracks/{tid}/stream",
+        "download_url": f"/api/tracks/{tid}/download",
+    }
+
+
+_UNSAFE_FILENAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
+
+
+def download_name(r: sqlite3.Row) -> str:
+    base = r["title"] if r["artist"] == UNKNOWN_ARTIST else f"{r['artist']} - {r['title']}"
+    base = _UNSAFE_FILENAME.sub("_", base).strip(" .")[:180] or f"utwor-{r['id']}"
+    return f"{base}.{r['format']}"
+
+
+def content_disposition(filename: str) -> str:
+    """RFC 6266: ASCII fallback + filename* w UTF-8 (polskie znaki w nazwie pliku)."""
+    ascii_name = text.ascii_translit(filename).encode("ascii", "replace").decode().replace("?", "_").replace('"', "")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
+def load_track(conn: sqlite3.Connection, track_id: int, settings: Settings) -> sqlite3.Row:
+    r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
+    if r is None:
+        raise HTTPException(404, "Nie znaleziono utworu")
+    roots = [Path(p) for p in db.get_setting(conn, "library_dirs", [])]
+    path = Path(r["path"])
+    if not is_within(path, roots) or not path.is_file():
+        # Plik zniknął / folder usunięty z ustawień / symlink poza bibliotekę.
+        raise HTTPException(404, "Plik utworu jest niedostępny")
+    return r
+
+
+def file_response(request: Request, r: sqlite3.Row, *, attachment: bool) -> Response:
+    return serve_file(request, Path(r["path"]), MIME_TYPES.get(r["format"], "application/octet-stream"),
+                      download_name(r) if attachment else None)
+
+
+def serve_file(request: Request, path: Path, media_type: str, filename: str | None) -> Response:
+    """Plik z obsługą Range (206/416) i HEAD; filename != None -> załącznik do pobrania."""
+    size = path.stat().st_size
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
+    if filename:
+        headers["Content-Disposition"] = content_disposition(filename)
+    try:
+        rng = media.parse_range(request.headers.get("range"), size)
+    except media.RangeNotSatisfiable:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+    start, end = rng if rng else (0, size - 1)
+    headers["Content-Length"] = str(end - start + 1 if size else 0)
+    status = 206 if rng else 200
+    if rng:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    if request.method == "HEAD" or size == 0:
+        return Response(status_code=status, headers=headers, media_type=media_type)
+    return StreamingResponse(media.iter_file(path, start, end), status_code=status,
+                             headers=headers, media_type=media_type)
+
+
+# --- modele wejścia ------------------------------------------------------------
+
+class ZipRequest(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=ZIP_MAX)
+
+
+class PitchRequest(BaseModel):
+    semitones: int
+
+
+class LoginRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=auth.PASSWORD_MAX)
+
+
+class SetupRequest(BaseModel):
+    password: str
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=auth.PASSWORD_MAX)
+    new_password: str
+
+
+class SettingsUpdate(BaseModel):
+    library_dirs: list[str] = Field(max_length=32)
+    scan_interval: int
+
+
+# --- endpointy -----------------------------------------------------------------
+
+def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów jest czytelniejsza
+    S: Settings = app.state.settings
+    scanner: Scanner = app.state.scanner
+
+    @app.get("/api/health")
+    def health(conn=Depends(get_conn)):
+        n = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+        return {"status": "ok", "version": VERSION, "tracks": n}
+
+    @app.get("/api/tracks")
+    def list_tracks(
+        conn=Depends(get_conn),
+        q: str | None = Query(None, max_length=200),
+        artist: str | None = Query(None, max_length=500),
+        genre: str | None = Query(None, max_length=200),
+        category: str | None = Query(None, max_length=4096),
+        sort: str | None = Query(None, pattern="^(" + "|".join(SORTS) + ")$"),
+        order: str | None = Query(None, pattern="^(asc|desc)$"),
+        limit: int = Query(50, ge=1, le=500),
+        offset: int = Query(0, ge=0),
+    ):
+        where, params = [], []
+        default_sort, default_order = "title", "asc"
+        if category:
+            try:
+                cat_where, cat_params, default_sort, default_order = categories.resolve(category)
+            except categories.UnknownCategory:
+                raise HTTPException(422, f"Nieznana kategoria: {category}")
+            where.append(f"({cat_where})")
+            params += cat_params
+        # Bez jawnego sort/order: domyślne kategorii (np. „Najczęściej pobierane” -> downloads desc).
+        order = order or (default_order if sort is None else "asc")
+        sort = sort or default_sort
+        if q and q.strip():
+            fq = fts_query(q)
+            if fq is None:  # same znaki interpunkcyjne -> nic nie pasuje
+                return {"total": 0, "limit": limit, "offset": offset, "items": []}
+            where.append("t.id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)")
+            params.append(fq)
+        if artist:
+            where.append("(t.artist = ? OR t.main_artist = ?)")  # pełny string lub główny wykonawca
+            params += [artist, artist]
+        if genre:
+            where.append("t.genre = ?")
+            params.append(genre)
+        clause = ("WHERE " + " AND ".join(where)) if where else ""
+        total = conn.execute(f"SELECT COUNT(*) FROM tracks t {clause}", params).fetchone()[0]
+        direction = "DESC" if order == "desc" else "ASC"
+        if sort == "random":
+            order_by = "RANDOM()"
+        else:
+            cols = ", ".join(f"{c} {direction}" for c in SORTS[sort].split(", "))
+            order_by = f"{cols}, t.id {direction}"  # stabilna paginacja przy remisach
+        rows = conn.execute(
+            f"SELECT t.* FROM tracks t {clause} ORDER BY {order_by} LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        ).fetchall()
+        return {"total": total, "limit": limit, "offset": offset, "items": [track_out(r) for r in rows]}
+
+    @app.get("/api/categories")
+    def list_categories(conn=Depends(get_conn)):
+        return {"items": categories.list_all(conn, db.get_setting(conn, "library_dirs", []))}
+
+    @app.get("/api/tracks/{track_id}")
+    def get_track(track_id: int, conn=Depends(get_conn)):
+        r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
+        if r is None:
+            raise HTTPException(404, "Nie znaleziono utworu")
+        out = track_out(r)
+        # Strona produktu: link „Z tej kolekcji” (tylko gdy folder jest kolekcją, nie korzeniem biblioteki).
+        out["collection"] = None
+        folder = r["folder"]
+        roots = {os.path.normpath(d) for d in db.get_setting(conn, "library_dirs", [])}
+        if folder and os.path.normpath(folder) not in roots:
+            n = conn.execute("SELECT COUNT(*) FROM tracks WHERE folder = ?", (folder,)).fetchone()[0]
+            if n >= categories.MIN_TRACKS:
+                out["collection"] = {"id": f"folder:{folder}", "name": os.path.basename(folder), "track_count": n}
+        return out
+
+    @app.get("/api/tracks/{track_id}/versions")
+    def versions(track_id: int, conn=Depends(get_conn)):
+        """Inne wersje tego samego utworu (ten sam rdzeń tytułu) — najpierw od tego samego wykonawcy."""
+        r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
+        if r is None:
+            raise HTTPException(404, "Nie znaleziono utworu")
+        if not r["song_key"]:
+            return {"items": []}
+        me = text.fold(r["main_artist"] or r["artist"])
+        rows = conn.execute(
+            "SELECT * FROM tracks WHERE song_key = ? AND id != ? LIMIT 200",
+            (r["song_key"], track_id)).fetchall()
+        items = [{**track_out(x), "same_artist": text.fold(x["main_artist"] or x["artist"]) == me} for x in rows]
+        # Najpierw ten sam wykonawca (wersje/remiksy), potem inne wykonania o tym samym tytule.
+        items.sort(key=lambda t: (not t["same_artist"], -t["downloads"], -t["plays"], t["title"].lower(), t["id"]))
+        return {"items": items[:24]}
+
+    # --- transpozycja (zmiana tonacji) ---------------------------------------------
+
+    P: pitch.PitchService = app.state.pitch
+
+    def pitch_out(r, job: pitch.Job) -> dict:
+        base = f"/api/tracks/{r['id']}/pitch/{job.semitones}"
+        ready = job.status == "ready"
+        return {"semitones": job.semitones, "label": pitch.label(job.semitones), "status": job.status,
+                "progress": round(job.progress, 3), "error": job.error,
+                "stream_url": f"{base}/stream" if ready else None,
+                "download_url": f"{base}/download" if ready else None}
+
+    def check_semitones(n: int) -> None:
+        if not (pitch.MIN_SEMITONES <= n <= pitch.MAX_SEMITONES) or n == 0:
+            raise HTTPException(422, f"Transpozycja musi być w zakresie {pitch.MIN_SEMITONES}…+{pitch.MAX_SEMITONES} "
+                                     "półtonów i różna od 0")
+
+    @app.post("/api/tracks/{track_id}/pitch")
+    def pitch_request(track_id: int, body: PitchRequest, conn=Depends(get_conn)):
+        check_semitones(body.semitones)
+        r = load_track(conn, track_id, S)
+        if (r["duration"] or 0) > pitch.MAX_DURATION:
+            raise HTTPException(422, "Utwór jest za długi do transpozycji")
+        try:
+            job = P.request(dict(r), body.semitones)
+        except pitch.TooBusy:
+            raise HTTPException(429, "Serwer przetwarza już inne utwory. Spróbuj za chwilę.")
+        return JSONResponse(pitch_out(r, job), status_code=200 if job.status == "ready" else 202)
+
+    @app.get("/api/tracks/{track_id}/pitch")
+    def pitch_list(track_id: int, conn=Depends(get_conn)):
+        """Gotowe i przygotowywane tonacje utworu (bez nieudanych), od najwyższej."""
+        r = load_track(conn, track_id, S)
+        return {"items": [pitch_out(r, job) for job in P.list_for(dict(r))]}
+
+    @app.get("/api/tracks/{track_id}/pitch/{semitones}")
+    def pitch_status(track_id: int, semitones: int, conn=Depends(get_conn)):
+        check_semitones(semitones)
+        r = load_track(conn, track_id, S)
+        job = P.status(dict(r), semitones)
+        if job is None:
+            raise HTTPException(404, "Ta wersja nie była jeszcze zamówiona")
+        return pitch_out(r, job)
+
+    def pitch_file(track_id: int, semitones: int, conn) -> tuple:
+        check_semitones(semitones)
+        r = load_track(conn, track_id, S)
+        job = P.status(dict(r), semitones)
+        if job is None or job.status != "ready":
+            raise HTTPException(409, "Ta wersja nie jest jeszcze gotowa")
+        P.touch(job)
+        ext = pitch.output_ext(r["format"])
+        return r, job.out_path, MIME_TYPES[ext], ext
+
+    @app.api_route("/api/tracks/{track_id}/pitch/{semitones}/stream", methods=["GET", "HEAD"])
+    def pitch_stream(track_id: int, semitones: int, request: Request, conn=Depends(get_conn)):
+        _, path, mime, _ = pitch_file(track_id, semitones, conn)
+        return serve_file(request, path, mime, None)
+
+    @app.api_route("/api/tracks/{track_id}/pitch/{semitones}/download", methods=["GET", "HEAD"])
+    def pitch_download(track_id: int, semitones: int, request: Request, conn=Depends(get_conn)):
+        r, path, mime, ext = pitch_file(track_id, semitones, conn)
+        rng = request.headers.get("range", "")
+        if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
+            conn.execute("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", (track_id,))
+        stem = download_name(r).rsplit(".", 1)[0]
+        return serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}")
+
+    @app.api_route("/api/tracks/{track_id}/stream", methods=["GET", "HEAD"])
+    def stream(track_id: int, request: Request, conn=Depends(get_conn)):
+        return file_response(request, load_track(conn, track_id, S), attachment=False)
+
+    @app.api_route("/api/tracks/{track_id}/download", methods=["GET", "HEAD"])
+    def download(track_id: int, request: Request, conn=Depends(get_conn)):
+        r = load_track(conn, track_id, S)
+        rng = request.headers.get("range", "")
+        # Liczymy tylko początek pobrania, nie każde wznowienie (Range od bajtu > 0).
+        if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
+            conn.execute("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", (track_id,))
+        return file_response(request, r, attachment=True)
+
+    @app.get("/api/tracks/{track_id}/cover")
+    def cover(track_id: int, conn=Depends(get_conn), size: int = Query(300, ge=64, le=1000)):
+        r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
+        if r is None or not r["has_cover"]:
+            raise HTTPException(404, "Brak okładki")
+        data = media.cover_jpeg(dict(r), size, S.cover_cache)
+        if data is None:
+            raise HTTPException(404, "Brak okładki")
+        return Response(data, media_type="image/jpeg",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+    @app.get("/api/tracks/{track_id}/waveform")
+    def get_waveform(track_id: int, conn=Depends(get_conn)):
+        r = load_track(conn, track_id, S)
+        try:
+            data = media.waveform(dict(r), S.waveform_points, S.waveform_cache)
+        except Exception as exc:
+            log.warning("Waveform %s: %s", track_id, exc)
+            raise HTTPException(500, "Nie udało się wygenerować waveformu")
+        return JSONResponse(data, headers={"Cache-Control": "public, max-age=86400"})
+
+    @app.post("/api/tracks/{track_id}/play", status_code=204)
+    def play(track_id: int, conn=Depends(get_conn)):
+        cur = conn.execute("UPDATE tracks SET plays = plays + 1 WHERE id=?", (track_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Nie znaleziono utworu")
+        return Response(status_code=204)
+
+    @app.post("/api/download/zip")
+    async def download_zip(request: Request):
+        """JSON {"ids":[…]} albo formularz ids=1,2,3 (natywne pobieranie przez <form> — bez bufora w RAM)."""
+        ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        body = await request.body()
+        if len(body) > 64 * 1024:
+            raise HTTPException(413, "Za duże żądanie")
+        try:
+            if ctype == "application/x-www-form-urlencoded":
+                raw = parse_qs(body.decode("utf-8"), keep_blank_values=True).get("ids", [""])
+                ids = [int(x) for part in raw for x in part.split(",") if x.strip()]
+                req = ZipRequest(ids=ids)
+            else:
+                req = ZipRequest.model_validate_json(body)
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(422, f"Nieprawidłowa lista utworów (1–{ZIP_MAX} identyfikatorów)") from exc
+        return await run_in_threadpool(_zip_response, req.ids)
+
+    def _zip_response(raw_ids: list[int]) -> StreamingResponse:
+        with db.closing(db.connect(S.db_path)) as conn:
+            return _zip_build(conn, raw_ids)
+
+    def _zip_build(conn, raw_ids: list[int]) -> StreamingResponse:
+        ids = list(dict.fromkeys(raw_ids))  # bez duplikatów, z zachowaniem kolejności
+        rows = [load_track(conn, i, S) for i in ids]  # 404 zanim zaczniemy wysyłać
+        conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in ids])
+        names = unique_names(download_name(r) for r in rows)
+        entries = [(Path(r["path"]), n) for r, n in zip(rows, names)]
+        filename = f"melodex-{len(rows)}-utworow.zip"
+        return StreamingResponse(stream_zip(entries), media_type="application/zip",
+                                 headers={"Content-Disposition": content_disposition(filename)})
+
+    @app.get("/api/artists")
+    def artists(conn=Depends(get_conn)):
+        rows = conn.execute(
+            "SELECT COALESCE(main_artist, artist) AS name, COUNT(*) AS track_count, COALESCE(SUM(duration),0) AS total_duration, "
+            "MIN(CASE WHEN has_cover THEN id END) AS cover_track_id "
+            "FROM tracks GROUP BY COALESCE(main_artist, artist) ORDER BY MIN(sort_artist), name"
+        ).fetchall()
+        return {"items": [dict(r) for r in rows]}
+
+    @app.get("/api/genres")
+    def genres(conn=Depends(get_conn)):
+        rows = conn.execute(
+            "SELECT genre AS name, COUNT(*) AS track_count FROM tracks "
+            "WHERE genre IS NOT NULL GROUP BY genre ORDER BY track_count DESC, genre"
+        ).fetchall()
+        return {"items": [dict(r) for r in rows]}
+
+    @app.get("/api/stats")
+    def stats(conn=Depends(get_conn)):
+        one = lambda sql, *p: conn.execute(sql, p).fetchone()[0]  # noqa: E731
+        pairs = lambda sql: [{"name": str(r[0]), "count": r[1]} for r in conn.execute(sql)]  # noqa: E731
+        tracks = lambda sql: [track_out(r) for r in conn.execute(sql)]  # noqa: E731
+        return {
+            "tracks": one("SELECT COUNT(*) FROM tracks"),
+            "artists": one("SELECT COUNT(DISTINCT COALESCE(main_artist, artist)) FROM tracks WHERE artist != ?", UNKNOWN_ARTIST),
+            "albums": one("SELECT COUNT(DISTINCT album) FROM tracks WHERE album IS NOT NULL"),
+            "genres": one("SELECT COUNT(DISTINCT genre) FROM tracks WHERE genre IS NOT NULL"),
+            "total_duration": round(one("SELECT COALESCE(SUM(duration),0) FROM tracks"), 1),
+            "total_size": one("SELECT COALESCE(SUM(size),0) FROM tracks"),
+            "avg_bitrate": round(one("SELECT COALESCE(AVG(bitrate),0) FROM tracks WHERE bitrate IS NOT NULL"), 1),
+            "formats": pairs("SELECT format, COUNT(*) c FROM tracks GROUP BY format ORDER BY c DESC"),
+            "bitrates": pairs(
+                "SELECT b, COUNT(*) FROM (SELECT CASE "
+                " WHEN bitrate IS NULL THEN 'nieznany' WHEN bitrate <= 128 THEN '≤128'"
+                " WHEN bitrate <= 192 THEN '129–192' WHEN bitrate <= 256 THEN '193–256'"
+                " WHEN bitrate <= 320 THEN '257–320' ELSE '>320' END b,"
+                " CASE WHEN bitrate IS NULL THEN 9 ELSE bitrate END o FROM tracks)"
+                " GROUP BY b ORDER BY MIN(o)"),
+            "durations": pairs(
+                "SELECT d, COUNT(*) FROM (SELECT CASE "
+                " WHEN duration < 120 THEN '<2 min' WHEN duration < 180 THEN '2–3 min'"
+                " WHEN duration < 240 THEN '3–4 min' WHEN duration < 300 THEN '4–5 min'"
+                " ELSE '>5 min' END d, COALESCE(duration, 0) o FROM tracks)"
+                " GROUP BY d ORDER BY MIN(o)"),
+            "top_artists": pairs(
+                f"SELECT COALESCE(main_artist, artist) a, COUNT(*) c FROM tracks WHERE artist != '{UNKNOWN_ARTIST}' "
+                "GROUP BY a ORDER BY c DESC, a LIMIT 10"),
+            "top_genres": pairs(
+                "SELECT genre, COUNT(*) c FROM tracks WHERE genre IS NOT NULL "
+                "GROUP BY genre ORDER BY c DESC LIMIT 10"),
+            "years": pairs("SELECT year, COUNT(*) FROM tracks WHERE year IS NOT NULL GROUP BY year ORDER BY year"),
+            "most_played": tracks("SELECT * FROM tracks WHERE plays > 0 ORDER BY plays DESC, id LIMIT 10"),
+            "most_downloaded": tracks(
+                "SELECT * FROM tracks WHERE downloads > 0 ORDER BY downloads DESC, id LIMIT 10"),
+            "recently_added": tracks("SELECT * FROM tracks ORDER BY added_at DESC, id DESC LIMIT 12"),
+        }
+
+    # --- skan ---------------------------------------------------------------
+
+    @app.get("/api/scan")
+    def scan_status():
+        return scanner.state.snapshot()
+
+    @app.post("/api/scan", status_code=202, dependencies=[Depends(require_admin)])
+    def scan_start():
+        if not scanner.start_async():
+            raise HTTPException(409, "Skanowanie już trwa")
+        return scanner.state.snapshot()
+
+    # --- administracja ------------------------------------------------------
+
+    @app.get("/api/admin/me")
+    def admin_me(request: Request, conn=Depends(get_conn)):
+        ok = auth.check_token(auth.secret_key(conn), request.cookies.get(auth.COOKIE))
+        return {"authenticated": ok, "setup_required": db.get_setting(conn, "admin_password") is None}
+
+    limiter: auth.LoginLimiter = app.state.limiter
+
+    def check_new_password(password: str) -> None:
+        if error := auth.password_error(password):
+            raise HTTPException(422, error)
+
+    def open_session(request: Request, key: str) -> Response:
+        limiter.reset(client_ip(request))
+        resp = Response(status_code=204)
+        resp.set_cookie(auth.COOKIE, auth.make_token(key), max_age=auth.SESSION_TTL, httponly=True,
+                        samesite="strict", secure=request.url.scheme == "https", path="/")
+        return resp
+
+    # Trzy endpointy niżej to zwykłe `def`: PBKDF2 jest celowo wolne, więc liczy się w puli wątków, nie w pętli.
+
+    @app.post("/api/admin/setup", status_code=204)
+    def admin_setup(request: Request, body: SetupRequest, conn=Depends(get_conn)):
+        taken = HTTPException(409, "Hasło administratora jest już ustawione. Zaloguj się.")
+        if db.get_setting(conn, "admin_password") is not None:
+            raise taken
+        check_new_password(body.password)
+        key = auth.set_password(conn, body.password, expected=None)
+        if key is None:  # ktoś zdążył w trakcie liczenia skrótu
+            raise taken
+        return open_session(request, key)
+
+    @app.post("/api/admin/login", status_code=204)
+    def admin_login(request: Request, body: LoginRequest, conn=Depends(get_conn)):
+        check_limit(request)
+        key = auth.secret_key(conn)  # przed sprawdzeniem: zmiana hasła w trakcie unieważni i tę sesję
+        stored = db.get_setting(conn, "admin_password")
+        if stored is None:
+            raise HTTPException(401, "Hasło administratora nie jest jeszcze ustawione")
+        if not auth.verify_password(body.password, stored):
+            limiter.fail(client_ip(request))
+            raise HTTPException(401, "Nieprawidłowe hasło")
+        return open_session(request, key)
+
+    @app.put("/api/admin/password", status_code=204, dependencies=[Depends(require_admin)])
+    def admin_password(request: Request, body: PasswordChange, conn=Depends(get_conn)):
+        check_new_password(body.new_password)
+        stored = confirm_password(request, conn, body.current_password, "Obecne hasło jest nieprawidłowe")
+        key = auth.set_password(conn, body.new_password, expected=stored)
+        if key is None:
+            raise HTTPException(403, "Hasło zostało właśnie zmienione w innym miejscu")
+        return open_session(request, key)
+
+    @app.post("/api/admin/logout", status_code=204)
+    def admin_logout():
+        resp = Response(status_code=204)
+        resp.delete_cookie(auth.COOKIE, path="/")
+        return resp
+
+    def settings_out(conn) -> dict:
+        return {
+            "library_dirs": db.get_setting(conn, "library_dirs", []),
+            "scan_interval": db.get_setting(conn, "scan_interval", S.default_scan_interval),
+            "allowed_roots": [str(r) for r in S.allowed_roots],
+        }
+
+    @app.get("/api/settings", dependencies=[Depends(require_admin)])
+    def get_settings(conn=Depends(get_conn)):
+        return settings_out(conn)
+
+    @app.put("/api/settings", dependencies=[Depends(require_admin)])
+    def put_settings(body: SettingsUpdate = Body(...), conn=Depends(get_conn)):
+        if body.scan_interval not in SCAN_INTERVALS:
+            raise HTTPException(422, f"Interwał musi być jednym z: {', '.join(map(str, SCAN_INTERVALS))}")
+        dirs: list[str] = []
+        for raw in body.library_dirs:
+            p = Path(raw)
+            if not p.is_absolute():
+                raise HTTPException(422, f"Ścieżka musi być absolutna: {raw}")
+            p = p.resolve()
+            if not is_within(p, S.allowed_roots):
+                raise HTTPException(422, f"Folder poza dozwolonymi lokalizacjami: {raw}")
+            if not p.is_dir():
+                raise HTTPException(422, f"Folder nie istnieje: {raw}")
+            if not os.access(p, os.R_OK | os.X_OK):
+                raise HTTPException(422, f"Brak uprawnień do odczytu: {raw}")
+            if str(p) not in dirs:
+                dirs.append(str(p))
+        db.set_setting(conn, "library_dirs", dirs)
+        db.set_setting(conn, "scan_interval", body.scan_interval)
+        scanner.reschedule()
+        scanner.start_async()  # gdy skan już trwa, użytkownik może kliknąć „Skanuj teraz” później
+        return settings_out(conn)
+
+    @app.get("/api/fs", dependencies=[Depends(require_admin)])
+    def browse(path: str | None = Query(None, max_length=4096)):
+        if not path:
+            return {"path": None, "parent": None,
+                    "dirs": [{"name": str(r), "path": str(r)} for r in S.allowed_roots if r.is_dir()]}
+        p = Path(path)
+        if not p.is_absolute() or not is_within(p, S.allowed_roots):
+            raise HTTPException(422, "Ścieżka poza dozwolonymi lokalizacjami")
+        p = p.resolve()
+        if not p.is_dir():
+            raise HTTPException(404, "Folder nie istnieje")
+        try:
+            dirs = sorted(
+                (e for e in os.scandir(p)
+                 if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")),
+                key=lambda e: e.name.casefold(),
+            )
+        except PermissionError:
+            raise HTTPException(403, "Brak uprawnień do odczytu folderu")
+        parent = str(p.parent) if p not in S.allowed_roots and is_within(p.parent, S.allowed_roots) else None
+        return {"path": str(p), "parent": parent,
+                "dirs": [{"name": e.name, "path": os.path.join(p, e.name)} for e in dirs[:1000]]}
+
+
+app = None  # ustawiane przez fabrykę uvicorn: `uvicorn melodex.main:create_app --factory`

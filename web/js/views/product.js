@@ -1,0 +1,138 @@
+// Strona produktu: odsłuch z waveformem, pobranie, zmiana tonacji, inne wersje, więcej od wykonawcy, kolekcja.
+import { api } from '../api.js';
+import { h, fmtTime, artistHref, plural } from '../util.js';
+import { icon, setIcon } from '../components/icons.js';
+import { emptyState, section } from '../components/ui.js';
+import {
+  playButton, ctaButton, productGrid, productShelf, qualityBadge, techLine, categoryHref,
+} from '../components/product.js';
+import { trackCover, applyGradient } from '../components/cover.js';
+import { Waveform } from '../components/waveform.js';
+import { createVisualizer } from '../visualizer.js';
+import { player } from '../player.js';
+import { pitchPanel } from './pitch.js';
+import { loadStemsPanel } from './stems.js';
+
+export async function productView(root, { params, signal }) {
+  let t;
+  try { t = await api.track(params.id, signal); } catch (e) {
+    if (e.status !== 404 && e.status !== 422) throw e;
+    root.append(emptyState('note', 'Nie ma takiego utworu', 'Mógł zostać usunięty z biblioteki.', h('a.btn', { href: '#/', text: 'Przeglądaj' })));
+    return;
+  }
+  document.title = `${t.title} · ${t.artist} — Melodex`;
+
+  const cleanups = [];
+  const page = h('div.product-page', { testid: 'product-page', dataset: { trackId: String(t.id) } });
+  root.append(page);
+
+  page.append(hero(t));
+  page.append(listen(t, cleanups));
+  page.append(pitchPanel(t, signal, cleanups));
+
+  // Sekcje dodatkowe ładują się obok siebie i nie blokują strony produktu; błąd jednej nie psuje reszty.
+  const stemsHost = h('div');
+  page.append(stemsHost);
+  loadStemsPanel(stemsHost, t, signal, cleanups);
+  const versionsHost = h('div'), artistHost = h('div'), collectionHost = h('div');
+  page.append(versionsHost, artistHost, collectionHost);
+  loadVersions(versionsHost, t, signal);
+  loadArtist(artistHost, t, signal);
+  loadCollection(collectionHost, t, signal);
+
+  return () => cleanups.forEach((fn) => fn());
+}
+
+function hero(t) {
+  const facts = [t.album, t.year, t.genre].filter(Boolean).join(' · ');
+  const el = h('header.product-hero',
+    h('div.ph-cover', trackCover(t, 600, { eager: true })),
+    h('div.ph-info',
+      h('h1', { text: t.title, testid: 'product-title' }),
+      h('a.ph-artist', { href: artistHref(t), text: t.artist, testid: 'product-artist' }),
+      facts ? h('div.ph-facts', { text: facts }) : null,
+      h('div.ph-tech', qualityBadge(t), h('span', { text: techLine(t) })),
+      h('div.ph-actions',
+        playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
+        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() })),
+      h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : 'Jeszcze nikt nie pobrał — bądź pierwszy' })));
+  applyGradient(el, t.artist);
+  return el;
+}
+
+// ---------- odsłuch ----------
+function listen(t, cleanups) {
+  const cur = h('span.p-time', { text: '0:00' });
+  const dur = h('span.p-time', { text: fmtTime(t.duration) });
+  const waveEl = h('div.wave.product-wave', {
+    role: 'slider', tabindex: '0', testid: 'waveform', 'aria-label': 'Pozycja w utworze',
+    'aria-valuemin': '0', 'aria-valuemax': String(Math.round(t.duration || 0)), 'aria-valuenow': '0',
+  }, h('canvas'));
+  const viz = h('canvas.product-viz', { 'aria-hidden': 'true', testid: 'visualizer' });
+
+  // Waveform obsługuje oryginał i wersję w innej tonacji (ta sama długość).
+  const mine = () => player.current?.id === t.id;
+  const wave = new Waveform(waveEl, {
+    onSeek: (sec) => { if (mine()) player.seek(sec); else player.playTrack(t, Math.max(0, sec)); },
+  });
+  api.waveform(t.id).then((w) => wave.setPeaks(w.peaks)).catch(() => { /* zostaje zwykły pasek postępu */ });
+
+  const mute = h('button.icon-btn', { type: 'button', testid: 'product-mute' }, icon('volume'));
+  mute.addEventListener('click', () => player.toggleMute());
+  const vol = h('input.range', { type: 'range', min: '0', max: '1', step: '0.01', 'aria-label': 'Głośność', testid: 'product-volume' });
+  vol.addEventListener('input', () => player.setVolume(Number(vol.value)));
+
+  const drawTime = () => {
+    const on = mine();
+    const d = (on && player.duration) || t.duration || 0;
+    wave.setTime(on ? player.time : 0, d);
+    cur.textContent = fmtTime(on ? player.time : 0);
+    dur.textContent = fmtTime(d);
+  };
+  const drawVolume = () => {
+    const v = player.audio.muted ? 0 : player.audio.volume;
+    vol.value = String(v);
+    vol.style.setProperty('--p', `${v * 100}%`);
+    setIcon(mute, v === 0 ? 'mute' : v < 0.5 ? 'volumeLow' : 'volume');
+    mute.setAttribute('aria-label', player.audio.muted ? 'Włącz dźwięk' : 'Wycisz');
+  };
+  const vis = createVisualizer(viz, { mode: 'bars', bars: 72, fill: true });
+  const onState = () => { if (mine()) vis.start(); else vis.stop(); drawTime(); };
+
+  const subs = [['time', drawTime], ['track', onState], ['state', onState], ['volume', drawVolume]];
+  subs.forEach(([ev, fn]) => player.addEventListener(ev, fn));
+  cleanups.push(() => { subs.forEach(([ev, fn]) => player.removeEventListener(ev, fn)); vis.destroy(); });
+  onState();
+  drawVolume();
+
+  return h('section.listen', { 'aria-label': 'Odsłuch' }, viz,
+    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)));
+}
+
+// ---------- sekcje dodatkowe ----------
+const quiet = (fn) => async (...a) => { try { await fn(...a); } catch (e) { if (e.name !== 'AbortError') console.warn(e); } };
+
+const loadVersions = quiet(async (host, t, signal) => {
+  const { items } = await api.versions(t.id, signal);
+  if (!items.length) return;
+  const same = items.filter((x) => x.same_artist), other = items.filter((x) => !x.same_artist);
+  const box = h('div', { testid: 'versions' });
+  if (same.length) box.append(section('Inne wersje tego utworu', productGrid(same), { testid: 'versions-same' }));
+  if (other.length) box.append(section('Inne wykonania i utwory o tym samym tytule', productGrid(other), { testid: 'versions-other' }));
+  host.append(box);
+});
+
+const loadArtist = quiet(async (host, t, signal) => {
+  const name = t.main_artist || t.artist;
+  if (name === 'Nieznany wykonawca') return; // to nie jest jeden wykonawca
+  const r = await api.tracks({ artist: name, limit: 13, sort: 'downloads', order: 'desc' }, signal);
+  const list = r.items.filter((x) => x.id !== t.id).slice(0, 12);
+  if (list.length) host.append(section(`Więcej od: ${name}`, productShelf(list), { href: artistHref(name), testid: 'more-artist' }));
+});
+
+const loadCollection = quiet(async (host, t, signal) => {
+  if (!t.collection) return;
+  const r = await api.tracks({ category: t.collection.id, limit: 13 }, signal);
+  const list = r.items.filter((x) => x.id !== t.id).slice(0, 12);
+  if (list.length) host.append(section(`Z kolekcji: ${t.collection.name}`, productShelf(list), { href: categoryHref(t.collection), linkTestid: 'collection-link' }));
+});

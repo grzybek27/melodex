@@ -1,0 +1,239 @@
+// Ustawienia: logowanie administratora, foldery biblioteki (przeglądarka folderów), skanowanie, wylogowanie.
+// Nową kartę dopisz do kategorii w settingsShell(), a jej pola do settings-index.js (wyszukiwarka).
+import { api, ApiError } from '../api.js';
+import { h, fmtNum, fmtDate, fmtAgo, nTracks } from '../util.js';
+import { icon } from '../components/icons.js';
+import { toast, toastError } from '../components/toast.js';
+import { openModal } from '../components/modal.js';
+import { spinner } from '../components/ui.js';
+import { onScan, refreshScan, expectScan } from '../components/scan.js';
+import { render } from '../router.js';
+import { pitchSettings } from './pitch-settings.js';
+import { stemsSettings } from './stems.js';
+import { statsSettings } from './stats-settings.js';
+import { passwordSettings } from './account.js';
+import { settingsShell } from './settings-shell.js';
+
+const INTERVALS = [
+  [0, 'Wyłączone'], [15, 'Co 15 minut'], [30, 'Co 30 minut'], [60, 'Co godzinę'], [360, 'Co 6 godzin'], [1440, 'Raz dziennie'],
+];
+
+export async function settingsView(root, { signal, params }) {
+  const me = await api.me();
+  root.append(h('div.page-head', h('div', h('h1', { text: 'Ustawienia' }), h('div.sub', { text: 'Biblioteka, dźwięk, statystyki i konto administratora.' }))));
+  if (!me.authenticated) { root.append(loginCard()); return; }
+  return adminPanel(root, signal, params.cat);
+}
+
+// ---------- logowanie ----------
+function loginCard() {
+  const input = h('input.field', { type: 'password', id: 'admin-pass', name: 'password', autocomplete: 'current-password', required: true, testid: 'login-password', autofocus: true });
+  const err = h('p.field-error', { id: 'login-err', role: 'alert', testid: 'login-error' });
+  const btn = h('button.btn.primary', { type: 'submit', testid: 'login-submit' }, icon('lock'), 'Zaloguj');
+  const form = h('form.card-panel.login', { testid: 'login-form', novalidate: true },
+    h('div.panel-icon', icon('lock')),
+    h('h2', { text: 'Zaloguj się jako administrator' }),
+    h('p.muted', { text: 'Ustawienia biblioteki są chronione hasłem administratora. Nie pamiętasz go? Zresetujesz je skryptem Melodex na hoście Proxmox.' }),
+    h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'admin', hidden: true, 'aria-hidden': 'true', tabindex: '-1' }),
+    h('label.label', { for: 'admin-pass', text: 'Hasło' }), input, err, btn);
+  input.setAttribute('aria-describedby', 'login-err');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!input.value) { err.textContent = 'Wpisz hasło.'; input.focus(); return; }
+    btn.disabled = true;
+    err.textContent = '';
+    try {
+      await api.login(input.value);
+      toast('Zalogowano', { type: 'ok' });
+      render();
+    } catch (ex) {
+      err.textContent = ex.status === 401 ? 'Nieprawidłowe hasło.' : ex.message;
+      input.select();
+      input.setAttribute('aria-invalid', 'true');
+    } finally { btn.disabled = false; }
+  });
+  setTimeout(() => input.focus(), 0);
+  return form;
+}
+
+// ---------- panel administratora ----------
+async function adminPanel(root, signal, cat) {
+  const [settings, health] = await Promise.all([api.settings(), api.health().catch(() => null)]);
+  let dirs = [...settings.library_dirs];
+  let interval = settings.scan_interval;
+  const roots = settings.allowed_roots || [];
+  const dirty = () => JSON.stringify(dirs) !== JSON.stringify(settings.library_dirs) || interval !== settings.scan_interval;
+
+  // --- Biblioteka ---
+  const dirList = h('ul.dir-list', { testid: 'library-dirs' });
+  const dirErr = h('p.field-error', { role: 'alert', testid: 'dirs-error' });
+  const addBtn = h('button.btn', { type: 'button', testid: 'add-folder' }, icon('plus'), 'Dodaj folder');
+  addBtn.addEventListener('click', () => folderPicker(roots, (p) => {
+    if (dirs.includes(p)) { toast('Ten folder już jest na liście'); return; }
+    dirs.push(p);
+    dirErr.textContent = '';
+    drawDirs();
+  }));
+  function drawDirs() {
+    dirList.replaceChildren(...(dirs.length ? dirs.map((d) => {
+      const rm = h('button.icon-btn.sm', { type: 'button', 'aria-label': `Usuń folder ${d}`, title: 'Usuń z biblioteki', testid: 'remove-folder' }, icon('trash'));
+      rm.addEventListener('click', () => { dirs = dirs.filter((x) => x !== d); drawDirs(); });
+      return h('li.dir-item', icon('folder'), h('code', { text: d }), rm);
+    }) : [h('li.dir-empty', { text: 'Brak folderów — biblioteka będzie pusta. Dodaj co najmniej jeden folder.' })]));
+    sync();
+  }
+
+  // --- Skanowanie ---
+  const select = h('select.field', { id: 'scan-interval', testid: 'scan-interval' },
+    INTERVALS.map(([v, l]) => h('option', { value: String(v), text: l, selected: v === interval })));
+  if (!INTERVALS.some(([v]) => v === interval)) select.prepend(h('option', { value: String(interval), text: `Co ${interval} min`, selected: true }));
+  const intErr = h('p.field-error', { role: 'alert' });
+  select.addEventListener('change', () => { interval = Number(select.value); intErr.textContent = ''; sync(); });
+
+  const scanBtn = h('button.btn', { type: 'button', testid: 'scan-now' }, icon('refresh'), 'Skanuj teraz');
+  const bar = h('div.progress', { role: 'progressbar', 'aria-label': 'Postęp skanowania', 'aria-valuemin': '0' }, h('i', { style: { width: '0%' } }));
+  const scanText = h('div.scan-text', { testid: 'scan-status', 'aria-live': 'polite' });
+  const scanSummary = h('div.scan-summary');
+  scanBtn.addEventListener('click', async () => {
+    scanBtn.disabled = true;
+    try {
+      await api.startScan();
+      toast('Rozpoczęto skanowanie biblioteki');
+      expectScan();
+    } catch (e) {
+      if (e.status === 409) { toast('Skanowanie już trwa'); expectScan(); }
+      else if (e.status === 401) { toast('Sesja wygasła — zaloguj się ponownie', { type: 'error' }); render(); }
+      else { toastError(e, 'Nie udało się uruchomić skanowania'); scanBtn.disabled = false; }
+    }
+  });
+  const unsub = onScan((s) => {
+    const pct = s.total ? Math.round((s.processed / s.total) * 100) : 0;
+    bar.hidden = !s.running;
+    bar.classList.toggle('indeterminate', s.running && !s.total);
+    bar.firstChild.style.width = `${pct}%`;
+    bar.setAttribute('aria-valuenow', String(pct));
+    scanBtn.disabled = !!s.running;
+    if (s.error && !s.running) scanText.textContent = `Nie można odczytać stanu skanowania: ${s.error}`;
+    else if (s.running) scanText.textContent = s.total ? `Skanowanie… ${fmtNum(s.processed)} z ${fmtNum(s.total)} plików (${pct}%)` : 'Skanowanie… liczenie plików';
+    else scanText.textContent = s.last_scan ? `Ostatnie skanowanie: ${fmtDate(s.last_scan, true)} (${fmtAgo(s.last_scan)})` : 'Biblioteka nie była jeszcze skanowana.';
+    scanSummary.replaceChildren(...(!s.running && s.last_scan ? [
+      stat('Dodane', s.added), stat('Zaktualizowane', s.updated), stat('Usunięte', s.removed), s.errors ? stat('Błędy', s.errors, true) : null,
+    ].filter(Boolean) : []));
+    if (s.last_error && !s.running) scanSummary.append(h('p.field-error', { text: `Ostatni błąd: ${s.last_error}` }));
+  });
+  refreshScan();
+
+  // --- Zapis ---
+  const saveBtn = h('button.btn.primary', { type: 'button', testid: 'settings-save' }, icon('check'), 'Zapisz zmiany');
+  const resetBtn = h('button.btn.ghost', { type: 'button', text: 'Odrzuć zmiany' });
+  const saveBar = h('div.save-bar', h('span', { text: 'Masz niezapisane zmiany.' }), resetBtn, saveBtn);
+  function sync() { saveBar.hidden = !dirty(); shell.setUnsaved(dirty()); }
+  resetBtn.addEventListener('click', () => { dirs = [...settings.library_dirs]; interval = settings.scan_interval; select.value = String(interval); dirErr.textContent = intErr.textContent = ''; drawDirs(); });
+  saveBtn.addEventListener('click', async () => {
+    saveBtn.disabled = true;
+    dirErr.textContent = intErr.textContent = '';
+    try {
+      const out = await api.saveSettings({ library_dirs: dirs, scan_interval: interval });
+      Object.assign(settings, out);
+      dirs = [...out.library_dirs];
+      interval = out.scan_interval;
+      drawDirs();
+      api.invalidate();
+      toast('Zapisano ustawienia — trwa ponowne skanowanie', { type: 'ok' });
+      expectScan();
+    } catch (e) {
+      if (e.status === 422) {
+        (/interwał/i.test(e.message) ? intErr : dirErr).textContent = e.message;
+      } else if (e.status === 401) {
+        toast('Sesja wygasła — zaloguj się ponownie', { type: 'error' });
+        render();
+      } else toastError(e, 'Nie udało się zapisać');
+    } finally { saveBtn.disabled = false; }
+  });
+
+  const logoutBtn = h('button.btn', { type: 'button', testid: 'logout' }, icon('logout'), 'Wyloguj');
+  logoutBtn.addEventListener('click', async () => {
+    try { await api.logout(); toast('Wylogowano'); render(); } catch (e) { toastError(e); }
+  });
+
+  const expired = () => { toast('Sesja wygasła — zaloguj się ponownie', { type: 'error' }); render(); };
+  const library = [
+    h('section.card-panel', { testid: 'settings-library' },
+      h('div.panel-head', h('div', h('h2', { text: 'Foldery biblioteki' }),
+        h('p.muted', { text: health ? `W bibliotece: ${nTracks(health.tracks)}` : '' })), addBtn),
+      dirList, dirErr,
+      h('p.note', icon('info'), h('span', { text: 'Foldery z hosta Proxmox montuje skrypt instalacyjny (uruchom go ponownie na hoście i wybierz »Zmień folder biblioteki«). Tutaj wybierasz spośród folderów widocznych w kontenerze.' }))),
+    h('section.card-panel', { testid: 'settings-scan' },
+      h('div.panel-head', h('div', h('h2', { text: 'Skanowanie' }), h('p.muted', { text: 'Melodex wykrywa nowe, zmienione i usunięte pliki.' })), scanBtn),
+      h('label.label', { for: 'scan-interval', text: 'Automatyczne skanowanie' }), select, intErr,
+      h('div.scan-box', scanText, bar, scanSummary)),
+    saveBar,
+  ];
+  const shell = settingsShell({
+    biblioteka: library,
+    dzwiek: [pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired)],
+    statystyki: [statsSettings(signal, expired)],
+    konto: [
+      passwordSettings(expired),
+      h('section.card-panel.row', { testid: 'settings-account' },
+        h('div', h('h2', { text: 'Administrator' }), h('p.muted', { text: `Zalogowano. Wersja serwera: ${health?.version || '—'}` })), logoutBtn),
+    ],
+  }, cat);
+  root.append(shell.el);
+  drawDirs();
+  return Object.assign(() => unsub(), { update: shell.update });
+}
+
+const stat = (label, n, warn = false) => h('div.scan-stat', { class: warn ? 'warn' : '' }, h('b', { text: fmtNum(n) }), h('span', { text: label }));
+
+// ---------- przeglądarka folderów (modal) ----------
+function folderPicker(roots, onPick, title = 'Wybierz folder z muzyką') {
+  let cur = null; // null = lista dozwolonych lokalizacji
+  const crumbs = h('nav.crumbs', { 'aria-label': 'Ścieżka' });
+  const list = h('ul.fs-list', { testid: 'fs-list' });
+  const err = h('p.field-error', { role: 'alert' });
+  const pick = h('button.btn.primary', { type: 'button', testid: 'fs-pick', disabled: true }, icon('check'), 'Wybierz ten folder');
+  const cancel = h('button.btn.ghost', { type: 'button', text: 'Anuluj' });
+  const m = openModal({ title, body: [crumbs, list, err], footer: [cancel, pick], testid: 'folder-picker', wide: true });
+  cancel.addEventListener('click', () => m.close());
+  pick.addEventListener('click', () => { if (cur) { onPick(cur); m.close(); } });
+
+  async function go(path) {
+    err.textContent = '';
+    list.replaceChildren(h('li', spinner('Wczytywanie folderów…')));
+    try {
+      const r = await api.fs(path);
+      cur = r.path;
+      pick.disabled = !cur;
+      drawCrumbs(r.path);
+      list.replaceChildren();
+      if (r.parent) list.append(fsItem('..', r.parent, 'Folder nadrzędny', 'chevronLeft'));
+      if (!r.dirs.length) list.append(h('li.dir-empty', { text: cur ? 'Brak podfolderów. Możesz wybrać ten folder.' : 'Brak dostępnych lokalizacji w kontenerze.' }));
+      for (const d of r.dirs) list.append(fsItem(d.name, d.path));
+      list.querySelector('button')?.focus();
+    } catch (e) {
+      list.replaceChildren();
+      err.textContent = e instanceof ApiError && e.status === 401 ? 'Sesja wygasła — zaloguj się ponownie.' : e.message;
+    }
+  }
+  function fsItem(name, path, label, ic = 'folder') {
+    return h('li', h('button.fs-item', { type: 'button', testid: 'fs-item', 'aria-label': label || `Otwórz ${name}`, on: { click: () => go(path) } },
+      icon(ic), h('span', { text: name }), ic === 'folder' ? icon('chevronRight') : null));
+  }
+  function drawCrumbs(path) {
+    const parts = [h('button.crumb', { type: 'button', text: 'Lokalizacje', on: { click: () => go(null) } })];
+    if (path) {
+      const root = [...roots].sort((a, b) => b.length - a.length).find((r) => path === r || path.startsWith(r.endsWith('/') ? r : r + '/')) || '/';
+      parts.push(h('button.crumb', { type: 'button', text: root, on: { click: () => go(root) } }));
+      let acc = root;
+      for (const seg of path.slice(root.length).split('/').filter(Boolean)) {
+        acc = acc.endsWith('/') ? acc + seg : `${acc}/${seg}`;
+        const target = acc;
+        parts.push(h('button.crumb', { type: 'button', text: seg, on: { click: () => go(target) } }));
+      }
+    }
+    crumbs.replaceChildren(...parts.flatMap((p, i) => (i ? [h('span.crumb-sep', { 'aria-hidden': 'true', text: '/' }), p] : [p])));
+    crumbs.lastElementChild?.setAttribute('aria-current', 'location');
+  }
+  go(null);
+}

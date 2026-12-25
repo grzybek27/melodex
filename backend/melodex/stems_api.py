@@ -1,0 +1,144 @@
+"""Endpointy separacji wokal/podkład (/api/stems, /api/tracks/{id}/stems, /api/settings/stems)."""
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from . import auth, db, stems
+from .config import Settings
+
+
+class StemsSettingsUpdate(BaseModel):
+    """Pola pominięte zostają bez zmian. `worker` trafia do kontenera separacji i tam jest walidowane."""
+    enabled: bool | None = None
+    access: Literal["admin", "everyone"] | None = None
+    max_minutes: int | None = Field(None, ge=1, le=60)
+    worker: dict[str, str | int] | None = None
+
+
+def register(app: FastAPI) -> None:
+    from .main import content_disposition, download_name, get_conn, load_track, require_admin  # main importuje ten moduł
+
+    S: Settings = app.state.settings
+    W: stems.StemsClient = app.state.stems
+
+    @app.exception_handler(stems.Offline)
+    def offline(_request: Request, _exc: stems.Offline):
+        return JSONResponse({"detail": "Kontener separacji jest niedostępny"}, status_code=503)
+
+    @app.exception_handler(stems.WorkerError)
+    def worker_error(_request: Request, exc: stems.WorkerError):
+        status = exc.status if exc.status < 500 or exc.status in (503, 507) else 502
+        return JSONResponse({"detail": exc.detail}, status_code=status)
+
+    def config(conn) -> dict:
+        return {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}
+
+    def may_order(request: Request, conn, cfg: dict) -> bool:
+        return cfg["access"] == "everyone" or auth.check_token(auth.secret_key(conn), request.cookies.get(auth.COOKIE))
+
+    def track(track_id: int, conn):
+        if not config(conn)["enabled"]:
+            raise HTTPException(404, "Separacja jest wyłączona")
+        return load_track(conn, track_id, S)
+
+    def job_out(r, job: dict) -> dict:
+        base = f"/api/tracks/{r['id']}/stems"
+        files = job["files"] or {}
+        return {"status": job["status"], "progress": job["progress"], "error": job["error"],
+                "queue_position": job["queue_position"],
+                "stems": [{"id": s, "label": label.capitalize(), "size": files[s]["size"], "format": files[s]["ext"],
+                           "stream_url": f"{base}/{s}/stream", "download_url": f"{base}/{s}/download"}
+                          for s, label in stems.STEMS.items() if s in files]}
+
+    # --- katalog ---------------------------------------------------------------------
+
+    @app.get("/api/stems")
+    def info(request: Request, conn=Depends(get_conn)):
+        """Dla strony produktu: czy pokazać separację i czy ta osoba może ją zlecić."""
+        cfg = config(conn)
+        available = False
+        if cfg["enabled"]:
+            try:
+                W.status()
+                available = True
+            except (stems.Offline, stems.WorkerError):
+                pass
+        return {"available": available, "can_order": bool(available and may_order(request, conn, cfg)),
+                "max_minutes": cfg["max_minutes"]}
+
+    @app.post("/api/tracks/{track_id}/stems")
+    def order(track_id: int, request: Request, conn=Depends(get_conn)):
+        r = track(track_id, conn)
+        cfg = config(conn)
+        if not may_order(request, conn, cfg):
+            raise HTTPException(401, "Separację może zlecić tylko administrator")
+        if not r["duration"] or r["duration"] > cfg["max_minutes"] * 60:
+            raise HTTPException(422, f"Separacja działa dla utworów do {cfg['max_minutes']} min")
+        job = W.order(r)
+        return JSONResponse(job_out(r, job), status_code=200 if job["status"] == "ready" else 202)
+
+    @app.get("/api/tracks/{track_id}/stems")
+    def status(track_id: int, conn=Depends(get_conn)):
+        r = track(track_id, conn)
+        job = W.job(r)
+        if job is None:  # normalny stan strony produktu, nie błąd
+            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "stems": []}
+        return job_out(r, job)
+
+    @app.delete("/api/tracks/{track_id}/stems", status_code=204, dependencies=[Depends(require_admin)])
+    def cancel(track_id: int, conn=Depends(get_conn)):
+        W.cancel(load_track(conn, track_id, S))
+        return Response(status_code=204)
+
+    def serve(track_id: int, stem: str, request: Request, conn, attachment: bool) -> Response:
+        if stem not in stems.STEMS:
+            raise HTTPException(404, "Nieznana ścieżka")
+        r = track(track_id, conn)
+        rng = request.headers.get("range")
+        code, headers, chunks = W.open_file(r, stem, request.method, request.headers)
+        headers["Cache-Control"] = "no-cache"
+        if attachment and code < 400:
+            if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
+                conn.execute("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", (track_id,))
+            ext = "flac" if headers.get("content-type") == "audio/flac" else "mp3"
+            headers["Content-Disposition"] = content_disposition(
+                f"{download_name(r).rsplit('.', 1)[0]} ({stems.STEMS[stem]}).{ext}")
+        return StreamingResponse(chunks, status_code=code, headers=headers)
+
+    @app.api_route("/api/tracks/{track_id}/stems/{stem}/stream", methods=["GET", "HEAD"])
+    def stream(track_id: int, stem: str, request: Request, conn=Depends(get_conn)):
+        return serve(track_id, stem, request, conn, False)
+
+    @app.api_route("/api/tracks/{track_id}/stems/{stem}/download", methods=["GET", "HEAD"])
+    def download(track_id: int, stem: str, request: Request, conn=Depends(get_conn)):
+        return serve(track_id, stem, request, conn, True)
+
+    # --- ustawienia (administrator) -----------------------------------------------------
+
+    def settings_out(conn) -> dict:
+        try:
+            worker, state = W.status(), "online"
+        except (stems.Offline, stems.WorkerError):
+            worker, state = None, "offline" if W.installed else "not_installed"
+        return {**config(conn), "state": state, "worker": worker}
+
+    @app.get("/api/settings/stems", dependencies=[Depends(require_admin)])
+    def get_settings(conn=Depends(get_conn)):
+        return settings_out(conn)
+
+    @app.put("/api/settings/stems", dependencies=[Depends(require_admin)])
+    def put_settings(body: StemsSettingsUpdate, conn=Depends(get_conn)):
+        if body.worker:
+            W.configure(body.worker)  # najpierw kontener: przy błędzie nic nie zapisujemy
+        changes = body.model_dump(exclude_none=True, exclude={"worker"})
+        if changes:
+            db.set_setting(conn, "stems", {**config(conn), **changes})
+        return settings_out(conn)
+
+    @app.delete("/api/settings/stems/cache", dependencies=[Depends(require_admin)])
+    def cache_clear():
+        return W.clear_cache()

@@ -1,0 +1,9 @@
+dist/
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+
+# Notatki robocze z danymi środowiska testowego, tylko lokalnie
+docs/DECYZJE.md
+docs/UI-BRIEF*.md

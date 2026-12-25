@@ -1,0 +1,696 @@
+// Atrapa backendu — ładowana przez api.js WYŁĄCZNIE, gdy adres strony zawiera ?mock=1.
+// Zwraca prawdziwe obiekty Response zgodne z docs/API.md, więc UI wykonuje te same ścieżki kodu.
+// Hasło administratora w trybie mock: admin (do czasu zmiany w Ustawieniach; pamiętane w tej karcie)
+//
+// Dodatkowe przełączniki QA (wymagają ?mock=1):
+//   &empty=1           → biblioteka z 0 utworów (pusty stan)
+//   &fail=stats,tracks → endpointy, których ścieżka zawiera któreś słowo, zwracają HTTP 500
+//   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
+//   &setup=1           → świeża instalacja bez hasła administratora (ekran konfiguracji)
+
+const qs = new URLSearchParams(location.search);
+const EMPTY = qs.get('empty') === '1';
+const FAIL = (qs.get('fail') || '').split(',').map((x) => x.trim()).filter(Boolean);
+const SLOW = qs.get('slow') === '1';
+
+// ---------- deterministic PRNG ----------
+function mulberry32(a) {
+  return function rnd() {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rnd = mulberry32(20261224);
+const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+// ---------- fixtures ----------
+const CATALOGUE = [
+  ['Dawid Podsiadło', ['Małomiasteczkowy', 'Nie ma fal', 'Trofea', 'Let You Down']],
+  ['Sanah', ['Szampan', 'Melodia', 'Ten Stan', 'Ostatnia nadzieja']],
+  ['Kwiat Jabłoni', ['Dziś późno pójdę spać', 'Mogło być nic', 'Wodymidaj']],
+  ['Taco Hemingway', ['Następna stacja', 'Polskie Tango', 'Szlugi i kalafiory']],
+  ['Myslovitz', ['Długość dźwięku samotności', 'Chciałbym umrzeć z miłości']],
+  ['Lady Pank', ['Mniej niż zero', 'Zawsze tam, gdzie ty', 'Kryzysowa narzeczona']],
+  ['Brodka', ['Granda', 'Varsovie']],
+  ['Ralph Kamiński', ['Kosmiczne energie', 'Wszystkiego najlepszego']],
+  ['Basshunter', ['Boten Anna', 'Now You\u2019re Gone', 'All I Ever Wanted', 'DotA']],
+  ['ItaloBrothers', ['Stamp On The Ground', 'Summer Air', 'My Life Is A Party', 'Love Is War', 'Radio Hello']],
+  ['Daft Punk', ['One More Time', 'Harder, Better, Faster, Stronger', 'Get Lucky', 'Instant Crush']],
+  ['Dua Lipa', ['Levitating', 'Don\u2019t Start Now', 'New Rules']],
+  ['Avicii', ['Levels', 'Wake Me Up', 'Hey Brother', 'The Nights']],
+  ['Imagine Dragons', ['Radioactive', 'Believer', 'Demons']],
+  ['Coldplay', ['Viva La Vida', 'Yellow', 'Clocks']],
+  ['Röyksopp', ['Eple', 'What Else Is There?']],
+  ['Nieznany wykonawca', ['Nagranie 01', 'Utwór bez tagów']],
+  ['Test <b>&amp; "Escaping"</b>', ['<img src=x onerror=alert(1)> Tytuł z <script>']],
+];
+const GENRES = ['Pop', 'Dance', 'Rock', 'Hip-Hop', 'Elektronika', 'Alternatywa', null];
+const BITRATES = [128, 192, 256, 320, 320, 320, null];
+const FORMATS = ['mp3', 'mp3', 'mp3', 'mp3', 'flac', 'm4a', 'ogg'];
+
+function coverDataUrl(seed) {
+  const r = mulberry32(seed);
+  const h1 = Math.floor(r() * 360), h2 = (h1 + 60 + Math.floor(r() * 120)) % 360;
+  const circles = Array.from({ length: 5 }, (_, i) =>
+    `<circle cx="${(r() * 300).toFixed(0)}" cy="${(r() * 300).toFixed(0)}" r="${(40 + r() * 110).toFixed(0)}" fill="hsl(${(h1 + i * 37) % 360} 70% ${40 + i * 6}%)" opacity="0.55"/>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300"><rect width="300" height="300" fill="hsl(${h2} 45% 18%)"/>${circles}<rect x="40" y="250" width="220" height="6" rx="3" fill="#fff" opacity="0.35"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+const TRACKS = [];
+{
+  let id = 1;
+  const now = Date.parse('2026-12-24T10:00:00Z');
+  for (const [artist, titles] of CATALOGUE) {
+    for (const title of titles) {
+      const fmt = pick(FORMATS);
+      const bitrate = fmt === 'flac' ? 1000 + Math.floor(rnd() * 400) : pick(BITRATES);
+      const duration = Math.round((95 + rnd() * 260) * 10) / 10;
+      const size = Math.round(duration * ((bitrate || 192) * 1000) / 8);
+      const hasCover = rnd() > 0.3 && artist !== 'Nieznany wykonawca';
+      const t = {
+        id,
+        title,
+        artist,
+        album: rnd() > 0.5 ? `${title.split(' ')[0]} (Single)` : null,
+        genre: pick(GENRES),
+        year: rnd() > 0.3 ? 1985 + Math.floor(rnd() * 41) : null,
+        track_no: rnd() > 0.6 ? 1 + Math.floor(rnd() * 12) : null,
+        duration,
+        bitrate,
+        sample_rate: pick([44100, 44100, 48000]),
+        size,
+        format: fmt,
+        has_cover: hasCover,
+        added_at: new Date(now - Math.floor(rnd() * 400) * 86400000 - Math.floor(rnd() * 86400000)).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        plays: Math.floor(rnd() ** 2 * 60),
+        downloads: Math.floor(rnd() ** 3 * 25),
+        cover_url: null,
+        stream_url: `/api/tracks/${id}/stream`,
+        download_url: `/api/tracks/${id}/download`,
+        _file: `${artist} - ${title}.${fmt}`,
+      };
+      if (hasCover) {
+        // Every 9th "has_cover" track points at a URL that 404s → tests <img> error fallback.
+        t.cover_url = id % 9 === 0 ? `/api/tracks/${id}/cover` : coverDataUrl(id * 7919);
+      }
+      TRACKS.push(t);
+      id++;
+    }
+  }
+  // pad up to ~60 with a few extra dance tracks so pagination/scroll has something to do
+  const extra = ['Ekstaza', 'Noc w mieście', 'Lato 2026', 'Zimowa fala', 'Pulse', 'Neon Rain'];
+  for (const title of extra) {
+    TRACKS.push({ ...TRACKS[30], id, title, artist: 'ItaloBrothers', has_cover: false, cover_url: null,
+      plays: Math.floor(rnd() * 10), downloads: Math.floor(rnd() * 5),
+      stream_url: `/api/tracks/${id}/stream`, download_url: `/api/tracks/${id}/download`,
+      _file: `ItaloBrothers - ${title}.mp3`, duration: Math.round((150 + rnd() * 120) * 10) / 10 });
+    id++;
+  }
+  // v1.1: inne wersje (ten sam wykonawca i inne wykonania) oraz długi set DJ.
+  const versions = [
+    ['Basshunter', 'Boten Anna (Extended Mix)', 330], ['Basshunter', 'Boten Anna (Radio Edit)', 190],
+    ['Inny DJ', 'Boten Anna (Club Remix)', 360], ['Avicii', 'Levels (Skrillex Remix)', 260],
+    ['DJ Testowy', 'Sylwester 2026 — set na żywo', 3725],
+  ];
+  for (const [artist, title, duration] of versions) {
+    TRACKS.push({ ...TRACKS[33], id, title, artist, has_cover: false, cover_url: null, genre: 'Dance', format: 'mp3', bitrate: 320,
+      plays: Math.floor(rnd() * 10), downloads: Math.floor(rnd() * 5), duration, size: Math.round(duration * 40000),
+      stream_url: `/api/tracks/${id}/stream`, download_url: `/api/tracks/${id}/download`, _file: `${artist} - ${title}.mp3` });
+    id++;
+  }
+}
+
+// ---------- mutable state ----------
+const FS = {
+  '/music': ['Rock', 'Pop', 'Disco Polo', 'Elektronika'],
+  '/music/Elektronika': ['House', 'Techno'],
+  '/mnt': ['nas'],
+  '/mnt/nas': ['Muzyka', 'Backup'],
+  '/mnt/nas/Muzyka': ['FLAC', 'MP3'],
+  '/media': ['usb'],
+};
+const state = {
+  stems: { enabled: true, access: 'admin', max_minutes: 15 },
+  settings: { library_dirs: ['/music'], scan_interval: 60, allowed_roots: ['/music', '/mnt', '/media'] },
+  auth: sessionStorage.getItem('melodex-mock-auth') === '1',
+  password: sessionStorage.getItem('melodex-mock-pw') || (qs.get('setup') === '1' ? null : 'admin'),
+  loginFails: [],
+  scan: { running: false, processed: TRACKS.length, total: TRACKS.length, last_scan: '2026-12-24T09:30:00Z', added: 0, removed: 0, updated: 0, startedAt: 0 },
+};
+
+function visibleTracks() {
+  return EMPTY || state.settings.library_dirs.length === 0 ? [] : TRACKS;
+}
+
+function dirExists(p) {
+  if (FS[p]) return true;
+  const parent = p.slice(0, p.lastIndexOf('/')) || '/';
+  const name = p.slice(p.lastIndexOf('/') + 1);
+  return (FS[parent] || []).includes(name);
+}
+const inRoots = (p) => state.settings.allowed_roots.some((r) => p === r || p.startsWith(r + '/'));
+
+// ---------- helpers ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Jak backend: main_artist = artist bez „ft./feat./featuring …” (&, x i przecinki nie są dzielone).
+const mainArtist = (a) => String(a).replace(/\s*[([]?\s*\b(?:ft|feat|featuring)\b\.?\s.*$/i, '').trim() || a;
+const pub = (t) => { const { _file, ...rest } = t; return { ...rest, main_artist: mainArtist(t.artist) }; };
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+}
+const err = (status, detail) => json({ detail }, status);
+const empty = (status = 204) => new Response(null, { status });
+
+function fold(s) {
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase();
+}
+function matches(t, q) {
+  const words = fold([t.title, t.artist, t.album, t._file].join(' ')).split(/[^a-z0-9]+/).filter(Boolean);
+  return fold(q).split(/\s+/).filter(Boolean).every((tok) => words.some((w) => w.startsWith(tok)));
+}
+
+function bucket(list, keyFn, names) {
+  const m = new Map(names ? names.map((n) => [n, 0]) : []);
+  for (const t of list) {
+    const k = keyFn(t);
+    if (k === null || k === undefined) continue;
+    m.set(k, (m.get(k) || 0) + 1);
+  }
+  return [...m].map(([name, count]) => ({ name, count }));
+}
+
+function computeStats() {
+  const list = visibleTracks();
+  const top = (arr, n) => [...arr].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, n);
+  const durName = (d) => (d < 120 ? '<2 min' : d < 180 ? '2–3 min' : d < 240 ? '3–4 min' : d < 300 ? '4–5 min' : '>5 min');
+  const brName = (b) => (b === null ? null : b > 320 ? 'lossless' : String(b));
+  const bitrates = bucket(list, (t) => brName(t.bitrate)).sort((a, b) => (parseInt(a.name, 10) || 9999) - (parseInt(b.name, 10) || 9999));
+  return {
+    tracks: list.length,
+    artists: new Set(list.map((t) => t.artist)).size,
+    albums: new Set(list.map((t) => t.album).filter(Boolean)).size,
+    genres: new Set(list.map((t) => t.genre).filter(Boolean)).size,
+    total_duration: list.reduce((a, t) => a + t.duration, 0),
+    total_size: list.reduce((a, t) => a + t.size, 0),
+    formats: top(bucket(list, (t) => t.format), 10),
+    bitrates,
+    durations: list.length ? bucket(list, (t) => durName(t.duration), ['<2 min', '2–3 min', '3–4 min', '4–5 min', '>5 min']) : [],
+    top_artists: top(bucket(list, (t) => t.artist), 10),
+    top_genres: top(bucket(list, (t) => t.genre), 10),
+    years: bucket(list, (t) => (t.year ? String(t.year) : null)).sort((a, b) => a.name.localeCompare(b.name)),
+    most_played: [...list].filter((t) => t.plays > 0).sort((a, b) => b.plays - a.plays).slice(0, 10).map(pub),
+    most_downloaded: [...list].filter((t) => t.downloads > 0).sort((a, b) => b.downloads - a.downloads).slice(0, 10).map(pub),
+    recently_added: [...list].sort((a, b) => b.added_at.localeCompare(a.added_at)).slice(0, 12).map(pub),
+  };
+}
+
+function listTracks(p) {
+  let list = visibleTracks().slice();
+  const q = p.get('q');
+  if (q) list = list.filter((t) => matches(t, q));
+  if (p.get('artist')) list = list.filter((t) => t.artist === p.get('artist') || mainArtist(t.artist) === p.get('artist'));
+  if (p.get('genre')) list = list.filter((t) => t.genre === p.get('genre'));
+  let def = { sort: 'title', order: 'asc' };
+  if (p.get('category')) {
+    const c = categoryRule(p.get('category'));
+    if (!c) return err(422, `Nieznana kategoria: ${p.get('category')}`);
+    list = c.pick(list);
+    def = c;
+  }
+  const sort = p.get('sort') || def.sort;
+  const dir = (p.get('order') || (p.get('sort') ? 'asc' : def.order)) === 'desc' ? -1 : 1;
+  const coll = new Intl.Collator('pl');
+  const key = {
+    title: (a, b) => coll.compare(a.title, b.title),
+    artist: (a, b) => coll.compare(a.artist, b.artist) || coll.compare(a.title, b.title),
+    added: (a, b) => a.added_at.localeCompare(b.added_at),
+    duration: (a, b) => a.duration - b.duration,
+    plays: (a, b) => a.plays - b.plays,
+    downloads: (a, b) => a.downloads - b.downloads,
+  }[sort];
+  if (sort === 'random') {
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  } else if (key) list.sort((a, b) => dir * key(a, b));
+  else return err(422, `Nieprawidłowa wartość sort: ${sort}`);
+  const limit = Math.min(500, Math.max(1, parseInt(p.get('limit') || '50', 10)));
+  const offset = Math.max(0, parseInt(p.get('offset') || '0', 10));
+  return json({ total: list.length, limit, offset, items: list.slice(offset, offset + limit).map(pub) });
+}
+
+function waveform(t) {
+  const r = mulberry32(t.id * 104729);
+  const peaks = [];
+  for (let i = 0; i < 200; i++) {
+    const x = i / 199;
+    const env = Math.min(1, x * 8) * Math.min(1, (1 - x) * 6);
+    const section = 0.55 + 0.35 * Math.sin(x * Math.PI * 3 + t.id);
+    peaks.push(Math.round(Math.max(0.04, Math.min(1, env * section * (0.65 + r() * 0.35))) * 1000) / 1000);
+  }
+  return { peaks, duration: t.duration };
+}
+
+function scanStatus() {
+  const s = state.scan;
+  if (s.running) {
+    const processed = Math.min(s.total, Math.floor((Date.now() - s.startedAt) / 1000 * 18));
+    s.processed = processed;
+    if (processed >= s.total) {
+      Object.assign(s, { running: false, last_scan: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), added: 2, removed: 0, updated: 1 });
+    }
+  }
+  const { startedAt, ...out } = s;
+  return out;
+}
+function startScanState() {
+  Object.assign(state.scan, { running: true, processed: 0, total: visibleTracks().length || 0, startedAt: Date.now(), added: 0, removed: 0, updated: 0 });
+  if (!state.scan.total) Object.assign(state.scan, { running: false, last_scan: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+}
+
+// ---------- v1.1: kategorie, inne wersje, transpozycja ----------
+const FEATURED = [
+  { id: 'new', name: 'Nowości', description: 'Ostatnio dodane do biblioteki', sort: 'added', order: 'desc',
+    pick: (l) => l.slice().sort((a, b) => b.added_at.localeCompare(a.added_at)).slice(0, 50) },
+  { id: 'popular', name: 'Najczęściej pobierane', description: 'Utwory, które pobieracie najchętniej', sort: 'downloads', order: 'desc',
+    pick: (l) => l.filter((t) => t.downloads > 0) },
+  { id: 'remix', name: 'Remiksy', description: 'Remiksy, bootlegi i nowe wersje znanych utworów', sort: 'title', order: 'asc',
+    pick: (l) => l.filter((t) => /remix|rmx|bootleg|mashup/i.test(t.title)) },
+  { id: 'extended', name: 'Wersje rozszerzone', description: 'Extended i club mixy', sort: 'title', order: 'asc',
+    pick: (l) => l.filter((t) => /extended|club mix|original mix/i.test(t.title)) },
+  { id: 'sets', name: 'Sety DJ', description: 'Długie nagrania od 20 minut', sort: 'duration', order: 'desc',
+    pick: (l) => l.filter((t) => t.duration >= 1200) },
+  { id: 'hifi', name: 'Hi-Fi', description: '256 kb/s i więcej lub pliki bezstratne', sort: 'title', order: 'asc',
+    pick: (l) => l.filter((t) => (t.bitrate || 0) >= 256 || ['flac', 'wav'].includes(t.format)) },
+];
+
+function categoryRule(id) {
+  const f = FEATURED.find((c) => c.id === id);
+  if (f) return f;
+  let m;
+  if ((m = /^genre:(.+)$/.exec(id))) return { sort: 'title', order: 'asc', pick: (l) => l.filter((t) => t.genre === m[1]) };
+  if ((m = /^decade:(\d{4})$/.exec(id))) {
+    const d = Number(m[1]);
+    return { sort: 'title', order: 'asc', pick: (l) => l.filter((t) => t.year && t.year >= d && t.year < d + 10) };
+  }
+  return null;
+}
+
+function listCategories() {
+  const all = visibleTracks();
+  const out = [];
+  const add = (c, kind, list) => {
+    if (list.length < 3) return;
+    out.push({ id: c.id, kind, name: c.name, description: c.description || null, track_count: list.length,
+      cover_ids: list.filter((t) => t.cover_url && t.cover_url.startsWith('data:')).slice(0, 4).map((t) => t.id) });
+  };
+  for (const c of FEATURED) add(c, 'featured', c.pick(all));
+  for (const g of [...new Set(all.map((t) => t.genre).filter(Boolean))].sort()) {
+    add({ id: `genre:${g}`, name: g }, 'genre', all.filter((t) => t.genre === g));
+  }
+  for (const d of [...new Set(all.filter((t) => t.year).map((t) => Math.floor(t.year / 10) * 10))].sort()) {
+    add({ id: `decade:${d}`, name: `Lata ${d}.` }, 'decade', categoryRule(`decade:${d}`).pick(all));
+  }
+  return out;
+}
+
+function songKey(title) {
+  const k = fold(title.replace(/[([].*?[)\]]/g, ' ').replace(/\b(remix|mix|edit|extended|club|radio|original|version)\b/gi, ' '))
+    .replace(/[^a-z0-9]/g, '');
+  return k.length >= 5 ? k : null;
+}
+
+const pitchJobs = new Map(); // `${id}:${n}` -> {start}
+const PITCH_MS = 3000;
+
+const stemJobs = new Map(); // id utworu -> czas zlecenia
+const STEMS_WORKER = {
+  version: '1.0.0-mock', config: { threads: 0, output: 'flac', cache_mb: 8192, max_queue: 4 },
+  model: { name: 'Mel-Band RoFormer', author: 'Kimberley Jensen', license: 'MIT', source_url: 'https://huggingface.co/KimberleyJSN/melbandroformer', ready: true },
+  system: { cpus: 4, memory: { total: 8589934592, available: 7900000000 }, disk: { total: 21474836480, free: 17000000000 } },
+  jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
+};
+function stemJob(t) {
+  const start = stemJobs.get(t.id);
+  const p = start ? Math.min(1, (Date.now() - start) / 5000) : 0;
+  const status = !start ? 'none' : t.id === 2 && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
+  const base = `/api/tracks/${t.id}/stems`;
+  const flac = STEMS_WORKER.config.output === 'flac';
+  return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0,
+    stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład']].map(([id, label]) => (
+      { id, label, size: flac ? 26000000 : 9600000, format: flac ? 'flac' : 'mp3', stream_url: `${base}/${id}/stream`, download_url: `${base}/${id}/download` })) };
+}
+function pitchLabel(n) {
+  const a = Math.abs(n);
+  const w = a === 1 ? 'półton' : a >= 2 && a <= 4 ? 'półtony' : 'półtonów';
+  return `${n > 0 ? '+' : '−'}${a} ${w}`;
+}
+function pitchJob(t, n) {
+  const job = pitchJobs.get(`${t.id}:${n}`);
+  if (!job) return null;
+  const p = Math.min(1, (Date.now() - job.start) / PITCH_MS);
+  const failing = t.id === 2; // stały przypadek błędu do testów UI
+  const status = failing && p >= 0.5 ? 'error' : p >= 1 ? 'ready' : p < 0.1 ? 'queued' : 'processing';
+  const base = `/api/tracks/${t.id}/pitch/${n}`;
+  return { semitones: n, label: pitchLabel(n), status, progress: status === 'ready' ? 1 : status === 'error' ? 0 : Math.round(p * 1000) / 1000,
+    error: status === 'error' ? 'Nie udało się przetworzyć pliku (symulowany błąd).' : null,
+    stream_url: status === 'ready' ? `${base}/stream` : null, download_url: status === 'ready' ? `${base}/download` : null };
+}
+
+// ---------- router ----------
+export async function mockFetch(input, init = {}) {
+  const u = new URL(typeof input === 'string' ? input : input.url, location.href);
+  const path = u.pathname.slice(u.pathname.indexOf('/api/'));
+  const method = (init.method || 'GET').toUpperCase();
+  const body = init.body ? JSON.parse(init.body) : null;
+
+  await sleep(SLOW ? 1200 : 90 + Math.random() * 160);
+  if (init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
+
+  const tooManyFails = () => (state.loginFails = state.loginFails.filter((x) => Date.now() - x < 60000)).length >= 5;
+  let m;
+  const needAuth = () => (state.auth ? null : err(401, 'Wymagane zalogowanie administratora.'));
+
+  if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length });
+
+  // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 5 s na utwór) ----
+  if (path === '/api/stems') return json({ available: state.stems.enabled, can_order: state.stems.enabled && (state.auth || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
+  if ((m = /^\/api\/tracks\/(\d+)\/stems$/.exec(path))) {
+    const t = visibleTracks().find((x) => x.id === Number(m[1]));
+    if (!t) return err(404, 'Nie znaleziono utworu.');
+    if (method === 'POST') {
+      if (!state.auth && state.stems.access !== 'everyone') return err(401, 'Separację może zlecić tylko administrator');
+      if (!STEMS_WORKER.model.ready) return err(503, 'Model separacji nie jest pobrany');
+      if (!stemJobs.has(t.id) || t.id === 2) stemJobs.set(t.id, Date.now());
+      return json(stemJob(t), 202);
+    }
+    return json(stemJob(t));
+  }
+  if (path === '/api/settings/pitch') {
+    const a = needAuth(); if (a) return a;
+    const s = (state.pitchCache ||= { limit_mb: 2048, location: null, movedAt: 0 });
+    if (method === 'PUT') {
+      if ('location' in body) {
+        if (body.location === '/music') return err(422, 'Folder /music jest zamontowany tylko do odczytu');
+        if (body.location !== s.location) s.movedAt = Date.now();
+        s.location = body.location;
+      }
+      if (body.limit_mb) s.limit_mb = body.limit_mb;
+    }
+    const def = '/opt/melodex/data/cache/pitch';
+    return json({ limit_mb: s.limit_mb, location: s.location, path: s.location ? `${s.location}/melodex-tonacje` : def, default_path: def, min_limit_mb: 100, max_limit_mb: 1048576,
+      warning: null, files: 14, used_bytes: 152e6, free_bytes: 6.9e9, moving: Date.now() - s.movedAt < 2000 });
+  }
+  if (path.startsWith('/api/settings/stats')) {
+    const a = needAuth(); if (a) return a;
+    const sum = (list) => ({ plays: list.reduce((n, x) => n + x.plays, 0), downloads: list.reduce((n, x) => n + x.downloads, 0) });
+    if (path.endsWith('/reset')) {
+      if (!body?.plays && !body?.downloads) return err(422, 'Wybierz, co wyczyścić: odsłuchy, pobrania albo jedno i drugie');
+      if (tooManyFails()) return err(429, 'Za dużo nieudanych prób. Spróbuj za minutę.');
+      if (body.password !== state.password) { state.loginFails.push(Date.now()); return err(403, 'Nieprawidłowe hasło administratora'); }
+      const items = visibleTracks().map((t) => ({ t, plays: body.plays ? t.plays : 0, downloads: body.downloads ? t.downloads : 0 })).filter((x) => x.plays || x.downloads);
+      if (items.length) state.statsBackup = { at: new Date().toISOString(), items };
+      for (const x of items) { x.t.plays -= x.plays; x.t.downloads -= x.downloads; }
+    } else if (path.endsWith('/undo')) {
+      if (!state.statsBackup) return err(409, 'Nie ma czyszczenia, które można cofnąć');
+      for (const x of state.statsBackup.items) { x.t.plays += x.plays; x.t.downloads += x.downloads; }
+      state.statsBackup = null;
+    }
+    const b = state.statsBackup;
+    return json({ ...sum(visibleTracks()), undo: b ? { at: b.at, ...sum(b.items) } : null });
+  }
+  if (path === '/api/settings/stems') {
+    const a = needAuth(); if (a) return a;
+    if (method === 'PUT') { const { worker, ...rest } = body; Object.assign(state.stems, rest); Object.assign(STEMS_WORKER.config, worker); }
+    return json({ ...state.stems, state: 'online', worker: STEMS_WORKER });
+  }
+  if (path === '/api/settings/stems/cache') {
+    const a = needAuth(); if (a) return a;
+    const removed = STEMS_WORKER.jobs.cache_items; STEMS_WORKER.jobs.cache_items = 0; STEMS_WORKER.jobs.cache_bytes = 0;
+    return json({ removed });
+  }
+  if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
+  if (path === '/api/categories') return json({ items: listCategories() });
+  if ((m = /^\/api\/tracks\/(\d+)\/pitch(?:\/(-?\d+)(?:\/(stream|download))?)?$/.exec(path))) {
+    const t = visibleTracks().find((x) => x.id === Number(m[1]));
+    if (!t) return err(404, 'Nie znaleziono utworu.');
+    if (!m[2] && method === 'POST') {
+      const n = body && body.semitones;
+      if (!Number.isInteger(n) || n === 0 || Math.abs(n) > 6) return err(422, 'Liczba półtonów musi być w zakresie −6…+6 (bez 0).');
+      const key = `${t.id}:${n}`;
+      const cur = pitchJob(t, n);
+      if (!cur || cur.status === 'error') {
+        const running = [...pitchJobs.entries()].filter(([k]) => { const [i, s] = k.split(':'); const j = pitchJob(TRACKS.find((x) => x.id === Number(i)), Number(s)); return j && (j.status === 'queued' || j.status === 'processing'); });
+        if (running.length >= 4) return err(429, 'Serwer przetwarza już 4 utwory — spróbuj za chwilę.');
+        pitchJobs.set(key, { start: Date.now() });
+      }
+      const job = pitchJob(t, n);
+      return json(job, job.status === 'ready' ? 200 : 202);
+    }
+    if (!m[2]) {
+      const items = [];
+      for (let n = 6; n >= -6; n--) { const j = n && pitchJob(t, n); if (j && j.status !== 'error') items.push(j); }
+      return json({ items });
+    }
+    const job = m[2] ? pitchJob(t, Number(m[2])) : null;
+    if (!job) return err(404, 'Ta tonacja nie była zlecana.');
+    if (!m[3]) return json(job);
+    if (job.status !== 'ready') return err(409, 'Plik w tej tonacji nie jest jeszcze gotowy.');
+    return err(404, 'W trybie mock audio jest generowane w przeglądarce.');
+  }
+  if ((m = /^\/api\/tracks\/(\d+)(?:\/(\w+))?$/.exec(path))) {
+    const t = visibleTracks().find((x) => x.id === Number(m[1]));
+    if (!t) return err(404, 'Nie znaleziono utworu.');
+    const sub = m[2];
+    if (!sub) return json({ ...pub(t), collection: null });
+    if (sub === 'versions') {
+      const k = songKey(t.title);
+      if (!k) return json({ items: [] });
+      const me = fold(mainArtist(t.artist));
+      const items = visibleTracks().filter((x) => x.id !== t.id && songKey(x.title) === k)
+        .map((x) => ({ ...pub(x), same_artist: fold(mainArtist(x.artist)) === me }))
+        .sort((a, b) => (b.same_artist - a.same_artist) || (b.downloads - a.downloads) || a.title.localeCompare(b.title, 'pl'));
+      return json({ items: items.slice(0, 24) });
+    }
+    if (sub === 'waveform') { await sleep(300); return json(waveform(t)); }
+    if (sub === 'play' && method === 'POST') { t.plays++; return empty(204); }
+    if (sub === 'cover') return err(404, 'Brak okładki.');
+    return err(404, 'Nie znaleziono.');
+  }
+  if (path === '/api/download/zip' && method === 'POST') {
+    const ids = (body && body.ids) || [];
+    if (!ids.length) return err(422, 'Lista ids jest pusta.');
+    if (ids.length > 200) return err(422, 'Maksymalnie 200 utworów w jednym archiwum.');
+    const files = ids.map((id) => TRACKS.find((t) => t.id === id)).filter(Boolean).map((t) => {
+      t.downloads++;
+      return { name: `${t.artist} - ${t.title}.${t.format}.txt`, data: new TextEncoder().encode(`Melodex – plik demonstracyjny (tryb mock)\n${t.artist} – ${t.title}\n`) };
+    });
+    const blob = makeZip(files);
+    const name = `melodex-${files.length}-utworow.zip`;
+    return new Response(blob, { status: 200, headers: {
+      'Content-Type': 'application/zip', 'Content-Length': String(blob.size),
+      'Content-Disposition': `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    } });
+  }
+  if (path === '/api/artists') {
+    const map = new Map();
+    for (const t of visibleTracks()) {
+      const key = mainArtist(t.artist);
+      const a = map.get(key) || { name: key, track_count: 0, total_duration: 0, cover_track_id: null };
+      a.track_count++; a.total_duration += t.duration;
+      if (!a.cover_track_id && t.has_cover && t.cover_url && t.cover_url.startsWith('data:')) a.cover_track_id = t.id;
+      map.set(key, a);
+    }
+    return json({ items: [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl')) });
+  }
+  if (path === '/api/genres') return json({ items: bucket(visibleTracks(), (t) => t.genre).map(({ name, count }) => ({ name, track_count: count })) });
+  if (path === '/api/stats') return json(computeStats());
+  if (path === '/api/scan' && method === 'GET') return json(scanStatus());
+  if (path === '/api/scan' && method === 'POST') {
+    const a = needAuth(); if (a) return a;
+    if (scanStatus().running) return err(409, 'Skanowanie już trwa.');
+    startScanState();
+    return json(scanStatus(), 202);
+  }
+
+  // ---- admin ----
+  if (path === '/api/admin/me') return json({ authenticated: state.auth, setup_required: !state.password });
+  if (path === '/api/admin/login' && method === 'POST') {
+    if (tooManyFails()) return err(429, 'Zbyt wiele nieudanych prób. Spróbuj ponownie za minutę.');
+    if (body && state.password && body.password === state.password) {
+      state.auth = true; sessionStorage.setItem('melodex-mock-auth', '1');
+      return empty(204);
+    }
+    state.loginFails.push(Date.now());
+    return err(401, 'Nieprawidłowe hasło.');
+  }
+  const savePassword = (pw) => { state.password = pw; sessionStorage.setItem('melodex-mock-pw', pw); };
+  if (path === '/api/admin/setup' && method === 'POST') {
+    if (state.password) return err(409, 'Hasło administratora jest już ustawione');
+    if (String(body?.password || '').length < 6) return err(422, 'Hasło musi mieć co najmniej 6 znaków');
+    savePassword(body.password);
+    state.auth = true; sessionStorage.setItem('melodex-mock-auth', '1');
+    return empty(204);
+  }
+  if (path === '/api/admin/password' && method === 'PUT') {
+    const a = needAuth(); if (a) return a;
+    if (body?.current_password !== state.password) return err(403, 'Nieprawidłowe obecne hasło');
+    if (String(body?.new_password || '').length < 6) return err(422, 'Hasło musi mieć co najmniej 6 znaków');
+    savePassword(body.new_password);
+    return empty(204);
+  }
+  if (path === '/api/admin/logout' && method === 'POST') {
+    state.auth = false; sessionStorage.removeItem('melodex-mock-auth');
+    return empty(204);
+  }
+  if (path === '/api/settings') {
+    const a = needAuth(); if (a) return a;
+    if (method === 'GET') return json(state.settings);
+    if (method === 'PUT') {
+      const dirs = Array.isArray(body && body.library_dirs) ? body.library_dirs : null;
+      const interval = body && body.scan_interval;
+      if (!dirs) return err(422, 'Pole library_dirs jest wymagane.');
+      for (const d of dirs) {
+        if (!inRoots(d)) return err(422, `Folder poza dozwolonymi lokalizacjami: ${d}`);
+        if (!dirExists(d)) return err(422, `Folder nie istnieje: ${d}`);
+      }
+      if (![0, 15, 30, 60, 360, 1440].includes(interval) && !(Number.isInteger(interval) && interval >= 0)) {
+        return err(422, 'Nieprawidłowy interwał skanowania.');
+      }
+      state.settings = { ...state.settings, library_dirs: [...new Set(dirs)], scan_interval: interval };
+      startScanState();
+      return json(state.settings);
+    }
+  }
+  if (path === '/api/fs') {
+    const a = needAuth(); if (a) return a;
+    const p = u.searchParams.get('path');
+    if (!p) return json({ path: null, parent: null, dirs: state.settings.allowed_roots.map((r) => ({ name: r, path: r })) });
+    const norm = p.replace(/\/+$/, '') || '/';
+    if (!inRoots(norm)) return err(422, `Ścieżka poza dozwolonymi lokalizacjami: ${norm}`);
+    if (!dirExists(norm)) return err(404, `Folder nie istnieje: ${norm}`);
+    const isRoot = state.settings.allowed_roots.includes(norm);
+    const parent = isRoot ? null : norm.slice(0, norm.lastIndexOf('/')) || null;
+    return json({ path: norm, parent, dirs: (FS[norm] || []).map((name) => ({ name, path: `${norm}/${name}` })) });
+  }
+  return err(404, `Mock: brak endpointu ${method} ${path}`);
+}
+
+// ---------- synthetic audio ----------
+const audioCache = new Map();
+
+function makeWav(seed, seconds = 24, rate = 22050) {
+  const n = seconds * rate;
+  const data = new Int16Array(n);
+  const r = mulberry32(seed);
+  const root = 110 * 2 ** (Math.floor(r() * 12) / 12);
+  const prog = [0, 5, 7, 3].map((x) => (x === 3 ? 9 : x)); // I–IV–V–vi
+  const bpm = 112 + Math.floor(r() * 20);
+  const beat = 60 / bpm;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const b = t / beat;
+    const bar = Math.floor(b / 4) % 4;
+    const chordRoot = root * 2 ** (prog[bar] / 12);
+    const bt = (b % 1) * beat; // time inside beat
+    // kick
+    const kick = Math.sin(2 * Math.PI * (50 + 90 * Math.exp(-bt * 30)) * bt) * Math.exp(-bt * 9) * 0.55;
+    // hi-hat on off-beats
+    const ob = ((b + 0.5) % 1) * beat;
+    const hat = (r() * 2 - 1) * Math.exp(-ob * 60) * 0.12;
+    // bass
+    const bass = Math.sin(2 * Math.PI * chordRoot / 2 * t) * 0.22 * (0.6 + 0.4 * Math.exp(-bt * 4));
+    // arpeggio (16th notes over major/minor triad)
+    const step = Math.floor(b * 4) % 4;
+    const minor = prog[bar] === 9;
+    const iv = [0, minor ? 3 : 4, 7, 12][step];
+    const f = chordRoot * 2 * 2 ** (iv / 12);
+    const at = ((b * 4) % 1) * beat / 4;
+    const env = Math.exp(-at * 14);
+    const arp = (Math.sin(2 * Math.PI * f * t) + 0.4 * Math.sin(4 * Math.PI * f * t) + 0.2 * Math.sin(6 * Math.PI * f * t)) * env * 0.16;
+    // pad
+    const pad = (Math.sin(2 * Math.PI * chordRoot * 2 * t) + Math.sin(2 * Math.PI * chordRoot * 3 * t) * 0.5) * 0.05;
+    const fade = Math.min(1, t * 2, (seconds - t) * 2);
+    data[i] = Math.max(-1, Math.min(1, (kick + hat + bass + arp + pad) * fade)) * 32000;
+  }
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, n * 2, true);
+  new Int16Array(buf, 44).set(data);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+/** blob: URL with a ~24 s synthetic loop for the given track. Keeps at most 3 cached. */
+export function mockStreamUrl(track) {
+  if (audioCache.has(track.id)) return audioCache.get(track.id);
+  const url = URL.createObjectURL(makeWav(track.id * 31337));
+  audioCache.set(track.id, url);
+  if (audioCache.size > 3) {
+    const [oldId, oldUrl] = audioCache.entries().next().value;
+    audioCache.delete(oldId);
+    URL.revokeObjectURL(oldUrl);
+  }
+  return url;
+}
+
+/** Okładka wykonawcy (cover_track_id) w trybie mock: data:-URL utworu lub null -> placeholder. */
+export function mockCoverUrl(id) {
+  const t = TRACKS.find((x) => x.id === id);
+  return t && t.cover_url && t.cover_url.startsWith('data:') ? t.cover_url : null;
+}
+
+export async function mockTrackFile(track) {
+  const t = TRACKS.find((x) => x.id === track.id);
+  if (t) t.downloads++;
+  return { blob: makeWav(track.id * 31337, 8), filename: `${track.artist} - ${track.title} (demo).wav` };
+}
+
+// ---------- minimal ZIP (store, no compression) ----------
+const CRC_TABLE = (() => {
+  const tbl = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    tbl[n] = c >>> 0;
+  }
+  return tbl;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function makeZip(files) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name.replace(/[\\/:*?"<>|]/g, '_'));
+    const crc = crc32(f.data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint16(8, 0, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, f.data.length, true); lh.setUint32(22, f.data.length, true);
+    lh.setUint16(26, name.length, true);
+    parts.push(lh.buffer, name, f.data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true);
+    ch.setUint16(8, 0x0800, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, f.data.length, true); ch.setUint32(24, f.data.length, true);
+    ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+    central.push(ch.buffer, name);
+    offset += 30 + name.length + f.data.length;
+  }
+  const cdSize = central.reduce((a, p) => a + (p.byteLength ?? p.length), 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+}

@@ -1,0 +1,212 @@
+// Jedyny klient API (docs/API.md v1). Ten sam origin -> ścieżki względne.
+// Tryb mock (?mock=1) podmienia fetch na js/mock.js; bez tego parametru mock nigdy się nie ładuje.
+
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export const MOCK = new URLSearchParams(location.search).get('mock') === '1';
+let mock = null;
+export async function initApi() {
+  if (MOCK) mock = await import('./mock.js');
+}
+
+export const ZIP_MAX = 200;
+
+const doFetch = (url, opts) => (mock ? mock.mockFetch(url, opts) : fetch(url, opts));
+
+async function req(url, opts = {}) {
+  let r;
+  try {
+    r = await doFetch(url, { credentials: 'same-origin', ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } });
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new ApiError(0, 'Brak połączenia z serwerem Melodex');
+  }
+  if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
+  if (r.status === 204) return null;
+  const ct = r.headers.get('content-type') || '';
+  return ct.includes('json') ? r.json() : null;
+}
+
+async function errorDetail(r) {
+  try {
+    const j = await r.json();
+    if (typeof j.detail === 'string') return j.detail;
+    if (Array.isArray(j.detail)) return j.detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
+  } catch { /* odpowiedź bez JSON */ }
+  if (r.status >= 500) return `Błąd serwera (${r.status})`;
+  return r.statusText || `Błąd ${r.status}`;
+}
+
+const qs = (p) => new URLSearchParams(Object.entries(p).filter(([, v]) => v != null && v !== '')).toString();
+const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+// Krótki cache dla rzadko zmieniających się list (unieważniany po skanie/zmianie ustawień).
+const cache = new Map();
+function cached(key, fn, ttl = 60_000) {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.t < ttl) return hit.p;
+  const p = fn().catch((e) => { cache.delete(key); throw e; });
+  cache.set(key, { t: Date.now(), p });
+  return p;
+}
+const waveCache = new Map();
+
+export const api = {
+  health: () => req('/api/health'),
+  tracks: (params = {}, signal) => req(`/api/tracks?${qs(params)}`, { signal }),
+  track: (id, signal) => req(`/api/tracks/${id}`, { signal }),
+  categories: () => cached('categories', () => req('/api/categories')),
+  versions: (id, signal) => req(`/api/tracks/${id}/versions`, { signal }),
+  /** Zmiana tonacji: POST zleca (200 gotowe z cache / 202 w toku / 429 kolejka pełna), GET odpytuje stan. */
+  pitchStart: (id, semitones) => req(`/api/tracks/${id}/pitch`, json('POST', { semitones })),
+  pitchStatus: (id, semitones, signal) => req(`/api/tracks/${id}/pitch/${semitones}`, { signal }),
+  pitchList: (id, signal) => req(`/api/tracks/${id}/pitch`, { signal }),
+  /** Separacja wokal/podkład (osobny kontener melodex-stems). Trwa minuty: odpytywać co kilka sekund. */
+  stems: (signal) => req('/api/stems', { signal }),
+  stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
+  stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
+  artists: () => cached('artists', () => req('/api/artists')),
+  genres: () => cached('genres', () => req('/api/genres')),
+  stats: () => cached('stats', () => req('/api/stats'), 10_000),
+  play: (id) => req(`/api/tracks/${id}/play`, { method: 'POST' }).catch(() => {}), // licznik nie może przerwać odtwarzania
+
+  waveform(id) {
+    if (!waveCache.has(id)) {
+      waveCache.set(id, req(`/api/tracks/${id}/waveform`).catch((e) => { waveCache.delete(id); throw e; }));
+      if (waveCache.size > 300) waveCache.delete(waveCache.keys().next().value);
+    }
+    return waveCache.get(id);
+  },
+
+  /** Wszystkie utwory dla filtra (strony po 500) — do „Odtwórz wszystko” / ZIP całego wykonawcy. */
+  async allTracks(params = {}, max = 5000) {
+    const out = [];
+    let total = Infinity;
+    while (out.length < total && out.length < max) {
+      const r = await req(`/api/tracks?${qs({ ...params, limit: 500, offset: out.length })}`);
+      total = r.total;
+      if (!r.items.length) break;
+      out.push(...r.items);
+    }
+    return out;
+  },
+
+  // --- skan i administracja ---
+  scanStatus: () => req('/api/scan'),
+  startScan: () => req('/api/scan', { method: 'POST' }),
+  me: () => req('/api/admin/me'),
+  login: (password) => req('/api/admin/login', json('POST', { password })),
+  /** Pierwsze ustawienie hasła; 409, gdy hasło już istnieje. */
+  setup: (password) => req('/api/admin/setup', json('POST', { password })),
+  /** 403 = złe obecne hasło, 401 = sesja wygasła. */
+  changePassword: (current, next) => req('/api/admin/password', json('PUT', { current_password: current, new_password: next })),
+  logout: () => req('/api/admin/logout', { method: 'POST' }),
+  settings: () => req('/api/settings'),
+  saveSettings: (s) => req('/api/settings', json('PUT', s)),
+  pitchSettings: () => req('/api/settings/pitch'),
+  savePitchSettings: (s) => req('/api/settings/pitch', json('PUT', s)),
+  /** Liczniki odsłuchów i pobrań. Czyszczenie wymaga hasła (403 = złe), cofnięcie dodaje stare wartości do bieżących. */
+  statsSettings: () => req('/api/settings/stats'),
+  resetStats: (password, plays, downloads) => req('/api/settings/stats/reset', json('POST', { password, plays, downloads })),
+  undoStatsReset: () => req('/api/settings/stats/undo', { method: 'POST' }),
+  stemsSettings: () => req('/api/settings/stems'),
+  saveStemsSettings: (s) => req('/api/settings/stems', json('PUT', s)),
+  stemsClearCache: () => req('/api/settings/stems/cache', { method: 'DELETE' }),
+  fs: (path) => req(`/api/fs${path ? `?${qs({ path })}` : ''}`),
+  invalidate() { cache.clear(); },
+
+  // --- media ---
+  coverSrc(url, size) {
+    if (!url) return null;
+    if (/^(data|blob):/.test(url)) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}size=${size}`;
+  },
+  trackCoverUrl: (id) => (mock ? mock.mockCoverUrl(id) : `/api/tracks/${id}/cover`),
+  streamSrc: (t) => (mock ? mock.mockStreamUrl(t) : t.stream_url),
+
+  /** Pobranie pojedynczego utworu: natywny <a download> (działa na telefonie, bez buforowania). */
+  async downloadTrack(t) {
+    if (mock) {
+      const { blob, filename } = await mock.mockTrackFile(t);
+      saveBlob(blob, filename);
+      return;
+    }
+    clickLink(t.download_url);
+  },
+
+  /**
+   * ZIP: natywny POST formularza do ukrytej ramki — przeglądarka zapisuje plik strumieniowo
+   * (bez trzymania archiwum w pamięci). Gdy serwer zwróci błąd, odczytujemy go z ramki.
+   */
+  downloadZip(ids) {
+    ids = [...new Set(ids)].filter(Number.isInteger);
+    if (!ids.length) return Promise.reject(new ApiError(422, 'Nie zaznaczono żadnych utworów'));
+    if (ids.length > ZIP_MAX) return Promise.reject(new ApiError(422, `Maksymalnie ${ZIP_MAX} utworów w jednym archiwum`));
+    if (mock) return zipViaFetch(ids);
+    return zipViaForm(ids);
+  },
+};
+
+function clickLink(href, name = '') {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+export function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  clickLink(url, name);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+let zipFrame = null;
+function zipViaForm(ids) {
+  if (!zipFrame) {
+    zipFrame = Object.assign(document.createElement('iframe'), { name: 'melodex-dl', hidden: true, title: 'pobieranie' });
+    document.body.append(zipFrame);
+  }
+  const form = document.createElement('form');
+  form.method = 'post';
+  form.action = '/api/download/zip';
+  form.target = zipFrame.name;
+  form.enctype = 'application/x-www-form-urlencoded';
+  form.hidden = true;
+  form.append(Object.assign(document.createElement('input'), { type: 'hidden', name: 'ids', value: ids.join(',') }));
+  document.body.append(form);
+
+  return new Promise((resolve, reject) => {
+    // Odpowiedź-załącznik nie wywołuje „load” w ramce; „load” = serwer zwrócił stronę błędu.
+    const onLoad = () => {
+      let detail = 'Nie udało się przygotować archiwum';
+      try {
+        const txt = zipFrame.contentDocument?.body?.textContent || '';
+        const j = JSON.parse(txt);
+        if (typeof j.detail === 'string') detail = j.detail;
+      } catch { /* nie JSON */ }
+      reject(new ApiError(400, detail));
+    };
+    zipFrame.addEventListener('load', onLoad, { once: true });
+    // Serwer sprawdza utwory przed wysłaniem nagłówków; brak strony błędu po 2,5 s = pobieranie wystartowało.
+    setTimeout(() => { zipFrame.removeEventListener('load', onLoad); resolve({ started: true }); }, 2500);
+    form.submit();
+    form.remove();
+  });
+}
+
+async function zipViaFetch(ids) {
+  const r = await doFetch('/api/download/zip', json('POST', { ids }));
+  if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
+  const cd = r.headers.get('content-disposition') || '';
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+  saveBlob(await r.blob(), m ? decodeURIComponent(m[1]) : `melodex-${ids.length}-utworow.zip`);
+  return { started: true };
+}

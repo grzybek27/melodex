@@ -1,0 +1,140 @@
+"""Klient usługi separacji (wokal/podkład) z osobnego kontenera „melodex-stems”. Decyzje D22–D25.
+
+Transport: HTTP po gnieździe Unix leżącym w katalogu hosta zamontowanym w obu kontenerach.
+Ruch nie wychodzi do sieci, a usługa separacji nie otwiera żadnego portu.
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import socket
+import zlib
+from pathlib import Path
+from typing import Iterator
+from urllib.parse import urlencode
+
+STEMS = {"vocals": "wokal", "instrumental": "podkład"}
+ACCESS = ("admin", "everyone")
+DEFAULTS = {"enabled": True, "access": "admin", "max_minutes": 15}
+CHUNK = 256 * 1024
+_PASS_HEADERS = ("content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified")
+
+
+class Offline(Exception):
+    """Kontener separacji nie jest zainstalowany, jest wyłączony albo nie odpowiada."""
+
+
+class WorkerError(Exception):
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status, self.detail = status, detail
+
+
+class _UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path: str, timeout: float):
+        super().__init__("melodex-stems", timeout=timeout)
+        self._path = path
+
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self._path)
+
+
+class StemsClient:
+    def __init__(self, socket_path: Path):
+        self.socket_path = socket_path
+
+    @property
+    def installed(self) -> bool:
+        return self.socket_path.parent.is_dir()
+
+    @staticmethod
+    def key(track) -> str:
+        # Samo id nie wystarcza: SQLite nadaje je ponownie po usunięciu folderu, a skopiowane pliki miewają równy mtime.
+        identity = f"{track['path']}|{track['mtime']}|{track['size']}"
+        return f"{track['id']}_{zlib.crc32(identity.encode('utf-8', 'surrogateescape'))}"
+
+    def _open(self, method: str, url: str, body=None, headers: dict | None = None, timeout: float = 10):
+        conn = _UnixConnection(str(self.socket_path), timeout)
+        try:
+            conn.connect()
+        except OSError as exc:
+            conn.close()
+            raise Offline() from exc
+        try:
+            try:
+                conn.request(method, url, body=body, headers=headers or {})
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # usługa odrzuciła przesyłany plik przed końcem — odpowiedź (np. 429) czeka w gnieździe
+            return conn, conn.getresponse()
+        except (OSError, http.client.HTTPException) as exc:
+            conn.close()
+            raise Offline() from exc
+
+    def call(self, method: str, url: str, body=None, headers: dict | None = None, timeout: float = 10):
+        conn, resp = self._open(method, url, body, headers, timeout)
+        try:
+            raw = resp.read()
+        except (OSError, http.client.HTTPException) as exc:
+            raise Offline() from exc
+        finally:
+            conn.close()
+        try:
+            data = json.loads(raw) if raw else None
+        except ValueError:
+            data = None
+        if resp.status >= 400:
+            detail = data.get("detail") if isinstance(data, dict) else None
+            raise WorkerError(resp.status, detail if isinstance(detail, str) else "Błąd usługi separacji")
+        return data
+
+    # --- operacje -------------------------------------------------------------------
+
+    def status(self) -> dict:
+        return self.call("GET", "/status", timeout=5)
+
+    def configure(self, changes: dict) -> dict:
+        return self.call("PUT", "/config", json.dumps(changes), {"Content-Type": "application/json"})
+
+    def clear_cache(self) -> dict:
+        return self.call("DELETE", "/cache", timeout=60)
+
+    def job(self, track) -> dict | None:
+        try:
+            return self.call("GET", f"/jobs/{self.key(track)}")
+        except WorkerError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
+    def order(self, track) -> dict:
+        query = urlencode({"title": track["title"], "artist": track["artist"], "duration": track["duration"]})
+        path = Path(track["path"])
+        with path.open("rb") as f:
+            return self.call("POST", f"/jobs/{self.key(track)}?{query}", f,
+                             {"Content-Length": str(path.stat().st_size), "Content-Type": "application/octet-stream"},
+                             timeout=120)
+
+    def cancel(self, track) -> None:
+        self.call("DELETE", f"/jobs/{self.key(track)}")
+
+    def open_file(self, track, stem: str, method: str, request_headers) -> tuple[int, dict, Iterator[bytes]]:
+        """Przekazuje plik strumieniowo (z Range), bez kopiowania na dysk kontenera Melodex."""
+        # If-Range razem z Range: wznowione pobieranie nie może skleić dwóch różnych plików.
+        headers = {h: request_headers[h] for h in ("range", "if-range") if h in request_headers}
+        conn, resp = self._open(method, f"/jobs/{self.key(track)}/{stem}", headers=headers, timeout=30)
+        if resp.status >= 400 and resp.status != 416:
+            resp.read()
+            conn.close()
+            raise WorkerError(resp.status, "Ta ścieżka nie jest jeszcze gotowa")
+        out = {k: v for k, v in resp.getheaders() if k.lower() in _PASS_HEADERS}
+
+        def chunks() -> Iterator[bytes]:
+            try:
+                while data := resp.read(CHUNK):
+                    yield data
+            finally:
+                conn.close()
+
+        return resp.status, out, chunks()

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0b12">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Melodex — katalog muzyki: posłuchaj, zmień tonację i pobierz utwór.">
+  <title>Melodex</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Przejdź do treści</a>
+  <div class="app" id="app">
+    <aside class="sidebar" aria-label="Nawigacja">
+      <a class="brand" href="#/" aria-label="Melodex — strona główna">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <defs><linearGradient id="bm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#2dd4bf"/></linearGradient></defs>
+          <rect width="32" height="32" rx="9" fill="url(#bm)"/>
+          <g fill="#0c0b12"><rect x="7" y="13" width="3" height="6" rx="1.5"/><rect x="12" y="9" width="3" height="14" rx="1.5"/><rect x="17" y="6" width="3" height="20" rx="1.5"/><rect x="22" y="11" width="3" height="10" rx="1.5"/></g>
+        </svg>
+        <span class="brand-name">Melodex</span>
+        <span class="mock-badge" id="mock-badge" hidden title="Dane przykładowe — tryb demonstracyjny">demo</span>
+      </a>
+      <nav class="nav" id="nav" aria-label="Główna">
+        <a href="#/" data-route="browse" data-testid="nav-browse"><span data-icon="search"></span><span>Przeglądaj</span></a>
+        <a href="#/artists" data-route="artists" data-testid="nav-artists"><span data-icon="mic"></span><span>Wykonawcy</span></a>
+        <a href="#/settings" data-route="settings" data-testid="nav-settings"><span data-icon="settings"></span><span>Ustawienia</span></a>
+      </nav>
+      <section class="side-artists" aria-labelledby="side-artists-h">
+        <div class="side-head">
+          <h2 id="side-artists-h">Wykonawcy</h2>
+          <a href="#/artists" class="side-all">Wszyscy</a>
+        </div>
+        <input class="side-filter" id="side-filter" type="search" placeholder="Filtruj" aria-label="Filtruj listę wykonawców" autocomplete="off">
+        <ul class="side-list" id="side-list" data-testid="sidebar-artists"></ul>
+      </section>
+      <div class="sidebar-foot" id="library-status" data-testid="library-status"></div>
+    </aside>
+
+    <main class="main" id="main" tabindex="-1">
+      <header class="topbar" id="topbar">
+        <div class="topbar-nav">
+          <button class="icon-btn round" id="btn-back" type="button" title="Wstecz" aria-label="Wstecz"><span data-icon="chevronLeft"></span></button>
+          <button class="icon-btn round" id="btn-fwd" type="button" title="Dalej" aria-label="Dalej"><span data-icon="chevronRight"></span></button>
+        </div>
+        <form class="search-box" id="search-form" role="search">
+          <span data-icon="search"></span>
+          <input id="search-input" type="search" name="q" placeholder="Szukaj utworów i wykonawców" autocomplete="off" spellcheck="false" aria-label="Szukaj utworów i wykonawców" data-testid="search-input">
+          <kbd aria-hidden="true">/</kbd>
+        </form>
+      </header>
+      <div class="view" id="view"></div>
+    </main>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <noscript><p style="padding:24px;color:#fff">Melodex wymaga włączonej obsługi JavaScript.</p></noscript>
+</body>
+</html>
