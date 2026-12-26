@@ -1,0 +1,35 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Demo refrenu: próbki</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--fg:#1c1d1f;--mut:#62656b;--line:#d9dadd;--acc:#0a6b5e;--bar:#b5b8bd}
+@media(prefers-color-scheme:dark){:root{--bg:#141517;--card:#1e2023;--fg:#ececee;--mut:#a0a4ab;--line:#35383d;--acc:#4cc2ae;--bar:#565a61}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:24px 16px 110px}h1{font-size:26px;margin:0 0 8px}p{margin:0 0 12px}
+article{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:16px 0}h2{font-size:18px;margin:0}
+.m{color:var(--mut);font-size:14px}.r{display:grid;grid-template-columns:110px 1fr;gap:8px 12px;align-items:center;margin:10px 0}audio{width:100%;height:38px}
+svg{width:100%;height:46px;display:block;cursor:pointer}.b{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;font-size:15px;padding:7px 13px;border-radius:7px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+footer{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:12px 16px}footer div{max-width:828px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:12px}
+@media(max-width:560px){.r{grid-template-columns:1fr}}
+</style></head><body><main><h1>Czy Melodex trafia w refren?</h1>
+<p>Posłuchaj fragmentu, który usłyszy gość, i oceń go. Jeśli jest nietrafiony, włącz cały utwór i kliknij „Refren zaczyna się tutaj” w dobrym miejscu.</p>
+<p class="m">Miejsce wybrała sama analiza dźwięku, bo te utwory nie mają jeszcze rozpoznanego tekstu. Z tekstem Melodex szuka refrenu inaczej, więc ta ocena dotyczy tylko trybu bez tekstu. Oceny zapisują się w tej przeglądarce.</p><div id="l"></div></main>
+<footer><div><span id="s" aria-live="polite"></span><button id="c">Kopiuj wyniki</button></div></footer>
+<script>
+const D=/*DANE*/;const K='demo-refren-1';let S={};try{S=JSON.parse(localStorage.getItem(K))||{}}catch{}
+const f=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'),L=document.getElementById('l'),O=['trafione','prawie','nietrafione'];
+const E=(t,a={},...c)=>{const e=document.createElement(t);for(const k in a)k.startsWith('on')?e[k]=a[k]:e.setAttribute(k,a[k]);e.append(...c);return e};
+function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch{}const v=Object.values(S).map(x=>x.o).filter(Boolean);document.getElementById('s').textContent=`Ocenione ${v.length} z ${D.length}`+(v.length?`, trafione: ${v.filter(x=>x=='trafione').length}`:'')}
+D.forEach((d,n)=>{S[d.id]??={};const demo=E('audio',{controls:'',preload:'none',src:`demo${d.id}.mp3`,'aria-label':'Fragment demo'}),full=E('audio',{controls:'',preload:'none',src:`caly${d.id}.mp3`,'aria-label':'Cały utwór'});
+const N='http://www.w3.org/2000/svg',g=document.createElementNS(N,'svg');g.setAttribute('viewBox','0 0 200 40');g.setAttribute('preserveAspectRatio','none');g.setAttribute('aria-hidden','true');
+d.peaks.forEach((p,i)=>{const t=i/200*d.duration,r=document.createElementNS(N,'rect'),h=Math.max(1,p*38);r.setAttribute('x',i+.15);r.setAttribute('width',.7);r.setAttribute('y',20-h/2);r.setAttribute('height',h);r.style.fill=t>=d.start&&t<d.start+d.len?'var(--acc)':'var(--bar)';g.append(r)});
+g.onclick=e=>{const b=g.getBoundingClientRect();full.currentTime=(e.clientX-b.left)/b.width*d.duration;full.play()};
+const bs=O.map(o=>E('button',{'aria-pressed':S[d.id].o==o,onclick:()=>{S[d.id].o=S[d.id].o==o?null:o;bs.forEach((b,i)=>b.setAttribute('aria-pressed',S[d.id].o==O[i]));save()}},o[0].toUpperCase()+o.slice(1)));
+const w=E('span',{class:'m'}),sh=()=>w.textContent=S[d.id].t!=null?'Zaznaczono '+f(S[d.id].t):'';sh();
+const mark=E('button',{onclick:()=>{S[d.id].t=Math.round(full.currentTime*10)/10;sh();save()}},'Refren zaczyna się tutaj');
+[demo,full].forEach(a=>a.onplay=()=>document.querySelectorAll('audio').forEach(x=>x!=a&&x.pause()));
+L.append(E('article',{},E('h2',{},`${n+1}. ${d.artist}: ${d.title}`),E('p',{class:'m'},`Fragment ${f(d.start)}–${f(d.start+d.len)}, pewność Melodexa ${Math.round(d.confidence*100)}%`),
+E('div',{class:'r'},E('span',{},'Demo'),demo,E('span',{},'Cały utwór'),E('div',{},g,full)),E('div',{class:'b'},...bs,mark,w)))});
+document.getElementById('c').onclick=async e=>{const t=D.map((d,i)=>`${i+1}. ${d.artist} - ${d.title}: ${S[d.id].o||'bez oceny'} (demo ${f(d.start)}, pewność ${d.confidence}${S[d.id].t!=null?', refren wg mnie '+f(S[d.id].t):''})`).join('\n');
+try{await navigator.clipboard.writeText(t)}catch{const a=E('textarea');a.value=t;document.body.append(a);a.select();document.execCommand('copy');a.remove()}e.target.textContent='Skopiowano';setTimeout(()=>e.target.textContent='Kopiuj wyniki',2000)};save();
+</script></body></html>
