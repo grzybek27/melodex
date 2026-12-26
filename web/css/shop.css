@@ -1,0 +1,25 @@
+/* Strona wykonawcy i szybkie filtry kategorii. Kolory wyłącznie ze zmiennych (app.css). */
+
+/* ---------- Półka kafli: albumy i podobni wykonawcy ---------- */
+.tile-shelf { display: grid; grid-auto-flow: column; grid-auto-columns: 180px; justify-content: start; gap: var(--s-1); margin: 0 calc(-1 * var(--s-3)); padding: 4px 4px var(--s-3); overflow-x: auto; scroll-snap-type: x proximity; }
+.tile-shelf > * { scroll-snap-align: start; }
+
+.artist-list .section-head { flex-wrap: wrap; }
+.hero-artist { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Szybkie filtry ---------- */
+.quick-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding-bottom: var(--s-4); }
+.quick-filters .field { width: auto; max-width: 100%; height: 36px; }
+.quick-filters .chip { min-height: 36px; padding: 0 var(--s-3); }
+.quick-filters .chip .ico { display: none; }
+.quick-filters .chip[aria-pressed="true"] { background: var(--surface-4); border-color: var(--accent-2-soft); }
+.quick-filters .chip[aria-pressed="true"] .ico { display: inline-grid; color: var(--accent-2-soft); }
+
+@media (max-width: 767px) {
+  .tile-shelf { grid-auto-columns: 148px; margin: 0 calc(-1 * var(--s-2)); }
+  .sort-label .field, .quick-filters .field { height: 44px; font-size: 16px; }
+  .quick-filters .chip { min-height: 44px; }
+  .toolbar .btn { min-height: 44px; }
+  .actions .icon-btn { width: 44px; height: 44px; }
+  .hero-artist { display: inline-block; min-width: 44px; padding: 13px 0; }
+}
