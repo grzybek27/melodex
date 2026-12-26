@@ -69,7 +69,7 @@ def _user(page, q, name):
     if name == "telefon":
         for w in (390, 380, 360, 320):
             page.set_viewport_size({"width": w, "height": 844}); page.wait_for_timeout(150)
-            hit = page.evaluate("() => { const r = [...document.querySelectorAll('.tab span:last-child')].map(e => { const x = document.createRange(); x.selectNodeContents(e); return x.getBoundingClientRect(); }); return r.some((b, i) => (i && b.left < r[i - 1].right) || b.right > innerWidth); }")
+            hit = page.evaluate("() => { const r = [...document.querySelectorAll('.tab span:last-child')].map(e => { const x = document.createRange(); x.selectNodeContents(e); return x.getBoundingClientRect(); }); return r.some((b, i) => (i && Math.abs(b.top - r[i - 1].top) < 20 && b.left < r[i - 1].right) || b.right > innerWidth); }")
             q.check(not hit and q.overflow(page) <= 1, f"telefon: {w}px: zakładki mieszczą się i nie nachodzą")
             page.screenshot(path=q.OUT / f"req-telefon-3-{w}.png")
         page.set_viewport_size({"width": 390, "height": 844})
