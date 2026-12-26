@@ -665,6 +665,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .asr-field .field { width: 100%; max-width: none; }
 .asr-row.check .field { border-color: var(--warn); }
 .asr-hint { display: block; padding: 2px 0 var(--s-1); font-size: 13px; color: var(--warn); }
+.asr-model { margin-top: var(--s-4); max-width: 420px; }
 @media (max-width: 600px) {
   .asr-lines .asr-time { min-height: 40px; }
   .asr-lines p { align-items: flex-start; padding: 0; }

@@ -12,6 +12,11 @@ const send = (method, body) => ({ method, headers: { 'Content-Type': 'applicatio
 const trackUrl = (id) => `/api/tracks/${id}/lyrics`;
 const SETTINGS_URL = '/api/settings/lyrics';
 const stamp = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// Kiedy wybrać dany model (pomiary na piosenkach); nieznany model dostaje samą nazwę.
+const MODEL_HINT = {
+  cohere: 'Zwykle najdokładniejszy, zna 14 języków, w tym polski i angielski.',
+  whisper: 'Zna około 100 języków, np. szwedzki. Warto go spróbować, gdy pierwszy model się pomylił albo nic nie znalazł.',
+};
 
 // ---------- strona produktu ----------
 /** Wypełnia `host` panelem tekstu; gdy rozpoznawanie jest niedostępne i nie ma tekstu, nie pokazuje nic. */
@@ -30,6 +35,8 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   cleanups.push(() => { alive = false; clearTimeout(timer); });
   const out = h('div', { 'aria-live': 'polite', testid: 'lyrics-out' });
   const eta = createEta();
+  const models = (cfg.models || []).filter((m) => m.ready);
+  let model = models[0]?.id; // wybór zostaje po odświeżeniu panelu
   let rows = []; // linijki na ekranie z czasami, do podświetlania tej, która gra
   const onTime = () => {
     const now = player.current?.id === t.id && !player.demo ? player.time : -1;
@@ -48,7 +55,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   const stopPolling = () => { clearTimeout(timer); seq++; };
   async function order() {
     stopPolling();
-    try { show(await req(trackUrl(t.id), { method: 'POST' })); } catch (e) { if (alive) toastError(e, 'Nie udało się zlecić rozpoznania'); }
+    try { show(await req(`${trackUrl(t.id)}${model ? `?model=${encodeURIComponent(model)}` : ''}`, { method: 'POST' })); } catch (e) { if (alive) toastError(e, 'Nie udało się zlecić rozpoznania'); }
   }
   const isBusy = (j) => j.status === 'queued' || j.status === 'processing';
   const fetchState = () => req(trackUrl(t.id), { signal });
@@ -86,7 +93,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
     return x.text.split(' ').flatMap((w, i) => [i ? ' ' : '', x.unsure.includes(i) ? h('mark.unsure', { title: 'Niepewne słowo', text: w }) : w]);
   };
   const text = (l) => {
-    if (!l.text) return h('p.muted', { testid: 'lyrics-empty', text: 'Nie rozpoznano śpiewu w tym utworze.' });
+    if (!l.text) return h('p.muted', { testid: 'lyrics-empty', text: 'Nie rozpoznano tekstu. To utwór bez śpiewu albo w języku, którego ten model nie zna.' });
     const timed = l.lines.length > 0;
     const lines = timed ? l.lines.map((x) => h('p', { class: x.unsure?.length ? 'check' : '' }, timeButton(x.start), h('span', words(x))))
       : l.text.split('\n').map((x) => h('p', { text: x }));
@@ -147,6 +154,18 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
     (rows.find((r) => r.unsure?.length) || rows[0]).input.focus();
   }
 
+  /** Wybór modelu; przy jednym dostępnym nie ma czego wybierać. */
+  const modelPicker = () => {
+    if (models.length < 2) return null;
+    const hint = h('p.muted', { id: 'lyrics-model-hint' });
+    const select = h('select.field', { id: 'lyrics-model', testid: 'lyrics-model', 'aria-describedby': 'lyrics-model-hint' }, models.map((m) => h('option', { value: m.id, text: m.name })));
+    const sync = () => { model = select.value; hint.textContent = MODEL_HINT[model] || ''; };
+    select.value = model;
+    select.addEventListener('change', sync);
+    sync();
+    return h('div.set-field.asr-model', h('label.label', { for: 'lyrics-model', text: 'Model rozpoznawania' }), select, hint);
+  };
+
   function show(j) {
     if (!alive) return;
     const l = j.lyrics, busy = isBusy(j);
@@ -169,13 +188,16 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
     const actions = [];
     if (!busy && canOrder && (!l || l.source === 'asr')) {
       if (tooLong) kids.push(h('p.muted', { text: `Rozpoznawanie działa dla utworów do ${cfg.max_minutes} min.` }));
-      else actions.push(button(l ? 'Rozpoznaj ponownie' : j.status === 'error' ? 'Spróbuj ponownie' : 'Rozpoznaj tekst', l ? 'refresh' : 'mic', 'lyrics-order', order, l ? 'btn' : 'btn.primary'));
+      else {
+        kids.push(modelPicker());
+        actions.push(button(l ? 'Rozpoznaj ponownie' : j.status === 'error' ? 'Spróbuj ponownie' : 'Rozpoznaj tekst', l ? 'refresh' : 'mic', 'lyrics-order', order, l ? 'btn' : 'btn.primary'));
+      }
     }
     if (!busy && l?.lines.length) actions.push(button('Popraw tekst', 'note', 'lyrics-edit-open', () => edit(j)));
     if (busy) actions.push(button('Anuluj', 'close', 'lyrics-delete', cancel));
     else if (l && l.source !== 'file') actions.push(button(l.source === 'manual' ? 'Usuń poprawki' : 'Usuń tekst', 'trash', 'lyrics-delete', () => remove(l.source === 'manual')));
     if (actions.length) kids.push(h('div.set-actions', actions));
-    out.replaceChildren(...kids);
+    out.replaceChildren(...kids.filter(Boolean));
     if (open && out.querySelector('details')) out.querySelector('details').open = true;
     onTime();
   }
@@ -203,7 +225,7 @@ export function lyricsSettings(signal, onUnauthorized) {
     const save = h('button.btn.primary', { type: 'submit', testid: 'lyrics-save' }, icon('check'), 'Zapisz');
     const form = h('form', { novalidate: true }, h('div.set-grid',
       field('lyrics-enabled', 'Rozpoznawanie tekstu', enabled, 'Działa w całości lokalnie, w kontenerze separacji.'),
-      field('lyrics-library', 'Cała biblioteka w tle', library, `Rozpoznaje po kolei utwory bez tekstu (zostało ${fmtNum(s.left)}, razem ${fmtNum(Math.round(s.left_seconds / 3600))} godz. nagrań). Ustępuje zleceniom ręcznym.`),
+      field('lyrics-library', 'Cała biblioteka w tle', library, `Rozpoznaje po kolei utwory bez tekstu (zostało ${fmtNum(s.left)}, razem ${fmtNum(Math.round(s.left_seconds / 3600))} godz. nagrań). Ustępuje zleceniom ręcznym.${s.models?.length > 1 ? ` Używa modelu ${s.models[0].name}; inny wybierzesz na stronie utworu.` : ''}`),
       field('lyrics-minutes', 'Najdłuższy utwór (minuty)', minutes)), err, h('div.set-actions', save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
