@@ -16,7 +16,7 @@ from .config import Settings
 class AsrSettingsUpdate(BaseModel):
     """Pola pominięte zostają bez zmian."""
     enabled: bool | None = None
-    library: bool | None = None
+    auto: Literal["off", "demo", "listen"] | None = None
     max_minutes: int | None = Field(None, ge=1, le=60)
 
 

@@ -85,6 +85,7 @@ export const api = {
   categories: () => cached('categories', () => req('/api/categories')),
   versions: (id, signal) => req(`/api/tracks/${id}/versions`, { signal }),
   similar: (id, limit, signal) => req(`/api/tracks/${id}/similar?limit=${limit}`, { signal }),
+  path: (id, to, count, signal) => req(`/api/tracks/${id}/path?${qs({ to, count })}`, { signal }),
   /** Zmiana tonacji: POST zleca (200 gotowe z cache / 202 w toku / 429 kolejka pełna), GET odpytuje stan. */
   pitchStart: (id, semitones) => req(`/api/tracks/${id}/pitch`, json('POST', { semitones })),
   pitchStatus: (id, semitones, signal) => req(`/api/tracks/${id}/pitch/${semitones}`, { signal }),
@@ -103,6 +104,10 @@ export const api = {
   saveNavidrome: (d) => req('/api/settings/navidrome', json('PUT', d)),
   disconnectNavidrome: () => req('/api/settings/navidrome', { method: 'DELETE' }),
   syncNavidrome: () => req('/api/settings/navidrome/sync', { method: 'POST' }),
+  processing: (signal) => req('/api/settings/processing', { signal }),
+  saveProcessing: (d) => req('/api/settings/processing', json('PUT', d)),
+  startProcessing: (tasks) => req('/api/settings/processing/run', json('POST', { tasks })),
+  stopProcessing: () => req('/api/settings/processing/run', { method: 'DELETE' }),
   demoSettings: (signal) => req('/api/settings/demo', { signal }),
   saveDemoSettings: (d) => req('/api/settings/demo', json('PUT', d)),
   resetDemo: (id) => req(`/api/tracks/${id}/demo`, { method: 'DELETE' }),

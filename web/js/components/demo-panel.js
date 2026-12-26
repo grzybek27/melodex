@@ -21,6 +21,10 @@ function parseTime(s) {
  * position: bieżąca chwila w całym utworze; onRange(range, draft): {start, duration} do zaznaczenia; draft to niezapisany podgląd.
  */
 export function demoPanel(t, { position, onRange, onMode }) {
+  if (!session.offers('demo')) {
+    const off = session.canDownload ? h('div', { hidden: true }) : h('div.demo-panel', { testid: 'demo-off' }, h('span.demo-text', { text: 'Odsłuch dem jest wyłączony.' }));
+    return { el: off, destroy() {} };
+  }
   let info = null, gone = false;
   const text = h('span.demo-text', { testid: 'demo-text' });
   const el = h('div.demo-panel', { testid: 'demo-panel' });

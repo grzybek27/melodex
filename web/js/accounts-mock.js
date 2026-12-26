@@ -41,7 +41,8 @@ export const canDownload = () => isAdmin() || !!me()?.can_download;
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])])]);
+export const switches = { demo: true, pitch: true };
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => switches[k])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: u.role === 'admin' || u.can_download, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
 

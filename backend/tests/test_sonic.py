@@ -147,3 +147,72 @@ def test_migration_from_v9(shop, nav):
     assert similar(shop, shop.n["Boten"]) == []
     sync(shop)
     assert similar(shop, shop.n["Boten"]) == [(shop.n["Sen"], 0.8), (shop.n["Las"], 0.6)]
+
+
+def path(c, a, b, status=200, **params):
+    r = c.get(f"/api/tracks/{a}/path", params={"to": b, **params})
+    assert r.status_code == status, r.text
+    return ([t["id"] for t in r.json()["items"]], r.json()["total"]) if status == 200 else r.json()["detail"]
+
+
+def test_path(shop, nav):
+    n = shop.n
+    nav.paths = {("s1", "s4"): ["s1", "s2", "s9", "s5", "s3", "s5", "s4"]}
+    # Kolejność z Navidrome, bez utworu spoza sklepu, powtórki i drugiej wersji początku.
+    assert path(shop, n["Boten"], n["Las"]) == ([n["Boten"], n["Mur"], n["Sen"], n["Las"]], 6)
+    assert nav.calls[-1][1]["count"] == "25"
+    path(shop, n["Boten"], n["Las"], count=10)
+    assert nav.calls[-1][1]["count"] == "10"
+    assert set(shop.get(f"/api/tracks/{n['Boten']}/path", params={"to": n["Las"]}).json()["items"][0]) == TRACK_KEYS
+    assert other(shop).get(f"/api/tracks/{n['Boten']}/path", params={"to": n["Las"]}).status_code == 401
+
+
+def test_path_always_has_both_ends(shop, nav):
+    n = shop.n
+    for way in (["s3"], ["s4", "s3", "s1"], ["s1", "s3"]):
+        nav.paths = {("s1", "s4"): way}
+        assert path(shop, n["Boten"], n["Las"]) == ([n["Boten"], n["Sen"], n["Las"]], 3)
+    nav.paths = {("s1", "s4"): ["s1", "s9", "s4"]}  # całego środka nie ma w sklepie
+    assert path(shop, n["Boten"], n["Las"]) == ([n["Boten"], n["Las"]], 3)
+
+
+def test_path_is_never_longer_than_asked(shop, nav):
+    n = shop.n
+    nav.paths = {("s1", "s4"): ["s3", *(f"x{i}" for i in range(8)), "s5"]}  # dziesięć utworów bez obu końców
+    assert path(shop, n["Boten"], n["Las"], count=10) == ([n["Boten"], n["Sen"], n["Mur"], n["Las"]], 10)
+
+
+def test_path_refusals(shop, nav):
+    n = shop.n
+    before = len(nav.calls)
+    assert "różne" in path(shop, n["Sen"], n["Sen"], 422)
+    path(shop, n["Sen"], 99999, 404)
+    path(shop, 99999, n["Sen"], 404)
+    for bad in ({"count": 9}, {"count": 51}, {"to": "x"}, {"to": 10**30}):
+        assert shop.get(f"/api/tracks/{n['Sen']}/path", params={"to": n["Las"], **bad}).status_code == 422
+    path(shop, n["Sen"], n["Obcy"], 409)
+    assert len(nav.calls) == before  # nic z tego nie wymaga pytania Navidrome
+    path(shop, n["Sen"], n["Las"], 409)  # niezanalizowany
+    nav.paths = {("s3", "s4"): ["s3", "s4"]}
+    path(shop, n["Sen"], n["Las"], 409)
+    nav.paths = {("s3", "s4"): ["s3", "s5", "s4"]}  # odmowa nie blokuje następnej próby
+    assert path(shop, n["Sen"], n["Las"])[1] == 3
+    nav.broken = lambda endpoint, q: (502, {}, b"zle")
+    before = len(nav.calls)
+    for _ in range(3):
+        path(shop, n["Sen"], n["Las"], 503)
+    assert len(nav.calls) == before + 1
+
+
+def test_path_without_plugin(shop, nav):
+    nav.sonic = None
+    sync(shop)
+    path(shop, shop.n["Sen"], shop.n["Las"], 409)
+
+
+def test_path_strange_answers(shop, nav):
+    import json
+    n = shop.n
+    for matches in (None, "x", {"a": 1}, [], [None, 1, {}, {"entry": "x"}, {"entry": {"id": 7}}]):
+        nav.broken = lambda e, q, m=matches: (200, {}, json.dumps({"subsonic-response": {"status": "ok", "version": "1.16.1", "sonicMatch": m}}).encode())
+        path(shop, n["Boten"], n["Las"], 409)

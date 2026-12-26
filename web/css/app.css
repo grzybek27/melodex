@@ -726,13 +726,14 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .card-panel.set-hit { outline-offset: 0; border-radius: var(--radius-lg); }
 @media (max-width: 1000px) {
   .set-layout { grid-template-columns: minmax(0, 1fr); }
-  .set-nav { position: static; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--s-1); border-radius: var(--radius); background: var(--surface-2); }
+  .set-nav { position: static; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: var(--s-1); border-radius: var(--radius); background: var(--surface-2); }
   .set-cat { position: relative; justify-content: center; gap: var(--s-2); padding: 0 var(--s-1); }
   .set-dot { position: absolute; top: 6px; right: 6px; }
 }
 @media (max-width: 767px) {
   .set-search-box { flex: 1 0 100%; }
   .set-search-box .field { font-size: 16px; }
+  .set-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .set-cat { flex-direction: column; gap: 2px; padding: 6px 0; font-size: 11px; }
   .set-layout .btn, .set-layout .field, .modal-foot .btn, .stats-form .field { min-height: 44px; }
   .set-layout .icon-btn, .modal-head .icon-btn { width: 44px; height: 44px; }

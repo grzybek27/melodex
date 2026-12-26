@@ -28,6 +28,10 @@ class Unavailable(Exception):
     """Navidrome chwilowo nie odpowiada, a nie mamy zapisanej odpowiedzi."""
 
 
+class NoPath(Exception):
+    """Navidrome nie zna drogi między tymi utworami, zwykle dlatego, że któryś nie jest jeszcze zanalizowany."""
+
+
 def available(conn: sqlite3.Connection) -> bool:
     return bool(db.get_setting(conn, navidrome.SETTING)) and bool(db.get_setting(conn, navidrome.RESULT, {}).get("sonic"))
 
@@ -58,6 +62,11 @@ def neighbours(conn: sqlite3.Connection, track: sqlite3.Row, matches: list, limi
     return out
 
 
+def _ids(out: dict, limit: int) -> list[str]:
+    found = (navidrome._str(navidrome._dict(navidrome._dict(m).get("entry")).get("id")) for m in navidrome._list(out.get("sonicMatch"))[:limit])
+    return [i for i in found if i]
+
+
 class SonicService:
     def __init__(self, db_path: Path):
         self.db_path = db_path
@@ -83,6 +92,23 @@ class SonicService:
                 if matches is None:
                     raise
         return neighbours(conn, track, matches, limit)
+
+    def path(self, conn: sqlite3.Connection, start: sqlite3.Row, end: sqlite3.Row, count: int) -> tuple[list[int], int]:
+        """Droga od utworu do utworu przez coraz bardziej zbliżone brzmienie: (nasze utwory po kolei, ile utworów miała cała droga)."""
+        if not available(conn) or not start["nav_id"] or not end["nav_id"] or start["nav_id"] == end["nav_id"]:
+            raise NoPath()
+        try:
+            out = self._ask(conn, "findSonicPath", startSongId=start["nav_id"], endSongId=end["nav_id"], count=count)
+        except navidrome.Refused:
+            raise NoPath() from None
+        ends = {start["nav_id"], end["nav_id"]}
+        between = [i for i in dict.fromkeys(_ids(out, count)) if i not in ends]
+        if not between:
+            raise NoPath()
+        while len(between) > count - 2:  # Navidrome bywa, że nie wlicza końców; ubytek w środku drogi słychać najmniej
+            between.pop(len(between) // 2)
+        middle = [i for i, _ in neighbours(conn, start, [[i, 0] for i in between], count) if i != end["id"]]
+        return [start["id"], *middle, end["id"]], len(between) + 2
 
     def warm(self, track_ids: list[int]) -> None:
         """Dociąga brakujące odpowiedzi w tle, po jednej: polecane nie mogą czekać na dziesięć zapytań."""
@@ -113,27 +139,33 @@ class SonicService:
 
     # --- zapytanie do Navidrome ---------------------------------------------------------
 
-    def _fetch(self, conn: sqlite3.Connection, track_id: int, nav_id: str) -> list:
-        now = time.monotonic()
-        if self._skip.get(None, 0) > now:
+    def _ask(self, conn: sqlite3.Connection, endpoint: str, **params) -> dict:
+        """Refused przepuszcza dalej, bo znaczy co innego dla każdego zapytania."""
+        if self._skip.get(None, 0) > time.monotonic():
             raise Unavailable()
-        if self._skip.get(track_id, 0) > now:
-            return []
         cfg = db.get_setting(conn, navidrome.SETTING)
         if cfg is None or not self._slots.acquire(timeout=SLOT_WAIT):
             raise Unavailable()
         try:
-            out = navidrome.call(navidrome.Server(cfg["url"], cfg["username"], cfg["salt"], cfg["token"]),
-                                 "getSonicSimilarTracks", id=nav_id, count=COUNT)
-        except navidrome.Refused:  # np. utwór jeszcze niezanalizowany
-            self._skip[track_id] = now + RETRY_TRACK
-            return []
+            return navidrome.call(navidrome.Server(cfg["url"], cfg["username"], cfg["salt"], cfg["token"]), endpoint, **params)
+        except navidrome.Refused:
+            raise
         except navidrome.NavidromeError as exc:
             log.warning("Podobne brzmienie: %s", exc)
             self._skip[None] = time.monotonic() + RETRY_SERVER
             raise Unavailable() from None
         finally:
             self._slots.release()
+
+    def _fetch(self, conn: sqlite3.Connection, track_id: int, nav_id: str) -> list:
+        if self._skip.get(track_id, 0) > time.monotonic():
+            return []
+        asked = (db.get_setting(conn, navidrome.SETTING) or {}).get("id")
+        try:
+            out = self._ask(conn, "getSonicSimilarTracks", id=nav_id, count=COUNT)
+        except navidrome.Refused:  # np. utwór jeszcze niezanalizowany
+            self._skip[track_id] = time.monotonic() + RETRY_TRACK
+            return []
         matches = []
         for raw in map(navidrome._dict, navidrome._list(out.get("sonicMatch"))[:COUNT]):
             found = navidrome._str(navidrome._dict(raw.get("entry")).get("id"))
@@ -142,7 +174,7 @@ class SonicService:
         matches.sort(key=lambda m: -m[1])
         try:
             with db.transaction(conn):
-                if (db.get_setting(conn, navidrome.SETTING) or {}).get("id") == cfg["id"]:  # odpowiedź z poprzedniego serwera przepada
+                if (db.get_setting(conn, navidrome.SETTING) or {}).get("id") == asked:  # odpowiedź z poprzedniego serwera przepada
                     conn.execute("INSERT OR REPLACE INTO sonic_similar(track_id, matches, at) SELECT id, ?, ? FROM tracks WHERE id = ? AND nav_id = ?",
                                  (json.dumps(matches), accounts.utcnow(), track_id, nav_id))
         except sqlite3.OperationalError as exc:  # zajęta baza: odpowiedź i tak oddajemy

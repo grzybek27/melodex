@@ -8,7 +8,7 @@ def client(browser, q, mobile=False):
     ctx = q.new_ctx(browser, mobile)
     page = ctx.new_page(); q.attach(page)
     name = "telefon" if mobile else "komputer"
-    for step in (_guest, _select, _home, _product, _mix):
+    for step in (_guest, _select, _home, _product, _mix, _path):
         step(page, q, name)
     ctx.close()
 
@@ -152,3 +152,41 @@ def _mix(page, q, name):
     q.check(page.evaluate("window.__qaAudio.paused"), f"{name}: wyjście ze strony zatrzymuje miks")
     q.go(page, "/?mock=1#/me/dla-ciebie", 900)
     q.check("Brzmi podobnie do:" in page.locator("#view").inner_text(), f"{name}: powód „Brzmi podobnie do” w polecanych")
+
+
+def _path(page, q, name):
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    current = __import__("re").compile("is-current")
+    q.go(page, "/?mock=1&similar=0#/me/listy", 900)
+    q.check(tid("new-list").count() == 1 and tid("path-link").count() == 0, f"{name}: bez analizy brzmienia nie ma „Droga do…”")
+    q.go(page, "/?mock=1#/me/listy", 900)
+    tid("path-link").click(); expect(tid("path-form")).to_be_visible()
+    q.check(tid("path-make").is_disabled(), f"{name}: bez wyboru nie da się ułożyć drogi")
+    titles = page.evaluate("async () => { const { api } = await import('/js/api.js'); return [(await api.track(5)).title, (await api.track(9)).title]; }")
+    for field, title in zip(("path-from", "path-to"), titles):
+        tid(field).fill(title); tid(f"{field}-option").first.click()
+        expect(tid(f"{field}-chosen")).to_contain_text(title)
+    q.check(q.overflow(page) <= 1, f"{name}: wybór utworów bez przewijania w bok")
+    tid("path-count-10").click(); tid("path-swap").click()
+    expect(tid("path-from-chosen")).to_contain_text(titles[1]); tid("path-swap").click()
+    page.screenshot(path=q.OUT / f"cl-{name}-6-droga-wybor.png")
+    q.go(page, "/?mock=1#/path?from=5&to=9&count=10", 1000)
+    rows = tid("path-result").locator("[data-testid=track-row]")
+    q.check(rows.count() == 8 and titles[0] in rows.first.inner_text() and titles[1] in rows.last.inner_text(), f"{name}: droga od pierwszego do drugiego utworu ({rows.count()})")
+    q.check("Pominięto 2 utwory" in tid("path-count").inner_text(), f"{name}: informacja o utworach spoza biblioteki")
+    tid("play-all").click(); expect(rows.nth(0)).to_have_class(current)
+    page.wait_for_function("window.__qaAudio && !window.__qaAudio.paused")
+    page.evaluate("window.__qaAudio.dispatchEvent(new Event('ended'))"); expect(rows.nth(1)).to_have_class(current)
+    page.screenshot(path=q.OUT / f"cl-{name}-7-droga.png", full_page=True)
+    q.check(q.overflow(page) <= 1 and not q.unnamed(page), f"{name}: droga bez przewijania w bok i pustych przycisków")
+    tid("path-save").click(); expect(tid("add-dialog")).to_be_visible()
+    tid("new-list-form").locator("input").fill(f"Droga {name}"); tid("list-create-add").click()
+    expect(page.locator("#toasts")).to_contain_text("Dodano 8 utworów do listy")
+    tid("path-to-change").click()
+    q.check(tid("path-to").is_visible() and tid("path-make").is_disabled(), f"{name}: „Zmień” wraca do wyszukiwania")
+    noise = len(q.bad_responses), len(q.console_errors)
+    q.go(page, "/?mock=1#/path?from=14&to=9", 900)
+    q.check("zanalizowany" in tid("path-result").inner_text() and tid("path-retry").count() == 0, f"{name}: utwór bez analizy: jasny komunikat")
+    q.go(page, "/?mock=1#/path?from=13&to=9", 900)
+    q.check(tid("path-retry").count() == 1, f"{name}: przy awarii Navidrome można spróbować ponownie")
+    del q.bad_responses[noise[0]:], q.console_errors[noise[1]:]

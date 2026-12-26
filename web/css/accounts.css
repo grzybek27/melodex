@@ -116,8 +116,10 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 /* Gatunki i Navidrome */
 .head-tools { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .head-tools .field { width: auto; }
-[data-testid="settings-navidrome"] .scan-summary, [data-testid="settings-demo"] .scan-summary { margin: var(--s-3) 0; }
+[data-testid="settings-navidrome"] .scan-summary, [data-testid="settings-demo"] .scan-summary, [data-testid="settings-prepare"] .scan-summary { margin: var(--s-3) 0; }
 [data-testid="settings-navidrome"] .progress { margin-top: var(--s-2); }
+[data-testid="settings-prepare"] .progress { margin: var(--s-2) 0 var(--s-4); }
+[data-testid="prepare-next"] { margin-top: var(--s-4); }
 .actions-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 
 /* Zmiana kolejności */
@@ -221,6 +223,22 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
   [data-testid="history"] .demo-badge { display: none; } /* miejsce na datę */
 }
 [data-testid="my-stats"] .kpi-value { font-size: 22px; white-space: normal; }
+
+/* „Droga do…” */
+.path-form { display: grid; gap: var(--s-4); max-width: none; margin: var(--s-4) 0; }
+.path-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.path-pick .label { margin: 0 0 var(--s-1); }
+.path-pick .field { max-width: none; }
+.path-pick .list-picks { margin: var(--s-1) 0 0; }
+.path-chosen { display: flex; align-items: center; gap: var(--s-3); min-height: 60px; padding: var(--s-2); border-radius: var(--radius-sm); background: var(--surface-3); }
+.path-chosen .t-text { flex: 1; min-width: 0; }
+.path-chosen .t-sub { display: block; }
+.path-form .hint:empty { display: none; }
+@media (max-width: 767px) {
+  .path-picks { grid-template-columns: minmax(0, 1fr); }
+  .path-pick .field { height: 44px; font-size: 16px; }
+  .path-form .btn { min-height: 44px; }
+}
 
 /* ---------- Zgłoszenia brakujących utworów ---------- */
 .request-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-5); }

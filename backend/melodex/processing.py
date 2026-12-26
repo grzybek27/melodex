@@ -1,0 +1,246 @@
+"""Przygotowywanie na zapas: teksty, tonacje i dema całej biblioteki, na polecenie albo według harmonogramu.
+
+Domyślnie nic nie liczy się z góry: demo, tonacja i tekst powstają, gdy ktoś po nie sięgnie. Tutaj jest tylko decyzja,
+czy i dla których utworów wolno pracować na zapas; samą pracę wykonują AsrService, KeyService i DemoService (`run`).
+Stan przebiegu leży w ustawieniach, więc restart usługi go nie gubi.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable
+
+from . import asr, db, pitch, stems
+from .scanner import utcnow
+
+log = logging.getLogger(__name__)
+
+TASKS = ("lyrics", "key", "demo")
+NEEDS = {"lyrics": "lyrics", "key": "pitch", "demo": "demo"}      # praca -> funkcja, która musi być włączona
+FEATURES = ("demo", "pitch", "stems", "lyrics")
+SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(TASKS)}
+TICK = 15.0
+OFFLINE_LIMIT = 30 * 60       # tyle czekamy na kontener separacji (np. aktualizacja), potem kończymy bez tekstów
+MINUTE = "%Y-%m-%dT%H:%M"
+
+
+@dataclass(frozen=True)
+class Scope:
+    """Zakres pracy na zapas: `id` odróżnia przebiegi, `skip` to utwory, na które jeszcze za wcześnie."""
+    id: str
+    since: str = ""
+    skip: set[int] = field(default_factory=set)
+
+
+def features(conn) -> dict[str, bool]:
+    own = db.get_setting(conn, "features", {})
+    return {"demo": own.get("demo", True), "pitch": own.get("pitch", True),
+            "stems": {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}["enabled"], "lyrics": asr.config(conn)["enabled"]}
+
+
+def set_features(conn, changes: dict[str, bool]) -> None:
+    for name in ("stems", "lyrics"):
+        if name in changes:
+            key = {"stems": "stems", "lyrics": "asr"}[name]
+            db.set_setting(conn, key, {**db.get_setting(conn, key, {}), "enabled": changes[name]})
+    own = {k: v for k, v in changes.items() if k in ("demo", "pitch")}
+    if own:
+        db.set_setting(conn, "features", {**db.get_setting(conn, "features", {}), **own})
+
+
+def schedule(conn) -> dict:
+    stored = db.get_setting(conn, "processing", {})
+    return {k: stored.get(k, v) for k, v in SCHEDULE.items()}
+
+
+def next_start(cfg: dict, now: datetime) -> datetime | None:
+    if cfg["when"] in ("off", "scan"):
+        return None
+    hour, minute = map(int, cfg["at"].split(":"))
+    if cfg["when"] == "once":
+        at = datetime.strptime(cfg["date"], "%Y-%m-%d").replace(hour=hour, minute=minute)
+        return at if at > now else None
+    at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if cfg["when"] == "weekly":
+        at += timedelta(days=(cfg["day"] - now.weekday()) % 7)
+    return at if at > now else at + timedelta(days=7 if cfg["when"] == "weekly" else 1)
+
+
+def window_end(start: datetime, until: str | None) -> datetime | None:
+    if not until:
+        return None
+    hour, minute = map(int, until.split(":"))
+    end = start.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return end if end > start else end + timedelta(days=1)
+
+
+class ProcessingService:
+    def __init__(self, db_path: Path, scanner, lyrics, keys, demos, now: Callable[[], datetime] = datetime.now):
+        self.db_path, self.scanner, self.now = db_path, scanner, now
+        self.lyrics, self.keys, self.demos = lyrics, keys, demos
+        self._lock = threading.RLock()
+        self._wake, self._stop = threading.Event(), threading.Event()
+        self._offline: float | None = None      # od kiedy kontener separacji nie odpowiada
+        lyrics.run = lambda conn: self.scope(conn, "lyrics")
+        keys.run = lambda conn: self.scope(conn, "key")
+        demos.run = lambda conn: self.scope(conn, "demo")
+        lyrics.on_text = self._text_arrived
+        with db.closing(db.connect(db_path)) as conn:
+            old = db.get_setting(conn, "asr", {})
+            if "library" in old:  # dawny przełącznik „cała biblioteka w tle”: wybór administratora zostaje
+                if old.pop("library") and db.get_setting(conn, "processing") is None:
+                    db.set_setting(conn, "processing", {**SCHEDULE, "when": "scan", "scope": "all", "tasks": ["lyrics"]})
+                db.set_setting(conn, "asr", old)
+
+    # --- zakres pracy dla usług -----------------------------------------------------------
+
+    def tasks(self, conn, run: dict | None) -> list[str]:
+        on = features(conn)
+        return [t for t in (run or {}).get("tasks", []) if on[NEEDS[t]]]
+
+    def scope(self, conn, task: str) -> Scope | None:
+        run = db.get_setting(conn, "processing_run")
+        tasks = self.tasks(conn, run)
+        if task not in tasks:
+            return None
+        # Demo robimy po tekście tego samego utworu, żeby nie szukać refrenu dwa razy.
+        skip = self.lyrics.pending(conn, run["since"]) if task == "demo" and "lyrics" in tasks and self._offline is None else set()
+        return Scope(run["started"], run["since"], skip)
+
+    # --- na żądanie ------------------------------------------------------------------------
+
+    def listened(self, conn, track_id: int, *, demo: bool) -> None:
+        """Ktoś słucha utworu: brakujący tekst rozpozna się w tle, poza kolejnością biblioteki."""
+        auto = asr.config(conn)["auto"]
+        if auto == "listen" or (auto == "demo" and demo):
+            self.lyrics.demand(conn, track_id)
+
+    def _text_arrived(self, track_id: int) -> None:
+        """Tekst zlecony odsłuchem jest gotowy: demo od razu przenosi się na refren z tekstu."""
+        with db.closing(db.connect(self.db_path)) as conn:
+            if not features(conn)["demo"]:
+                return
+        try:
+            self.demos.request(track_id, 0)
+        except pitch.TooBusy:
+            pass  # powstanie przy następnym odsłuchu
+
+    # --- przebieg ----------------------------------------------------------------------------
+
+    def begin(self, conn, tasks: list[str], *, source: str, since: str = "", until: datetime | None = None, scan: bool = False) -> bool:
+        with self._lock:
+            if db.get_setting(conn, "processing_run") or not self.tasks(conn, {"tasks": tasks}):
+                return False
+            self._offline = None
+            if "lyrics" in tasks and not self.lyrics.ready():
+                self._offline = time.monotonic()
+            db.set_setting(conn, "processing_run", {"tasks": tasks, "source": source, "since": since, "started": utcnow(),
+                                                    "until": until.strftime(MINUTE) if until else None})
+        if scan:
+            self.scanner.start_async()
+        self._poke()
+        return True
+
+    def end(self, conn, reason: str) -> bool:
+        with self._lock:
+            run = db.get_setting(conn, "processing_run")
+            if not run:
+                return False
+            db.set_setting(conn, "processing_run", None)
+            db.set_setting(conn, "processing_last", {"started": run["started"], "finished": utcnow(), "source": run["source"], "reason": reason})
+            if reason == "done" and run["source"] == "schedule":  # następnym razem tylko to, co przybyło od początku tego przebiegu
+                db.set_setting(conn, "processing", {**db.get_setting(conn, "processing", {}), "since": run["started"]})
+        self._poke()
+        return True
+
+    def save(self, conn, cfg: dict) -> None:
+        with self._lock:
+            stored = db.get_setting(conn, "processing", {})
+            since = stored.get("since") if stored.get("when", "off") != "off" else None
+            db.set_setting(conn, "processing", {**cfg, "since": since or utcnow()})
+            self._plan(conn, cfg)
+        self._wake.set()
+
+    def _plan(self, conn, cfg: dict) -> None:
+        at = next_start(cfg, self.now())
+        db.set_setting(conn, "processing_next", at.strftime(MINUTE) if at else None)
+
+    def _scheduled(self, conn, start: datetime | None = None) -> None:
+        cfg = schedule(conn)
+        since = db.get_setting(conn, "processing", {}).get("since", "") if cfg["scope"] == "new" else ""
+        self.begin(conn, cfg["tasks"], source="schedule", since=since, scan=start is not None,
+                   until=window_end(start, cfg["until"]) if start else None)
+
+    def after_scan(self) -> None:
+        with db.closing(db.connect(self.db_path)) as conn:
+            cfg = schedule(conn)
+            if cfg["when"] != "scan" or db.get_setting(conn, "processing_run"):
+                return
+            since = db.get_setting(conn, "processing", {}).get("since", "") if cfg["scope"] == "new" else ""
+            if any(self.left(conn, cfg["tasks"], since).values()):
+                self._scheduled(conn)
+
+    def left(self, conn, tasks: list[str], since: str = "") -> dict[str, int]:
+        count = {"lyrics": self.lyrics.left, "key": self.keys.left, "demo": self.demos.left}
+        return {t: count[t](conn, since) for t in self.tasks(conn, {"tasks": tasks})}
+
+    def tick(self, conn) -> None:
+        now = self.now()
+        run = db.get_setting(conn, "processing_run")
+        if run:
+            if run["until"] and now >= datetime.strptime(run["until"], MINUTE):
+                self.end(conn, "time")
+            elif not self.scanner.state.running:
+                self._check(conn, run)
+            return
+        at = db.get_setting(conn, "processing_next")
+        if not at or now < (start := datetime.strptime(at, MINUTE)):
+            return
+        cfg = schedule(conn)
+        if cfg["when"] == "once":
+            db.set_setting(conn, "processing", {**db.get_setting(conn, "processing", {}), "when": "off"})
+        self._plan(conn, cfg)
+        end = window_end(start, cfg["until"])
+        if end is None or now < end:  # serwer mógł być wyłączony przez całe zaplanowane okno
+            self._scheduled(conn, start)
+
+    def _check(self, conn, run: dict) -> None:
+        left = self.left(conn, run["tasks"], run["since"])
+        if left.get("lyrics"):
+            if self.lyrics.ready():
+                self._offline = None
+            elif self._offline is None:
+                self._offline = time.monotonic()
+            if self._offline is not None and time.monotonic() - self._offline > OFFLINE_LIMIT and not any(v for t, v in left.items() if t != "lyrics"):
+                self.end(conn, "offline")
+                return
+        if not any(left.values()):
+            self.end(conn, "done")
+
+    # --- wątek ----------------------------------------------------------------------------------
+
+    def start(self) -> None:
+        threading.Thread(target=self._loop, name="melodex-processing", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+
+    def _poke(self) -> None:
+        self.lyrics.wake()
+        self.keys.wake()
+        self.demos.poke()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                with db.closing(db.connect(self.db_path)) as conn:
+                    self.tick(conn)
+            except Exception:  # np. zajęta baza; harmonogram ma przeżyć pojedynczy błąd
+                log.exception("Przygotowywanie na zapas: błąd obiegu")
+            self._wake.wait(TICK)
+            self._wake.clear()

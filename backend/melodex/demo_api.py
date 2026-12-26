@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import db, demo, pitch
+from . import db, demo, pitch, processing
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -38,6 +38,13 @@ def register(app: FastAPI) -> None:
             raise HTTPException(404, "Nie znaleziono utworu")
         return track, D.plan(track, D.settings(conn)["duration"])
 
+    def allowed(conn, semitones: int) -> None:
+        on = processing.features(conn)
+        if not on["demo"]:
+            raise HTTPException(403, "Odsłuch dem jest wyłączony")
+        if semitones and not on["pitch"]:
+            raise HTTPException(404, "Zmiana tonacji jest wyłączona")
+
     def info(conn, track_id: int, semitones: int = 0) -> dict:
         track, plan = load(conn, track_id)
         job = D.job(track_id, semitones)
@@ -51,7 +58,10 @@ def register(app: FastAPI) -> None:
                 "confidence": plan.confidence}
 
     def serve_demo(request: Request, conn, track_id: int, semitones: int = 0) -> Response:
+        allowed(conn, semitones)
         track, plan = load(conn, track_id)
+        if plan.source != "manual":  # refren z tekstu jest pewniejszy: brakujący tekst rozpozna się w tle, a demo poprawi samo
+            app.state.processing.listened(conn, track_id, demo=True)
         if path := D.ready(track, plan, semitones):
             try:
                 os.utime(path)  # ostatnio używany: sprzątanie usunie go później
@@ -76,6 +86,7 @@ def register(app: FastAPI) -> None:
     @app.get("/api/tracks/{track_id}/demo/info")
     def demo_info(track_id: int, semitones: int = Query(0), conn=Depends(get_conn)):
         check_semitones(semitones)
+        allowed(conn, semitones)
         return info(conn, track_id, semitones)
 
     def changed(conn, track_id: int) -> dict:
@@ -120,7 +131,7 @@ def register(app: FastAPI) -> None:
     def settings_out(conn) -> dict:
         cfg = D.settings(conn)
         state = D.progress()
-        return {"duration": cfg["duration"], "fill": cfg["fill"], "min_duration": demo.MIN_SECONDS, "max_duration": demo.MAX_SECONDS,
+        return {"duration": cfg["duration"], "min_duration": demo.MIN_SECONDS, "max_duration": demo.MAX_SECONDS,
                 "state": {"running": D.filling, **state}, "limit_mb": D.cache_limit // (1024 * 1024), **D.usage()}
 
     @app.get("/api/settings/demo", dependencies=[Depends(require_admin)])
@@ -135,10 +146,6 @@ def register(app: FastAPI) -> None:
             if not _number(body["duration"]) or not demo.MIN_SECONDS <= body["duration"] <= demo.MAX_SECONDS:
                 raise HTTPException(422, f"Długość dema musi być w zakresie {demo.MIN_SECONDS}–{demo.MAX_SECONDS} s")
             cfg["duration"] = body["duration"]
-        if "fill" in body:
-            if not isinstance(body["fill"], bool):
-                raise HTTPException(422, "Nieprawidłowe dane")
-            cfg["fill"] = body["fill"]
-        db.set_setting(conn, "demo", {"duration": cfg["duration"], "fill": cfg["fill"]})
+        db.set_setting(conn, "demo", {"duration": cfg["duration"]})
         D.poke()
         return settings_out(conn)

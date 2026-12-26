@@ -18,6 +18,7 @@ import { statsView } from './views/stats.js';
 import { settingsView } from './views/settings.js';
 import { setupScreen, loginView, registerView, forgotView, resetView } from './views/auth.js';
 import { meView } from './views/me.js';
+import { pathView } from './views/path.js';
 import { listView, sharedView, inviteView, publicListsView } from './views/list.js';
 import { accountButton } from './components/avatar.js';
 import { session } from './session.js';
@@ -61,6 +62,7 @@ async function boot() {
   route('/me/:tab', meView, 'me');
   route('/list/:id', listView, 'me');
   route('/lists', publicListsView, 'me');
+  route('/path', pathView, 'me');
   route('/shared/:token', sharedView, 'me');
   route('/invite/:token', inviteView, 'me');
   route('/__error', async (root, ctx) => { toastError(ctx.error); return errorView(root, ctx); }, 'error');

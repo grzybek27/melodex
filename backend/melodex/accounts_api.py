@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from . import accounts, auth, db, mail, requests, social, sonic
+from . import accounts, auth, db, mail, processing, requests, social, sonic
 from .text import fold
 
 NO_USER = "Nie znaleziono konta"
@@ -91,11 +91,12 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/auth/me")
     def me(request: Request, conn=Depends(get_conn)):
-        user, setup = current_user(request, conn), accounts.setup_state(conn)
+        user, setup, switches = current_user(request, conn), accounts.setup_state(conn), processing.features(conn)
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
-            "features": FEATURES + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else []),
+            "features": FEATURES + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
+            + [f for f in ("demo", "pitch") if switches[f]],
             "access": "full" if has_full_access(request, conn) else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")
