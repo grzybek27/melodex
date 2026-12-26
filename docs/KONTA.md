@@ -46,7 +46,7 @@ Status: backend etapu 1 gotowy (opis endpointów w `API.md`, decyzja D34), etapy
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "access": "full"\|"demo"}`; `access` także dla gościa |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "access": "full"\|"demo"}`; `access` także dla gościa (od etapu 2 także `features`) |
 | POST | `/api/auth/setup` | `{email, name, password}`; dla `claim` hasło musi być obecne (`403` przy złym, limit prób jak przy logowaniu). `409`, gdy administrator już istnieje |
 | POST | `/api/auth/register` | `{email, name, password}` -> `User` i sesja; `403` przy wyłączonej rejestracji, `409` przy zajętym adresie |
 | POST | `/api/auth/login`, `/api/auth/logout` | `{email, password}`; `401`, `429`; zablokowane konto `403` |
@@ -81,11 +81,47 @@ Status: backend etapu 1 gotowy (opis endpointów w `API.md`, decyzja D34), etapy
 
 ## Etap 2: rozbudowane listy
 
-- `PUT /api/lists/{id}/order` `{item_ids: [...]}`; `409`, gdy ktoś w tym czasie zmienił listę.
-- `visibility`: `private` | `link` | `public`. Link ma losowy token (`GET /api/shared/{token}`), który można unieważnić.
-- `GET /api/lists/public`; współtwórcy przez link z zaproszeniem (bez wyszukiwania ludzi po e-mailu).
-- Własna okładka listy; ZIP całej listy (limit 200 utworów na archiwum, dłuższe listy w częściach).
-- Eksport M3U i CSV; import dopasowuje po ścieżce, potem po wykonawcy i tytule, i zwraca listę niedopasowanych.
+UI jest gotowe na atrapie (`accounts-mock.js`), backend jeszcze nie. UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `GET /api/auth/me`
+(także gościowi): `"features": ["list-order", "list-share", "list-import", "navidrome"]`. Można je więc wdrażać osobno.
+
+| Funkcja | Metoda i ścieżka | Opis |
+|---|---|---|
+| list-order | PUT `/api/lists/{id}/order` | `{item_ids: [...]}` (do 5000) -> `204`; `409`, gdy zbiór pozycji jest inny niż na liście. Właściciel i współtwórca |
+| list-share | GET `/api/lists/{id}/share` | `ListShare`; tylko właściciel (`403` dla współtwórcy), tak samo wszystkie zmiany poniżej. Każda zwraca nowy `ListShare` |
+| | PATCH `/api/lists/{id}/share` | `{visibility}`; przy pierwszym wyjściu z `private` powstaje `share_token` |
+| | POST `/api/lists/{id}/share/link` | nowy `share_token`, stary przestaje działać |
+| | POST, DELETE `/api/lists/{id}/share/invite` | tworzy albo wyłącza `invite_token` |
+| | DELETE `/api/lists/{id}/share/members/{user_id}` | usuwa współtwórcę |
+| | DELETE `/api/lists/{id}/membership` | współtwórca opuszcza listę, `204` |
+| | GET `/api/shared/{token}` | kształt jak `GET /api/lists/{id}`, także dla gościa; `404` dla `private`. `role` według pytającego, `added_by: null` |
+| | GET `/api/shared?q=&limit=&offset=` | listy `public`: `{total, items: [ListSummary + share_token]}`, szukanie po nazwie listy i autorze; także dla gościa |
+| | GET `/api/invites/{token}` | `{list: {name, owner: {id, name}}}`, także dla gościa; `404` |
+| | POST `/api/invites/{token}` | dołącza jako `editor` -> `ListSummary`; `401` dla gościa, powtórzenie nie jest błędem |
+| list-import | POST `/api/lists/match` | `{entries: [{path, artist, title}]}` (do 500) -> `{track_ids: [id\|null]}` w tej samej kolejności; po ścieżce lub nazwie pliku, potem po wykonawcy i tytule |
+
+`ListShare = {visibility: "private"|"link"|"public", share_token, invite_token, members: [{id, name}]}`
+
+- `/api/me/library` i `/api/lists` zwracają też listy współtworzone (`role: "editor"`). Edytor zmienia pozycje; nazwę, usuwanie i udostępnianie ma właściciel.
+- Pliki importu czyta i eksport (CSV, M3U8) tworzy przeglądarka, więc serwer ich nie dostaje.
+- Demo i `can_download` obowiązują tak samo na listach udostępnionych.
+- Później: własna okładka listy i ZIP list dłuższych niż 200 utworów.
+
+### Gatunki z Navidrome (`navidrome`)
+
+Domyślnie gatunki pochodzą z tagów plików. Po połączeniu gatunek z Navidrome ma pierwszeństwo, a utwór bez dopasowania zachowuje ten z pliku.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/navidrome` | `NavidromeSettings` |
+| PUT 🔒 | `/api/settings/navidrome` | `{url, username, password?}`; sprawdza połączenie, zapisuje i zaczyna pobieranie. `422` z opisem, gdy się nie łączy (nic nie zapisuje) |
+| DELETE 🔒 | `/api/settings/navidrome` | usuwa dane logowania i wraca do gatunków z plików -> `NavidromeSettings` |
+| POST 🔒 | `/api/settings/navidrome/sync` | pobiera ponownie -> `NavidromeSettings` |
+
+`NavidromeSettings = {url, username, has_password, state: {syncing, processed, total, genres, matched, tracks, last_sync, error}}`
+
+- Hasła API nie zwraca. Bez `password` obowiązuje zapisane, ale tylko przy tym samym `url` i `username`; inaczej `422`, żeby nie wysłać go na obcy serwer.
+- Pobieranie rusza też po każdym skanowaniu. Skan nie może nadpisać gatunku z Navidrome tagiem z pliku.
+- `GET /api/genres` powinno pomijać te same nazwy bez treści co kategorie („Other”, „Unknown”). Główne kategorie („Elektroniczna i klubowa”) składa UI: `web/js/genre-groups.js`.
 
 ## Etap 3: panel użytkownika
 
