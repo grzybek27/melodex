@@ -171,7 +171,7 @@ class SmtpHandler(socketserver.StreamRequestHandler):
         while line := self.rfile.readline().decode().strip():
             word, _, rest = line.partition(" ")
             word = word.upper()
-            S.commands.append(f"{word} {rest}")
+            S.commands.append(f"{word} {rest}".replace(" to:", " TO:").replace(" from:", " FROM:"))
             if word in S.answers:
                 put(S.answers[word])
             elif word == "EHLO":
