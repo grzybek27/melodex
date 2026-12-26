@@ -11,8 +11,8 @@ const s = (tag, attrs = {}) => {
   return el;
 };
 
-// Paleta kategoryczna (tryb ciemny), kolejność stała — nigdy nie cyklujemy.
-const CATEGORICAL = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b'];
+// Paleta kategoryczna (wartości dla obu motywów w app.css), kolejność stała — nigdy nie cyklujemy.
+const CATEGORICAL = [1, 2, 3, 4, 5].map((n) => `var(--cat-${n})`);
 const MAX_SLICES = CATEGORICAL.length;
 
 const pct = (v, total) => (total ? Math.round((v / total) * 1000) / 10 : 0);
@@ -90,13 +90,13 @@ export function donut(items, { unit = 'utw.', center = 'utworów' } = {}) {
   const size = 180, r = 70, sw = 26, C = 2 * Math.PI * r;
   const svg = s('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: 'donut', role: 'img',
     'aria-label': data.map((d) => `${d.name} ${pctStr(d.count, total)}`).join(', ') });
-  svg.append(s('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'rgba(255,255,255,.06)', 'stroke-width': sw }));
+  svg.append(s('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', style: 'stroke: var(--donut-bg)', 'stroke-width': sw }));
   let off = 0;
   const gap = data.length > 1 ? 2 : 0; // 2 px odstępu w kolorze tła między wycinkami
   data.forEach((d, i) => {
     const len = (d.count / total) * C;
     const seg = s('circle', {
-      cx: size / 2, cy: size / 2, r, fill: 'none', stroke: CATEGORICAL[i], 'stroke-width': sw,
+      cx: size / 2, cy: size / 2, r, fill: 'none', style: `stroke: ${CATEGORICAL[i]}`, 'stroke-width': sw,
       'stroke-dasharray': `${Math.max(0, len - gap)} ${C - Math.max(0, len - gap)}`,
       'stroke-dashoffset': -off, transform: `rotate(-90 ${size / 2} ${size / 2})`, tabindex: '0', class: 'donut-seg',
     });

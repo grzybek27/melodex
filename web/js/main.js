@@ -23,6 +23,7 @@ import { listView, sharedView, inviteView, publicListsView } from './views/list.
 import { accountButton } from './components/avatar.js';
 import { session } from './session.js';
 import { initListened } from './listened.js';
+import { themeButton } from './theme.js';
 import { errorView, notFoundView } from './views/common.js';
 
 const $ = (id) => document.getElementById(id);
@@ -158,6 +159,7 @@ function initTopbar() {
   const main = $('main'), bar = $('topbar');
   main.addEventListener('scroll', () => bar.classList.toggle('scrolled', main.scrollTop > 8), { passive: true });
   bar.append(accountButton());
+  $('theme-foot').append(themeButton({ text: true, testid: 'theme-toggle-phone' }));
   $('btn-back').addEventListener('click', () => history.back());
   $('btn-fwd').addEventListener('click', () => history.forward());
 }
@@ -184,10 +186,12 @@ function initSidebar() {
 
   // Stan biblioteki + skanowanie.
   const foot = $('library-status');
+  const theme = themeButton({ cls: 'lib-link', testid: 'theme-toggle' });
   let count = null;
   const drawFoot = (s) => {
+    const focused = document.activeElement === theme; // postęp skanowania rysuje stopkę od nowa
     const kids = [h('div.lib-row', h('span.lib-count', { text: count == null ? 'Biblioteka' : nTracks(count) }),
-      session.seesScan ? h('a.lib-link', { href: '#/settings', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null)];
+      h('span.lib-tools', theme, session.seesScan ? h('a.lib-link', { href: '#/settings', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null))];
     if (!session.seesScan) s = null;
     if (s?.running) {
       const pct = s.total ? Math.round((s.processed / s.total) * 100) : 0;
@@ -197,6 +201,7 @@ function initSidebar() {
       kids.push(h('div.muted', { text: `Zaktualizowano ${new Date(s.last_scan).toLocaleDateString('pl-PL')}` }));
     }
     foot.replaceChildren(...kids);
+    if (focused) theme.focus({ preventScroll: true });
   };
   const loadHealth = async () => {
     try { count = (await api.health()).tracks; } catch (e) { count = null; toastError(e); }

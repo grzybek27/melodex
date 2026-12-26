@@ -10,6 +10,7 @@ import { field, nameField, currentPassword, newPassword, bindForm, required, val
 import { actionFailed } from '../components/track-actions.js';
 import { navigate, render } from '../router.js';
 import { session } from '../session.js';
+import { themeCard } from '../theme.js';
 
 const AVATAR_PX = 256;
 const wrongPassword = (f) => (e) => {
@@ -29,7 +30,7 @@ export function account(body, signal) {
   body.append(
     h('section.card-panel.row', h('div', h('h2', { text: u.name }), h('p.muted', { text: `${u.email} · ${u.role === 'admin' ? 'administrator' : 'użytkownik'} · konto od ${fmtDate(u.created_at)}` }),
       h('p.muted', { testid: 'access-info', text: session.canDownload ? 'Masz dostęp do pełnych utworów i pobierania.' : 'Słuchasz fragmentów demo. O pełne utwory i pobieranie poproś administratora.' })), out),
-    ...(rich ? [profile(), email()] : []), password(), ...(rich ? [devices(signal), removal()] : []));
+    themeCard(signal), ...(rich ? [profile(), email()] : []), password(), ...(rich ? [devices(signal), removal()] : []));
 }
 
 // ---------- profil ----------
