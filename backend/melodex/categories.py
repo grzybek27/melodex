@@ -47,6 +47,11 @@ SMART = (
 SMART_BY_ID = {s.id: s for s in SMART}
 
 
+def _tracks(n: int) -> str:
+    few = n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14)
+    return f"{n} " + ("utwór" if n == 1 else "utwory" if few else "utworów")
+
+
 def has_name(genre: str) -> bool:
     """False dla nazw bez treści („Other”), które nic nie mówią o utworze."""
     return genre.strip().casefold() not in IGNORED_GENRES
@@ -118,7 +123,7 @@ def list_all(conn: sqlite3.Connection, library_dirs: list[str]) -> list[dict]:
             "HAVING c >= ? ORDER BY c DESC, folder", (MIN_TRACKS,)):
         if os.path.normpath(folder) in roots:
             continue  # pliki leżące bezpośrednio w folderze biblioteki to nie „kolekcja”
-        add(folder_id(folder), "collection", os.path.basename(folder), f"Kolekcja · {n} utworów",
+        add(folder_id(folder), "collection", os.path.basename(folder), f"Kolekcja · {_tracks(n)}",
             "t.folder = ?", [folder], n)
 
     for genre, n in conn.execute(
@@ -126,7 +131,7 @@ def list_all(conn: sqlite3.Connection, library_dirs: list[str]) -> list[dict]:
             "HAVING c >= ? ORDER BY c DESC, genre", (MIN_TRACKS,)):
         if not has_name(genre):
             continue
-        add(f"genre:{genre}", "genre", genre, f"Gatunek · {n} utworów", "t.genre = ?", [genre], n)
+        add(f"genre:{genre}", "genre", genre, f"Gatunek · {_tracks(n)}", "t.genre = ?", [genre], n)
 
     for decade, n in conn.execute(
             "SELECT year/10*10 d, COUNT(*) c FROM tracks WHERE year IS NOT NULL GROUP BY d "

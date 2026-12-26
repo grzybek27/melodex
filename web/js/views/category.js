@@ -53,9 +53,9 @@ export async function categoryView(root, { params, query, signal }) {
   const hero = h('header.hero.hero-slim', { testid: 'category-hero' },
     h('div.hero-icon', { 'aria-hidden': 'true' }, icon(cat ? categoryIcon(cat) : 'note')),
     h('div.hero-text',
-      h('div.hero-kicker', { text: cat ? kindLabel(cat.kind) : 'Kategoria' }),
+      cat ? h('div.hero-kicker', { text: kindLabel(cat.kind) }) : null,
       h('h1', { text: name }),
-      cat?.description ? h('div.hero-desc', { text: cat.description }) : null,
+      cat?.kind === 'featured' && cat.description ? h('div.hero-desc', { text: cat.description }) : null,
       h('div.hero-meta', h('b', { testid: 'category-count', text: nTracks(total) }))));
   applyGradient(hero, id);
 

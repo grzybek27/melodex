@@ -631,3 +631,8 @@ def test_genres_without_meaning_are_hidden(client):
     with db.closing(db.connect(client.app_settings.db_path)) as conn:
         conn.execute("UPDATE tracks SET genre = ' Other' WHERE title = 'Boten Anna'")
     assert [g["name"] for g in client.get("/api/genres").json()["items"]] == ["Hip-Hop"]
+
+
+def test_category_track_count_is_inflected():
+    from melodex.categories import _tracks
+    assert [_tracks(n) for n in (1, 2, 5, 12, 22, 73, 112)] == ["1 utwór", "2 utwory", "5 utworów", "12 utworów", "22 utwory", "73 utwory", "112 utworów"]
