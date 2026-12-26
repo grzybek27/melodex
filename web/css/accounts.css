@@ -55,6 +55,11 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 
 /* Wiersze utworów */
 .track-rows { list-style: none; margin: 0 calc(-1 * var(--s-2)); padding: 0; }
+.mix { max-width: none; margin-bottom: var(--s-5); }
+.mix h3 { margin: 0; }
+.mix .section-head { flex-wrap: wrap; }
+.mix .section-head p { margin: 2px 0 0; }
+.mix-rows { max-height: 380px; overflow-y: auto; padding: 0 var(--s-2); }
 .track-row { display: flex; align-items: center; gap: var(--s-3); padding: 6px var(--s-2); border-radius: var(--radius-sm); }
 .track-row:hover, .track-row:focus-within { background: var(--hover); }
 .track-row.is-current .t-title { color: var(--accent-2-soft); }

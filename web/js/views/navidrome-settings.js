@@ -1,4 +1,4 @@
-// Ustawienia → „Gatunki z Navidrome”: adres i konto serwera Navidrome oraz stan pobierania gatunków (docs/KONTA.md).
+// Ustawienia → „Navidrome”: adres i konto serwera, stan pobierania gatunków i podobnych utworów (docs/KONTA.md).
 import { api } from '../api.js';
 import { h, fmtNum, fmtAgo } from '../util.js';
 import { icon } from '../components/icons.js';
@@ -31,12 +31,14 @@ export function navidromeSettings(signal, onUnauthorized) {
     const again = h('button.btn.sm', { type: 'button', testid: 'navidrome-sync', disabled: st.syncing }, icon('refresh'), 'Pobierz teraz');
     again.addEventListener('click', async () => { again.disabled = true; try { const n = await api.syncNavidrome(); if (!signal.aborted) drawStatus(n); } catch (e) { again.disabled = false; failed(e, 'Nie udało się pobrać gatunków'); } });
     status.replaceChildren(
-      h('div.scan-summary', tile('Połączenie', st.error ? 'Błąd' : 'Działa', !!st.error), tile('Gatunki', fmtNum(st.genres)), tile('Dopasowane utwory', `${fmtNum(st.matched)} z ${fmtNum(st.tracks)}`)),
+      h('div.scan-summary', tile('Połączenie', st.error ? 'Błąd' : 'Działa', !!st.error), tile('Gatunki', fmtNum(st.genres)), tile('Dopasowane utwory', `${fmtNum(st.matched)} z ${fmtNum(st.tracks)}`),
+        st.similar ? tile('Z podobnymi utworami', `${fmtNum(st.similar.linked)} z ${fmtNum(st.tracks)}`) : null),
       st.error ? h('p.field-error', { role: 'alert', testid: 'navidrome-error', text: st.error }) : '',
       st.syncing ? h('div', h('div.scan-text', { text: pct === null ? 'Pobieranie gatunków…' : withEta(`Pobieranie gatunków… ${pct}%`, left) }),
         h('div.progress', { class: pct === null ? 'indeterminate' : '', role: 'progressbar', 'aria-label': 'Postęp pobierania gatunków', ...(pct === null ? {} : { 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }) },
           h('i', { style: { width: `${pct ?? 0}%` } })))
         : h('p.muted', { text: st.last_sync ? `Ostatnie pobranie ${fmtAgo(st.last_sync)}. Kolejne ruszy po każdym skanowaniu biblioteki.` : 'Gatunki nie były jeszcze pobierane.' }),
+      st.similar === null && !st.syncing && !st.error ? h('p.hint', { testid: 'navidrome-similar-hint', text: 'Wtyczka AudioMuse-AI w Navidrome włącza w Melodexie sekcję „Podobnie brzmiące” i trafniejsze polecane. Po jej zainstalowaniu wybierz „Pobierz teraz”.' }) : '',
       h('div.set-actions', again));
     if (st.syncing) timer = setTimeout(async () => { try { const n = await api.navidrome(signal); if (!signal.aborted) drawStatus(n); } catch (e) { failed(e, 'Nie udało się sprawdzić postępu'); } }, POLL_MS);
   }
@@ -72,6 +74,6 @@ export function navidromeSettings(signal, onUnauthorized) {
     if (signal.aborted) return;
     if (e.status === 401) onUnauthorized(); else body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
   });
-  return h('section.card-panel', { testid: 'settings-navidrome' }, h('h2', { text: 'Gatunki z Navidrome' }),
-    h('p.muted', { text: 'Melodex pobierze gatunki z Twojego serwera Navidrome i przypisze je do tych samych utworów. Utwory bez dopasowania zachowają gatunek z pliku.' }), body);
+  return h('section.card-panel', { testid: 'settings-navidrome' }, h('h2', { text: 'Navidrome' }),
+    h('p.muted', { text: 'Melodex pobierze gatunki z Twojego serwera Navidrome i przypisze je do tych samych utworów. Utwory bez dopasowania zachowają gatunek z pliku. Jeśli Navidrome analizuje brzmienie, przy utworach pojawią się też podobne.' }), body);
 }

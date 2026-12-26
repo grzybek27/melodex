@@ -8,6 +8,7 @@ import {
 } from '../components/product.js';
 import { trackActions } from '../components/track-actions.js';
 import { trackCover, applyGradient } from '../components/cover.js';
+import { soundsLike } from '../components/mix.js';
 import { shareTrackButton } from '../components/share-track.js';
 import { remember } from '../components/recent.js';
 import { ratingPanel } from '../components/rating.js';
@@ -50,7 +51,7 @@ export async function productView(root, { params, signal }) {
   if (session.features.has('comments')) page.append(commentsSection({ track: t.id }, signal));
   loadVersions(versionsHost, t, signal);
   loadArtist(artistHost, t, signal);
-  loadSimilar(similarHost, t, signal);
+  loadSimilar(similarHost, t, signal, cleanups);
   loadCollection(collectionHost, t, signal);
 
   return () => cleanups.forEach((fn) => fn());
@@ -162,8 +163,12 @@ const loadArtist = quiet(async (host, t, signal) => {
   if (list.length) host.append(section(`Więcej od: ${name}`, productShelf(list), { href: artistHref(name), testid: 'more-artist' }));
 });
 
-/** Ten sam gatunek, inni wykonawcy, najwyżej dwa utwory od każdego; najbliższe rokiem wydania pierwsze. */
-const loadSimilar = quiet(async (host, t, signal) => {
+/** Najpierw brzmienie; bez analizy w Navidrome albo gdy nie zna ona utworu: ten sam gatunek, inni wykonawcy, najwyżej dwa utwory od każdego; najbliższe rokiem wydania pierwsze. */
+const loadSimilar = quiet(async (host, t, signal, cleanups) => {
+  if (session.features.has('similar')) {
+    const el = await soundsLike(t, signal, cleanups).catch((e) => { if (e.name === 'AbortError') throw e; return null; });
+    if (el) { host.append(el); return; }
+  }
   if (!t.genre) return;
   const r = await api.tracks({ genre: t.genre, limit: 200, sort: 'downloads', order: 'desc' }, signal);
   const who = (x) => x.main_artist || x.artist, seen = new Map([[who(t), 2]]);
