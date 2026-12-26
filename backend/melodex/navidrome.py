@@ -29,6 +29,7 @@ CONNECT_SECONDS, REQUEST_SECONDS = 10, 60   # jedna operacja na gnieździe i ca�
 MAX_RESPONSE = 16 * 1024 * 1024
 PAGE, MAX_SONGS = 500, 500_000
 BATCH, PAUSE = 50, 0.01                     # przerwa wpuszcza do bazy pozostałe zapisy
+RESTORE_WAIT = 5
 SIZE_SECONDS = 2                            # tyle może się różnić długość tego samego pliku w obu programach
 
 
@@ -220,10 +221,19 @@ class NavidromeService:
     def disconnect(self, conn: sqlite3.Connection) -> None:
         with db.transaction(conn):
             conn.execute("DELETE FROM settings WHERE key IN (?, ?)", (SETTING, RESULT))
+        # Osobny wątek, bo pobieranie może właśnie czekać na serwer. Zwykle to chwila; ogromna biblioteka (minuta na 50 tys. utworów) kończy się w tle.
+        restore = threading.Thread(target=self._restore, name="melodex-navidrome-off", daemon=True)
+        restore.start()
+        restore.join(RESTORE_WAIT)
+
+    def _restore(self) -> None:
         try:
-            self._apply(conn, None, {})
+            with db.closing(db.connect(self.db_path)) as conn:
+                self._apply(conn, None, {})
         except Changed:  # ktoś już łączy się na nowo: dalej prowadzi nowe pobieranie
             pass
+        except sqlite3.Error as exc:  # dokończy after_scan()
+            log.warning("Powrót do gatunków z plików: %s", exc)
 
     def state(self, conn: sqlite3.Connection) -> dict:
         with self._lock:

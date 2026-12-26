@@ -1,6 +1,6 @@
 # Melodex: konta użytkowników i listy (projekt kontraktu)
 
-Status: backend etapu 1 gotowy (opis endpointów w `API.md`, decyzja D34), etapy 2–4 to propozycja. Po wdrożeniu etapu jego endpointy przechodzą do `API.md`.
+Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), etapy 3–4 to propozycja.
 
 ## Decyzje użytkownika (2026-12-25)
 
@@ -38,6 +38,7 @@ Status: backend etapu 1 gotowy (opis endpointów w `API.md`, decyzja D34), etapy
 - Świeża instalacja: `GET /api/auth/me` zwraca `setup: "new"`; ekran konfiguracji prosi o e-mail, nazwę i hasło.
 - Działająca instalacja nie ma e-maila administratora: `setup: "claim"`. Ustawienia proszą wtedy o **obecne hasło** oraz e-mail i nazwę;
   powstaje konto administratora z tym samym hasłem. Sklep działa w tym czasie normalnie.
+- `GET /api/scan` jest dla administratora od założenia jego konta; wcześniej odpowiada każdemu, jak dotąd.
 - Do chwili przejęcia działa stare `POST /api/admin/login` (samo hasło). Potem logowanie samym hasłem zwraca `409`, a `/api/admin/me` i `/api/admin/logout` dotyczą sesji konta.
 - `melodex-cli set-password [e-mail]` nadal ratuje dostęp: zmienia hasło konta administratora i zdejmuje blokadę. E-mail jest potrzebny, gdy administratorów jest kilku (`melodex-cli admins`).
 - Ograniczenie do dema zaczyna obowiązywać razem z pierwszym kontem administratora; wcześniej `access` to `full` dla każdego.
@@ -81,8 +82,8 @@ Status: backend etapu 1 gotowy (opis endpointów w `API.md`, decyzja D34), etapy
 
 ## Etap 2: rozbudowane listy
 
-UI jest gotowe na atrapie (`accounts-mock.js`), backend jeszcze nie. UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `GET /api/auth/me`
-(także gościowi): `"features": ["list-order", "list-share", "list-import", "navidrome"]`. Można je więc wdrażać osobno.
+UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `GET /api/auth/me` (także gościowi):
+`"features": ["list-order", "list-share", "list-import", "navidrome"]`.
 
 | Funkcja | Metoda i ścieżka | Opis |
 |---|---|---|
@@ -92,36 +93,58 @@ UI jest gotowe na atrapie (`accounts-mock.js`), backend jeszcze nie. UI pokazuje
 | | POST `/api/lists/{id}/share/link` | nowy `share_token`, stary przestaje działać |
 | | POST, DELETE `/api/lists/{id}/share/invite` | tworzy albo wyłącza `invite_token` |
 | | DELETE `/api/lists/{id}/share/members/{user_id}` | usuwa współtwórcę |
-| | DELETE `/api/lists/{id}/membership` | współtwórca opuszcza listę, `204` |
-| | GET `/api/shared/{token}` | kształt jak `GET /api/lists/{id}`, także dla gościa; `404` dla `private`. `role` według pytającego, `added_by: null` |
+| | DELETE `/api/lists/{id}/membership` | współtwórca opuszcza listę, `204`; właściciel `409` |
+| | GET `/api/shared/{token}` | kształt jak `GET /api/lists/{id}`, także dla gościa; `404` dla `private`. `role` według pytającego, `added_by: null`; bez utworów, których plik zniknął |
 | | GET `/api/shared?q=&limit=&offset=` | listy `public`: `{total, items: [ListSummary + share_token]}`, szukanie po nazwie listy i autorze; także dla gościa |
 | | GET `/api/invites/{token}` | `{list: {name, owner: {id, name}}}`, także dla gościa; `404` |
 | | POST `/api/invites/{token}` | dołącza jako `editor` -> `ListSummary`; `401` dla gościa, powtórzenie nie jest błędem |
-| list-import | POST `/api/lists/match` | `{entries: [{path, artist, title}]}` (do 500) -> `{track_ids: [id\|null]}` w tej samej kolejności; po ścieżce lub nazwie pliku, potem po wykonawcy i tytule |
+| list-import | POST `/api/lists/match` | `{entries: [{path, artist, title}]}` (1–500, każde pole opcjonalne) -> `{track_ids: [id\|null]}` w tej samej kolejności; po ścieżce lub nazwie pliku, potem po wykonawcy i tytule |
 
 `ListShare = {visibility: "private"|"link"|"public", share_token, invite_token, members: [{id, name}]}`
 
 - `/api/me/library` i `/api/lists` zwracają też listy współtworzone (`role: "editor"`). Edytor zmienia pozycje; nazwę, usuwanie i udostępnianie ma właściciel.
 - Pliki importu czyta i eksport (CSV, M3U8) tworzy przeglądarka, więc serwer ich nie dostaje.
 - Demo i `can_download` obowiązują tak samo na listach udostępnionych.
+- Tokeny są losowe (192 bity). Leżą w bazie jawnie, bo właściciel ma móc zobaczyć swój link ponownie. Nowy link, wyłączone zaproszenie i `private`
+  działają od następnego żądania. Powrót z `private` do `link` przywraca ten sam link; kto chce odciąć dawnych odbiorców, tworzy nowy.
+  Token jest częścią adresu zapytania, więc widać go w dzienniku usługi na serwerze.
+- W widoku z linku i w `GET /api/shared` nie ma utworów, których plik zniknął (`track_count` ich nie liczy): gość widzi tylko to, co jest w sklepie.
+  Właściciel i współtwórcy nadal widzą je na swojej liście.
+- Zablokowane konto: jego listy znikają z linków, spisu publicznego i zaproszeń (`404`), ale współtwórcy pracują na nich dalej.
+  Zablokowany współtwórca zostaje na liście `members` i po odblokowaniu odzyskuje dostęp.
+- Usunięcie współtwórcy lub jego konta zostawia dodane przez niego utwory. Usunięcie konta właściciela kasuje listę także współtwórcom.
+- `409` przy zmianie kolejności pilnuje zbioru pozycji. Gdy dwie osoby przestawią te same utwory naraz, zostaje późniejszy zapis.
+- Limity: 100 współtwórców na listę i 200 współtworzonych list na konto (`422`).
+- Import: decyduje nazwa pliku, a kopie o tej samej nazwie rozróżnia koniec ścieżki. Nazwy w rodzaju „01.mp3” same nie wystarczą.
+  Wykonawca i tytuł są porównywane bez wielkości liter, polskich znaków, dopisków „(Official Video)” i gości „ft.”.
 - Później: własna okładka listy i ZIP list dłuższych niż 200 utworów.
 
 ### Gatunki z Navidrome (`navidrome`)
 
-Domyślnie gatunki pochodzą z tagów plików. Po połączeniu gatunek z Navidrome ma pierwszeństwo, a utwór bez dopasowania zachowuje ten z pliku.
+Domyślnie gatunki pochodzą z tagów plików. Po połączeniu gatunek z Navidrome ma pierwszeństwo, a utwór bez dopasowania, bez gatunku w Navidrome
+albo z nazwą bez treści („Other”) zachowuje ten z pliku.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET 🔒 | `/api/settings/navidrome` | `NavidromeSettings` |
-| PUT 🔒 | `/api/settings/navidrome` | `{url, username, password?}`; sprawdza połączenie, zapisuje i zaczyna pobieranie. `422` z opisem, gdy się nie łączy (nic nie zapisuje) |
+| PUT 🔒 | `/api/settings/navidrome` | `{url, username, password?}`; sprawdza połączenie, zapisuje i zaczyna pobieranie. `422` z opisem, gdy się nie łączy (nic nie zapisuje). `409`, gdy połączenie zmieniono w tej samej chwili gdzie indziej |
 | DELETE 🔒 | `/api/settings/navidrome` | usuwa dane logowania i wraca do gatunków z plików -> `NavidromeSettings` |
-| POST 🔒 | `/api/settings/navidrome/sync` | pobiera ponownie -> `NavidromeSettings` |
+| POST 🔒 | `/api/settings/navidrome/sync` | pobiera ponownie -> `NavidromeSettings`; `409` bez połączenia. Podczas trwającego pobierania nic nie dokłada |
 
 `NavidromeSettings = {url, username, has_password, state: {syncing, processed, total, genres, matched, tracks, last_sync, error}}`
 
+- `matched` i `genres` opisują stan biblioteki: utwory z gatunkiem z Navidrome i liczbę różnych takich gatunków. `total` bywa `0`, gdy serwer nie poda liczby utworów.
 - Hasła API nie zwraca. Bez `password` obowiązuje zapisane, ale tylko przy tym samym `url` i `username`; inaczej `422`, żeby nie wysłać go na obcy serwer.
-- Pobieranie rusza też po każdym skanowaniu. Skan nie może nadpisać gatunku z Navidrome tagiem z pliku.
-- `GET /api/genres` powinno pomijać te same nazwy bez treści co kategorie („Other”, „Unknown”). Główne kategorie („Elektroniczna i klubowa”) składa UI: `web/js/genre-groups.js`.
+- Pobieranie rusza też po każdym skanowaniu. Skan nie nadpisuje gatunku z Navidrome, ale zapamiętuje ten z pliku (`tracks.file_genre`).
+- Zapis następuje dopiero po pobraniu całości, więc błąd w trakcie albo pusta odpowiedź niczego nie zmienia. `error` opisuje ostatnią nieudaną próbę, `last_sync` ostatnią udaną.
+- Dopasowanie: ten sam plik (nazwa i rozmiar albo koniec ścieżki), potem rozmiar i czas, potem wykonawca i tytuł. Sama ścieżka nie wystarcza,
+  bo Navidrome domyślnie podaje ścieżkę ułożoną z tagów, a nie prawdziwą.
+- **Hasło nie jest nigdzie zapisane.** Protokół Subsonic loguje się skrótem `md5(hasło + sól)`, więc w bazie leży tylko sól i ten skrót, a plik bazy ma prawa `600`.
+  Chroni to samo hasło, gdyby było używane gdzie indziej. Nie chroni konta Navidrome: kto odczyta bazę lub jej kopię, zaloguje się tym skrótem do API Navidrome,
+  a słabe hasło z niego odgadnie. Przez `http://` ten sam skrót widać w sieci. Dlatego warto użyć osobnego, zwykłego konta Navidrome.
+- Serwer łączy się tylko przez `http` i `https`, bez przekierowań, z limitem 10 s na operację, 60 s na zapytanie i 16 MB na odpowiedź.
+  Adres w sieci lokalnej jest dozwolony, bo tam zwykle stoi Navidrome; podaje go tylko administrator, a treść odpowiedzi nie trafia do komunikatów.
+- `GET /api/genres` pomija te same nazwy bez treści co kategorie („Other”, „Unknown”). Główne kategorie („Elektroniczna i klubowa”) składa UI: `web/js/genre-groups.js`.
 
 ## Etap 3: panel użytkownika
 
