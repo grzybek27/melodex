@@ -15,6 +15,7 @@ class FakeWorker:
     key = staticmethod(stems.StemsClient.key)
 
     def __init__(self):
+        self.models = []
         self.jobs, self.posts, self.result, self.refuse, self.offline, self.can = {}, [], RESULT, None, False, True
 
     def status(self):
@@ -38,6 +39,7 @@ class FakeWorker:
         if self.refuse:
             raise stems.WorkerError(self.refuse, "odmowa")
         self.posts.append((u.path, parse_qs(u.query)["background"][0]))
+        self.models.append(parse_qs(u.query)["model"][0])
         self.jobs[u.path] = "queued"
 
     def finish(self, status="ready"):
@@ -213,3 +215,29 @@ def test_cancelling_a_repeat_keeps_the_old_text(env):
     assert conn.execute("SELECT COUNT(*) FROM lyrics").fetchone()[0] == 1
     assert s.cancel(conn, track(conn, 1))                 # drugi raz: usuwa tekst
     assert conn.execute("SELECT COUNT(*) FROM lyrics").fetchone()[0] == 0
+
+
+def test_model_is_chosen_per_song_and_library_uses_the_default(env):
+    conn, w, s = env
+    s.order(conn, 1, "whisper"); s.step(conn)
+    assert w.models == ["whisper"]
+    s.order(conn, 1); s.step(conn)                        # zmiana zdania w trakcie: stare zadanie znika, rusza nowe
+    assert w.models == ["whisper", "cohere"] and len(w.jobs) == 1
+    s.order(conn, 1); s.step(conn)                        # ten sam model drugi raz nie przerywa pracy
+    assert len(w.posts) == 2
+    w.finish(); s.step(conn)
+    library(conn)
+    s.step(conn)
+    assert w.models[2:] == ["cohere"]
+
+
+def test_old_database_and_old_worker(env):
+    conn, w, s = env
+    conn.executescript("DROP TABLE asr_jobs; CREATE TABLE asr_jobs(track_id INTEGER PRIMARY KEY, mark TEXT NOT NULL, "
+                       "manual INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, result TEXT); INSERT INTO asr_jobs VALUES(1, 'size:1', 1, 'waiting', NULL)")
+    s.init(); s.init()
+    s.step(conn)
+    assert w.models == ["cohere"]
+    assert [m["id"] for m in s.models()] == ["cohere"] and s.ready() and not s.ready("whisper")
+    w.can = False
+    assert s.models() == [] and not s.ready()

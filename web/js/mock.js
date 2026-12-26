@@ -434,7 +434,8 @@ const STEMS_WORKER = {
   jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
 };
 // Rozpoznawanie tekstu (symulowane): 4 s na utwór, utwór 2 zawsze kończy się błędem.
-const asrJobs = new Map(), asrTexts = new Map(), asrManual = new Map();
+const asrJobs = new Map(), asrTexts = new Map(), asrManual = new Map(), asrModel = new Map();
+const ASR_MODELS = [{ id: 'cohere', name: 'Cohere Transcribe 2.0', ready: true, languages: ['en', 'pl'] }, { id: 'whisper', name: 'Whisper large-v3', ready: true, languages: [] }];
 const ASR_LINES = ['Idę przed siebie, świt otwiera drzwi', 'Miasto jeszcze śpi, a ja liczę dni', 'Zostań tu ze mną, zanim zgaśnie noc', 'Zostań tu ze mną, mamy całą moc'];
 function lyricsState(t) {
   const start = asrJobs.get(t.id), p = start ? Math.min(1, (Date.now() - start) / 4000) : 0;
@@ -442,7 +443,7 @@ function lyricsState(t) {
   if (p >= 1 && t.id === 2) status = 'error';
   else if (p >= 1) {
     asrJobs.delete(t.id);
-    asrTexts.set(t.id, { source: 'asr', text: ASR_LINES.join('\n'), lines: ASR_LINES.map((text, i) => ({ start: 12 + i * 4.5, end: 16 + i * 4.5, text, unsure: i % 3 ? [] : [1] })), model: 'mock-large', updated_at: new Date().toISOString() });
+    asrTexts.set(t.id, { source: 'asr', text: ASR_LINES.join('\n'), lines: ASR_LINES.map((text, i) => ({ start: 12 + i * 4.5, end: 16 + i * 4.5, text, unsure: i % 3 ? [] : [1] })), model: ASR_MODELS.find((m) => m.id === asrModel.get(t.id))?.name || null, updated_at: new Date().toISOString() });
     status = 'none';
   }
   const file = t._lyrics && { source: 'file', text: t._lyrics, lines: [], model: null, updated_at: '2026-12-24T09:30:00Z' };
@@ -529,7 +530,7 @@ export async function mockFetch(input, init = {}) {
     const a = needAuth(); if (a) return a;
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu.');
-    if (method === 'POST') { asrJobs.set(t.id, Date.now()); return json(lyricsState(t), 202); }
+    if (method === 'POST') { asrJobs.set(t.id, Date.now()); asrModel.set(t.id, u.searchParams.get('model') || 'cohere'); return json(lyricsState(t), 202); }
     if (method === 'DELETE' && u.searchParams.get('only') === 'job') { lyricsState(t); asrJobs.delete(t.id); return new Response(null, { status: 204 }); }
     if (method === 'PUT') {
       const lines = body?.lines?.map((l) => ({ start: l.start, end: l.end, text: String(l.text).trim(), unsure: [] }));
@@ -566,7 +567,7 @@ export async function mockFetch(input, init = {}) {
     const a = needAuth(); if (a) return a;
     if (method === 'PUT') Object.assign(state.asr, body);
     const left = visibleTracks().filter((t) => !t._lyrics && !asrTexts.has(t.id) && t.duration <= state.asr.max_minutes * 60);
-    return json({ ...state.asr, ready: true, waiting: asrJobs.size, errors: 0, recognized: asrTexts.size, left: left.length, left_seconds: left.reduce((n, t) => n + t.duration, 0) });
+    return json({ ...state.asr, ready: true, models: ASR_MODELS, waiting: asrJobs.size, errors: 0, recognized: asrTexts.size, left: left.length, left_seconds: left.reduce((n, t) => n + t.duration, 0) });
   }
   if (path === '/api/settings/pitch') {
     const a = needAuth(); if (a) return a;

@@ -15,6 +15,7 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 .dialog-form .btn { justify-self: start; margin-top: var(--s-2); }
 .dialog-what { margin: 0 0 var(--s-3); overflow-wrap: anywhere; color: var(--text-2); }
 .check-row { display: flex; align-items: flex-start; gap: var(--s-3); margin: var(--s-4) 0; cursor: pointer; }
+@media (max-width: 767px) { .check-row { min-height: 44px; } }
 .check-row input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
 .check-row input:focus-visible { box-shadow: var(--focus); }
 .check-row b, .check-row .muted { display: block; }
