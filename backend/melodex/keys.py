@@ -205,6 +205,9 @@ class KeyService:
         self._lock = threading.Lock()
         self._slot = threading.Lock()        # wspólne z dopełnianiem biblioteki
         self._worker = False
+        self.run = lambda conn: None         # processing.Scope, gdy trwa przygotowywanie całej biblioteki
+        self._skip: tuple[str, set[int]] = ("", set())   # przebieg i utwory, których nie udało się w nim policzyć
+        self._wake, self._stop = threading.Event(), threading.Event()
         with db.closing(db.connect(db_path)) as conn:
             conn.execute(SCHEMA)
 
@@ -280,26 +283,55 @@ class KeyService:
                 (track["mtime"], ANALYSIS_VERSION, source, *key, confidence, *(alt or (None, None)),
                  track["id"], track["path"]))
 
-    # --- cała biblioteka w tle (domyślnie wyłączone: MELODEX_KEY_BACKFILL=1) ---
+    # --- cała biblioteka na zapas (processing.py mówi, kiedy) ---
 
-    def start_backfill(self, delay: float = 60) -> None:
-        threading.Thread(target=self._backfill, args=(delay,), name="melodex-key-all", daemon=True).start()
+    def start(self) -> None:
+        threading.Thread(target=self._library, name="melodex-key-all", daemon=True).start()
 
-    def _backfill(self, delay: float) -> None:
-        while True:
-            time.sleep(delay)
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def _missing(self, conn: sqlite3.Connection, since: str = "") -> list[dict]:
+        return [dict(r) for r in conn.execute(
+            "SELECT t.* FROM tracks t LEFT JOIN track_keys k ON k.track_id = t.id WHERE t.added_at >= ? "
+            "AND k.manual_tonic IS NULL AND (k.mtime IS NOT t.mtime OR k.version IS NOT ?) ORDER BY t.plays DESC, t.id",
+            (since, ANALYSIS_VERSION)) if r["id"] not in self._skip[1]]
+
+    def left(self, conn: sqlite3.Connection, since: str = "") -> int:
+        return len(self._missing(conn, since))
+
+    def step(self, conn: sqlite3.Connection) -> bool:
+        """Jeden utwór z biblioteki; True, gdy było co robić."""
+        scope = self.run(conn)
+        if scope is None:
+            return False
+        if self._skip[0] != scope.id:  # nowy przebieg próbuje jeszcze raz tego, co się wcześniej nie udało
+            self._skip = (scope.id, set())
+        rows = self._missing(conn, scope.since)
+        if not rows:
+            return False
+        track = rows[0]
+        if Path(track["path"]).is_file() and not self._failed(track):
+            self._process(track)
+        done = conn.execute("SELECT 1 FROM track_keys WHERE track_id=? AND mtime=? AND version=?", (track["id"], track["mtime"], ANALYSIS_VERSION)).fetchone()
+        if done is None:
+            self._skip[1].add(track["id"])
+        return True
+
+    def _library(self) -> None:
+        while not self._stop.is_set():
+            started, busy = time.monotonic(), False
             try:
                 with db.closing(db.connect(self.db_path)) as conn:
-                    rows = [dict(r) for r in conn.execute(
-                        "SELECT t.* FROM tracks t LEFT JOIN track_keys k ON k.track_id = t.id "
-                        "WHERE k.manual_tonic IS NULL AND (k.mtime IS NOT t.mtime OR k.version IS NOT ?) ORDER BY t.id",
-                        (ANALYSIS_VERSION,))]
-                for track in rows:
-                    if self._failed(track) or not Path(track["path"]).is_file():
-                        continue
-                    started = time.monotonic()
-                    self._process(track)
-                    time.sleep(max(1.0, 2 * (time.monotonic() - started)))   # najwyżej 1/3 czasu jednego rdzenia
+                    busy = self.step(conn)
             except sqlite3.Error as exc:
                 log.warning("Dopełnianie tonacji przerwane: %s", exc)
-            delay = 600                                                      # potem tylko nowe utwory
+            if busy:  # najwyżej 1/3 czasu jednego rdzenia
+                self._stop.wait(max(0.2, 2 * (time.monotonic() - started)))
+            else:
+                self._wake.wait(60)
+                self._wake.clear()

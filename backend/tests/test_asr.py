@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from melodex import asr, db, lyrics, stems
+from melodex.processing import Scope
 
 RESULT = {"text": "ona tańczy dla mnie", "lines": [{"start": 1.0, "end": 2.0, "text": "ona tańczy dla mnie"}],
           "language": None, "model": "atrapa 1"}
@@ -13,6 +14,7 @@ RESULT = {"text": "ona tańczy dla mnie", "lines": [{"start": 1.0, "end": 2.0, "
 
 class FakeWorker:
     key = staticmethod(stems.StemsClient.key)
+    installed = True
 
     def __init__(self):
         self.models = []
@@ -67,8 +69,8 @@ def track(conn, i):
     return conn.execute("SELECT * FROM tracks WHERE id=?", (i,)).fetchone()
 
 
-def library(conn, on=True):
-    db.set_setting(conn, "asr", {"library": on})
+def library(s, on=True):
+    s.run = lambda conn: Scope("1") if on else None
 
 
 def test_library_is_off_by_default(env):
@@ -90,7 +92,7 @@ def test_manual_order_saves_and_cleans_worker(env):
 
 def test_library_goes_one_by_one_by_popularity_and_skips_long(env):
     conn, w, s = env
-    library(conn)
+    library(s)
     order = []
     for _ in range(12):
         s.step(conn)
@@ -104,10 +106,11 @@ def test_library_goes_one_by_one_by_popularity_and_skips_long(env):
 
 def test_restart_resumes_without_duplicates(env):
     conn, w, s = env
-    library(conn)
+    library(s)
     s.order(conn, 1)
     s.step(conn)
     again = asr.AsrService(s.db_path, w)
+    again.run = s.run
     again.init()
     again.step(conn)
     assert len(w.posts) == 2                              # te same dwa zadania, nic drugi raz
@@ -118,10 +121,10 @@ def test_restart_resumes_without_duplicates(env):
 
 def test_turning_library_off_drops_background_only(env):
     conn, w, s = env
-    library(conn)
+    library(s)
     s.order(conn, 1)
     s.step(conn)
-    library(conn, False)
+    library(s, False)
     s.step(conn)
     assert [k.split("/")[2].split("_")[0] for k in w.jobs] == ["1"]
     assert conn.execute("SELECT COUNT(*) FROM asr_jobs").fetchone()[0] == 1
@@ -130,7 +133,7 @@ def test_turning_library_off_drops_background_only(env):
 def test_file_text_wins_and_is_not_queued(env):
     conn, w, s = env
     lyrics.save(conn, 3, "tekst z pliku lrc", source="file")
-    library(conn)
+    library(s)
     s.step(conn)
     assert w.posts[0][0].startswith("/lyrics/2_")
     s.order(conn, 3)
@@ -143,7 +146,7 @@ def test_file_text_wins_and_is_not_queued(env):
 def test_instrumental_is_not_repeated_but_new_recording_is(env):
     conn, w, s = env
     conn.execute("DELETE FROM tracks WHERE id != 1")
-    library(conn)
+    library(s)
     w.result = {**RESULT, "text": "", "lines": []}
     s.step(conn); w.finish(); s.step(conn); s.step(conn)
     assert len(w.posts) == 1
@@ -179,7 +182,7 @@ def test_cancel_removes_text_and_library_does_not_bring_it_back(env):
     s.order(conn, 1); s.step(conn); w.finish(); s.step(conn)
     assert s.cancel(conn, track(conn, 1))
     assert conn.execute("SELECT COUNT(*) FROM lyrics").fetchone()[0] == 0
-    library(conn)
+    library(s)
     s.step(conn)
     assert len(w.posts) == 1
     s.order(conn, 1); s.step(conn)
@@ -195,7 +198,7 @@ def test_manual_edit_wins_and_removing_it_restores_recognized_text(env):
     assert lyrics.save(conn, 1, "tekst z pliku lrc", source="file") is False
     row = conn.execute("SELECT text, source FROM lyrics WHERE track_id=1").fetchone()
     assert tuple(row) == ("ona tańczy dla nas", "manual")
-    library(conn)
+    library(s)
     s.step(conn)
     assert all(not k.startswith("/lyrics/1_") for k in w.jobs)
     assert s.cancel(conn, track(conn, 1))
@@ -226,7 +229,7 @@ def test_model_is_chosen_per_song_and_library_uses_the_default(env):
     s.order(conn, 1); s.step(conn)                        # ten sam model drugi raz nie przerywa pracy
     assert len(w.posts) == 2
     w.finish(); s.step(conn)
-    library(conn)
+    library(s)
     s.step(conn)
     assert w.models[2:] == ["cohere"]
 

@@ -39,7 +39,7 @@ export async function productView(root, { params, signal }) {
 
   page.append(hero(t));
   page.append(listen(t, cleanups));
-  if (session.canDownload) page.append(pitchPanel(t, signal, cleanups));
+  if (session.canDownload && session.offers('pitch')) page.append(pitchPanel(t, signal, cleanups));
 
   // Sekcje dodatkowe ładują się obok siebie i nie blokują strony produktu; błąd jednej nie psuje reszty.
   const stemsHost = h('div'), lyricsHost = h('div');

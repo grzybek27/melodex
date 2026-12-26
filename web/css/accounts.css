@@ -116,8 +116,10 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 /* Gatunki i Navidrome */
 .head-tools { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .head-tools .field { width: auto; }
-[data-testid="settings-navidrome"] .scan-summary, [data-testid="settings-demo"] .scan-summary { margin: var(--s-3) 0; }
+[data-testid="settings-navidrome"] .scan-summary, [data-testid="settings-demo"] .scan-summary, [data-testid="settings-prepare"] .scan-summary { margin: var(--s-3) 0; }
 [data-testid="settings-navidrome"] .progress { margin-top: var(--s-2); }
+[data-testid="settings-prepare"] .progress { margin: var(--s-2) 0 var(--s-4); }
+[data-testid="prepare-next"] { margin-top: var(--s-4); }
 .actions-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 
 /* Zmiana kolejności */

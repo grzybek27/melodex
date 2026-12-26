@@ -562,15 +562,18 @@ class DemoService:
         self._background = False
         self._fill_failed: set[tuple[int, float]] = set()
         self.filling = False
+        self.run = lambda conn: None  # processing.Scope, gdy trwa przygotowywanie całej biblioteki
+        self._skip: tuple[str, set[int]] = ("", set())   # przebieg i utwory, których plik był w nim niedostępny
         self._library: tuple[float, dict] | None = None
         self._seen: tuple[list, float] | None = None
+        self._swept: tuple | None = None
 
     # --- stan w bazie ---------------------------------------------------------------
 
     @staticmethod
     def settings(conn: sqlite3.Connection) -> dict:
         row = conn.execute("SELECT value FROM settings WHERE key = 'demo'").fetchone()
-        return {"duration": DEFAULT_SECONDS, "fill": True, **(json.loads(row[0]) if row else {})}
+        return {"duration": DEFAULT_SECONDS, **(json.loads(row[0]) if row else {})}
 
     @classmethod
     def load(cls, conn: sqlite3.Connection, track_id: int) -> dict | None:
@@ -674,7 +677,7 @@ class DemoService:
         self._cond.notify_all()
 
     def start(self, scanning=None) -> None:
-        """Włącza dopełnianie biblioteki w tle (po skanie, gdy nikt nie czeka na demo)."""
+        """Wątek działa od razu; bibliotekę dopełnia tylko wtedy, gdy pozwala na to `run`, a skan nie trwa."""
         self.scanning = scanning or self.scanning
         with self._cond:
             self._background = True
@@ -716,7 +719,7 @@ class DemoService:
                 elif self._fill_allowed():
                     self.filling = True
                     self._fill_one(backlog.pop(0))
-                else:  # zaczął się skan albo ktoś wyłączył dopełnianie
+                else:  # zaczął się skan albo przebieg dobiegł końca
                     backlog, self._seen = [], None
             except Exception as exc:  # np. zajęta baza; spróbujemy przy następnym obiegu
                 log.warning("Dopełnianie dem przerwane: %s", exc)
@@ -735,14 +738,14 @@ class DemoService:
 
     def _fill_allowed(self) -> bool:
         with self._closing() as conn:
-            return self.settings(conn)["fill"] and not self.scanning()
+            return self.run(conn) is not None and not self.scanning()
 
     def _fill_one(self, track_id: int) -> None:
         room = self.usage()["used_bytes"] < self.cache_limit * FILL_SHARE and shutil.disk_usage(self.cache_dir).free > MIN_FREE
         try:
             self.prepare(track_id, 0, render=room)
         except FileNotFoundError:
-            self._seen = None  # wrócimy do niego, gdy plik znów będzie dostępny
+            self._skip[1].add(track_id)  # wróci w następnym przebiegu
         except Exception as exc:
             log.warning("Demo utworu %s nieudane: %s", track_id, exc)
             with self._closing() as conn:
@@ -750,12 +753,18 @@ class DemoService:
                     self._fill_failed.add((track_id, track["mtime"]))
 
     def _missing(self) -> list[int]:
-        """Utwory bez aktualnej analizy lub pliku, a przy okazji sprzątanie po usuniętych utworach."""
+        """Utwory z bieżącego przebiegu bez aktualnej analizy lub pliku."""
+        self._sweep()
         if not self._fill_allowed():
             return []
         # Bez zmian w bibliotece nie czytamy jej co minutę od nowa.
         with self._closing() as conn:
-            seen = [tuple(conn.execute("SELECT COUNT(*), TOTAL(mtime), TOTAL(id) FROM tracks").fetchone()), ALGO_VERSION]
+            scope = self.run(conn)
+            if scope is None:
+                return []
+            if self._skip[0] != scope.id:
+                self._skip = (scope.id, set())
+            seen = [scope, tuple(conn.execute("SELECT COUNT(*), TOTAL(mtime), TOTAL(id) FROM tracks").fetchone()), ALGO_VERSION]
             try:
                 seen.append(tuple(conn.execute("SELECT COUNT(*), MAX(updated_at), TOTAL(LENGTH(text)) FROM lyrics").fetchone()))
             except sqlite3.OperationalError:  # baza bez tekstów
@@ -763,13 +772,35 @@ class DemoService:
         if self._seen and self._seen[0] == seen and time.monotonic() - self._seen[1] < 3600:
             return []
         self._seen = (seen, time.monotonic())
-        state = self.library()
-        known = state["known"]
+        with self._closing() as conn:
+            return [x for x in self._waiting(conn, scope.since) if x not in scope.skip]
+
+    def _sweep(self) -> None:
+        """Pliki po usuniętych utworach; tylko po zmianie w bibliotece."""
+        if self.scanning():
+            return
+        with self._closing() as conn:
+            now = tuple(conn.execute("SELECT COUNT(*), TOTAL(id) FROM tracks").fetchone())
+            if now == self._swept:
+                return
+            known = {r[0] for r in conn.execute("SELECT id FROM tracks")}
         for p, _ in self._files():
             if int(FILE_RE.fullmatch(p.name)[1]) not in known:
                 p.unlink(missing_ok=True)
+        self._swept = now
+
+    def _waiting(self, conn: sqlite3.Connection, since: str = "") -> list[int]:
+        """Najpierw utwory bez analizy, potem bez pliku; przy pełnym dysku na dema same analizy."""
+        state = self._state()
         full = self.usage()["used_bytes"] >= self.cache_limit * FILL_SHARE
-        return state["to_analyze"] + ([] if full else state["to_render"])
+        ids = state["to_analyze"] + ([] if full else state["to_render"])
+        if since:
+            new = {r[0] for r in conn.execute("SELECT id FROM tracks WHERE added_at >= ?", (since,))}
+            ids = [x for x in ids if x in new]
+        return [x for x in ids if x not in self._skip[1]]
+
+    def left(self, conn: sqlite3.Connection, since: str = "") -> int:
+        return len(self._waiting(conn, since))
 
     def library(self) -> dict:
         """Stan całej biblioteki: czytamy po jednym utworze, żeby nie trzymać wszystkich tekstów w pamięci."""
@@ -793,14 +824,18 @@ class DemoService:
                     out["to_render"].append(track_id)
         return out
 
+    def _state(self) -> dict:
+        """library() najwyżej raz na 5 s: przy dużej bibliotece to odczyt wszystkich tekstów."""
+        cached = self._library
+        if cached is None or time.monotonic() - cached[0] > 5:
+            cached = self._library = (time.monotonic(), self.library())
+        return cached[1]
+
     def progress(self) -> dict:
-        """Liczby do ustawień; przy dużej bibliotece liczymy je najwyżej raz na 5 s."""
-        if self._library is None or time.monotonic() - self._library[0] > 5:
-            state = self.library()
-            self._library = (time.monotonic(), {
-                "total": len(state["known"]), "ready": state["ready"], "failed": state["failed"],
-                "to_analyze": len(state["to_analyze"]), "to_render": len(state["to_render"])})
-        return self._library[1]
+        """Liczby do ustawień."""
+        state = self._state()
+        return {"total": len(state["known"]), "ready": state["ready"], "failed": state["failed"],
+                "to_analyze": len(state["to_analyze"]), "to_render": len(state["to_render"])}
 
     # --- przygotowanie jednego dema ------------------------------------------------------
 

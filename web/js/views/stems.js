@@ -139,11 +139,9 @@ export function stemsSettings(signal, onUnauthorized) {
     };
     const number = (id, value, min, max) => h('input.field', { type: 'number', id, testid: id, value: String(value), min: String(min), max: String(max), step: '1', required: true });
 
-    const enabled = select('stems-enabled', [['true', 'Włączona'], ['false', 'Wyłączona']], String(s.enabled));
     const access = select('stems-access', [['admin', 'Tylko administrator'], ['everyone', 'Każdy użytkownik']], s.access);
     const minutes = number('stems-minutes', s.max_minutes, 1, 60);
     const grid = h('div.set-grid',
-      field('stems-enabled', 'Separacja wokalu i podkładu', enabled),
       field('stems-access', 'Kto może zlecać', access, 'Gotowe ścieżki może pobrać każdy.'),
       field('stems-minutes', 'Najdłuższy utwór (minuty)', minutes));
 
@@ -174,7 +172,7 @@ export function stemsSettings(signal, onUnauthorized) {
       if (bad) { err.textContent = `Podaj liczbę całkowitą od ${bad.min} do ${bad.max}.`; bad.focus(); return; }
       err.textContent = '';
       save.disabled = true;
-      const payload = { enabled: enabled.value === 'true', access: access.value, max_minutes: Number(minutes.value) };
+      const payload = { access: access.value, max_minutes: Number(minutes.value) };
       if (w) payload.worker = { threads: Number(threads.value), output: output.value, cache_mb: Number(cache.value), max_queue: Number(queue.value) };
       try { draw(await api.saveStemsSettings(payload)); toast('Zapisano ustawienia separacji', { type: 'ok' }); } catch (ex) {
         if (ex.status === 401) onUnauthorized(); else err.textContent = ex.message;

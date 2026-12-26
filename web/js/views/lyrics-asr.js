@@ -11,6 +11,7 @@ const POLL_MS = 3000;
 const send = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const trackUrl = (id) => `/api/tracks/${id}/lyrics`;
 const SETTINGS_URL = '/api/settings/lyrics';
+const AUTO = [['off', 'Nigdy, tylko przyciskiem'], ['demo', 'Gdy ktoś słucha dema'], ['listen', 'Gdy ktoś słucha dema lub całego utworu']];
 const stamp = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 // Kiedy wybrać dany model (pomiary na piosenkach); nieznany model dostaje samą nazwę.
 const MODEL_HINT = {
@@ -214,18 +215,13 @@ export function lyricsSettings(signal, onUnauthorized) {
 
   function draw(s) {
     const field = (id, label, el, hint) => h('div.set-field', h('label.label', { for: id, text: label }), el, hint ? h('p.muted', { text: hint }) : null);
-    const onOff = (id, value) => {
-      const el = h('select.field', { id, testid: id }, h('option', { value: 'true', text: 'Włączone' }), h('option', { value: 'false', text: 'Wyłączone' }));
-      el.value = String(value);
-      return el;
-    };
-    const enabled = onOff('lyrics-enabled', s.enabled), library = onOff('lyrics-library', s.library);
+    const auto = h('select.field', { id: 'lyrics-auto', testid: 'lyrics-auto' }, AUTO.map(([v, l]) => h('option', { value: v, text: l })));
+    auto.value = s.auto;
     const minutes = h('input.field', { type: 'number', id: 'lyrics-minutes', testid: 'lyrics-minutes', value: String(s.max_minutes), min: '1', max: '60', step: '1', required: true });
     const err = h('p.field-error', { role: 'alert', testid: 'lyrics-settings-error' });
     const save = h('button.btn.primary', { type: 'submit', testid: 'lyrics-save' }, icon('check'), 'Zapisz');
     const form = h('form', { novalidate: true }, h('div.set-grid',
-      field('lyrics-enabled', 'Rozpoznawanie tekstu', enabled, 'Działa w całości lokalnie, w kontenerze separacji.'),
-      field('lyrics-library', 'Cała biblioteka w tle', library, `Rozpoznaje po kolei utwory bez tekstu (zostało ${fmtNum(s.left)}, razem ${fmtNum(Math.round(s.left_seconds / 3600))} godz. nagrań). Ustępuje zleceniom ręcznym.${s.models?.length > 1 ? ` Używa modelu ${s.models[0].name}; inny wybierzesz na stronie utworu.` : ''}`),
+      field('lyrics-auto', 'Kiedy rozpoznawać samemu', auto, `Tekst powstaje w tle, a demo potem samo przechodzi na refren z tekstu.${s.models?.length > 1 ? ` Używa modelu ${s.models[0].name}; inny wybierzesz na stronie utworu.` : ''}`),
       field('lyrics-minutes', 'Najdłuższy utwór (minuty)', minutes)), err, h('div.set-actions', save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -233,7 +229,7 @@ export function lyricsSettings(signal, onUnauthorized) {
       err.textContent = '';
       save.disabled = true;
       try {
-        draw(await req(SETTINGS_URL, send('PUT', { enabled: enabled.value === 'true', library: library.value === 'true', max_minutes: Number(minutes.value) })));
+        draw(await req(SETTINGS_URL, send('PUT', { auto: auto.value, max_minutes: Number(minutes.value) })));
         toast('Zapisano ustawienia rozpoznawania', { type: 'ok' });
       } catch (ex) { if (ex.status === 401) onUnauthorized(); else err.textContent = ex.message; } finally { save.disabled = false; }
     });
@@ -241,7 +237,7 @@ export function lyricsSettings(signal, onUnauthorized) {
     body.replaceChildren(h('div.scan-summary', { testid: 'lyrics-status' }, tile('Stan', s.ready ? 'Działa' : 'Niedostępne', !s.ready),
       tile('Rozpoznane', fmtNum(s.recognized)), tile('W kolejce', fmtNum(s.waiting)), tile('Błędy', fmtNum(s.errors), s.errors > 0)),
     s.ready ? '' : h('p.note', icon('info'), h('span', { text: 'Rozpoznawanie wymaga działającego i zaktualizowanego kontenera separacji.' })),
-    form, h('p.muted', { text: 'Teksty są rozpoznawane automatycznie i mogą zawierać błędy. Tekst poprawiony ręcznie ma pierwszeństwo przed tekstem z pliku, a tekst z pliku przed rozpoznanym.' }));
+    form, h('p.muted', { text: 'Rozpoznawanie działa w całości lokalnie, w kontenerze separacji. Teksty są rozpoznawane automatycznie i mogą zawierać błędy. Tekst poprawiony ręcznie ma pierwszeństwo przed tekstem z pliku, a tekst z pliku przed rozpoznanym.' }));
   }
 
   (async () => {

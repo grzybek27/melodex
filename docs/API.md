@@ -320,7 +320,7 @@ TrackKey = {
 
 - Nazwa po zmianie o `n` półtonów: tonika `(tonic + n) mod 12`, ten sam tryb. Polskie H = B, polskie B = B♭.
 - Z nagrań dłuższych niż 4 min analizowane są 4 minuty ze środka. Jedna analiza naraz, po renderach tonacji.
-- `MELODEX_KEY_BACKFILL=1` w `melodex.env` dolicza w tle całą bibliotekę (domyślnie wyłączone).
+- Całą bibliotekę na zapas liczy przebieg z `/api/settings/processing` (domyślnie wyłączone).
 
 ### Limit i folder plików
 
@@ -414,7 +414,7 @@ Fragment utworu z refrenem (domyślnie 30 s, MP3 192 kb/s). Osobny plik bez meta
 | PUT 🔒 | `/api/tracks/{id}/demo` | `{"start":62.4,"duration":30}` → DemoInfo. Poprawka wygrywa z automatem i zostaje po ponownym skanie. Bez `duration` obowiązuje długość z ustawień |
 | DELETE 🔒 | `/api/tracks/{id}/demo` | powrót do automatu → DemoInfo |
 | GET 🔒 | `/api/settings/demo` | DemoSettings |
-| PUT 🔒 | `/api/settings/demo` | dowolny podzbiór: `{"duration":30,"fill":true}` → DemoSettings |
+| PUT 🔒 | `/api/settings/demo` | `{"duration":30}` → DemoSettings |
 
 ```json
 DemoInfo = {
@@ -425,13 +425,14 @@ DemoInfo = {
 }
 DemoSettings = {
   "duration": 30, "min_duration": 15, "max_duration": 60,
-  "fill": true,                // przygotowywanie dem całej biblioteki w tle, po skanie
   "state": {"running": true, "total": 621, "ready": 210, "to_analyze": 400, "to_render": 11, "failed": 0},
   "files": 230, "used_bytes": 166000000, "limit_mb": 1024
 }
 ```
 
-Nowy lub zmieniony tekst utworu unieważnia wynik automatyczny. `MELODEX_DEMO_CACHE_MB` (domyślnie 1024) ogranicza miejsce; najdawniej używane pliki znikają i powstają ponownie na żądanie.
+Nowy lub zmieniony tekst utworu unieważnia wynik automatyczny. Odsłuch dema utworu bez tekstu zleca w tle rozpoznanie tekstu
+(ustawienie `auto` w `/api/settings/lyrics`): słuchacz od razu dostaje refren wykryty z dźwięku, a po rozpoznaniu demo samo powstaje od nowa.
+Wyłączona funkcja dem: `403`. `MELODEX_DEMO_CACHE_MB` (domyślnie 1024) ogranicza miejsce; najdawniej używane pliki znikają i powstają ponownie na żądanie.
 
 ## Separacja wokal / podkład — v1.2
 
@@ -486,6 +487,31 @@ StemsSettings = {
 Liczbę rdzeni, RAM i dysk samego kontenera zmienia skrypt hosta (`bash melodex-stems.sh`): kontener celowo nie ma władzy nad hostem.
 Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku kontenera zostaje mało wolnego miejsca.
 
+## Funkcje i przygotowywanie na zapas 🔒
+
+Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy ktoś sięgnie po utwór. Przebieg biblioteki pomija to, co gotowe.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/processing` | Processing |
+| PUT 🔒 | `/api/settings/processing` | `{"features":{"demo":false}}` i/lub `{"schedule":{…}}` → Processing; `422` zły termin |
+| POST 🔒 | `/api/settings/processing/run` | `{"tasks":["lyrics","key","demo"]}` cała biblioteka od razu, `202` Processing; `409` już trwa albo funkcje wyłączone, `503` same teksty bez kontenera separacji |
+| DELETE 🔒 | `/api/settings/processing/run` | zatrzymuje przebieg, `204` |
+
+```json
+Processing = {
+  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true},   // demo i pitch są też w `features` z /api/auth/me
+  "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
+               "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
+               "scope": "new",       // new = dodane od włączenia harmonogramu lub od ostatniego ukończonego przebiegu | all
+               "tasks": ["lyrics", "key", "demo"]},
+  "now": "2026-12-26T14:05", "next": "2026-12-27T01:00",
+  "run": {"source": "manual", "started": "…Z", "until": null, "scanning": false, "scope": "all", "left": {"lyrics": 12, "key": 0, "demo": 4}},  // albo null
+  "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done"},   // done | stopped | time | offline; albo null
+  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4}
+}
+```
+
 ## Teksty piosenek 🔒
 
 Pełny tekst widzi tylko administrator; na zewnątrz wychodzi najwyżej krótki fragment w wynikach wyszukiwania. Pierwszeństwo:
@@ -497,7 +523,7 @@ ręczna poprawka (`manual`), potem plik (`file`), potem rozpoznanie (`asr`). Roz
 | POST 🔒 | `/api/tracks/{id}/lyrics` | zleca rozpoznanie, `202`; `?model=` identyfikator z `models` ustawień (domyślnie `cohere`), ponowne zlecenie innym modelem zastępuje trwające; `409` wyłączone albo utwór ma tekst z pliku lub poprawkę, `422` za długi albo nieznany model, `503` kontener lub model niedostępny |
 | PUT 🔒 | `/api/tracks/{id}/lyrics` | `{"lines":[{"start":1.0,"end":2.5,"text":"…"}]}` zapisuje poprawkę w całości; `409` w trakcie rozpoznawania, `422` pusty tekst |
 | DELETE 🔒 | `/api/tracks/{id}/lyrics` | przerywa zadanie; bez zadania usuwa poprawkę (wraca wcześniejsze rozpoznanie albo, po skanie, tekst z pliku) lub rozpoznany tekst. `?only=job` tylko przerywa. `204`, `404` |
-| GET, PUT 🔒 | `/api/settings/lyrics` | `{"enabled":true,"library":false,"max_minutes":15,"ready":true,"models":[{"id":"cohere","name":"…","ready":true,"languages":["pl"]}],"waiting":0,"errors":0,"recognized":0,"left":621,"left_seconds":187374}`; zmieniać można trzy pierwsze pola. `library` rozpoznaje w tle całą bibliotekę, zawsze modelem `cohere`; puste `languages` = około 100 języków |
+| GET, PUT 🔒 | `/api/settings/lyrics` | `{"enabled":true,"auto":"demo","max_minutes":15,"ready":true,"models":[{"id":"cohere","name":"…","ready":true,"languages":["pl"]}],"waiting":0,"errors":0,"recognized":0,"left":621,"left_seconds":187374,"pace":1.4}`; zmieniać można trzy pierwsze pola. `auto`: kiedy rozpoznawać bez administratora, `off`, `demo` (ktoś słucha dema) albo `listen` (także całego utworu), zawsze modelem `cohere`; `pace` to zmierzony czas pracy podzielony przez długość nagrania; puste `languages` = około 100 języków |
 
 `LyricsJob = {status: "none"|"queued"|"processing"|"error", progress, queue_position, lyrics: null | {source, text, lines: [{start, end, text, unsure?}], model, updated_at}}`;
 `unsure` to numery niepewnych słów w linijce.
