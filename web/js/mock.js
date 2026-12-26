@@ -10,7 +10,8 @@
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, switches, isAdmin, canDownload, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { versionsFetch, stemsState } from './demo-mock.js';
 import { noSimilar } from './panel-mock.js';
 
 const qs = new URLSearchParams(location.search);
@@ -582,7 +583,7 @@ export async function mockFetch(input, init = {}) {
     if (body?.features) {
       const { stems, lyrics, ...own } = body.features;
       Object.assign(switches, own);
-      if (stems !== undefined) state.stems.enabled = stems;
+      if (stems !== undefined) state.stems.enabled = stemsState.enabled = stems;
       if (lyrics !== undefined) state.asr.enabled = lyrics;
     }
     if (body?.schedule) {
@@ -683,6 +684,8 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });
+  const versions = versionsFetch(u, path, method, body, { json, err, track: (id) => visibleTracks().find((x) => x.id === id), on: switches, who: { admin: isAdmin(), full: canDownload(), signedIn: signedIn() } });
+  if (versions) return versions;
   if ((m = /^\/api\/tracks\/(\d+)\/demo(\/info)?$/.exec(path))) {
     const t = TRACKS.find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu');

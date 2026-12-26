@@ -101,18 +101,29 @@ class StemsClient:
         return self.call("DELETE", "/cache", timeout=60)
 
     def job(self, track) -> dict | None:
+        return self.job_by_key(self.key(track))
+
+    def job_by_key(self, key: str) -> dict | None:
         try:
-            return self.call("GET", f"/jobs/{self.key(track)}")
+            return self.call("GET", f"/jobs/{key}")
         except WorkerError as exc:
             if exc.status == 404:
                 return None
             raise
 
     def order(self, track) -> dict:
-        query = urlencode({"title": track["title"], "artist": track["artist"], "duration": track["duration"]})
-        path = Path(track["path"])
+        return self.order_file(self.key(track), Path(track["path"]), track, track["duration"])
+
+    @staticmethod
+    def fragment_key(track, start: float, seconds: float) -> str:
+        """Klucz samego fragmentu. Druga liczba jest zawsze większa niż w key(), więc fragment nigdy nie podszyje się pod cały utwór."""
+        identity = f"{track['path']}|{track['mtime']}|{track['size']}|{start:.3f}|{seconds:.3f}"
+        return f"{track['id']}_{10 ** 12 + zlib.crc32(identity.encode('utf-8', 'surrogateescape'))}"
+
+    def order_file(self, key: str, path: Path, track, duration: float) -> dict:
+        query = urlencode({"title": track["title"], "artist": track["artist"], "duration": duration})
         with path.open("rb") as f:
-            return self.call("POST", f"/jobs/{self.key(track)}?{query}", f,
+            return self.call("POST", f"/jobs/{key}?{query}", f,
                              {"Content-Length": str(path.stat().st_size), "Content-Type": "application/octet-stream"},
                              timeout=120)
 
@@ -123,7 +134,22 @@ class StemsClient:
         """Przekazuje plik strumieniowo (z Range), bez kopiowania na dysk kontenera Melodex."""
         # If-Range razem z Range: wznowione pobieranie nie może skleić dwóch różnych plików.
         headers = {h: request_headers[h] for h in ("range", "if-range") if h in request_headers}
-        conn, resp = self._open(method, f"/jobs/{self.key(track)}/{stem}", headers=headers, timeout=30)
+        return self._file(self.key(track), stem, method, headers)
+
+    def save(self, key: str, stem: str, out: Path) -> None:
+        """Ścieżka na dysk Melodexa, wyłącznie do wycięcia z niej fragmentu."""
+        _, headers, chunks = self._file(key, stem, "GET", {})
+        size = 0
+        with out.open("wb") as f:
+            for data in chunks:
+                f.write(data)
+                size += len(data)
+        expected = {k.lower(): v for k, v in headers.items()}.get("content-length")
+        if not size or (expected and int(expected) != size):
+            raise OSError("ścieżka nie dotarła w całości")
+
+    def _file(self, key: str, stem: str, method: str, headers: dict) -> tuple[int, dict, Iterator[bytes]]:
+        conn, resp = self._open(method, f"/jobs/{key}/{stem}", headers=headers, timeout=30)
         if resp.status >= 400 and resp.status != 416:
             resp.read()
             conn.close()

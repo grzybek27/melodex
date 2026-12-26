@@ -35,7 +35,11 @@ RETRY_AFTER = 600             # po błędzie nie próbujemy przy każdym klikni�
 FILL_SHARE = 0.8              # dopełnianie całej biblioteki zostawia miejsce na inne tonacje, inaczej wypychałoby własne pliki
 MIN_LIMIT_MB, MAX_LIMIT_MB = 100, 1024 * 1024
 MIN_FREE = 512 * 1024 * 1024
-FILE_RE = re.compile(r"(\d+)_\d+_\d+_\d+_[+-]\d{1,2}\.mp3")
+VARIANTS = ("instrumental", "vocals")   # fragment bez wokalu i sam wokal (demo_variants.py)
+MAX_PER_USER = 3              # tyle innych tonacji jedno konto przygotowuje naraz, żeby nie zająć całej kolejki
+MAX_FAILS = 3                 # po tylu błędach z rzędu „Spróbuj ponownie” czeka RETRY_AFTER
+# Grupa 1: utwór i fragment (wspólne dla tonacji i wersji), grupa 2: id utworu.
+FILE_RE = re.compile(r"((\d+)_\d+_\d+_\d+)_[+-]\d{1,2}(?:_(?:" + "|".join(VARIANTS) + r"))?\.mp3")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS track_demos (
@@ -52,6 +56,14 @@ CREATE TABLE IF NOT EXISTS track_demos (
     manual_start    REAL,                  -- poprawka administratora: wygrywa i zostaje po ponownym skanie
     manual_duration REAL
 );
+CREATE TABLE IF NOT EXISTS demo_orders (   -- limity dzienne: kto i co dziś zlecił; poprzednie dni znikają
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day       TEXT NOT NULL,
+    kind      TEXT NOT NULL,               -- keys | instrumental
+    track_id  INTEGER NOT NULL,
+    semitones INTEGER NOT NULL,            -- 0 dla instrumental: liczy się separacja, a ta jest jedna dla wszystkich tonacji
+    PRIMARY KEY (user_id, day, kind, track_id, semitones)
+) WITHOUT ROWID;
 """
 
 
@@ -532,6 +544,8 @@ class Job:
     status: str = "queued"          # queued | processing | error
     failed_at: float = 0.0
     done: threading.Event = field(default_factory=threading.Event, repr=False)
+    user: int | None = None        # kto zlecił inną tonację (limit na konto)
+    fails: int = 0
 
 
 @dataclass
@@ -542,6 +556,10 @@ class Plan:
     source: str | None
     confidence: float | None
     error: str | None = None
+
+
+class UserBusy(Exception):
+    """To konto ma już tyle zleceń w toku, ile wolno."""
 
 
 class DemoService:
@@ -557,6 +575,7 @@ class DemoService:
         self._jobs: dict[tuple[int, int], Job] = {}
         self._queue: list[Job] = []
         self._cond = threading.Condition()
+        self._cpu = threading.Lock()  # jeden podproces naraz, także gdy zleca go demo_variants
         self._thread: threading.Thread | None = None
         self._proc: subprocess.Popen | None = None
         self._stopped = False
@@ -627,16 +646,16 @@ class DemoService:
         start, length = span(track["d_start"], total, seconds, track["lines"])
         return Plan(start, length, track["d_source"], track["d_confidence"])
 
-    def path_for(self, track: dict, plan: Plan, semitones: int) -> Path:
+    def path_for(self, track: dict, plan: Plan, semitones: int, variant: str = "") -> Path:
         return self.cache_dir / (f"{track['id']}_{int(track['mtime'] * 1000)}_{int(plan.start * 1000)}"
-                                 f"_{int(plan.duration * 1000)}_{semitones:+d}.mp3")
+                                 f"_{int(plan.duration * 1000)}_{semitones:+d}{variant and f'_{variant}'}.mp3")
 
     # --- zlecenia ---------------------------------------------------------------------
 
-    def ready(self, track: dict, plan: Plan, semitones: int) -> Path | None:
+    def ready(self, track: dict, plan: Plan, semitones: int, variant: str = "") -> Path | None:
         if plan.start is None:
             return None
-        path = self.path_for(track, plan, semitones)
+        path = self.path_for(track, plan, semitones, variant)
         return path if path.is_file() else None
 
     def job(self, track_id: int, semitones: int) -> Job | None:
@@ -647,16 +666,21 @@ class DemoService:
                 return None
             return job
 
-    def request(self, track_id: int, semitones: int) -> Job:
-        """Istniejące zadanie albo nowe na początku kolejki, przed dopełnianiem. TooBusy przy pełnej kolejce."""
-        if job := self.job(track_id, semitones):
+    def request(self, track_id: int, semitones: int, *, user: int | None = None, retry: bool = False) -> Job:
+        """Istniejące zadanie albo nowe na początku kolejki, przed dopełnianiem. TooBusy przy pełnej kolejce,
+        UserBusy przy zbyt wielu zleceniach konta `user`. `retry` ponawia zadanie zakończone błędem."""
+        again = lambda j: retry and j.status == "error" and j.fails < MAX_FAILS  # noqa: E731
+        if (job := self.job(track_id, semitones)) and not again(job):
             return job
         with self._cond:
-            if job := self._jobs.get((track_id, semitones)):
-                return job
+            old = self._jobs.get((track_id, semitones))
+            if old and not again(old):
+                return old
             if len(self._queue) >= MAX_PENDING:
                 raise pitch.TooBusy()
-            job = self._jobs[track_id, semitones] = Job(track_id, semitones)
+            if user is not None and sum(j.user == user and j.status != "error" for j in self._jobs.values()) >= MAX_PER_USER:
+                raise UserBusy()
+            job = self._jobs[track_id, semitones] = Job(track_id, semitones, user=user, fails=old.fails if old else 0)
             self._queue.append(job)
             self._wake()
         return job
@@ -735,7 +759,7 @@ class DemoService:
                 self._jobs.pop((job.track_id, job.semitones), None)
         except Exception as exc:
             log.warning("Demo utworu %s nieudane: %s", job.track_id, exc)
-            job.status, job.failed_at = "error", time.monotonic()
+            job.status, job.failed_at, job.fails = "error", time.monotonic(), job.fails + 1
         finally:
             job.done.set()
 
@@ -791,7 +815,7 @@ class DemoService:
                 return
             known = {r[0] for r in conn.execute("SELECT id FROM tracks")}
         for p, _ in self._files():
-            if int(FILE_RE.fullmatch(p.name)[1]) not in known:
+            if int(FILE_RE.fullmatch(p.name)[2]) not in known:
                 p.unlink(missing_ok=True)
         self._swept = now
 
@@ -848,11 +872,16 @@ class DemoService:
     # --- przygotowanie jednego dema ------------------------------------------------------
 
     def prepare(self, track_id: int, semitones: int = 0, render: bool = True) -> Path | None:
+        found = self.current(track_id)
+        return self.render(*found, semitones) if found and render else None
+
+    def current(self, track_id: int) -> tuple[dict, Plan] | None:
+        """Utwór i jego fragment, w razie potrzeby po analizie. None: utwór usunięto w międzyczasie."""
         with self._closing() as conn:
             seconds = self.settings(conn)["duration"]
             track = self.load(conn, track_id)
             if track is None:
-                return None  # usunięty w międzyczasie
+                return None
             if not os.path.isfile(track["path"]):  # np. odmontowany dysk: niczego nie zapisujemy w bazie
                 raise FileNotFoundError(track["path"])
             plan = self.plan(track, seconds)
@@ -862,24 +891,32 @@ class DemoService:
                 plan = self.plan(track, seconds) if track else plan
             if plan.start is None:
                 raise RuntimeError(plan.error or "utwór zmienił się w trakcie analizy")
-        if not render:
-            return None
-        out = self.path_for(track, plan, semitones)
+        return track, plan
+
+    def render(self, track: dict, plan: Plan, semitones: int, variant: str = "", source: Path | None = None, start: float = 0.0) -> Path:
+        """Plik dema. Wersja `variant` powstaje z pliku ścieżki `source`, w którym fragment zaczyna się w chwili `start`;
+        w każdym przypadku wychodzi z tego najwyżej `plan.duration` sekund."""
+        out = self.path_for(track, plan, semitones, variant)
         if out.is_file():
             return out
         if self.rubberband is None and semitones:
             self.rubberband = pitch._has_rubberband()
         tmp = out.with_suffix(".mp3.part")
+        if source is None:
+            source, start = Path(track["path"]), plan.start
+        else:  # ścieżki z separacji mają zawsze 44,1 kHz
+            track = {**track, "path": str(source), "sample_rate": 44100, "title": f"{track['title']} ({variant})"}
         try:
-            self._call(render_command(track, plan.start, plan.duration, semitones, bool(self.rubberband), tmp), RENDER_TIMEOUT)
+            self._call(render_command({**track, "path": str(source)}, start, plan.duration, semitones, bool(self.rubberband), tmp), RENDER_TIMEOUT)
             if not tmp.is_file() or tmp.stat().st_size < 1000:
                 raise RuntimeError("pusty fragment")
             os.replace(tmp, out)
         finally:
             tmp.unlink(missing_ok=True)
-        current = out.name.rsplit("_", 1)[0]
+        current = FILE_RE.fullmatch(out.name)
         for p, _ in self._files():  # poprzednie wersje tego utworu: inny początek, długość lub plik
-            if p.name.startswith(f"{track_id}_") and p.name.rsplit("_", 1)[0] != current:
+            m = FILE_RE.fullmatch(p.name)
+            if m[2] == current[2] and m[1] != current[1]:
                 p.unlink(missing_ok=True)
         self._cleanup(keep=out)
         return out
@@ -908,20 +945,21 @@ class DemoService:
     def _call(self, cmd: list[str], timeout: float, stdin: str | None = None) -> str:
         env = {**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "PYTHONIOENCODING": "utf-8",
                "PYTHONUTF8": "1"}
-        with self._cond:
-            if self._stopped:
-                raise RuntimeError("usługa się zatrzymuje")
-            proc = self._proc = subprocess.Popen(
-                _low_priority(cmd), cwd=Path(__file__).parent.parent, env=env, text=True, encoding="utf-8", errors="replace",
-                stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            out, err = proc.communicate(stdin, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
-            raise RuntimeError("przekroczono limit czasu")
-        finally:
-            self._proc = None
+        with self._cpu:
+            with self._cond:
+                if self._stopped:
+                    raise RuntimeError("usługa się zatrzymuje")
+                proc = self._proc = subprocess.Popen(
+                    _low_priority(cmd), cwd=Path(__file__).parent.parent, env=env, text=True, encoding="utf-8", errors="replace",
+                    stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                out, err = proc.communicate(stdin, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise RuntimeError("przekroczono limit czasu")
+            finally:
+                self._proc = None
         if proc.returncode != 0:
             raise RuntimeError(err.strip()[-300:] or f"kod {proc.returncode}")
         return out

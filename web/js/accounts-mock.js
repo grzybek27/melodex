@@ -6,6 +6,7 @@
 //   &stage=1 → serwer bez etapów 2–4    &stage=2 → bez etapów 3 i 4
 import { newsOf, seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FEATURES, PANEL_PATHS } from './panel-mock.js';
 import { usersFetch, manyUsers } from './users-mock.js';
+import { versionRights } from './demo-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const STAGE = Number(qs.get('stage') || 4);
@@ -40,12 +41,13 @@ const save = () => sessionStorage.setItem(KEY, JSON.stringify(db));
 const me = () => db.users.find((u) => u.id === db.me && !u.blocked) || null;
 export const isAdmin = () => me()?.role === 'admin';
 export const adminPassword = () => (isAdmin() ? me().password : null);
+export const signedIn = () => !!me();
 export const canDownload = () => isAdmin() || !!me()?.can_download;
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
 export const switches = { demo: true, pitch: true };
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => switches[k])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => switches[k]), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: u.role === 'admin' || u.can_download, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
 

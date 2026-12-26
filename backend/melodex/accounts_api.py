@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import accounts, auth, db, mail, panel, processing, requests, social, sonic
+from . import accounts, auth, db, demo_variants, mail, panel, processing, requests, social, sonic
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -79,13 +79,17 @@ def register(app: FastAPI) -> None:
     @app.get("/api/auth/me")
     def me(request: Request, conn=Depends(get_conn)):
         user, setup, switches = current_user(request, conn), accounts.setup_state(conn), processing.features(conn)
+        full = has_full_access(request, conn)
+        # Inne wersje dema są tylko dla kont; bez kontenera separacji instrumentalu nie ma jak zrobić.
+        versions = sorted(demo_variants.rights(conn, full=full, signed_in=True)) if user else []
+        versions = [f for f in versions if f == "demo-keys" or app.state.stems.installed]
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"])}} if user else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
             "features": FEATURES + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
-            + [f for f in ("demo", "pitch") if switches[f]],
-            "access": "full" if has_full_access(request, conn) else "demo"}, headers={"Cache-Control": "no-store"})
+            + [f for f in ("demo", "pitch") if switches[f]] + versions,
+            "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")
     def setup(request: Request, body: Profile, conn=Depends(get_conn)):
