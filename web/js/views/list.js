@@ -13,7 +13,8 @@ import { actionFailed, loginHref } from '../components/track-actions.js';
 import { navigate, render } from '../router.js';
 import { session } from '../session.js';
 import { commentsSection } from '../components/comments.js';
-import { guest, load, listActions } from './me.js';
+import { listActions, trackTools, itemKey, putBack, reuse, UNDO_MS } from '../components/list-tools.js';
+import { guest, load } from './me.js';
 
 const missing = (text) => emptyState('queue', 'Nie ma takiej listy', text, h('a.btn', { href: session.user ? '#/me/listy' : '#/', text: session.user ? 'Moje listy' : 'Przeglądaj utwory' }));
 
@@ -52,17 +53,35 @@ function listPage(root, list, signal) {
   const can = (feature) => session.features.has(feature);
   const meta = h('div.hero-meta', { testid: 'list-meta' });
   const box = h('div');
+  const here = location.hash;
 
   const changed = () => {
     list.updated_at = new Date().toISOString();
     session.refreshLibrary().catch(() => {}); // liczniki w oknie „Dodaj do listy”; odświeżą się przy następnym wejściu
   };
-  async function remove(item) {
-    try { await accounts.removeFromList(list.id, [item.item_id]); } catch (e) { actionFailed(e, 'Nie udało się usunąć'); return false; }
-    rows.draw(rows.items.filter((i) => i.item_id !== item.item_id));
+  async function remove(gone) {
+    try { await accounts.removeFromList(list.id, gone.map((i) => i.item_id)); } catch (e) { actionFailed(e, 'Nie udało się usunąć'); return false; }
+    const ids = new Set(gone.map((i) => i.item_id)), before = rows.items;
+    rows.draw(before.filter((i) => !ids.has(i.item_id)));
     changed();
     draw();
+    const back = gone.filter((i) => i.track); // utworu, którego pliku już nie ma, serwer nie przyjmie z powrotem
+    toast(`Usunięto z listy: ${nTracks(gone.length)}`, { type: 'ok', timeout: UNDO_MS, action: back.length ? { label: 'Cofnij', run: () => restore(back, before, gone.length) } : null });
     return true;
+  }
+  /** Serwer dopisuje na końcu, więc dawne miejsca przywraca dopiero zapis kolejności. */
+  async function restore(back, before, count) {
+    try {
+      await accounts.addToList(list.id, back.map((i) => i.track.id));
+      let { items } = await accounts.list(list.id), placed = false;
+      if (can('list-order')) {
+        const want = putBack(items, back, before);
+        try { await accounts.orderList(list.id, want.map((i) => i.item_id)); items = want; placed = true; } catch { /* utwory już są na liście, tylko na końcu */ }
+      }
+      changed();
+      if (!root.isConnected) { if (location.hash === here) render(); } else { rows.draw(reuse(rows, items)); draw(); }
+      toast(`Przywrócono: ${nTracks(back.length)}${placed ? '' : ', na końcu listy'}${back.length < count ? '. Pozostałych nie ma już w bibliotece.' : ''}`, { type: 'ok' });
+    } catch (e) { actionFailed(e, 'Nie udało się przywrócić'); }
   }
   async function reorder(items) {
     try { await accounts.orderList(list.id, items.map((i) => i.item_id)); } catch (e) {
@@ -73,19 +92,32 @@ function listPage(root, list, signal) {
     drawMeta();
     return true;
   }
+  /** Posortowany widok staje się kolejnością listy. */
+  async function saveOrder(next) {
+    const before = new Map(rows.items.map((i, n) => [itemKey(i), n]));
+    if (!(await rows.setOrder(next))) return false;
+    const at = (i) => before.get(itemKey(i)) ?? before.size; // dodane w międzyczasie zostają na końcu
+    const undo = async () => {
+      if (await rows.setOrder([...rows.items].sort((a, b) => at(a) - at(b))) && !root.isConnected && location.hash === here) render();
+    };
+    toast('Zapisano kolejność listy', { type: 'ok', timeout: UNDO_MS, action: { label: 'Cofnij', run: undo } });
+    return true;
+  }
+  const canOrder = canEdit && can('list-order');
   const rows = trackRows(list.items, {
-    onRemove: canEdit ? remove : null, onReorder: canEdit && can('list-order') ? reorder : null,
+    onRemove: canEdit ? (item) => remove([item]) : null, onReorder: canOrder ? reorder : null, pick: (i) => canEdit || !!i.track,
     showAuthor: list.items.some((i) => i.added_by && i.added_by.id !== list.owner.id),
   });
-  const { nodes, sync } = listActions(rows, () => rows.items);
+  const { nodes, sync } = listActions(rows);
+  const tools = trackTools(rows, { onSave: canOrder ? saveOrder : null, onSync: sync, remove: canEdit ? remove : null, skip: list.id });
   function drawMeta() {
     const seconds = rows.items.reduce((s, i) => s + (i.track?.duration || 0), 0);
     meta.replaceChildren(h('b', { text: nTracks(rows.items.length) }), ` · ${fmtLong(seconds)} · zmieniona ${fmtAgo(list.updated_at)}`);
   }
   function draw() {
     drawMeta();
-    sync();
-    box.replaceChildren(rows.items.length ? rows.el : emptyState('queue', 'Ta lista jest pusta', canEdit ? 'Znajdź utwór i wybierz przy nim „Dodaj do listy”.' : 'Właściciel nie dodał jeszcze żadnego utworu.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
+    tools.sync();
+    if (rows.items.length) { if (box.firstChild !== rows.el) box.replaceChildren(rows.el); } else box.replaceChildren(emptyState('queue', 'Ta lista jest pusta', canEdit ? 'Znajdź utwór i wybierz przy nim „Dodaj do listy”.' : 'Właściciel nie dodał jeszcze żadnego utworu.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
   }
 
   const button = (testid, ic, text, click, cls = 'btn') => h(`button.${cls}`, { type: 'button', testid, on: { click } }, ic && icon(ic), text);
@@ -103,15 +135,25 @@ function listPage(root, list, signal) {
     run: async () => { await accounts.leaveList(list.id); await session.refreshLibrary(); navigate('#/me/listy', { replace: true }); },
   });
   const made = {};
-  const copy = async (e) => {
+  /** Kopia zawiera całą listę, także to, co schował filtr. */
+  const copy = async (e, name, done) => {
     const b = e.currentTarget;
     if (!session.user) { navigate(loginHref()); return; }
     b.disabled = true;
     try {
-      const mine = await createWithTracks({ name: list.name, description: list.description }, rows.items.filter((i) => i.track).map((i) => i.track.id), made);
-      toast('Zapisano na Twoich listach', { type: 'ok' });
+      const mine = await createWithTracks({ name, description: list.description }, rows.items.filter((i) => i.track).map((i) => i.track.id), made);
+      toast(done, { type: 'ok' });
       navigate(listHref(mine));
     } catch (x) { b.disabled = false; actionFailed(x, 'Nie udało się zapisać'); }
+  };
+
+  const duplicate = (e) => {
+    const taken = new Set(session.lists.map((l) => l.name));
+    const named = (n) => { const end = n > 1 ? ` (kopia ${n})` : ' (kopia)'; return `${[...list.name].slice(0, 80 - end.length).join('')}${end}`; };
+    let n = 1;
+    while (!made.list && taken.has(named(n))) n++; // ponowienie po błędzie trafia w tę samą listę
+    const lost = rows.items.filter((i) => !i.track).length;
+    copy(e, made.list?.name || named(n), `To jest kopia listy „${list.name}”${lost ? `, bez utworów, których nie ma już w bibliotece: ${lost}` : ''}`);
   };
 
   const hero = h('header.hero.hero-slim', { testid: 'list-hero' }, h('div.hero-cover', listCover(list)),
@@ -121,13 +163,14 @@ function listPage(root, list, signal) {
   draw();
   root.append(hero, h('div.actions', nodes,
     isOwner && can('list-share') ? button('list-share', 'share', 'Udostępnij', share) : null,
-    list.role === 'viewer' && list.items.length ? button('list-copy', 'listAdd', 'Zapisz jako moją listę', copy) : null,
+    list.role === 'viewer' && list.items.length ? button('list-copy', 'listAdd', 'Zapisz jako moją listę', (e) => copy(e, list.name, 'Zapisano na Twoich listach')) : null,
     isOwner ? button('list-edit', null, 'Edytuj', () => listDialog({ list, onSaved: () => render() })) : null,
+    canEdit ? h('button.btn.icon-on-phone', { type: 'button', testid: 'list-duplicate', title: 'Zrób kopię', 'aria-label': 'Zrób kopię listy', on: { click: duplicate } }, icon('copy'), h('span', { text: 'Zrób kopię' })) : null,
     list.items.length ? button('list-export', 'download', 'Eksportuj', () => exportDialog(list.name, rows.items), 'btn.ghost') : null,
     isOwner ? button('list-delete', 'trash', 'Usuń listę', del, 'btn.ghost') : null,
-    list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), box);
+    list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), tools.el, box);
   if (list.visibility === 'public' && list.share_token && can('comments')) root.append(commentsSection({ list: list.share_token }, signal));
-  return () => rows.destroy();
+  return () => { tools.destroy(); rows.destroy(); };
 }
 
 // ---------- zaproszenie ----------
