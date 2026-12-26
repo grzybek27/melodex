@@ -490,6 +490,7 @@ function pitchJob(t, n) {
 }
 
 // Tonacje: utwór 3 bez wyniku, co czwarty niepewny, pierwsze zapytanie zawsze „w trakcie”.
+const keyLabel = ({ tonic, mode }) => `${'C Cis D Es E F Fis G Gis A B H'.split(' ')[tonic]}-${mode === 'minor' ? 'moll' : 'dur'}`.replace(/^\w/, (c) => (mode === 'minor' ? c.toLowerCase() : c));
 const mockKeys = new Map(); // id -> {asked, manual}
 function trackKey(t) {
   const k = mockKeys.get(t.id) || {};
@@ -610,6 +611,16 @@ export async function mockFetch(input, init = {}) {
     if (method === 'PUT') Object.assign(state.asr, body);
     const left = visibleTracks().filter((t) => !t._lyrics && !asrTexts.has(t.id) && t.duration <= state.asr.max_minutes * 60);
     return json({ ...state.asr, ready: true, models: ASR_MODELS, waiting: asrJobs.size, errors: 0, recognized: asrTexts.size, left: left.length, left_seconds: left.reduce((n, t) => n + t.duration, 0) });
+  }
+  if (path === '/api/settings/keys') {
+    const a = needAuth(); if (a) return a;
+    const all = visibleTracks().filter((t) => t.id % 4 === 0 && !mockKeys.get(t.id)?.manual);
+    const from = Number(u.searchParams.get('offset')) || 0, n = Number(u.searchParams.get('limit')) || 20;
+    return json({ total: all.length, known: visibleTracks().length - 1, tracks: visibleTracks().length, items: all.slice(from, from + n).map((t) => {
+      mockKeys.set(t.id, { ...mockKeys.get(t.id), asked: true });
+      const k = trackKey(t), named = (x) => ({ ...x, name: keyLabel(x) });
+      return { track: t, key: named(k.key), alternative: named(k.alternative), confidence: k.confidence };
+    }) });
   }
   if (path === '/api/settings/pitch') {
     const a = needAuth(); if (a) return a;

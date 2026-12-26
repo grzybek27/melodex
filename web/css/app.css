@@ -663,6 +663,20 @@ select.field { cursor: pointer; }
 .key-fields .field { grid-row: 2; width: 180px; }
 .key-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
 .key-form p.muted { font-size: 13px; margin-top: var(--s-2); }
+.chord-btn .ico { width: 16px; height: 16px; }
+.key-check { list-style: none; margin: var(--s-3) 0; padding: 0; }
+.key-check li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.key-check .t-text { flex: 1 1 180px; min-width: 0; }
+.key-choices { display: grid; gap: var(--s-2); }
+.key-choice { display: grid; grid-template-columns: 116px auto auto; align-items: center; gap: var(--s-2); }
+.key-saved { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--accent-2-soft); font-weight: 600; }
+.key-saved .ico { width: 18px; height: 18px; }
+@media (max-width: 767px) {
+  .key-check .t-text { flex-basis: 0; }
+  .key-choices { flex-basis: 100%; }
+  .key-choice { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .key-choices .btn { min-height: 44px; }
+}
 .pitch-out:not(:empty) { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--line); }
 .pp-text { margin-bottom: var(--s-2); color: var(--text-2); }
 .pitch-progress .progress { height: 6px; }

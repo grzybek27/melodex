@@ -329,6 +329,7 @@ PitchJob = {
 |---|---|---|
 | GET | `/api/tracks/{id}/key` | TrackKey. Zapisany wynik od razu; brakujący jest liczony w tle (`processing`, odpytuj co 1–2 s) |
 | PUT 🔒 | `/api/tracks/{id}/key` | body `{"key":{"tonic":9,"mode":"minor"}}`: poprawka administratora dla wszystkich; `{"key":null}` przywraca wynik automatyczny. Zwraca TrackKey; `422` zła tonacja |
+| GET 🔒 | `/api/settings/keys?limit=20&offset=0` | utwory z rozpoznaną, ale niepewną tonacją (poniżej 0,6), najczęściej słuchane pierwsze: `{total, known, tracks, items: [{track, key, alternative, confidence}]}`; `known` = utwory z tonacją, `tracks` = wszystkie |
 
 ```json
 TrackKey = {
