@@ -62,15 +62,16 @@ def register(app: FastAPI) -> None:
     def out(conn) -> dict:
         run = db.get_setting(conn, "processing_run")
         total = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
-        lyrics = P.lyrics.summary(conn)
+        lyrics, online = P.lyrics.summary(conn), P.lyrics.ready()
+        missing = {"lyrics": lyrics["left"], "key": P.keys.left(conn), "demo": P.demos.left(conn)}
+        left = P.left(conn, run["tasks"], run["since"]) if run else {}
         return {
             "features": processing.features(conn), "schedule": processing.schedule(conn),
             "now": P.now().strftime(processing.MINUTE), "next": db.get_setting(conn, "processing_next"),
             "run": run and {"source": run["source"], "started": run["started"], "until": run["until"], "scanning": P.scanner.state.running,
-                            "scope": "new" if run["since"] else "all", "left": P.left(conn, run["tasks"], run["since"])},
+                            "scope": "new" if run["since"] else "all", "left": left, **P.progress(conn, run, left, online)},
             "last": db.get_setting(conn, "processing_last"),
-            "library": {"total": total, "lyrics_ready": P.lyrics.ready(),
-                        "left": {"lyrics": lyrics["left"], "key": P.keys.left(conn), "demo": P.demos.left(conn)},
+            "library": {"total": total, "lyrics_ready": online, "left": missing, "estimate": P.estimate(conn, missing),
                         "lyrics_seconds": lyrics["left_seconds"], "lyrics_pace": lyrics["pace"]},
         }
 

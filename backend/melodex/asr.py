@@ -50,6 +50,8 @@ class AsrService:
         self._thread: threading.Thread | None = None
         self._seen: dict[int, float] = {}                  # id -> od kiedy kontener liczy utwór (do pomiaru tempa)
         self.run = lambda conn: None                       # processing.Scope, gdy trwa przygotowywanie całej biblioteki
+        self._sent: dict[int, float] = {}                  # id -> kiedy utwór z biblioteki trafił do kontenera
+        self.on_done = lambda track, seconds, ok: None     # koniec utworu poza zleceniami administratora; seconds = None, gdy nie zmierzono
         self.on_text = lambda track_id: None               # tekst zlecony odsłuchem jest gotowy
 
     def init(self) -> None:
@@ -166,6 +168,11 @@ class AsrService:
         return {"waiting": n.get("waiting", 0), "errors": n.get("error", 0), "recognized": recognized,
                 "left": left[0], "left_seconds": round(left[1]), "pace": db.get_setting(conn, "asr_pace")}
 
+    def left_seconds(self, conn: sqlite3.Connection, since: str = "") -> float:
+        """Łączna długość nagrań z pending()."""
+        return conn.execute("SELECT TOTAL(duration) FROM tracks WHERE id IN (SELECT value FROM json_each(?))",
+                            (json.dumps(list(self.pending(conn, since))),)).fetchone()[0]
+
     def left(self, conn: sqlite3.Connection, since: str = "") -> int:
         return len(self.pending(conn, since))
 
@@ -192,6 +199,7 @@ class AsrService:
                 with db.closing(db.connect(self.db_path)) as conn:
                     wait = BUSY_WAIT if self.step(conn) else IDLE_WAIT
             except stems.Offline:
+                self._sent.clear()  # przerwa w działaniu kontenera to nie czas pracy
                 wait = IDLE_WAIT
             except Exception:  # pętla ma przeżyć pojedynczy błąd
                 log.exception("Rozpoznawanie tekstu: błąd pętli")
@@ -206,6 +214,7 @@ class AsrService:
         if scope is None and conn.execute("SELECT 1 FROM asr_jobs WHERE state='waiting'").fetchone() is None:
             return False
         if not self.ready():
+            self._sent.clear()
             return False
         rows = conn.execute("SELECT t.*, j.manual, j.demand, j.model FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
                             "WHERE j.state = 'waiting' ORDER BY j.manual DESC, j.rowid").fetchall()
@@ -277,11 +286,21 @@ class AsrService:
             if exc.status not in (429, 503, 507):  # zajęty, bez modelu, bez miejsca: spróbujemy później
                 self._finish(conn, r, "error")
                 return True
+            return False
+        if not r["manual"] and not r["demand"]:
+            self._sent[r["id"]] = time.monotonic()
         return False
+
+    def working(self) -> float:
+        """Ile sekund trwa już bieżący utwór z biblioteki."""
+        return max((time.monotonic() - at for at in list(self._sent.values())), default=0.0)
 
     def _finish(self, conn: sqlite3.Connection, r, state: str) -> None:
         conn.execute("UPDATE asr_jobs SET state=?, manual=0, demand=0 WHERE track_id=? AND state='waiting' AND model=?", (state, r["id"], r["model"]))
+        begun = self._sent.get(r["id"])
         self._forget(r)
+        if not r["manual"]:
+            self.on_done(r, None if begun is None else time.monotonic() - begun, state == "done")
 
     def _drop(self, conn: sqlite3.Connection, r) -> None:
         conn.execute("DELETE FROM asr_jobs WHERE track_id=? AND state='waiting' AND manual=0 AND demand=0", (r["id"],))
@@ -289,6 +308,7 @@ class AsrService:
 
     def _forget(self, r) -> None:
         self._seen.pop(r["id"], None)
+        self._sent.pop(r["id"], None)
         try:
             self.client.call("DELETE", self._url(r))
         except (stems.Offline, stems.WorkerError):

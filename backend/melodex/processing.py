@@ -7,6 +7,7 @@ Stan przebiegu leży w ustawieniach, więc restart usługi go nie gubi.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ NEEDS = {"lyrics": "lyrics", "key": "pitch", "demo": "demo"}      # praca -> fun
 FEATURES = ("demo", "pitch", "stems", "lyrics")
 SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(TASKS)}
 TICK = 15.0
+SAMPLES = 40                  # z tylu ostatnich utworów liczymy średni czas
 OFFLINE_LIMIT = 30 * 60       # tyle czekamy na kontener separacji (np. aktualizacja), potem kończymy bez tekstów
 MINUTE = "%Y-%m-%dT%H:%M"
 
@@ -89,6 +91,8 @@ class ProcessingService:
         keys.run = lambda conn: self.scope(conn, "key")
         demos.run = lambda conn: self.scope(conn, "demo")
         lyrics.on_text = self._text_arrived
+        for task, service in (("lyrics", lyrics), ("key", keys), ("demo", demos)):
+            service.on_done = lambda track, seconds, ok, task=task: self._finished(task, track, seconds, ok)
         with db.closing(db.connect(db_path)) as conn:
             old = db.get_setting(conn, "asr", {})
             if "library" in old:  # dawny przełącznik „cała biblioteka w tle”: wybór administratora zostaje
@@ -129,6 +133,60 @@ class ProcessingService:
         except pitch.TooBusy:
             pass  # powstanie przy następnym odsłuchu
 
+    # --- postęp i czas ------------------------------------------------------------------------
+
+    def _finished(self, task: str, track, seconds: float | None, ok: bool) -> None:
+        """Licznik przebiegu i czasy ostatnich utworów. Błąd zapisu nie może zatrzymać samej pracy."""
+        try:
+            with self._lock, db.closing(db.connect(self.db_path)) as conn:
+                if ok and seconds is not None:
+                    speed = db.get_setting(conn, "processing_speed", {})
+                    speed[task] = [*speed.get(task, []), [round(seconds, 2), round(track["duration"] or 0, 1)]][-SAMPLES:]
+                    db.set_setting(conn, "processing_speed", speed)
+                run = db.get_setting(conn, "processing_run")
+                if run and task in run["tasks"]:
+                    counts = run.setdefault("done" if ok else "failed", {})
+                    counts[task] = counts.get(task, 0) + 1
+                    db.set_setting(conn, "processing_run", run)
+        except sqlite3.Error as exc:
+            log.warning("Postęp przygotowywania nie zapisał się: %s", exc)
+
+    def estimate(self, conn, left: dict[str, int], since: str = "") -> dict[str, dict]:
+        """{praca: {average: średnio na utwór, seconds: do końca}} w sekundach; None, gdy jeszcze nie wiadomo."""
+        speed, out = db.get_setting(conn, "processing_speed", {}), {}
+        for task, n in left.items():
+            samples = speed.get(task, [])
+            average = sum(s for s, _ in samples) / len(samples) if samples else None
+            seconds = average * n if average is not None else None
+            if task == "lyrics":  # czas rośnie z długością nagrania, więc liczymy długość tego, co naprawdę zostało
+                recorded, length = sum(d for _, d in samples), self.lyrics.left_seconds(conn, since)
+                pace = sum(s for s, _ in samples) / recorded if recorded else db.get_setting(conn, "asr_pace")
+                if pace is not None:
+                    seconds = pace * length
+                    average = average if average is not None else (seconds / n if n else None)
+                    if n:
+                        seconds -= min(self.lyrics.working(), seconds / n)
+                else:
+                    seconds = None
+            out[task] = {"average": None if average is None else round(average, 1),
+                         "seconds": 0 if n == 0 else None if seconds is None else round(seconds)}
+        return out
+
+    def progress(self, conn, run: dict, left: dict[str, int], online: bool) -> dict:
+        """Stan przebiegu: liczby i czas dla każdej pracy oraz przewidywany koniec całości (czas serwera)."""
+        items = {t: {"done": run.get("done", {}).get(t, 0), "failed": run.get("failed", {}).get(t, 0), "left": left[t], **e}
+                 for t, e in self.estimate(conn, left, run["since"]).items()}
+        text, demo = items.get("lyrics"), items.get("demo")
+        if text and text["left"]:
+            if not online:
+                text["seconds"] = None
+            elif demo and demo["left"]:  # dema powstają po tekstach tych samych utworów
+                demo["seconds"] = None if None in (text["seconds"], demo["seconds"]) else max(text["seconds"], demo["seconds"])
+        times = [x["seconds"] for x in items.values()]          # prace idą równolegle, więc decyduje najdłuższa
+        seconds = None if None in times else max(times, default=0)
+        return {"progress": items, "seconds": seconds,
+                "finish": None if seconds is None else (self.now() + timedelta(seconds=seconds)).strftime(MINUTE)}
+
     # --- przebieg ----------------------------------------------------------------------------
 
     def begin(self, conn, tasks: list[str], *, source: str, since: str = "", until: datetime | None = None, scan: bool = False) -> bool:
@@ -139,7 +197,7 @@ class ProcessingService:
             if "lyrics" in tasks and not self.lyrics.ready():
                 self._offline = time.monotonic()
             db.set_setting(conn, "processing_run", {"tasks": tasks, "source": source, "since": since, "started": utcnow(),
-                                                    "until": until.strftime(MINUTE) if until else None})
+                                                    "until": until.strftime(MINUTE) if until else None, "done": {}, "failed": {}})
         if scan:
             self.scanner.start_async()
         self._poke()
@@ -151,7 +209,8 @@ class ProcessingService:
             if not run:
                 return False
             db.set_setting(conn, "processing_run", None)
-            db.set_setting(conn, "processing_last", {"started": run["started"], "finished": utcnow(), "source": run["source"], "reason": reason})
+            db.set_setting(conn, "processing_last", {"started": run["started"], "finished": utcnow(), "source": run["source"], "reason": reason,
+                                                     "done": run.get("done", {}), "failed": run.get("failed", {})})
             if reason == "done" and run["source"] == "schedule":  # następnym razem tylko to, co przybyło od początku tego przebiegu
                 db.set_setting(conn, "processing", {**db.get_setting(conn, "processing", {}), "since": run["started"]})
         self._poke()

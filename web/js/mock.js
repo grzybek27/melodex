@@ -560,6 +560,7 @@ export async function mockFetch(input, init = {}) {
   }
   if (path.startsWith('/api/settings/processing')) {
     const a = needAuth(); if (a) return a;
+    const PACE_MOCK = { lyrics: 268.4, key: 3.4, demo: 5.1 };
     const p = state.processing, total = visibleTracks().length;
     const end = (reason) => { p.last = { ...p.run.meta, finished: new Date().toISOString(), reason }; p.run = null; };
     if (p.run && Date.now() - p.run.at > 20000) end('done'); // cała biblioteka atrapy trwa 20 s
@@ -583,8 +584,10 @@ export async function mockFetch(input, init = {}) {
     return json({
       features: { ...switches, stems: state.stems.enabled, lyrics: state.asr.enabled }, schedule: p.schedule, now: local(new Date()),
       next: ['daily', 'weekly'].includes(p.schedule.when) ? local(next) : p.schedule.when === 'once' ? `${p.schedule.date}T${p.schedule.at}` : null,
-      run: p.run && { source: 'manual', started: p.run.meta.started, until: null, scanning: false, scope: 'all', left: Object.fromEntries(p.run.tasks.map((t) => [t, Math.ceil(total * share)])) },
-      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, lyrics_seconds: 610000, lyrics_pace: 1.4 },
+      run: p.run && { source: 'manual', started: p.run.meta.started, until: null, scanning: false, scope: 'all', left: Object.fromEntries(p.run.tasks.map((t) => [t, Math.ceil(total * share)])),
+        progress: Object.fromEntries(p.run.tasks.map((t) => [t, { done: total - Math.ceil(total * share), failed: 0, left: Math.ceil(total * share), average: PACE_MOCK[t], seconds: Math.ceil(total * share) * PACE_MOCK[t] }])),
+        seconds: Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])), finish: local(new Date(Date.now() + 1000 * Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])))) },
+      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null } }, lyrics_seconds: 610000, lyrics_pace: 1.4 },
     }, method === 'POST' ? 202 : 200);
   }
   if (path === '/api/settings/demo') {

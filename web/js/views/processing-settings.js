@@ -1,13 +1,12 @@
 // Ustawienia → „Funkcje” i „Przygotowywanie na zapas” (docs/API.md, /api/settings/processing).
 import { api } from '../api.js';
-import { h, fmtNum, fmtDate, plural } from '../util.js';
+import { h, fmtNum, fmtDate, fmtLong } from '../util.js';
 import { icon } from '../components/icons.js';
 import { toast, toastError } from '../components/toast.js';
 import { spinner } from '../components/ui.js';
 import { session } from '../session.js';
 
 const POLL_MS = 4000;
-const PACE = 1.5; // czas rozpoznawania / długość nagrania, dopóki serwer nie zmierzy własnego
 const FEATURES = [
   ['demo', 'Odsłuch dem', 'Krótki fragment z refrenem dla gości i kont bez pełnego dostępu. Bez tego nie usłyszą nic.'],
   ['pitch', 'Zmiana tonacji', 'Utwory podwyższone lub obniżone o wybraną liczbę półtonów, razem z rozpoznawaniem tonacji.'],
@@ -21,7 +20,8 @@ const REASON = { done: 'wszystko gotowe', stopped: 'zatrzymane ręcznie', time: 
 
 /** „2026-12-27T01:00” to czas serwera, więc nie przeliczamy go na strefę przeglądarki. */
 const serverTime = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}, ${s.slice(11, 16)}`;
-const duration = (sec) => (sec < 5400 ? `około ${Math.max(1, Math.round(sec / 60))} min` : sec < 172800 ? `około ${Math.round(sec / 3600)} godz.` : `około ${plural(Math.round(sec / 86400), 'dzień', 'dni', 'dni')}`);
+const duration = (sec) => (sec < 60 ? 'mniej niż minuta' : fmtLong(Math.ceil(sec / 60) * 60));
+const average = (sec) => (sec < 10 ? `${sec.toFixed(1).replace('.', ',')} s` : sec < 60 ? `${Math.round(sec)} s` : sec < 3600 ? `${Math.floor(sec / 60)} min ${Math.floor(sec % 60)} s` : fmtLong(sec));
 const field = (id, label, el, hint) => h('div.set-field', h('label.label', { for: id, text: label }), el, hint ? h('p.muted', { text: hint }) : null);
 const choice = (id, items, value) => {
   const el = h('select.field', { id, testid: id }, items.map(([v, l]) => h('option', { value: String(v), text: l })));
@@ -56,13 +56,34 @@ export function processingSettings(signal, onUnauthorized) {
   // ---------- stan i przebieg ----------
   let tasks = []; // pola wyboru wspólne dla przycisku i harmonogramu
   const picked = () => tasks.filter((t) => t.box.checked && !t.box.disabled).map((t) => t.id);
-  const tile = (label, value) => h('div.scan-stat', h('b', { text: value }), h('span', { text: label }));
+
+  /** Jedna praca: ile gotowe, ile zostało, średni czas utworu i czas do końca. */
+  function taskRow(id, name, run, lib) {
+    const p = run ? run.progress[id] : { left: lib.left[id], ...lib.estimate[id] };
+    const made = run && p.done + p.failed, all = made + p.left, offline = id === 'lyrics' && !lib.lyrics_ready;
+    const count = run ? `${fmtNum(made)} z ${fmtNum(all)} przetworzone · zostało ${fmtNum(p.left)}${p.failed ? ` · nieudane: ${fmtNum(p.failed)}` : ''}`
+      : p.left ? `Brakuje ${fmtNum(p.left)} z ${fmtNum(lib.total)}` : 'Wszystko gotowe';
+    const time = [p.average != null && `średnio ${average(p.average)} na utwór`,
+      p.left > 0 && !offline && (p.seconds == null ? 'czas do końca poznamy po pierwszych utworach' : `${run ? 'jeszcze' : 'razem'} ${duration(p.seconds)}`)].filter(Boolean).join(' · ');
+    const pct = all ? Math.floor((made / all) * 100) : 100;
+    return h('div.task-row', { testid: `prepare-task-${id}` }, h('div.task-head', h('b', { text: name }), run ? h('span', { text: `${pct}%` }) : null),
+      run ? h('div.progress', { role: 'progressbar', 'aria-label': name, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('i', { style: { width: `${pct}%` } })) : null,
+      h('div', { text: count }), time ? h('div.muted', { text: time.replace(/^./, (c) => c.toUpperCase()) }) : null);
+  }
+  function finishText(run) {
+    if (run.scanning) return '';
+    if (run.seconds == null) return '';
+    const late = run.until && run.finish > run.until;
+    return late ? `Całość wymaga jeszcze ${duration(run.seconds)}, więc nie wszystko zdąży przed ${run.until.slice(11, 16)}. Reszta poczeka na następny raz.`
+      : `Przewidywany koniec: ${serverTime(run.finish)} (za ${duration(run.seconds).replace('minuta', 'minutę')}).`;
+  }
+  /** „teksty 120, dema 80” z ostatniego przebiegu. */
+  const summary = (last) => TASKS.map(([id, name]) => [name.split(' ')[0].toLowerCase(), last.done?.[id]]).filter(([, n]) => n).map(([n, c]) => `${n} ${fmtNum(c)}`).join(', ');
 
   function drawStatus() {
     clearTimeout(timer);
     const { run, last, library: lib } = state;
     const left = run ? run.left : lib.left;
-    const lyricsTime = duration(lib.lyrics_seconds * (lib.lyrics_pace || PACE));
     const start = h('button.btn', { type: 'button', testid: 'prepare-now' }, icon('refresh'), 'Przygotuj całą bibliotekę teraz');
     const stop = h('button.btn', { type: 'button', testid: 'prepare-stop' }, icon('close'), 'Zatrzymaj');
     start.addEventListener('click', async () => {
@@ -76,12 +97,12 @@ export function processingSettings(signal, onUnauthorized) {
       try { await api.stopProcessing(); await refresh(); } catch (e) { stop.disabled = false; failed(e, 'Nie udało się zatrzymać'); }
     });
     status.replaceChildren(
-      h('div.scan-summary', TASKS.filter(([id]) => id in left).map(([id, name]) => tile(run ? `${name}: zostało` : `${name}: brakuje`, `${fmtNum(left[id])}${run ? '' : ` z ${fmtNum(lib.total)}`}`))),
       run ? h('div', h('div.scan-text', { text: run.scanning ? 'Najpierw szukam nowych plików…' : `Przygotowuję ${run.scope === 'new' ? 'nowe utwory' : 'całą bibliotekę'}${run.until ? ` do ${run.until.slice(11, 16)}` : ''}. Możesz zamknąć stronę.` }),
-        h('div.progress.indeterminate', { role: 'progressbar', 'aria-label': 'Przygotowywanie biblioteki' }, h('i')))
-        : last ? h('p.muted', { testid: 'prepare-last', text: `Ostatnio: ${fmtDate(last.finished, true)}, ${REASON[last.reason] || last.reason}.` }) : '',
+        h('p.finish', { testid: 'prepare-finish', hidden: !finishText(run), text: finishText(run) }))
+        : last ? h('p.muted', { testid: 'prepare-last', text: `Ostatnio: ${fmtDate(last.finished, true)}, ${REASON[last.reason] || last.reason}${summary(last) ? `. Przygotowano: ${summary(last)}` : ''}.` }) : '',
+      h('div.task-rows', TASKS.filter(([id]) => id in left).map(([id, name]) => taskRow(id, name, run, lib))),
       'lyrics' in left && !lib.lyrics_ready ? h('p.note.warn', { testid: 'prepare-offline' }, icon('info'), h('span', { text: 'Kontener separacji jest niedostępny, więc teksty na razie nie powstaną.' })) : '',
-      h('p.muted', { hidden: !lib.left.lyrics || !lib.lyrics_ready, testid: 'prepare-time', text: `Najdłużej trwają teksty: ${lyricsTime} pracy bez przerwy dla wszystkich brakujących. Dema i tonacje to kilka sekund na utwór.` }),
+      run ? '' : h('p.muted', { testid: 'prepare-time', text: 'Czas liczony z ostatnich utworów na tym serwerze, przy pracy bez przerwy. Teksty, tonacje i dema powstają równolegle.' }),
       h('div.set-actions', run ? stop : start));
     if (run) timer = setTimeout(refresh, POLL_MS);
   }
