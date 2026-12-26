@@ -16,8 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, media, navidrome,
-               navidrome_api, pitch, pitch_api, search, stats_api, stems, stems_api, text)
+from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media,
+               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, profile_api, search, social_api, stats_api, stems, stems_api, text)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -32,6 +32,7 @@ SORTS = {
     "duration": "duration",
     "plays": "plays",
     "downloads": "downloads",
+    "rating": "rating_score, rating_count",
     "random": "RANDOM()",
     "relevance": "",  # tylko z q; bez słów do wyszukania znaczy domyślną kolejność
 }
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
         genres.stop()
         app.state.demo.stop()
         app.state.asr.stop()
+        app.state.mail.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
@@ -80,6 +82,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     app.state.asr = asr.AsrService(settings.db_path, app.state.stems)
     app.state.asr.init()
     app.state.limiter = auth.LoginLimiter()
+    app.state.mail = mail.MailService(settings.db_path)
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
@@ -90,6 +93,10 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     accounts_api.register(app)
     lists_api.register(app)
     navidrome_api.register(app)
+    profile_api.register(app)
+    panel_api.register(app)
+    social_api.register(app)
+    mail_api.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
@@ -107,7 +114,11 @@ def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
 
 
 def current_user(request: Request, conn: sqlite3.Connection) -> sqlite3.Row | None:
-    return accounts.session_user(conn, request.cookies.get(accounts.COOKIE))
+    token = request.cookies.get(accounts.COOKIE)
+    user = accounts.session_user(conn, token)
+    if user is not None:
+        accounts.touch_session(conn, token, client_info(request))
+    return user
 
 
 def is_admin(request: Request, conn: sqlite3.Connection) -> bool:
@@ -148,6 +159,23 @@ def require_admin_account(request: Request, conn: sqlite3.Connection = Depends(g
 
 def client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
+
+
+def client_info(request: Request) -> accounts.Client:
+    return accounts.Client(request.headers.get("user-agent", "")[:300], client_ip(request))
+
+
+def count_downloads(request: Request, conn: sqlite3.Connection, track_ids: list[int]) -> None:
+    conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
+    panel.record(conn, current_user(request, conn), "download", track_ids)
+
+
+def confirm_own_password(request: Request, user: sqlite3.Row, password: str) -> None:
+    """Hasło zalogowanego użytkownika przed ważną zmianą; wspólny limit prób z logowaniem."""
+    take_attempt(request)
+    if not accounts.verify(password, user):
+        raise HTTPException(403, "Nieprawidłowe hasło")
+    request.app.state.limiter.release(client_ip(request))
 
 
 def take_attempt(request: Request) -> None:
@@ -215,6 +243,7 @@ def track_out(r: sqlite3.Row) -> dict:
         "added_at": r["added_at"],
         "plays": r["plays"],
         "downloads": r["downloads"],
+        "rating": {"average": round(r["rating_avg"], 2), "count": r["rating_count"]} if r["rating_count"] else None,
         "cover_url": f"/api/tracks/{tid}/cover" if r["has_cover"] else None,
         "stream_url": f"/api/tracks/{tid}/stream",
         "download_url": f"/api/tracks/{tid}/download",
@@ -362,6 +391,8 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         else:
             direction = "DESC" if order == "desc" else "ASC"
             cols = ", ".join(f"t.{c} {direction}" for c in SORTS[sort].split(", "))
+            if sort == "rating":
+                cols = f"t.rating_count = 0, {cols}"  # bez ocen zawsze na końcu
             # t.id: stabilna paginacja przy remisach
             ids = found.by_column(conn, "RANDOM()" if sort == "random" else f"{cols}, t.id {direction}", limit, offset)
         rows = search.load_rows(conn, ids)
@@ -470,7 +501,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         r, path, mime, ext = pitch_file(track_id, semitones, conn)
         rng = request.headers.get("range", "")
         if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-            conn.execute("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", (track_id,))
+            count_downloads(request, conn, [track_id])
         stem = download_name(r).rsplit(".", 1)[0]
         return serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}")
 
@@ -486,7 +517,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         rng = request.headers.get("range", "")
         # Liczymy tylko początek pobrania, nie każde wznowienie (Range od bajtu > 0).
         if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-            conn.execute("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", (track_id,))
+            count_downloads(request, conn, [track_id])
         return file_response(request, r, attachment=True)
 
     @app.get("/api/tracks/{track_id}/cover")
@@ -511,10 +542,11 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         return JSONResponse(data, headers={"Cache-Control": "public, max-age=86400"})
 
     @app.post("/api/tracks/{track_id}/play", status_code=204)
-    def play(track_id: int, conn=Depends(get_conn)):
+    def play(track_id: int, request: Request, conn=Depends(get_conn)):
         cur = conn.execute("UPDATE tracks SET plays = plays + 1 WHERE id=?", (track_id,))
         if cur.rowcount == 0:
             raise HTTPException(404, "Nie znaleziono utworu")
+        panel.record(conn, current_user(request, conn), "play", [track_id])
         return Response(status_code=204)
 
     @app.post("/api/download/zip")
@@ -533,16 +565,16 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
                 req = ZipRequest.model_validate_json(body)
         except (ValueError, ValidationError) as exc:
             raise HTTPException(422, f"Nieprawidłowa lista utworów (1–{ZIP_MAX} identyfikatorów)") from exc
-        return await run_in_threadpool(_zip_response, req.ids)
+        return await run_in_threadpool(_zip_response, request, req.ids)
 
-    def _zip_response(raw_ids: list[int]) -> StreamingResponse:
+    def _zip_response(request: Request, raw_ids: list[int]) -> StreamingResponse:
         with db.closing(db.connect(S.db_path)) as conn:
-            return _zip_build(conn, raw_ids)
+            return _zip_build(request, conn, raw_ids)
 
-    def _zip_build(conn, raw_ids: list[int]) -> StreamingResponse:
+    def _zip_build(request: Request, conn, raw_ids: list[int]) -> StreamingResponse:
         ids = list(dict.fromkeys(raw_ids))  # bez duplikatów, z zachowaniem kolejności
         rows = [load_track(conn, i, S) for i in ids]  # 404 zanim zaczniemy wysyłać
-        conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in ids])
+        count_downloads(request, conn, ids)
         names = unique_names(download_name(r) for r in rows)
         entries = [(Path(r["path"]), n) for r, n in zip(rows, names)]
         filename = f"melodex-{len(rows)}-utworow.zip"

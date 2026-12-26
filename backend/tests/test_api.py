@@ -18,7 +18,7 @@ from melodex.main import create_app
 
 TRACK_KEYS = {
     "id", "title", "artist", "main_artist", "album", "genre", "year", "track_no", "duration", "bitrate",
-    "sample_rate", "size", "format", "has_cover", "has_lyrics", "added_at", "plays", "downloads",
+    "sample_rate", "size", "format", "has_cover", "has_lyrics", "added_at", "plays", "downloads", "rating",
     "cover_url", "stream_url", "download_url", "demo",
 }
 PASSWORD = "tajne-haslo-123"

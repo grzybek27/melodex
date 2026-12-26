@@ -8,16 +8,27 @@ import sqlite3
 import time
 import unicodedata
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from . import auth, db
 
 COOKIE = "melodex_session"
 SESSION_TTL = 30 * 24 * 3600
 RESET_TTL = 24 * 3600
+SEEN_STEP = 5 * 60
 NAME_MAX, EMAIL_MAX = 40, 254
 _EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 # Dla nieznanego adresu liczymy hasło tak samo długo, żeby czas odpowiedzi nie zdradzał, kto ma konto.
 _NOBODY = f"pbkdf2_sha256${auth._ITER}${'00' * 16}${'00' * 32}"
+
+
+class Client(NamedTuple):
+    """Skąd jest sesja; widzi to tylko jej właściciel na liście urządzeń."""
+    user_agent: str | None
+    ip: str | None
+
+
+NOWHERE = Client(None, None)
 
 
 class LastAdmin(Exception):
@@ -133,8 +144,39 @@ def update(conn: sqlite3.Connection, user_id: int, changes: dict) -> sqlite3.Row
         return get(conn, user_id)
 
 
-def delete(conn: sqlite3.Connection, user_id: int) -> bool:
+def rename(conn: sqlite3.Connection, user_id: int, name: str) -> sqlite3.Row | None:
+    conn.execute("UPDATE users SET name = ? WHERE id = ?", (name, user_id))
+    return get(conn, user_id)
+
+
+def change_email(conn: sqlite3.Connection, user: sqlite3.Row, email: str) -> sqlite3.Row | None:
+    """None, gdy konto zmieniło się od sprawdzenia hasła. IntegrityError, gdy adres jest zajęty."""
     with db.transaction(conn):
+        if not _current(conn, user):
+            return None
+        conn.execute("UPDATE users SET email = ? WHERE id = ?", (email, user["id"]))
+        conn.execute("DELETE FROM password_resets WHERE user_id = ?", (user["id"],))  # link mógł trafić na stary adres
+        return get(conn, user["id"])
+
+
+def set_avatar(conn: sqlite3.Connection, user_id: int, data: bytes | None) -> sqlite3.Row | None:
+    with db.transaction(conn):
+        conn.execute("DELETE FROM avatars WHERE user_id = ?", (user_id,))
+        if data and get(conn, user_id):
+            conn.execute("INSERT INTO avatars(user_id, data) VALUES(?, ?)", (user_id, data))
+        conn.execute("UPDATE users SET avatar = ? WHERE id = ?", (secrets.token_hex(6) if data else None, user_id))
+        return get(conn, user_id)
+
+
+def avatar_url(user_id: int, version: str | None) -> str | None:
+    return f"/api/users/{user_id}/avatar?v={version}" if version else None
+
+
+def delete(conn: sqlite3.Connection, user_id: int, *, verified: sqlite3.Row | None = None) -> bool:
+    """`verified`: konto, któremu sprawdzono hasło; False także wtedy, gdy zmieniło się od tej chwili."""
+    with db.transaction(conn):
+        if verified is not None and not _current(conn, verified):
+            return False
         found = conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount > 0
         _check_admins(conn)
         return found
@@ -147,14 +189,14 @@ def _store_password(conn, user_id: int, hashed: str) -> None:
     conn.execute("DELETE FROM password_resets WHERE user_id = ?", (user_id,))
 
 
-def change_password(conn: sqlite3.Connection, user: sqlite3.Row, password: str) -> str | None:
+def change_password(conn: sqlite3.Connection, user: sqlite3.Row, password: str, client: Client = NOWHERE) -> str | None:
     """Zwraca token nowej sesji; None, gdy hasło zmieniono w międzyczasie albo konto zniknęło lub jest zablokowane."""
     hashed = auth.hash_password(password)
     with db.transaction(conn):
         if not _current(conn, user):
             return None
         _store_password(conn, user["id"], hashed)
-        return _open_session(conn, user["id"])
+        return _open_session(conn, user["id"], client)
 
 
 def rescue_admin(conn: sqlite3.Connection, user_id: int, password: str) -> None:
@@ -172,21 +214,21 @@ def _current(conn, user: sqlite3.Row) -> bool:
     return now is not None and not now["blocked"] and now["password_hash"] == user["password_hash"]
 
 
-def _open_session(conn, user_id: int) -> str:
+def _open_session(conn, user_id: int, client: Client) -> str:
     now, token = int(time.time()), secrets.token_urlsafe(32)
     conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
-    conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES(?, ?, ?, ?)",
-                 (_digest(token), user_id, utcnow(), now + SESSION_TTL))
+    conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at, last_seen, user_agent, ip) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                 (_digest(token), user_id, iso(now), now + SESSION_TTL, iso(now), *client))
     return token
 
 
-def open_session(conn: sqlite3.Connection, user: sqlite3.Row, replaces: str | None = None) -> str | None:
+def open_session(conn: sqlite3.Connection, user: sqlite3.Row, replaces: str | None = None, client: Client = NOWHERE) -> str | None:
     """Token nowej sesji. None, gdy od sprawdzenia hasła konto zablokowano, usunięto albo zmieniono mu hasło."""
     with db.transaction(conn):
         if not _current(conn, user):
             return None
         close_session(conn, replaces)
-        return _open_session(conn, user["id"])
+        return _open_session(conn, user["id"], client)
 
 
 def close_session(conn: sqlite3.Connection, token: str | None) -> None:
@@ -202,10 +244,53 @@ def session_user(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | N
                         (_digest(token), int(time.time()))).fetchone()
 
 
+def touch_session(conn: sqlite3.Connection, token: str, client: Client) -> None:
+    """„Ostatnio aktywne” z dokładnością do SEEN_STEP. Zajęta baza (np. skan) nie może opóźnić ani popsuć żądania."""
+    now, digest = time.time(), _digest(token)
+    if conn.execute("SELECT 1 FROM sessions WHERE token_hash = ? AND COALESCE(last_seen, '') < ?",
+                    (digest, iso(now - SEEN_STEP))).fetchone() is None:
+        return
+    conn.execute("PRAGMA busy_timeout=0")
+    try:
+        conn.execute("UPDATE sessions SET last_seen = ?, user_agent = ?, ip = ? WHERE token_hash = ?", (iso(now), *client, digest))
+    except sqlite3.OperationalError:
+        pass  # zapisze następne żądanie
+    finally:
+        conn.execute("PRAGMA busy_timeout=10000")
+
+
+def sessions(conn: sqlite3.Connection, user_id: int, token: str | None) -> list[dict]:
+    rows = conn.execute("SELECT * FROM sessions WHERE user_id = ? AND expires_at > ?", (user_id, int(time.time()))).fetchall()
+    current = _digest(token or "")
+    out = [{"id": r["id"], "current": r["token_hash"] == current, "device": device(r["user_agent"]), "ip": r["ip"],
+            "created_at": r["created_at"], "last_seen": r["last_seen"] or r["created_at"]} for r in rows]
+    return sorted(out, key=lambda s: (s["current"], s["last_seen"], s["id"]), reverse=True)
+
+
+def close_own_session(conn: sqlite3.Connection, user_id: int, session_id: int) -> None:
+    conn.execute("DELETE FROM sessions WHERE user_id = ? AND id = ?", (user_id, session_id))
+
+
+def close_other_sessions(conn: sqlite3.Connection, user_id: int, token: str | None) -> None:
+    conn.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", (user_id, _digest(token or "")))
+
+
+# Kolejność ma znaczenie: Edge i Opera podają się też za Chrome, a Chrome za Safari.
+_BROWSERS = (("Edg", "Edge"), ("OPR/", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"),
+             ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
+_SYSTEMS = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("CrOS", "ChromeOS"),
+            ("Mac OS X", "macOS"), ("Linux", "Linux"))
+
+
+def device(user_agent: str | None) -> str:
+    found = [next((name for mark, name in known if mark in (user_agent or "")), None) for known in (_BROWSERS, _SYSTEMS)]
+    return ", ".join(filter(None, found)) or "Nieznane urządzenie"
+
+
 # --- link do nowego hasła ---------------------------------------------------------
 
-def make_reset(conn: sqlite3.Connection, user_id: int) -> tuple[str, int]:
-    token, expires_at = secrets.token_urlsafe(32), int(time.time()) + RESET_TTL
+def make_reset(conn: sqlite3.Connection, user_id: int, ttl: int = RESET_TTL) -> tuple[str, int]:
+    token, expires_at = secrets.token_urlsafe(32), int(time.time()) + ttl
     conn.execute("INSERT OR REPLACE INTO password_resets(user_id, token_hash, expires_at) VALUES(?, ?, ?)",
                  (user_id, _digest(token), expires_at))
     return token, expires_at

@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -134,6 +134,60 @@ CREATE TABLE IF NOT EXISTS list_members (
     PRIMARY KEY (list_id, user_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_list_members_user ON list_members(user_id);
+
+-- v9: panel użytkownika i społeczność. track_id bez klucza obcego z tego samego powodu co w ulubionych.
+CREATE TABLE IF NOT EXISTS avatars (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    data    BLOB NOT NULL                 -- WebP; wersja do adresu jest w users.avatar
+);
+CREATE TABLE IF NOT EXISTS history (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id INTEGER NOT NULL,
+    kind     TEXT NOT NULL CHECK (kind IN ('play', 'download')),
+    at       TEXT NOT NULL,
+    seconds  REAL NOT NULL DEFAULT 0      -- ile z tego odtworzenia wysłuchano
+);
+CREATE INDEX IF NOT EXISTS ix_history_user ON history(user_id, id);
+CREATE INDEX IF NOT EXISTS ix_history_track ON history(user_id, track_id, id);
+CREATE TABLE IF NOT EXISTS follows (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    artist  TEXT NOT NULL,                -- główny wykonawca, jak w GET /api/artists
+    since   TEXT NOT NULL,
+    seen    TEXT NOT NULL,
+    PRIMARY KEY (user_id, artist)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS user_keys (
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id  INTEGER NOT NULL,
+    semitones INTEGER NOT NULL,
+    PRIMARY KEY (user_id, track_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ratings (
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id INTEGER NOT NULL,
+    value    INTEGER NOT NULL CHECK (value BETWEEN 1 AND 5),
+    PRIMARY KEY (user_id, track_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_ratings_track ON ratings(track_id, value);
+CREATE TABLE IF NOT EXISTS comments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id   INTEGER,
+    list_id    INTEGER REFERENCES lists(id) ON DELETE CASCADE,
+    text       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    CHECK ((track_id IS NULL) <> (list_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS ix_comments_track ON comments(track_id, id);
+CREATE INDEX IF NOT EXISTS ix_comments_list ON comments(list_id, id);
+CREATE INDEX IF NOT EXISTS ix_comments_user ON comments(user_id);
+CREATE TABLE IF NOT EXISTS comment_reports (
+    comment_id INTEGER NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (comment_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_comment_reports_user ON comment_reports(user_id);
 """
 
 
@@ -188,6 +242,29 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "position" not in {r["name"] for r in conn.execute("PRAGMA table_info(list_items)")}:  # v8: kolejność ustalona przez użytkownika
         conn.execute("ALTER TABLE list_items ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE list_items SET position = id")
+    _migrate_v9(conn)
+
+
+# Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.
+_RATING = ("UPDATE tracks SET (rating_count, rating_avg, rating_score) = (SELECT COUNT(*), AVG(value), "
+           "CASE WHEN COUNT(*) > 0 THEN (SUM(value) + 10.5) / (COUNT(*) + 3) END FROM ratings WHERE track_id = {id}) WHERE id = {id}")
+
+
+def _migrate_v9(conn: sqlite3.Connection) -> None:
+    for table, columns in {
+        "users": {"avatar": "TEXT", "history_on": "INTEGER NOT NULL DEFAULT 1"},
+        "sessions": {"user_agent": "TEXT", "ip": "TEXT", "last_seen": "TEXT"},
+        "tracks": {"rating_count": "INTEGER NOT NULL DEFAULT 0", "rating_avg": "REAL", "rating_score": "REAL"},  # liczą wyzwalacze
+    }.items():
+        present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in present:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_rated ON tracks(rating_count) WHERE rating_count > 0")
+    # Usunięcie konta kasuje oceny kaskadą, a ta też uruchamia wyzwalacze. Utwór, który wrócił po skanie, odzyskuje swoje oceny.
+    for name, event, track in (("insert", "INSERT ON ratings", "NEW.track_id"), ("update", "UPDATE ON ratings", "NEW.track_id"),
+                               ("delete", "DELETE ON ratings", "OLD.track_id"), ("back", "INSERT ON tracks", "NEW.id")):
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS tr_ratings_{name} AFTER {event} BEGIN {_RATING.format(id=track)}; END")
 
 
 def init(db_path: Path) -> None:

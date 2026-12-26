@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, lists, matching, search
+from . import accounts, lists, matching, panel, search
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Ids = Annotated[list[Annotated[int, Field(ge=1, le=2**53)]], Field(min_length=1, max_length=500)]
@@ -106,7 +106,7 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/me/library")
     def library(user=Depends(require_user), conn=Depends(get_conn)):
-        return {"favorites": lists.favorite_ids(conn, user["id"]), "lists": mine(conn, user)}
+        return {"favorites": lists.favorite_ids(conn, user["id"]), "lists": mine(conn, user), **panel.library(conn, user["id"])}
 
     @app.get("/api/me/favorites")
     def favorites(user=Depends(require_user), conn=Depends(get_conn)):
@@ -137,7 +137,9 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/lists/{list_id}")
     def get_list(list_id: int = Depends(my_list), user=Depends(require_user), conn=Depends(get_conn)):
-        return JSONResponse({**summary(conn, user, list_id), "items": items_out(conn, lists.items(conn, list_id))})
+        token = lists.share_tokens(conn, [list_id]).get(list_id)  # pod nim są komentarze listy publicznej
+        return JSONResponse({**summary(conn, user, list_id), "share_token": token, "items": items_out(conn, lists.items(conn, list_id))},
+                            headers=NO_STORE)
 
     @app.patch("/api/lists/{list_id}")
     def update_list(body: ListUpdate, list_id: int = Depends(own_list), user=Depends(require_user), conn=Depends(get_conn)):

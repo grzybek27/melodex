@@ -296,7 +296,7 @@ def test_migration_from_v7(admin, ola, ids):
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(lambda _: db.init(path), range(3)))
     with db.closing(sqlite3.connect(path)) as conn:
-        assert dump() == before and conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 8
+        assert dump() == before and conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert conn.execute("SELECT id, file_genre, plays FROM tracks ORDER BY id").fetchall() == genres
         assert conn.execute("SELECT COUNT(*) FROM tracks WHERE nav_genre IS NOT NULL").fetchone()[0] == 0
     full = ola.get(f"/api/lists/{lst['id']}").json()

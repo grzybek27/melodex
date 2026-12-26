@@ -31,7 +31,8 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "cover_url": "/api/tracks/42/cover",      // null gdy has_cover=false -> UI rysuje placeholder
   "stream_url": "/api/tracks/42/stream",
   "download_url": "/api/tracks/42/download",
-  "demo": { "start": 62.4, "duration": 30, "source": "lyrics" }   // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
+  "demo": { "start": 62.4, "duration": 30, "source": "lyrics" },  // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
+  "rating": { "average": 4.67, "count": 3 }   // null bez ocen
 }
 ```
 
@@ -74,7 +75,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje etapu 2, które ten serwer obsługuje. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje; `mail`: poczta jest włączona. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -85,21 +86,21 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | PATCH 🔒 | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download}` -> User + `blocked`. Działa od razu, blokada kończy sesje. `409`, gdy nie zostałby żaden aktywny administrator |
 | DELETE 🔒 | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej |
 | POST 🔒 | `/api/users/{id}/reset-link` | `{token, path: "#/reset/<token>", expires_at}`; nowy link unieważnia poprzedni |
-| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true}` |
+| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true}`; w PUT wystarczy jedno pole |
 
-`User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`; `avatar_url` jest na razie zawsze `null`.
+`User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
 
 ### Ulubione i listy (wymagają konta)
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary]}`; bez ulubionych, których plik zniknął |
+| GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary], "following": [wykonawca], "keys": {"<id>": półtony}, "ratings": {"<id>": 1–5}}`; bez utworów, których plik zniknął |
 | GET | `/api/me/favorites` | `{"items": [ListItem]}`, najnowsze pierwsze |
 | PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem; `404` nieznany utwór (tylko PUT) |
 | GET | `/api/lists` | `{"items": [ListSummary]}`, własne i współtworzone (`role: "editor"`), ostatnio zmienione pierwsze |
 | POST | `/api/lists` | `{name, description}` -> `201` ListSummary. Nazwa 1–80 znaków, opis do 300, najwyżej 200 list na konto |
-| GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]`; cudza lista daje `404`, także administratorowi |
+| GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]` i `share_token` (tylko dla `public`, inaczej `null`); cudza lista daje `404`, także administratorowi |
 | PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204`. Tylko właściciel, współtwórca dostaje `403` |
 | POST | `/api/lists/{id}/items` | `{track_ids: [1–500]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. Lista mieści 5000 pozycji (`422`) |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [1–500]}` -> `204` |
@@ -112,6 +113,19 @@ ListSummary = {"id": 10, "name": "Na imprezę", "description": "", "visibility":
                "track_count": 5, "total_duration": 1012.4, "cover_track_ids": [12, 40], "updated_at": "2026-12-26T10:00:00Z"}
 ListItem = {"item_id": 11, "track": Track, "title": "Boten Anna", "artist": "Basshunter", "added_by": {"id": 2, "name": "Ola"}, "added_at": "…"}
 ```
+
+### Panel użytkownika, oceny, komentarze i poczta
+
+Pełna lista endpointów jest w [KONTA.md](KONTA.md), sekcje „Etap 3” i „Etap 4”. Uzupełnienia:
+
+- `POST` komentarza zwraca `201`. Przy wyłączonych komentarzach czytanie, dodawanie i zgłaszanie daje `403`, a usuwanie i moderacja działają dalej.
+- Usunięcie komentarza: `403` cudzy, `404` nie istnieje. Konto może mieć najwyżej 5000 komentarzy i 2000 obserwowanych (`422`).
+- Usunięcie ostatniej oceny zwraca `{"average": null, "count": 0}`.
+- Avatar większy niż 512 KB daje `413`. Serwer zapisuje go od nowa jako WebP 256 × 256, bez danych EXIF.
+- `GET /api/me/stats?days=365` obejmuje dwanaście miesięcy kalendarzowych razem z bieżącym.
+- Obserwowanie wykonawcy, którego nie ma w bibliotece, daje `404`. Przestać obserwować można zawsze.
+- `last_seen` urządzenia ma dokładność 5 minut. Zakończenie nieistniejącej albo cudzej sesji daje `204` i nic nie robi.
+- Prośby o nowe hasło: 5 na 10 minut z jednego adresu IP (`429`). Na jedno konto wychodzą najwyżej 3 wiadomości na godzinę, o czym odpowiedź nie mówi.
 
 ### Udostępnianie list
 
@@ -161,7 +175,7 @@ przeglądarka wysyła je sama — UI nie musi przechowywać tokenu.
 | `q` | — | wyszukiwanie, do 500 znaków; składnia niżej. Prefiksowe i **bez względu na polskie znaki** (`zycie` znajdzie `Życie`) |
 | `artist` | — | dokładna nazwa: pasuje do `artist` **lub** `main_artist` — `artist=2Pac` zwróci też „2Pac ft. Ice Cube” |
 | `genre` | — | dokładny gatunek |
-| `sort` | `title`, z `q`: `relevance` | `relevance` (trafność, wymaga `q`; `order` jej nie zmienia) \| `title` \| `artist` \| `added` \| `duration` \| `plays` \| `downloads` \| `random` |
+| `sort` | `title`, z `q`: `relevance` | `relevance` (trafność, wymaga `q`; `order` jej nie zmienia) \| `title` \| `artist` \| `added` \| `duration` \| `plays` \| `downloads` \| `rating` (średnia z poprawką na małą liczbę ocen, utwory bez ocen zawsze na końcu) \| `random` |
 | `order` | `asc` | `asc` \| `desc` |
 | `limit` | `50` | 1–500 |
 | `offset` | `0` | paginacja |

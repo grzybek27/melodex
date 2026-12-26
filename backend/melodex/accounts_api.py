@@ -8,12 +8,13 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from . import accounts, auth, db
+from . import accounts, auth, db, mail, social
 from .text import fold
 
 NO_USER = "Nie znaleziono konta"
 LAST_ADMIN = "Musi zostać co najmniej jeden aktywny administrator"
-FEATURES = ["list-order", "list-share", "list-import", "navidrome"]  # UI pokazuje tylko to, co serwer tu zgłosi
+# UI pokazuje tylko to, co serwer tu zgłosi.
+FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 
 
@@ -47,17 +48,20 @@ class UserUpdate(BaseModel):
 
 
 class AccountSettings(BaseModel):
-    registration: StrictBool
+    """Pola pominięte zostają bez zmian."""
+    registration: StrictBool = True
+    comments: StrictBool = True
 
 
 def user_out(u: sqlite3.Row) -> dict:
     return {"id": u["id"], "name": u["name"], "email": u["email"], "role": u["role"],
-            "can_download": u["role"] == "admin" or bool(u["can_download"]), "avatar_url": None, "created_at": u["created_at"]}
+            "can_download": u["role"] == "admin" or bool(u["can_download"]), "avatar_url": accounts.avatar_url(u["id"], u["avatar"]),
+            "created_at": u["created_at"]}
 
 
 def register(app: FastAPI) -> None:
     from .main import (  # main importuje ten moduł
-        check_new_password, client_ip, confirm_password, current_user, get_conn, has_full_access, require_admin, require_user, take_attempt)
+        check_new_password, client_info, client_ip, confirm_password, current_user, get_conn, has_full_access, require_admin, require_user, take_attempt)
 
     # Osobne liczniki: zakładanie kont i linki nie blokują logowania.
     register_limiter = app.state.register_limiter = auth.LoginLimiter(limit=10, window=600)
@@ -77,7 +81,7 @@ def register(app: FastAPI) -> None:
         return resp
 
     def signed_in(request: Request, conn, user: sqlite3.Row | None, status: int) -> Response:
-        token = user and accounts.open_session(conn, user, request.cookies.get(accounts.COOKIE))
+        token = user and accounts.open_session(conn, user, request.cookies.get(accounts.COOKIE), client_info(request))
         if not token:
             raise HTTPException(401, "Konto właśnie się zmieniło. Zaloguj się ponownie.")
         return with_session(request, JSONResponse(user_out(user), status_code=status), token)
@@ -89,8 +93,8 @@ def register(app: FastAPI) -> None:
         user, setup = current_user(request, conn), accounts.setup_state(conn)
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
-            "registration": setup is None and accounts.registration(conn), "mail": False,
-            "features": FEATURES,
+            "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
+            "features": FEATURES + (["comments"] if social.comments_on(conn) else []),
             "access": "full" if has_full_access(request, conn) else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")
@@ -151,7 +155,7 @@ def register(app: FastAPI) -> None:
         if not accounts.verify(body.current_password, user):
             raise HTTPException(403, "Nieprawidłowe obecne hasło")
         app.state.limiter.release(client_ip(request))
-        token = accounts.change_password(conn, user, body.new_password)
+        token = accounts.change_password(conn, user, body.new_password, client_info(request))
         if token is None:
             raise HTTPException(403, "Hasło zostało właśnie zmienione w innym miejscu")
         return with_session(request, Response(status_code=204), token)
@@ -206,11 +210,15 @@ def register(app: FastAPI) -> None:
         return JSONResponse({"token": token, "path": f"#/reset/{token}", "expires_at": accounts.iso(expires_at)},
                             headers={"Cache-Control": "no-store"})
 
+    def account_settings(conn) -> dict:
+        return {"registration": accounts.registration(conn), "comments": social.comments_on(conn)}
+
     @app.get("/api/settings/accounts", dependencies=[Depends(require_admin)])
     def get_account_settings(conn=Depends(get_conn)):
-        return {"registration": accounts.registration(conn)}
+        return account_settings(conn)
 
     @app.put("/api/settings/accounts", dependencies=[Depends(require_admin)])
     def put_account_settings(body: AccountSettings, conn=Depends(get_conn)):
-        db.set_setting(conn, "accounts", {"registration": body.registration})
-        return {"registration": accounts.registration(conn)}
+        with db.transaction(conn):
+            db.set_setting(conn, "accounts", {**account_settings(conn), **body.model_dump(exclude_unset=True)})
+        return account_settings(conn)

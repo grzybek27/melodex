@@ -20,7 +20,8 @@ class StemsSettingsUpdate(BaseModel):
 
 
 def register(app: FastAPI) -> None:
-    from .main import content_disposition, download_name, get_conn, has_full_access, is_admin, load_track, require_admin  # main importuje ten moduł
+    from .main import (  # main importuje ten moduł
+        content_disposition, count_downloads, download_name, get_conn, has_full_access, is_admin, load_track, require_admin)
 
     S: Settings = app.state.settings
     W: stems.StemsClient = app.state.stems
@@ -103,7 +104,7 @@ def register(app: FastAPI) -> None:
         headers["Cache-Control"] = "no-cache"
         if attachment and code < 400:
             if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-                conn.execute("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", (track_id,))
+                count_downloads(request, conn, [track_id])
             ext = "flac" if headers.get("content-type") == "audio/flac" else "mp3"
             headers["Content-Disposition"] = content_disposition(
                 f"{download_name(r).rsplit('.', 1)[0]} ({stems.STEMS[stem]}).{ext}")

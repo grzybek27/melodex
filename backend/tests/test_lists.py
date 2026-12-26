@@ -35,7 +35,7 @@ def test_favorites(ola, ids):
     fav = lambda i: f"/api/me/favorites/{i}"  # noqa: E731
     for i in (ids[0], ids[1], ids[0]):
         assert ola.put(fav(i)).status_code == 204
-    assert ola.get("/api/me/library").json() == {"favorites": [ids[1], ids[0]], "lists": []}
+    assert ola.get("/api/me/library").json() == {"favorites": [ids[1], ids[0]], "lists": [], "following": [], "keys": {}, "ratings": {}}
     items = ola.get("/api/me/favorites").json()["items"]
     assert [i["track"]["id"] for i in items] == [ids[1], ids[0]]  # najnowsze pierwsze
     assert set(items[0]) == ITEM and set(items[0]["track"]) == TRACK_KEYS
@@ -54,7 +54,7 @@ def test_list_life(ola, ids):
     assert add(ola, lst, [ids[2], ids[0], ids[2], 9999]).json() == {"added": 2, "skipped": 2}
     assert add(ola, lst, [ids[0], ids[1]]).json() == {"added": 1, "skipped": 1}
     full = ola.get(f"/api/lists/{lst['id']}").json()
-    assert set(full) == SUMMARY | {"items"} and [i["track"]["id"] for i in full["items"]] == [ids[2], ids[0], ids[1]]
+    assert set(full) == SUMMARY | {"items", "share_token"} and [i["track"]["id"] for i in full["items"]] == [ids[2], ids[0], ids[1]]
     assert full["track_count"] == 3 and full["total_duration"] == pytest.approx(sum(i["track"]["duration"] for i in full["items"]), abs=0.2)
     assert full["cover_track_ids"] == [i["track"]["id"] for i in full["items"] if i["track"]["has_cover"]]
     assert ola.request("DELETE", f"/api/lists/{lst['id']}/items", json={"item_ids": [full["items"][0]["item_id"], 777]}).status_code == 204
