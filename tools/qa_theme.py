@@ -1,42 +1,51 @@
-"""Motyw jasny, ciemny i systemowy (atrapa): wybór, zapamiętanie, brak mignięcia, zrzuty i kontrast tekstu w jasnym."""
+"""Wygląd (atrapa): motyw ciemny, jasny i systemowy, duży kontrast, menu w górnym pasku, brak mignięcia, zrzuty i kontrast tekstu."""
 import json
 
 from playwright.sync_api import expect
 
-DARK, LIGHT = "rgb(12, 11, 18)", "rgb(236, 234, 243)"  # --bg
+# Tło strony (--bg) i kolor paska przeglądarki: (jasny, duży kontrast)
+BG = {(False, False): ("rgb(12, 11, 18)", "#0c0b12"), (True, False): ("rgb(236, 234, 243)", "#eceaf3"),
+      (False, True): ("rgb(0, 0, 0)", "#000000"), (True, True): ("rgb(255, 255, 255)", "#ffffff")}
 
-# Motyw w chwili powstania <body>, przy DOMContentLoaded i w pierwszej klatce.
-SEEN = """(() => { const seen = window.__theme = {}, root = () => document.documentElement?.dataset.theme;
+# Wygląd w chwili powstania <body>, przy DOMContentLoaded i w pierwszej klatce.
+SEEN = """(() => { const seen = window.__theme = {}, root = () => { const d = document.documentElement?.dataset; return d && `${d.theme} ${d.contrast || ''}`.trim(); };
   new MutationObserver((_, o) => { if (document.body) { seen.body = root(); o.disconnect(); } }).observe(document, { childList: true, subtree: true });
   addEventListener('DOMContentLoaded', () => { seen.dom = root(); });
   requestAnimationFrame(function first() { if (document.body) seen.frame = getComputedStyle(document.body).backgroundColor; else requestAnimationFrame(first); }); })();"""
 
-NOW = """() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, scheme: getComputedStyle(document.documentElement).colorScheme,
-  meta: document.querySelector('meta[name=theme-color]').content })"""
+NOW = """() => ({ theme: document.documentElement.dataset.theme, high: document.documentElement.dataset.contrast === 'high', bg: getComputedStyle(document.body).backgroundColor,
+  scheme: getComputedStyle(document.documentElement).colorScheme, meta: document.querySelector('meta[name=theme-color]').content })"""
 
-# Widoczny tekst na jednolitym tle: kolor złożony z półprzezroczystych warstw. Gradienty, okładki i wyłączone kontrolki pomijamy.
-CONTRAST = """() => {
+# Widoczny tekst: kolor złożony z półprzezroczystych warstw, na gradiencie najgorszy z jego kolorów. Obrazy i wyłączone kontrolki pomijamy.
+# Inicjały na okładkach i kafle liczymy tylko przy dużym kontraście (tam mają jednolite tło).
+CONTRAST = """(high) => {
   const rgba = (c) => { const m = c.match(/[\\d.]+/g).map(Number); return m.length > 3 ? m : [...m, 1]; };
   const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
   const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  const skip = 'svg, option, .sr-only, .skip-link, :disabled, .toasts, .avatar:has(img)' + (high ? '' : ', .cover, .cat-tile, .avatar');
   const bad = []; let n = 0;
   for (const el of document.querySelectorAll('body *')) {
-    if (![...el.childNodes].some((x) => x.nodeType === 3 && x.data.trim()) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-    if (el.closest('.cover, .cat-tile, .avatar, svg, option, .sr-only, .skip-link, :disabled, .toasts')) continue;
-    const layers = []; let solid = false;
-    for (let p = el; p; p = p.parentElement) {
+    if (![...el.childNodes].some((x) => x.nodeType === 3 && x.data.trim()) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || el.closest(skip)) continue;
+    const layers = []; let base = null;
+    for (let p = el; p && !base; p = p.parentElement) {
       const s = getComputedStyle(p);
-      if (s.backgroundImage !== 'none' || Number(s.opacity) < 1) break;
-      const c = rgba(s.backgroundColor); if (c[3]) layers.push(c);
-      if (c[3] === 1) { solid = true; break; }
+      if (Number(s.opacity) < 1 || s.backgroundImage.includes('url(')) break;
+      if (s.backgroundImage !== 'none') { base = s.backgroundImage.match(/rgba?\\([^)]+\\)/g).map(rgba); break; }
+      const c = rgba(s.backgroundColor);
+      if (c[3] === 1) base = [c]; else if (c[3]) layers.push(c);
     }
-    if (!solid) continue;
-    const bg = layers.reverse().reduce((b, a) => over(a, b)), s = getComputedStyle(el), px = parseFloat(s.fontSize);
-    const [hi, lo] = [lum(over(rgba(s.color), bg)), lum(bg)].sort((a, b) => b - a), ratio = (hi + .05) / (lo + .05);
+    if (!base) continue;
+    const s = getComputedStyle(el), px = parseFloat(s.fontSize);
+    const ratio = Math.min(...base.map((b) => { const bg = layers.reduceRight((x, a) => over(a, x), b), [hi, lo] = [lum(over(rgba(s.color), bg)), lum(bg)].sort((x, y) => y - x); return (hi + .05) / (lo + .05); }));
     n++;
-    if (ratio < (px >= 24 || (px >= 18.66 && s.fontWeight >= 700) ? 3 : 4.5)) bad.push(`${ratio.toFixed(2)} ${el.tagName.toLowerCase()}.${el.className} "${el.textContent.trim().slice(0, 24)}"`);
+    if (ratio < (high ? 7 : px >= 24 || (px >= 18.66 && s.fontWeight >= 700) ? 3 : 4.5)) bad.push(`${ratio.toFixed(2)} ${el.tagName.toLowerCase()}.${el.className} "${el.textContent.trim().slice(0, 24)}"`);
   }
   return { n, bad: [...new Set(bad)] }; }"""
+
+# Górny pasek: nic nie wystaje, nic na siebie nie zachodzi, w polu wyszukiwania da się pisać.
+BAR = """() => { const els = [...document.querySelectorAll('.topbar-nav, .search-box, .filter-btn, .look > button, .account-btn')].filter((e) => e.getClientRects().length), r = els.map((e) => e.getBoundingClientRect());
+  return [r.some((x, i) => i && x.left < r[i - 1].right) && 'nakładanie', r.some((x) => x.left < 0 || x.right > innerWidth) && 'poza ekranem',
+    document.querySelector('.search-box input').getBoundingClientRect().width < 60 && 'wąskie pole'].filter(Boolean).join(); }"""
 
 
 def theme(browser, q, mobile=False):
@@ -44,119 +53,200 @@ def theme(browser, q, mobile=False):
     ctx.add_init_script(SEEN)
     page = ctx.new_page(); q.attach(page)
     name = "telefon" if mobile else "komputer"
-    for step in (_default, _toggle, _canvas, _account, _system, _light_guest, _light_user):
+    for step in (_default, _menu, _fit, _canvas, _account, _system, _forced, _guest, _user):
         step(page, q, name)
     ctx.close()
 
 
-def _toggle_id(name):
-    return "theme-toggle-phone" if name == "telefon" else "theme-toggle"
-
-
-def _is(page, q, light, label):
+def _is(page, q, light, high, label):
     page.wait_for_timeout(350)  # przejścia kolorów
-    got = page.evaluate(NOW)
-    want = {"theme": "light", "bg": LIGHT, "scheme": "light", "meta": "#eceaf3"} if light else {"theme": "dark", "bg": DARK, "scheme": "dark", "meta": "#0c0b12"}
+    got, (bg, meta) = page.evaluate(NOW), BG[light, high]
+    want = {"theme": "light" if light else "dark", "high": high, "bg": bg, "scheme": "light" if light else "dark", "meta": meta}
     q.check(got == want, f"{label} {'' if got == want else json.dumps(got)}")
 
 
-def _default(page, q, name):
-    page.emulate_media(color_scheme="light")
-    q.go(page, "/?mock=1#/", 600)
-    _is(page, q, False, f"{name}: bez wyboru zostaje ciemny, także gdy system jest jasny")
-    q.check(page.evaluate("localStorage.getItem('melodex.theme')") is None, f"{name}: samo wejście niczego nie zapisuje")
-
-
-def _toggle(page, q, name):
-    b = q.tid(page, _toggle_id(name))
-    b.scroll_into_view_if_needed(); expect(b).to_be_visible()
-    q.check(b.get_attribute("aria-pressed") == "false" and b.get_attribute("aria-label") == "Jasny motyw", f"{name}: przełącznik dla gościa ma nazwę i stan")
-    b.focus(); page.keyboard.press("Enter")
-    _is(page, q, True, f"{name}: przełącznik z klawiatury włącza jasny")
-    q.check(b.get_attribute("aria-pressed") == "true" and page.evaluate("e => document.activeElement === e", b.element_handle()), f"{name}: stan przełącznika i fokus po zmianie")
+def _set(page, mode, high):
+    """Zapisany wybór i odświeżenie strony."""
+    page.evaluate("([t, c]) => { localStorage.setItem('melodex.theme', JSON.stringify(t)); localStorage.setItem('melodex.contrast', JSON.stringify(c)); }", [mode, high])
     page.reload(wait_until="networkidle")
-    _is(page, q, True, f"{name}: jasny zostaje po odświeżeniu")
+
+
+def _more(page, on):
+    value = "more" if on else "no-preference"
+    try:
+        page.emulate_media(contrast=value)
+    except TypeError:  # starszy Playwright
+        scheme = "dark" if page.evaluate("matchMedia('(prefers-color-scheme: dark)').matches") else "light"
+        page.context.new_cdp_session(page).send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-contrast", "value": value}, {"name": "prefers-color-scheme", "value": scheme}]})
+    page.wait_for_timeout(100)
+
+
+def _default(page, q, name):
+    page.emulate_media(color_scheme="light"); _more(page, True)
+    q.go(page, "/?mock=1#/", 600)
+    _is(page, q, False, False, f"{name}: bez wyboru ciemny i zwykły kontrast, także przy innych ustawieniach systemu")
+    q.check(page.evaluate("localStorage.getItem('melodex.theme') ?? localStorage.getItem('melodex.contrast')") is None, f"{name}: samo wejście niczego nie zapisuje")
+    _more(page, False)
+    for raw in ('"high"', "1", "{zly", "null"):
+        page.evaluate("v => { localStorage.setItem('melodex.theme', '\"rozowy\"'); localStorage.setItem('melodex.contrast', v); }", raw)
+        page.reload(wait_until="networkidle")
+        got = page.evaluate(NOW)
+        q.check(got["theme"] == "dark" and not got["high"], f"{name}: nieznany zapis {raw} znaczy ciemny i zwykły kontrast")
+    page.evaluate("localStorage.clear()"); page.reload(wait_until="networkidle")
+
+
+def _menu(page, q, name):
+    b, menu = q.tid(page, "theme-open"), q.tid(page, "theme-menu")
+    active = lambda t: page.evaluate("t => document.activeElement?.dataset.testid === t", t)  # noqa: E731
+    q.check(b.get_attribute("aria-label").startswith("Wygląd") and b.get_attribute("aria-expanded") == "false" and not menu.is_visible(), f"{name}: gość ma ikonę „Wygląd” z nazwą i stanem")
+    q.check(page.evaluate("() => document.querySelector('.look').nextElementSibling.matches('.account-btn')") and page.locator("#library-status [data-testid^=theme]").count() == 0, f"{name}: ikona stoi obok konta, a stopka jest bez przycisku")
+    b.focus(); page.keyboard.press("Enter")
+    q.check(menu.is_visible() and b.get_attribute("aria-expanded") == "true", f"{name}: Enter otwiera panel")
+    page.keyboard.press("Tab"); page.keyboard.press("Tab"); page.keyboard.press("Tab")
+    q.check(active("theme-light"), f"{name}: Tab przechodzi po motywach")
+    page.keyboard.press("Enter")
+    _is(page, q, True, False, f"{name}: „Jasny” z klawiatury")
+    page.keyboard.press("Tab"); page.keyboard.press("Space")
+    _is(page, q, True, True, f"{name}: „Duży kontrast” z klawiatury")
+    q.check(menu.is_visible() and active("theme-contrast") and menu.get_by_test_id("theme-contrast").is_checked(), f"{name}: po zmianach panel zostaje otwarty")
+    page.keyboard.press("Escape")
+    q.check(not menu.is_visible() and active("theme-open") and b.get_attribute("aria-expanded") == "false", f"{name}: Esc zamyka panel, fokus wraca na ikonę")
+    b.click(); page.mouse.click(20, 500)
+    q.check(not menu.is_visible(), f"{name}: kliknięcie obok zamyka panel")
+    q.go(page, "/?mock=1#/", 300)
+    q.tid(page, "search-filters").click(); b.click()
+    q.check(menu.is_visible() and not q.tid(page, "filter-panel").is_visible(), f"{name}: panele filtrów i wyglądu nie leżą na sobie")
+    page.keyboard.press("Escape")
+    page.reload(wait_until="networkidle")
+    _is(page, q, True, True, f"{name}: oba wybory zostają po odświeżeniu")
     seen = page.evaluate("window.__theme")
-    q.check(seen == {"body": "light", "dom": "light", "frame": LIGHT}, f"{name}: motyw ustawiony przed pierwszym rysowaniem {seen}")
-    if name == "telefon":
-        for w in (390, 360, 320):
-            page.set_viewport_size({"width": w, "height": 844}); page.wait_for_timeout(150)
-            box = q.tid(page, _toggle_id(name)).bounding_box()
-            q.check(q.overflow(page) <= 1 and box["height"] >= 44, f"telefon: {w}px: przełącznik mieści się i ma 44 px")
-        page.set_viewport_size({"width": 390, "height": 844})
+    q.check(seen == {"body": "light high", "dom": "light high", "frame": BG[True, True][0]}, f"{name}: wygląd ustawiony przed pierwszym rysowaniem {seen}")
+
+
+def _fit(page, q, name):
+    """Pasek i panel na wszystkich szerokościach, w zwykłym i dużym kontraście, dla gościa."""
+    size = page.viewport_size
+    for high in (True, False):
+        _set(page, "dark", high)
+        for w in ((390, 360, 320) if name == "telefon" else (1440, 1000, 900, 768)):
+            page.set_viewport_size({"width": w, "height": size["height"]}); page.wait_for_timeout(200)
+            bar = page.evaluate(BAR)
+            q.tid(page, "theme-open").click(); page.wait_for_timeout(200)
+            m = q.tid(page, "theme-menu").bounding_box()
+            inside = m["x"] >= 0 and m["x"] + m["width"] <= w and m["y"] + m["height"] <= size["height"]
+            cut = page.evaluate("() => [...document.querySelectorAll('.look-menu, .look-menu .theme-pick, .look-menu .theme-pick button')].some((e) => e.scrollWidth > e.clientWidth + 1)")
+            q.check(not bar and inside and not cut and q.overflow(page) <= 1, f"{name}: {w}px{', duży kontrast' if high else ''}: pasek i panel mieszczą się {bar}")
+            if name == "telefon":
+                small = page.evaluate("""() => [...document.querySelectorAll('.look > button, .look-menu button, .look-menu label')].filter((e) => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 44; }).map((e) => e.dataset.testid || e.className)""")
+                q.check(not small, f"telefon: {w}px: cele dotyku co najmniej 44 px {small}")
+            page.screenshot(path=q.OUT / f"theme-{name}-menu-{w}{'-kontrast' if high else ''}.png")
+            page.keyboard.press("Escape")
+        page.set_viewport_size(size)
 
 
 def _canvas(page, q, name):
     q.go(page, "/?mock=1#/t/5", 1200)
-    shot = "() => document.querySelector('.wave canvas').toDataURL()"
-    light = page.evaluate(shot)
-    q.tid(page, _toggle_id(name)).click(); page.wait_for_timeout(200)
-    dark = page.evaluate(shot)
-    q.tid(page, _toggle_id(name)).click(); page.wait_for_timeout(200)
-    q.check(light != dark and page.evaluate(shot) == light, f"{name}: wykres dźwięku rysuje się od nowa po zmianie motywu")
+    q.tid(page, "theme-open").click()
+    menu, shots = q.tid(page, "theme-menu"), []
+    for t in ("theme-dark", "theme-light", "theme-contrast", "theme-dark", "theme-contrast"):
+        menu.get_by_test_id(t).click(); page.wait_for_timeout(200)
+        shots.append(page.evaluate("() => document.querySelector('.wave canvas').toDataURL()"))
+    page.keyboard.press("Escape")
+    q.check(len(set(shots)) == 4 and shots[0] == shots[4], f"{name}: wykres dźwięku rysuje się od nowa po każdej zmianie wyglądu")
 
 
 def _account(page, q, name):
-    tid = lambda t: q.tid(page, t)  # noqa: E731
-    q.mock_as(page, "full")
+    q.mock_as(page, "full"); _set(page, "light", False)
     q.go(page, "/?mock=1#/me/konto", 700)
-    pressed = lambda: [m for m in ("system", "dark", "light") if tid(f"theme-{m}").get_attribute("aria-pressed") == "true"]  # noqa: E731
-    q.check(tid("theme-card").count() == 1 and pressed() == ["light"], f"{name}: karta „Wygląd” pokazuje wybór")
-    tid("theme-dark").click()
-    _is(page, q, False, f"{name}: „Ciemny” w karcie")
-    q.check(pressed() == ["dark"] and tid(_toggle_id(name)).get_attribute("aria-pressed") == "false", f"{name}: karta i przełącznik są zgodne")
+    card = q.tid(page, "theme-card")
+    pressed = lambda root: [m for m in ("system", "dark", "light") if root.get_by_test_id(f"theme-{m}").get_attribute("aria-pressed") == "true"]  # noqa: E731
+    q.check(card.count() == 1 and pressed(card) == ["light"] and not card.get_by_test_id("theme-contrast").is_checked(), f"{name}: karta „Wygląd” pokazuje wybór")
+    card.get_by_test_id("theme-dark").click(); card.get_by_test_id("theme-contrast").click()
+    _is(page, q, False, True, f"{name}: wybór w karcie działa od razu")
+    q.tid(page, "theme-open").click(); menu = q.tid(page, "theme-menu")
+    q.check(pressed(menu) == ["dark"] and menu.get_by_test_id("theme-contrast").is_checked(), f"{name}: karta i panel w pasku są zgodne")
+    page.keyboard.press("Escape")
     if name == "telefon":
         page.set_viewport_size({"width": 320, "height": 844}); page.wait_for_timeout(150)
-        q.check(q.overflow(page) <= 1 and page.evaluate("() => { const e = document.querySelector('.theme-pick'); return e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= e.parentElement.getBoundingClientRect().right; }"),
-                "telefon: 320px: wybór motywu mieści się w karcie")
+        q.check(q.overflow(page) <= 1 and page.evaluate("() => { const c = document.querySelector('[data-testid=theme-card]'); return c.scrollWidth <= c.clientWidth; }"), "telefon: 320px: karta mieści się")
         page.set_viewport_size({"width": 390, "height": 844})
 
 
 def _system(page, q, name):
-    q.tid(page, "theme-system").click()
-    _is(page, q, True, f"{name}: „Systemowy” przy jasnym systemie")
-    page.emulate_media(color_scheme="dark")
-    _is(page, q, False, f"{name}: zmiana systemu działa od razu")
+    page.evaluate("localStorage.clear(); localStorage.setItem('melodex.theme', '\"system\"')")
+    page.emulate_media(color_scheme="light"); _more(page, False)
     page.reload(wait_until="networkidle")
-    q.check(page.evaluate("window.__theme.body") == "dark", f"{name}: „Systemowy” po odświeżeniu, bez mignięcia")
+    _is(page, q, True, False, f"{name}: „Systemowy” przy jasnym systemie")
+    page.emulate_media(color_scheme="dark")
+    _is(page, q, False, False, f"{name}: zmiana systemu działa od razu")
+    _more(page, True)
+    _is(page, q, False, True, f"{name}: „Systemowy” przejmuje duży kontrast systemu")
+    page.reload(wait_until="networkidle")
+    q.check(page.evaluate("window.__theme.body") == "dark high", f"{name}: „Systemowy” po odświeżeniu, bez mignięcia")
+    card = q.tid(page, "theme-card")
+    card.get_by_test_id("theme-dark").click()
+    _is(page, q, False, False, f"{name}: poza trybem „Systemowy” kontrast systemu się nie liczy")
+    card.get_by_test_id("theme-system").click(); card.get_by_test_id("theme-contrast").click()
+    _is(page, q, False, False, f"{name}: własny wybór kontrastu wygrywa z systemem")
+    _more(page, False)
     # Druga karta tej samej przeglądarki
     other = page.context.new_page(); q.attach(other)
     q.go(other, "/?mock=1#/", 300)
-    other.evaluate("window.localStorage.setItem('melodex.theme', '\"light\"')")
-    _is(page, q, True, f"{name}: wybór z innej karty przechodzi do otwartej strony")
+    other.evaluate("localStorage.setItem('melodex.theme', '\"light\"'); localStorage.setItem('melodex.contrast', 'true')")
+    _is(page, q, True, True, f"{name}: wybór z innej karty przechodzi do otwartej strony")
     other.close()
 
 
-def _look(page, q, name, shot):
-    page.wait_for_timeout(350)
+def _forced(page, q, name):
+    """Kolory wymuszone przez Windows: wybrane pozycje i fokus dalej widać."""
+    page.emulate_media(color_scheme="dark", forced_colors="active")
+    q.go(page, "/?mock=1#/", 500)
+    got = page.evaluate("""() => { const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor; const a = document.querySelector('#nav a:not(.active)'); a.focus({ focusVisible: true });
+        return { nav: bg('#nav a.active') !== bg('#nav a:not(.active)'), focus: getComputedStyle(a).outlineStyle }; }""")
+    q.check(got == {"nav": True, "focus": "solid"}, f"{name}: kolory wymuszone: wybrana pozycja i fokus widoczne {got}")
+    page.screenshot(path=q.OUT / f"theme-{name}-wymuszone.png")
+    page.emulate_media(color_scheme="light", forced_colors="none")
+
+
+def _look(page, q, name, shot, high):
+    page.mouse.move(1, 1); page.wait_for_timeout(350)
     page.screenshot(path=q.OUT / f"theme-{name}-{shot}.png")
-    got = page.evaluate(CONTRAST)
-    q.check(got["n"] > 3 and not got["bad"], f"{name}: {shot}: kontrast {got['n']} tekstów {got['bad'][:6]}")
+    got = page.evaluate(CONTRAST, high)
+    q.check(got["n"] > 3 and not got["bad"] and q.overflow(page) <= 1, f"{name}: {shot}: kontrast {got['n']} tekstów, próg {7 if high else 4.5} {got['bad'][:6]}")
 
 
-def _light_guest(page, q, name):
-    page.evaluate("localStorage.clear(); sessionStorage.clear(); localStorage.setItem('melodex.theme', '\"light\"')")
+VARIANTS = (("jasny", "light", False), ("ciemny-kontrast", "dark", True), ("jasny-kontrast", "light", True))
+
+
+def _guest(page, q, name):
+    page.evaluate("localStorage.clear(); sessionStorage.clear()")
     page.goto("about:blank")
-    for i, (shot, route) in enumerate((("glowna", "/"), ("kategoria", "/c/hifi"), ("utwor", "/t/5"), ("wykonawcy", "/artists"), ("logowanie", "/login")), 1):
-        q.go(page, f"/?mock=1#{route}", 1000)
-        _look(page, q, name, f"{i}-{shot}")
-    q.go(page, "/?mock=1#/?q=boten+-remix", 900)
-    q.tid(page, "search-filters").click(); expect(q.tid(page, "filter-panel")).to_be_visible()
-    _look(page, q, name, "6-filtry")
-    page.keyboard.press("Escape")
+    q.go(page, "/?mock=1#/", 300)
+    for v, mode, high in VARIANTS:
+        _set(page, mode, high)
+        for shot, route in (("glowna", "/"), ("kategoria", "/c/hifi"), ("utwor", "/t/5"), ("wykonawcy", "/artists"), ("wykonawca", "/artist/Basshunter"), ("lista", "/shared/mock-public"), ("logowanie", "/login")):
+            q.go(page, f"/?mock=1#{route}", 1000)
+            _look(page, q, name, f"{v}-{shot}", high)
+        q.go(page, "/?mock=1#/?q=boten+-remix", 900)
+        q.tid(page, "search-filters").click(); expect(q.tid(page, "filter-panel")).to_be_visible()
+        _look(page, q, name, f"{v}-filtry", high)
+        page.keyboard.press("Escape")
 
 
-def _light_user(page, q, name):
+def _user(page, q, name):
     q.mock_as(page, "full")
-    q.go(page, "/?mock=1#/me/konto", 900)
-    _look(page, q, name, "7-konto")
-    q.tid(page, "account-delete").click(); expect(q.tid(page, "delete-dialog")).to_be_visible()
-    _look(page, q, name, "8-okno")
-    page.keyboard.press("Escape")
-    q.go(page, "/?mock=1#/t/5", 1200)
-    _look(page, q, name, "9-utwor-konto")
+    for v, mode, high in VARIANTS:
+        _set(page, mode, high)
+        q.go(page, "/?mock=1#/me/konto", 900)
+        _look(page, q, name, f"{v}-konto", high)
+        q.tid(page, "account-delete").click(); expect(q.tid(page, "delete-dialog")).to_be_visible()
+        _look(page, q, name, f"{v}-okno", high)
+        page.keyboard.press("Escape")
+        q.go(page, "/?mock=1#/t/5", 1200)
+        _look(page, q, name, f"{v}-utwor-konto", high)
     q.mock_as(page, "admin")
-    q.go(page, "/?mock=1#/settings", 900)
-    _look(page, q, name, "10-ustawienia")
-    q.go(page, "/?mock=1#/stats", 1000)
-    _look(page, q, name, "11-statystyki")
+    for v, mode, high in VARIANTS:
+        _set(page, mode, high)
+        for shot, route in (("ustawienia", "/settings"), ("uzytkownicy", "/settings/uzytkownicy"), ("statystyki", "/stats")):
+            q.go(page, f"/?mock=1#{route}", 1000)
+            _look(page, q, name, f"{v}-{shot}", high)

@@ -1,13 +1,13 @@
-// Motyw: wybór (Systemowy / Ciemny / Jasny), szybki przełącznik i kolory dla płócien. Samo ustawianie: theme-boot.js.
+// Wygląd: motyw (Systemowy / Ciemny / Jasny), duży kontrast i kolory dla płócien. Samo ustawianie: theme-boot.js.
 import { h, store } from './util.js';
 import { icon } from './components/icons.js';
 
 const MODES = [['system', 'Systemowy'], ['dark', 'Ciemny'], ['light', 'Jasny']];
 const state = document.documentElement.dataset;
 
-function setTheme(mode) {
-  store.set('theme', mode);
-  window.melodexTheme(mode);
+function choose(key, value) {
+  store.set(key, value);
+  window.melodexTheme({ [key]: value });
 }
 
 /** Kolory z CSS dla <canvas>; po zmianie motywu każde płótno dostaje zdarzenie „melodex:theme” i rysuje się od nowa. */
@@ -25,23 +25,45 @@ document.addEventListener('melodex:theme', () => {
   document.querySelectorAll('canvas').forEach((c) => c.dispatchEvent(new Event('melodex:theme')));
 });
 
-/** Przełącznik „Jasny motyw” dla każdego, także bez konta. Na telefonie z podpisem. */
-export function themeButton({ cls, text = false, testid }) {
-  const b = h(`button.${cls || 'theme-btn'}`, { type: 'button', testid, title: 'Jasny motyw', 'aria-label': 'Jasny motyw' }, icon('sun'), text ? h('span', { text: 'Jasny motyw' }) : null);
-  const draw = () => b.setAttribute('aria-pressed', String(state.theme === 'light'));
-  b.addEventListener('click', () => setTheme(state.theme === 'light' ? 'dark' : 'light'));
-  document.addEventListener('melodex:theme', draw); // przycisk żyje tak długo jak strona
+/** Wybór motywu i duży kontrast; ten sam w górnym pasku i na stronie konta. Zmiany działają od razu. */
+function themeControls(signal) {
+  const modes = MODES.map(([mode, text]) => h('button', { type: 'button', testid: `theme-${mode}`, text, on: { click: () => choose('theme', mode) } }));
+  const high = h('input', { type: 'checkbox', role: 'switch', testid: 'theme-contrast', on: { change: () => choose('contrast', high.checked) } });
+  const draw = () => {
+    modes.forEach((b, i) => b.setAttribute('aria-pressed', String(MODES[i][0] === state.themeMode)));
+    high.checked = state.contrast === 'high';
+  };
+  document.addEventListener('melodex:theme', draw, { signal });
   draw();
-  return b;
+  return h('div.theme-controls', { testid: 'theme-controls' },
+    h('div.segmented.theme-pick', { role: 'group', 'aria-label': 'Motyw' }, modes),
+    h('label.check-row', high, h('span', h('b', { text: 'Duży kontrast' }), h('span.muted', { text: 'Czerń i biel, wyraźne obrysy i podkreślone linki. Działa z każdym motywem.' }))),
+    h('p.muted', { text: 'Dotyczy tylko tej przeglądarki. „Systemowy” zmienia się razem z ustawieniem urządzenia.' }));
+}
+
+/** Ikona „Wygląd” w górnym pasku z rozwijanym panelem; dla każdego, także bez konta. */
+export function themeMenu() {
+  const menu = h('div.look-menu', { id: 'look-menu', role: 'group', 'aria-label': 'Wygląd', testid: 'theme-menu', hidden: true }, themeControls());
+  const btn = h('button.icon-btn.round', { type: 'button', testid: 'theme-open', title: 'Wygląd: motyw i kontrast', 'aria-label': 'Wygląd: motyw i kontrast', 'aria-expanded': 'false', 'aria-controls': menu.id }, icon('contrast'));
+  const host = h('div.look', btn, menu);
+  const outside = (e) => { if (!host.contains(e.target)) show(false); };
+  const escape = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    show(false);
+    btn.focus();
+  };
+  function show(on) {
+    menu.hidden = !on;
+    btn.setAttribute('aria-expanded', String(on));
+    const listen = on ? 'addEventListener' : 'removeEventListener';
+    document[listen]('pointerdown', outside);
+    document[listen]('keydown', escape, true); // także gdy po kliknięciu w opis nic nie ma fokusu
+  }
+  btn.addEventListener('click', () => show(menu.hidden));
+  host.addEventListener('focusout', (e) => { if (e.relatedTarget && !host.contains(e.relatedTarget)) show(false); }); // Tab poza panel
+  return host;
 }
 
 /** Karta „Wygląd” na stronie konta. */
-export function themeCard(signal) {
-  const buttons = MODES.map(([mode, text]) => h('button', { type: 'button', testid: `theme-${mode}`, text, on: { click: () => setTheme(mode) } }));
-  const draw = () => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(MODES[i][0] === state.themeMode)));
-  document.addEventListener('melodex:theme', draw, { signal });
-  draw();
-  return h('section.card-panel', { testid: 'theme-card' }, h('h2', { text: 'Wygląd' }),
-    h('p.muted', { text: 'Dotyczy tylko tej przeglądarki. „Systemowy” zmienia się razem z ustawieniem urządzenia.' }),
-    h('div.segmented.theme-pick', { role: 'group', 'aria-label': 'Motyw' }, buttons));
-}
+export const themeCard = (signal) => h('section.card-panel', { testid: 'theme-card' }, h('h2', { text: 'Wygląd' }), themeControls(signal));
