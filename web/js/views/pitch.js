@@ -7,6 +7,7 @@ import { h, fmtNum, clamp } from '../util.js';
 import { icon } from '../components/icons.js';
 import { playButton, ctaButton, semitoneLabel, keyOf, syncPlayState } from '../components/product.js';
 import { toast } from '../components/toast.js';
+import { chordButton } from '../components/chord.js';
 import { accounts } from '../accounts-api.js';
 import { actionFailed } from '../components/track-actions.js';
 import { session } from '../session.js';
@@ -211,13 +212,16 @@ function keyPanel(t, signal, cleanups, onKey) {
   const save = h('button.btn.sm.primary', { type: 'button', testid: 'key-save', text: 'Zapisz dla wszystkich' });
   const use = h('button.btn.sm', { type: 'submit', testid: 'key-use' });
   const reset = h('button.btn.sm', { type: 'button', testid: 'key-reset' });
+  const chosen = () => ({ tonic: Number(tonic.value), mode: mode.value });
+  const chord = chordButton(() => current(), () => keyName(current()), { testid: 'key-chord' });
+  const altChord = chordButton(() => state.alternative, () => keyName(state.alternative), { testid: 'key-chord-alt' });
   const info = h('p.muted');
   const err = h('p.field-error', { role: 'alert', testid: 'key-error' });
   const form = h('form.key-form', { id: 'key-form', testid: 'key-form', hidden: true, 'aria-label': 'Popraw tonację utworu' },
     h('div.key-fields', h('label.label', { for: 'key-mode', text: 'Tryb' }), mode, h('label.label', { for: 'key-tonic', text: 'Tonacja' }), tonic),
-    h('div.key-actions', save, use, reset), info, err);
+    h('div.key-actions', chordButton(chosen, () => keyName(chosen()), { testid: 'key-chord-chosen', label: 'Zagraj akord' }), save, use, reset), info, err);
   const box = h('div.key-box', { testid: 'key-box', hidden: true },
-    h('div.key-line', h('span', { role: 'status' }, 'Tonacja utworu: ', value, ' ', note), edit), form);
+    h('div.key-line', h('span', { role: 'status' }, 'Tonacja utworu: ', value), chord, note, altChord, edit), form);
 
   const current = () => localKeys.get(t.id) || state?.key || null;
 
@@ -234,6 +238,8 @@ function keyPanel(t, signal, cleanups, onKey) {
     note.replaceChildren(...(local ? ['wybrana przez Ciebie'] : !unsure ? []
       : state.alternative ? ['niepewna, może też ', h('span.key-alt', { text: keyName(state.alternative) })] : ['niepewna']));
     note.classList.toggle('is-unsure', !!unsure);
+    chord.hidden = !k;
+    altChord.hidden = !(unsure && state.alternative);
     edit.textContent = k ? 'Popraw' : 'Podaj tonację';
     save.hidden = !admin;
     use.textContent = admin ? 'Tylko u mnie' : 'Zastosuj';
@@ -290,7 +296,6 @@ function keyPanel(t, signal, cleanups, onKey) {
     } finally { save.disabled = reset.disabled = false; }
   };
 
-  const chosen = () => ({ tonic: Number(tonic.value), mode: mode.value });
   mode.addEventListener('change', () => fillTonics(tonic.value));
   edit.addEventListener('click', () => {
     if (!form.hidden) { open(false); return; }

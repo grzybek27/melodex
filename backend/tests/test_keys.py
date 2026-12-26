@@ -197,3 +197,38 @@ def test_backfill_covers_library(client):
             pass
         assert svc.left(conn) == 0
         assert conn.execute("SELECT COUNT(*) FROM track_keys WHERE tonic IS NOT NULL").fetchone()[0] >= 3
+
+
+def test_unsure_list(client):
+    """Tylko świeże, automatyczne wyniki poniżej progu; zatwierdzony znika, cofnięty wraca."""
+    path = "/api/settings/keys"
+    assert client.get(path).status_code == 401
+    login(client)
+    assert client.get(path).json()["items"] == []
+    with db.closing(db.connect(client.app_settings.db_path)) as conn:
+        a, b, c = (dict(r) for r in conn.execute("SELECT * FROM tracks ORDER BY id LIMIT 3"))
+        total = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+        conn.execute("UPDATE tracks SET plays=5 WHERE id=?", (b["id"],))
+    save = client.app.state.keys._save
+    save(a, (9, MINOR), (0, MAJOR), 0.41, "auto")
+    save(b, (0, MAJOR), (9, MINOR), 0.59, "auto")
+    save(c, (2, MAJOR), (11, MINOR), keys.SURE, "auto")
+    d = client.get(path).json()
+    assert (d["total"], d["known"], d["tracks"]) == (2, 3, total)
+    assert [i["track"]["id"] for i in d["items"]] == [b["id"], a["id"]]         # najczęściej słuchany pierwszy
+    assert d["items"][1]["key"]["name"] == "a-moll (Am)" and d["items"][1]["alternative"]["tonic"] == 0
+    assert d["items"][0]["track"]["title"] == b["title"] and "path" not in d["items"][0]["track"]
+    assert [i["track"]["id"] for i in client.get(path, params={"limit": 1, "offset": 1}).json()["items"]] == [a["id"]]
+    client.put(url(b), json={"key": {"tonic": 0, "mode": "major"}})
+    d = client.get(path).json()
+    assert d["total"] == 1 and d["known"] == 3
+    client.put(url(b), json={"key": None})
+    assert client.get(path).json()["total"] == 2
+    save({**a, "mtime": a["mtime"] - 1}, (9, MINOR), (0, MAJOR), 0.41, "auto")  # wynik dla starego pliku
+    assert client.get(path).json()["total"] == 1
+    assert client.get(path, params={"limit": 0}).status_code == 422
+
+
+def test_threshold_matches_ui():
+    js = (Path(__file__).parents[2] / "web/js/views/pitch.js").read_text(encoding="utf-8")
+    assert float(re.search(r"const SURE = ([\d.]+);", js)[1]) == keys.SURE
