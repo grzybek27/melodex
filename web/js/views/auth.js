@@ -36,7 +36,8 @@ export async function loginView(root, { query }) {
     testid: 'login-form', title: 'Zaloguj się', text: 'Konto daje dostęp do ulubionych i własnych list.', fields: [email, pass], btn,
     foot: h('div.form-foot',
       session.registration ? h('p', 'Nie masz konta? ', h('a', { href: withNext('#/register', query), text: 'Załóż konto', testid: 'go-register' })) : null,
-      h('p.muted', { text: 'Nie pamiętasz hasła? Poproś administratora o link do ustawienia nowego.' })),
+      session.mail ? h('p', h('a', { href: '#/forgot', testid: 'go-forgot', text: 'Nie pamiętam hasła' }))
+        : h('p.muted', { text: 'Nie pamiętasz hasła? Poproś administratora o link do ustawienia nowego.' })),
   });
   bindForm(form, btn, {
     check: () => [validEmail(email), required(pass, 'Wpisz hasło.')],
@@ -78,6 +79,24 @@ export async function registerView(root, { query }) {
   });
   root.append(form);
   focusSoon(name);
+}
+
+export async function forgotView(root) {
+  document.title = 'Odzyskiwanie hasła — Melodex';
+  const email = emailField('forgot-email');
+  const btn = h('button.btn.primary', { type: 'submit', testid: 'forgot-submit', text: 'Wyślij link' });
+  const back = h('div.form-foot', h('p', h('a', { href: '#/login', text: 'Wróć do logowania' })));
+  const form = card({ testid: 'forgot-form', title: 'Nie pamiętasz hasła?', text: 'Podaj e-mail konta. Wyślemy link do ustawienia nowego hasła.', fields: [email], btn, foot: back });
+  bindForm(form, btn, {
+    check: () => [validEmail(email)],
+    send: async () => {
+      await accounts.forgot(email.value.trim());
+      // Ta sama odpowiedź dla każdego adresu: nie zdradzamy, kto ma konto.
+      form.replaceWith(emptyState('check', 'Sprawdź pocztę', `Jeśli ${email.value.trim()} ma u nas konto, za chwilę przyjdzie wiadomość z linkiem. Link działa przez godzinę. Zajrzyj też do spamu.`, h('a.btn', { href: '#/login', testid: 'forgot-done', text: 'Wróć do logowania' })));
+    },
+  });
+  root.append(form);
+  focusSoon(email);
 }
 
 export async function resetView(root, { params }) {

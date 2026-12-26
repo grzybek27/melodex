@@ -1,6 +1,6 @@
 # Melodex: konta użytkowników i listy (projekt kontraktu)
 
-Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), etapy 3–4 to propozycja.
+Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), etapy 3 i 4 w budowie według kontraktu poniżej.
 
 ## Decyzje użytkownika (2026-12-25)
 
@@ -148,15 +148,63 @@ albo z nazwą bez treści („Other”) zachowuje ten z pliku.
 
 ## Etap 3: panel użytkownika
 
-- Historia słuchania i pobrań, czyszczenie i wyłączenie zapisu; ostatnio słuchane; moje statystyki (czas, wykonawcy, utwory).
-- Profil: avatar i nazwa. Urządzenia: lista sesji i wylogowanie. Usunięcie konta z potwierdzeniem hasłem.
-- Obserwowani wykonawcy i ich nowe utwory; polecane na podstawie ulubionych i historii, liczone lokalnie.
-- Zapamiętana tonacja dla pary użytkownik i utwór.
+UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `features`: `"history"`, `"profile"`, `"follow"`, `"recommend"`, `"track-key"`.
+Wszystko pod `/api/me` wymaga sesji (`401` dla gościa) i dotyczy wyłącznie własnego konta.
+
+| Funkcja | Metoda i ścieżka | Opis |
+|---|---|---|
+| history | POST `/api/tracks/{id}/play` | jak dotąd; przy zalogowanym koncie z włączonym zapisem dopisuje też pozycję historii `play`. Pobranie pliku lub ZIP dopisuje `download` |
+| | POST `/api/me/listened` | `{track_id, seconds}` -> `204`; dolicza czas do ostatniego `play` tego utworu z ostatnich 12 h, łącznie najwyżej 2 × długość utworu. Bez takiej pozycji nic nie robi |
+| | GET `/api/me/history?kind=play\|download&limit=&offset=` | `{enabled, total, items: [HistoryItem]}`, najnowsze pierwsze |
+| | DELETE `/api/me/history/{id}`, DELETE `/api/me/history` | jedna pozycja albo cała historia, `204` |
+| | PUT `/api/me/history/settings` | `{enabled}` -> `{enabled}`; wyłączenie nie kasuje dotychczasowej |
+| | GET `/api/me/stats?days=30\|365\|0` | `MyStats`; `0` = od początku |
+| profile | PATCH `/api/me` | `{name}` -> `User` |
+| | PUT `/api/me/email` | `{email, password}` -> `User`; `403` złe hasło, `409` zajęty |
+| | PUT, DELETE `/api/me/avatar` | treść to plik JPEG, PNG albo WebP (do 512 KB; UI wysyła kwadrat 256 px) -> `User`; `422` dla innego pliku |
+| | GET `/api/users/{id}/avatar?v=` | obraz, także dla gościa; `404` bez avatara. `avatar_url` zawiera `v`, więc wolno długo buforować |
+| | GET `/api/me/sessions` | `{items: [{id, current, device, ip, created_at, last_seen}]}`; `device` to opis z User-Agent, np. „Chrome, Windows”. `id` nie jest tokenem ani jego skrótem |
+| | DELETE `/api/me/sessions/{id}`, DELETE `/api/me/sessions` | wylogowuje jedno urządzenie albo wszystkie poza bieżącym, `204` |
+| | DELETE `/api/me` | `{password}` -> `204` i koniec sesji; `403` złe hasło, `409` ostatni administrator |
+| follow | GET `/api/me/following` | `{items: [{artist, track_count, new_count, cover_track_ids: [do 4]}]}`; `new_count`: utwory dodane od ostatniego `seen` |
+| | PUT, DELETE `/api/me/following?artist=` | obserwuje albo przestaje, `204`, powtórzenie nie jest błędem. `artist` jak w `GET /api/artists` |
+| | GET `/api/me/following/new?limit=&offset=` | `{total, items: [Track]}`: utwory obserwowanych dodane po rozpoczęciu obserwowania, najnowsze pierwsze |
+| | POST `/api/me/following/seen` | zeruje `new_count`, `204` |
+| recommend | GET `/api/me/recommended?limit=` | `{items: [{track, reason: {kind: "artist"\|"genre"\|"popular", name}}]}`; liczone lokalnie z ulubionych, list, ocen, obserwowanych i historii. Bez utworów już ulubionych i niedawno słuchanych; najwyżej 3 jednego wykonawcy. Bez danych: `popular` |
+| track-key | PUT, DELETE `/api/me/keys/{track_id}` | `{semitones}` (−12…12, bez 0; 0 działa jak DELETE), `204` |
+
+- `GET /api/me/library` zwraca dodatkowo `following: [artist]`, `keys: {"<track_id>": semitones}`, `ratings: {"<track_id>": 1–5}` (tylko dla włączonych funkcji).
+- `HistoryItem = {id, kind, at, track: Track|null, title, artist}`; `track: null`, gdy plik zniknął.
+- `MyStats = {plays, downloads, seconds, days: [{date: "2026-12-26", plays, seconds}], artists: [{name, plays}], tracks: [{track, plays}]}`: do 10 wykonawców i utworów;
+  `days` bez luk dla `30`, a dla `365` i `0` pogrupowane po miesiącach (`date` = pierwszy dzień miesiąca). Dni liczone w strefie serwera.
+- Historia jest prywatna: nie widzi jej administrator ani inni użytkownicy. Najwyżej 20 000 najnowszych pozycji na konto. Wyczyszczenie statystyk biblioteki jej nie rusza.
+- `POST /play` powtórzony dla tego samego utworu i konta w ciągu 10 s nie tworzy drugiej pozycji historii.
+- Nowy e-mail albo usunięcie konta wymaga hasła i podlega temu samemu limitowi prób co logowanie. Zmiana e-maila unieważnia linki do resetu.
 
 ## Etap 4: społeczność i poczta
 
-- Oceny 1–5 (jedna na użytkownika), średnia i liczba głosów w `Track`, sortowanie po ocenie.
-- Komentarze pod utworami i listami publicznymi; autor usuwa swoje, administrator każdy; zgłaszanie; przełącznik wyłączający komentarze.
-- SMTP w Ustawieniach (domyślnie wyłączony) z testową wiadomością; po włączeniu „Nie pamiętam hasła” wysyła link.
-  Adres strony do linków pochodzi z ustawienia, nigdy z nagłówka `Host`. Hasła SMTP API nie zwraca.
-  Odpowiedź na prośbę o reset jest taka sama dla istniejącego i nieistniejącego adresu.
+`features`: `"ratings"`, `"comments"` (tylko gdy administrator ich nie wyłączył), `"mail"` (obsługa SMTP, niezależnie od tego, czy jest włączony).
+
+| Funkcja | Metoda i ścieżka | Opis |
+|---|---|---|
+| ratings | PUT, DELETE `/api/tracks/{id}/rating` | `{value: 1–5}` -> `{average, count}`; `401` dla gościa |
+| | `Track.rating` | `{average, count}` albo `null` bez ocen; `sort=rating` (średnia z poprawką na małą liczbę głosów, potem liczba głosów) |
+| comments | GET `/api/tracks/{id}/comments?limit=&offset=` | `{total, items: [Comment]}`, najnowsze pierwsze, także dla gościa |
+| | POST `/api/tracks/{id}/comments` | `{text}` (1–1000 znaków po obcięciu spacji) -> `Comment`; `429` powyżej 5 na minutę |
+| | GET, POST `/api/shared/{token}/comments` | to samo pod listą `public`; `404` dla innych |
+| | GET `/api/lists/{id}` | dodatkowo `share_token` listy `public` (inaczej `null`), żeby właściciel i współtwórca widzieli jej komentarze |
+| | DELETE `/api/comments/{id}` | autor swój, administrator każdy; właściciel listy także pod swoją listą. `204` |
+| | POST `/api/comments/{id}/report` | zgłasza raz na konto, `204`; komentarz zostaje widoczny |
+| | GET 🔒 `/api/comments/reported?limit=&offset=` | `{total, items: [Comment + reports, target: {kind: "track"\|"list", id, name, share_token?}]}` |
+| | POST 🔒 `/api/comments/{id}/dismiss` | odrzuca zgłoszenia, `204` |
+| | GET, PUT 🔒 `/api/settings/accounts` | dodatkowo `comments: true\|false`; przy `PUT` każde pole jest opcjonalne |
+| mail | GET, PUT 🔒 `/api/settings/mail` | `MailSettings`; `PUT` bez `password` zostawia zapisane tylko przy tym samym `host`, `port` i `username`, inaczej `422` |
+| | DELETE 🔒 `/api/settings/mail` | wyłącza i usuwa dane -> `MailSettings` |
+| | POST 🔒 `/api/settings/mail/test` | wysyła próbną wiadomość na adres zalogowanego administratora -> `{to}`; `422` z opisem błędu serwera poczty |
+| | POST `/api/auth/forgot` | `{email}` -> zawsze `202`, w tym samym czasie dla istniejącego i nieistniejącego adresu; wysyła w tle. `409`, gdy poczta wyłączona, `429` po limicie |
+
+- `Comment = {id, author: {id, name, avatar_url}, text, created_at, can_delete, reported}`; `reported`: czy zgłosił go pytający. Tekst jest zwykły, UI wstawia go jako tekst.
+- `MailSettings = {enabled, host, port, security: "starttls"|"tls"|"none", username, has_password, from_address, site_url}`; hasło jest tylko do zapisu.
+- `GET /api/auth/me` → `mail: true` tylko przy włączonej poczcie. UI pokazuje wtedy „Nie pamiętam hasła”.
+- `site_url` to adres strony w wiadomościach; nigdy nie pochodzi z nagłówka `Host`. Link jak w `reset-link`, ważny 1 h.
+- Komentarze zablokowanego konta są ukryte. Usunięcie konta usuwa jego komentarze, oceny, historię, obserwowanych, tonacje i avatar.

@@ -38,6 +38,8 @@ export const SETTINGS = [
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-undo', title: 'Cofnij czyszczenie statystyk', text: 'Przywraca liczniki sprzed ostatniego czyszczenia.', words: 'odzyskaj kopia' },
 
   { cat: 'konto', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie' },
+  { cat: 'konto', section: 'settings-comments', target: 'comments-enabled', needs: 'ratings', title: 'Komentarze', text: 'Włączanie komentarzy i przegląd zgłoszonych.', words: 'zgłoszenia moderacja opinie usuń spam wyłącz' },
+  { cat: 'konto', section: 'settings-mail', target: 'mail-host', needs: 'mail', title: 'Poczta (SMTP)', text: 'Serwer poczty do odzyskiwania haseł.', words: 'email e-mail smtp wiadomości reset hasło nadawca serwer próbna' },
   { cat: 'konto', section: 'settings-account', target: 'logout', title: 'Wyloguj', text: 'Kończy sesję administratora w tej przeglądarce.', words: 'wylogowanie konto' },
   { cat: 'konto', section: 'settings-account', title: 'Wersja serwera', text: 'Numer zainstalowanej wersji Melodexa.', words: 'aktualizacja informacje program' },
 ];

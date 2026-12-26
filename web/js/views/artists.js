@@ -5,6 +5,7 @@ import { icon } from '../components/icons.js';
 import { artistCover, applyGradient } from '../components/cover.js';
 import { emptyState } from '../components/ui.js';
 import { productGrid } from '../components/product.js';
+import { followButton } from '../components/follow.js';
 import { downloadZip } from '../components/actions.js';
 import { toastError } from '../components/toast.js';
 import { firstLimit } from '../scroll.js';
@@ -105,6 +106,7 @@ export async function artistView(root, { params, signal }) {
   const filter = { artist: name, sort: 'title', order: 'asc' };
   const first = await api.tracks({ ...filter, limit: firstLimit(PAGE) }, signal);
   const grid = productGrid(first.items);
-  root.append(hero, h('div.actions', session.canDownload ? zipBtn : null), grid);
+  const can = session.features.has('follow') && name !== 'Nieznany wykonawca';
+  root.append(hero, h('div.actions', can ? followButton(name) : null, session.canDownload ? zipBtn : null), grid);
   return paged(root, grid, first, (offset) => api.tracks({ ...filter, limit: PAGE, offset }, signal));
 }

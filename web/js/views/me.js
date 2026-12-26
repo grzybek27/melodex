@@ -1,20 +1,28 @@
-// „Moja muzyka”: ulubione, listy i konto użytkownika. Strona listy: list.js.
+// „Moja muzyka”: zakładki użytkownika. Większe mają własne pliki (me-*.js), strona listy: list.js.
 import { accounts } from '../accounts-api.js';
-import { h, nTracks, fmtDate } from '../util.js';
+import { h, nTracks } from '../util.js';
 import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
-import { toast, toastError } from '../components/toast.js';
 import { avatar } from '../components/avatar.js';
 import { trackRows } from '../components/track-rows.js';
 import { listCard, listDialog, listHref } from '../components/lists.js';
 import { importDialog } from '../components/list-files.js';
 import { loginHref } from '../components/track-actions.js';
-import { currentPassword, newPassword, bindForm, required, validNew, same } from '../components/form.js';
 import { downloadZip } from '../components/actions.js';
-import { navigate, render } from '../router.js';
+import { navigate } from '../router.js';
 import { session } from '../session.js';
+import { forYou } from './me-foryou.js';
+import { history } from './me-history.js';
+import { account } from './me-account.js';
 
-const TABS = [['ulubione', 'Ulubione', 'heart'], ['listy', 'Listy', 'queue'], ['konto', 'Konto', 'user']];
+/** [adres, nazwa, ikona, widok, wymagane funkcje serwera (wystarczy jedna)] */
+const TABS = [
+  ['dla-ciebie', 'Dla Ciebie', 'star', forYou, ['recommend', 'follow']],
+  ['ulubione', 'Ulubione', 'heart', favorites],
+  ['listy', 'Listy', 'queue', lists],
+  ['historia', 'Historia', 'clock', history, ['history']],
+  ['konto', 'Konto', 'user', account],
+];
 
 export function guest(root) {
   root.append(emptyState('heart', 'Twoja muzyka w jednym miejscu', 'Zaloguj się, żeby zbierać ulubione utwory i układać własne listy.',
@@ -36,13 +44,14 @@ export async function load(root, fn) {
 export async function meView(root, { params, signal }) {
   document.title = 'Moja muzyka — Melodex';
   if (!session.user) { guest(root); return undefined; }
-  const tab = TABS.some(([id]) => id === params.tab) ? params.tab : TABS[0][0];
+  const tabs = TABS.filter(([, , , , needs]) => !needs || needs.some((f) => session.features.has(f)));
+  const [tab, , , view] = tabs.find(([id]) => id === params.tab) || tabs[0];
   const body = h('div', { testid: `me-${tab}` });
-  const cleanup = await load(root, () => ({ ulubione: favorites, listy: lists, konto: account })[tab](body, signal));
+  const cleanup = await load(root, async () => view(body, signal));
   if (!session.user) return undefined;
   root.append(
     h('header.me-head', avatar(session.user, 'big'), h('div', h('h1', { text: session.user.name }), h('div.muted', { text: session.user.email }))),
-    h('nav.tabs', { 'aria-label': 'Moja muzyka' }, TABS.map(([id, label, ic]) => h('a.tab', { href: `#/me/${id}`, testid: `me-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label })))),
+    h('nav.tabs', { 'aria-label': 'Moja muzyka' }, tabs.map(([id, label, ic]) => h('a.tab', { href: `#/me/${id}`, testid: `me-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label })))),
     body);
   return cleanup || undefined;
 }
@@ -91,31 +100,3 @@ async function lists(body) {
     : emptyState('queue', 'Nie masz jeszcze list', 'Utwórz pierwszą albo użyj przycisku „Dodaj do listy” przy dowolnym utworze.'));
 }
 
-async function account(body) {
-  const u = session.user;
-  const current = currentPassword('password-current', 'Obecne hasło');
-  const pass = newPassword('password-new', 'Nowe hasło'), repeat = newPassword('password-repeat', 'Powtórz nowe hasło');
-  const btn = h('button.btn', { type: 'submit', testid: 'password-save' }, icon('lock'), 'Zmień hasło');
-  const form = h('form.stack-form', { testid: 'password-form', novalidate: true },
-    h('input', { type: 'text', name: 'username', autocomplete: 'username', value: u.email, hidden: true }), current.el, pass.el, repeat.el, btn);
-  bindForm(form, btn, {
-    check: () => [required(current, 'Wpisz obecne hasło.'), validNew(pass), same(repeat, pass)],
-    send: async () => {
-      await accounts.changePassword(current.value, pass.value);
-      form.reset();
-      toast('Hasło zmienione. Inne urządzenia zostały wylogowane.', { type: 'ok', timeout: 6000 });
-    },
-    onError: (e) => {
-      if (e.status === 401) { session.expire(); render(); }
-      return e.status === 403 ? [current, 'Nieprawidłowe obecne hasło.'] : null;
-    },
-  });
-  const out = h('button.btn', { type: 'button', testid: 'logout' }, icon('logout'), 'Wyloguj');
-  out.addEventListener('click', async () => {
-    try { await session.logout(); toast('Wylogowano'); navigate('#/'); } catch (e) { toastError(e); }
-  });
-  body.append(
-    h('section.card-panel.row', h('div', h('h2', { text: u.name }), h('p.muted', { text: `${u.email} · ${u.role === 'admin' ? 'administrator' : 'użytkownik'} · konto od ${fmtDate(u.created_at)}` }),
-      h('p.muted', { testid: 'access-info', text: session.canDownload ? 'Masz dostęp do pełnych utworów i pobierania.' : 'Słuchasz fragmentów demo. O pełne utwory i pobieranie poproś administratora.' })), out),
-    h('section.card-panel', h('h2', { text: 'Zmiana hasła' }), h('p.muted', { text: 'Po zmianie trzeba zalogować się ponownie na pozostałych urządzeniach.' }), form));
-}

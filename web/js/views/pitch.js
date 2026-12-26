@@ -6,6 +6,9 @@ import { api } from '../api.js';
 import { h, fmtNum, clamp } from '../util.js';
 import { icon } from '../components/icons.js';
 import { playButton, ctaButton, semitoneLabel, keyOf, syncPlayState } from '../components/product.js';
+import { toast } from '../components/toast.js';
+import { accounts } from '../accounts-api.js';
+import { actionFailed } from '../components/track-actions.js';
 import { session } from '../session.js';
 import { createEta, withEta } from '../eta.js';
 
@@ -36,6 +39,23 @@ export function pitchPanel(t, signal, cleanups) {
   const apply = h('button.btn.primary', { type: 'button', testid: 'pitch-apply' }, icon('check'), 'Zatwierdź');
   const hint = h('p.pitch-hint', { role: 'status', testid: 'pitch-hint' });
   const list = h('ul.pitch-list', { testid: 'pitch-list' });
+  // Własna tonacja utworu: po powrocie na stronę menu od razu ją pokazuje.
+  const remember = h('button.btn.ghost', { type: 'button', testid: 'pitch-remember', hidden: true });
+  const syncRemember = () => {
+    const mine = session.keys.get(t.id) || 0, n = Number(select.value);
+    remember.hidden = tooLong || !session.features.has('track-key') || !session.user || !(n || mine);
+    remember.textContent = n === mine || !n ? 'Zapomnij moją tonację' : 'Zapamiętaj dla mnie';
+    remember.dataset.set = n === mine || !n ? '' : String(n);
+  };
+  remember.addEventListener('click', async () => {
+    const n = Number(remember.dataset.set) || 0;
+    remember.disabled = true;
+    try {
+      await accounts.rememberKey(t.id, n);
+      if (n) session.keys.set(t.id, n); else session.keys.delete(t.id);
+      toast(n ? `Zapamiętano: ${name(n)}` : 'Zapomniano tonację', { type: 'ok' });
+    } catch (e) { actionFailed(e, 'Nie udało się zapamiętać tonacji'); } finally { remember.disabled = false; syncRemember(); }
+  });
   const listBox = h('div.pitch-done', { hidden: true }, h('h3', { text: 'Gotowe tonacje' }), list);
 
   const rows = new Map(); // półtony -> {el, status, timer, rename}
@@ -55,6 +75,7 @@ export function pitchPanel(t, signal, cleanups) {
       : s === 'pending' ? 'Ta tonacja jest właśnie przygotowywana.' : '';
     for (const [k, r] of rows) r.el.classList.toggle('is-chosen', k === n);
     listBox.hidden = rows.size === 0;
+    syncRemember();
   };
 
   const rowFor = (n) => {
@@ -149,6 +170,7 @@ export function pitchPanel(t, signal, cleanups) {
     }
   }
 
+  if (options.has(session.keys.get(t.id))) select.value = String(session.keys.get(t.id));
   select.addEventListener('change', syncForm);
   apply.addEventListener('click', () => order(Number(select.value)));
   syncForm();
@@ -171,7 +193,7 @@ export function pitchPanel(t, signal, cleanups) {
     h('p.muted', { text: tooLong ? 'Ten utwór jest za długi, żeby zmienić jego tonację (limit: 3 godziny).'
       : `Tempo i długość pozostają bez zmian.${minutes >= 1 ? ` To długie nagranie — przygotowanie potrwa około ${fmtNum(minutes)} min.` : ''}` }),
     keyBox,
-    h('div.pitch-form', h('label.label', { for: 'pitch-select', text: 'Nowa tonacja' }), select, apply),
+    h('div.pitch-form', h('label.label', { for: 'pitch-select', text: 'Nowa tonacja' }), select, apply, remember),
     hint, listBox);
 }
 

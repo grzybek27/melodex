@@ -7,7 +7,7 @@ import { navigate } from '../router.js';
 import { addToListDialog } from './lists.js';
 
 /** Dla gościa zamiast akcji: zachęta do logowania z powrotem w to samo miejsce. Zwraca true, gdy ktoś jest zalogowany. */
-function signedIn(what) {
+export function signedIn(what) {
   if (session.user) return true;
   toast(`Zaloguj się, żeby ${what}.`, { timeout: 6000, action: { label: 'Zaloguj się', run: () => navigate(loginHref()) } });
   return false;

@@ -16,11 +16,12 @@ import { artistsView, artistView, fold } from './views/artists.js';
 import { genresView } from './views/genres.js';
 import { statsView } from './views/stats.js';
 import { settingsView } from './views/settings.js';
-import { setupScreen, loginView, registerView, resetView } from './views/auth.js';
+import { setupScreen, loginView, registerView, forgotView, resetView } from './views/auth.js';
 import { meView } from './views/me.js';
 import { listView, sharedView, inviteView, publicListsView } from './views/list.js';
 import { accountButton } from './components/avatar.js';
 import { session } from './session.js';
+import { initListened } from './listened.js';
 import { errorView, notFoundView } from './views/common.js';
 
 const $ = (id) => document.getElementById(id);
@@ -54,6 +55,7 @@ async function boot() {
   route('/genre/:name', redirect(({ params }) => categoryHref(`genre:${params.name}`)), 'browse');
   route('/login', loginView, 'login');
   route('/register', registerView, 'login');
+  route('/forgot', forgotView, 'login');
   route('/reset/:token', resetView, 'login');
   route('/me', meView, 'me');
   route('/me/:tab', meView, 'me');
@@ -70,6 +72,7 @@ async function boot() {
   initSidebar();
   initKeyboard();
   initPlayback();
+  initListened();
   initAccess();
   start($('view'));
 }
