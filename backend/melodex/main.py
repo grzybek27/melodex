@@ -1,6 +1,7 @@
 """Melodex — API (FastAPI). Kontrakt: docs/API.md."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -40,13 +41,33 @@ ZIP_MAX = 200
 
 
 class WebFiles(StaticFiles):
-    """Pliki strony zawsze sprawdzane na serwerze (304, gdy bez zmian). Bez tego przeglądarka i Cloudflare
-    po aktualizacji łączą nowe skrypty ze starymi stylami."""
+    """Pliki strony pod adresem ze skrótem ich treści (/_<skrót>/js/main.js), więc każda zmiana daje nowe adresy.
+    Nagłówki nie wystarczą: Cloudflare potrafi je nadpisać i po aktualizacji łączyć nowe skrypty ze starymi.
+    Importy między skryptami są względne, dlatego adresy zmienia się tylko w index.html."""
 
-    def file_response(self, *args, **kwargs):
-        response = super().file_response(*args, **kwargs)
-        response.headers["Cache-Control"] = "no-cache"
-        response.headers["CDN-Cache-Control"] = "no-store"
+    _VERSIONED = re.compile(r"_([0-9a-f]{12})/(.+)")
+
+    def __init__(self, directory: Path):
+        super().__init__(directory=directory, html=True)
+        digest = hashlib.sha256()
+        for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+            digest.update(f"{path.relative_to(directory).as_posix()}\0{path.stat().st_size}\0".encode())
+            digest.update(path.read_bytes())
+        self.version = digest.hexdigest()[:12]
+        index = directory / "index.html"
+        self.index = re.sub(r'(href|src)="(?=(?:css|js)/|favicon)', rf'\1="_{self.version}/',
+                            index.read_text("utf-8")) if index.is_file() else None
+
+    async def get_response(self, path: str, scope) -> Response:
+        if self.index is not None and path in (".", "index.html") and scope["method"] in ("GET", "HEAD"):
+            return Response(self.index, media_type="text/html", headers={"Cache-Control": "no-cache", "CDN-Cache-Control": "no-store"})
+        m = self._VERSIONED.fullmatch(path)
+        response = await super().get_response(m[2] if m else path, scope)
+        if m and m[1] == self.version and response.status_code in (200, 304):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:  # adres bez skrótu albo karta otwarta przed aktualizacją
+            response.headers["Cache-Control"] = "no-cache"
+            response.headers["CDN-Cache-Control"] = "no-store"
         return response
 
 
@@ -115,7 +136,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     update_api.register(app)
 
     if settings.web_dir.is_dir():
-        app.mount("/", WebFiles(directory=settings.web_dir, html=True), name="web")
+        app.mount("/", WebFiles(settings.web_dir), name="web")
     return app
 
 

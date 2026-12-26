@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from melodex import auth, db, update_api
 from melodex.config import Settings
-from melodex.main import create_app
+from melodex.main import WebFiles, create_app
 from test_api import PASSWORD, library, login  # noqa: F401 — fixture library
 
 SCRIPT = Path(__file__).resolve().parents[2] / "install" / "update.sh"
@@ -22,8 +23,9 @@ def client(library, tmp_path, monkeypatch):  # noqa: F811
     app_dir, web = tmp_path / "app", tmp_path / "web"
     (app_dir / "backend").mkdir(parents=True)
     web.mkdir()
-    (web / "index.html").write_text("<p>x</p>")
-    (web / "app.css").write_text("a{}")
+    (web / "css").mkdir()
+    (web / "index.html").write_text('<link href="css/app.css"><a href="#/">ż</a>', "utf-8")
+    (web / "css" / "app.css").write_text("a{}")
     monkeypatch.setattr(update_api, "APP", app_dir)
     monkeypatch.setattr(update_api, "UNIT", app_dir / "unit")
     s = Settings(default_music_dir=library / "music", allowed_roots=(library / "music",), data_dir=tmp_path / "data",
@@ -79,12 +81,29 @@ def test_last_result(client):
         assert client.get("/api/settings/update").json()["melodex"]["last"] is None
 
 
-def test_web_files_are_revalidated(client):
-    for path in ("/", "/app.css"):
-        r = client.get(path)
-        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache" and r.headers["cdn-cache-control"] == "no-store"
-    again = client.get("/app.css", headers={"If-None-Match": r.headers["etag"]})
-    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+def test_web_files_have_versioned_addresses(client):
+    page = client.get("/")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-cache" and '<a href="#/">ż</a>' in page.text
+    assert client.get("/index.html").text == page.text and client.head("/").status_code == 200
+    url = re.search(r'href="(_[0-9a-f]{12}/css/app\.css)"', page.text)[1]
+    r = client.get(f"/{url}")
+    assert r.text == "a{}" and "immutable" in r.headers["cache-control"] and r.headers["content-type"].startswith("text/css")
+    assert client.get(f"/{url}", headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+    for old in ("/css/app.css", "/_000000000000/css/app.css"):  # karta sprzed aktualizacji dalej działa
+        r = client.get(old)
+        assert r.text == "a{}" and r.headers["cache-control"] == "no-cache" and r.headers["cdn-cache-control"] == "no-store"
+    v = url.split("/")[0]
+    for bad in (f"/{v}/brak.js", f"/{v}/..%2f..%2fdata%2fmelodex.db", f"/{v}/%2e%2e/%2e%2e/data/melodex.db"):
+        r = client.get(bad)
+        assert r.status_code == 404 and "immutable" not in r.headers.get("cache-control", "")
+
+
+def test_web_version_follows_content(tmp_path):
+    (tmp_path / "a.js").write_text("1")
+    one = WebFiles(tmp_path).version
+    assert WebFiles(tmp_path).version == one
+    (tmp_path / "a.js").write_text("2")
+    assert WebFiles(tmp_path).version != one
 
 
 @pytest.mark.parametrize("flag,asked,skip", [(None, None, None), ("auto-update", "false", "1"), ("update-now", "true", "")])
