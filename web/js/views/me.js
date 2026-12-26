@@ -60,7 +60,7 @@ export async function meView(root, { params, signal }) {
   if (!session.user) return undefined;
   root.append(
     h('header.me-head', avatar(session.user, 'big'), h('div', h('h1', { text: session.user.name }), h('div.muted', { text: session.user.email }))),
-    h('nav.tabs', { 'aria-label': 'Moja muzyka' }, tabs.map(([id, label, ic]) => h('a.tab', { href: `#/me/${id}`, testid: `me-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label }), tabNews(id)))),
+    h('nav.tabs', { 'aria-label': 'Moja muzyka' }, tabs.map(([id, label, ic]) => h('a.tab', { href: `#/me/${id}`, testid: `me-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label }), id === tab ? null : tabNews(id)))),
     body);
   return cleanup || undefined;
 }

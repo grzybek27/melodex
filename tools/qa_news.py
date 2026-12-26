@@ -54,7 +54,7 @@ def _recent(page, q, name):
     q.check(box.input_value() == "coldplay" and not tid("searches").is_visible(), f"{name}: wybór strzałkami i Enterem")
     q.go(page, "/?mock=1#/artists", 400); box.click(); box.type("x"); q.check(not tid("searches").is_visible(), f"{name}: pisanie chowa listę")
     q.go(page, "/?mock=1#/genres", 400); box.click(); expect(tid("searches")).to_be_visible()
-    page.locator("h1").first.click(); q.check(not tid("searches").is_visible(), f"{name}: kliknięcie obok zamyka listę")
+    page.mouse.click(page.viewport_size["width"] - 4, 620); q.check(not tid("searches").is_visible(), f"{name}: kliknięcie obok zamyka listę")
     box.click(); tid("searches-clear").click(); q.check(not tid("searches").is_visible(), f"{name}: „Wyczyść” usuwa listę")
 
 
@@ -72,7 +72,7 @@ def _news(page, q, name):
         q.check(q.overflow(page) <= 1, f"{name}: {w}px: liczniki mieszczą się")
         page.screenshot(path=q.OUT / f"news-{name}-3-{w}.png")
     q.go(page, "/?mock=1#/me/zgloszenia", 600)
-    q.check(tid("request-news").count() == 1 and tid("news-zgloszenia").count() <= 1, f"{name}: nowa odpowiedź oznaczona na liście")
+    q.check(tid("request-news").count() == 1 and tid("news-zgloszenia").count() == 0, f"{name}: nowa odpowiedź oznaczona na liście")
     page.screenshot(path=q.OUT / f"news-{name}-4-zgloszenia.png")
     q.go(page, "/?mock=1#/me/dla-ciebie", 700)
     q.go(page, "/?mock=1#/artists", 400)
