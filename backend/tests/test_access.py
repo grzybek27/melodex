@@ -38,7 +38,9 @@ ROUTES = {
              "GET /api/me/following", "PUT /api/me/following", "DELETE /api/me/following", "GET /api/me/following/new",
              "POST /api/me/following/seen", "GET /api/me/recommended", "PUT /api/me/keys/{track_id}", "DELETE /api/me/keys/{track_id}",
              f"PUT {T}/rating", f"DELETE {T}/rating", f"POST {T}/comments", "POST /api/shared/{token}/comments",
-             "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report"],
+             "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report",
+             "GET /api/requests/matches", "POST /api/requests", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
+             "GET /api/me/requests"],
     "admin": ["PUT /api/admin/password", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
@@ -49,7 +51,8 @@ ROUTES = {
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
               "GET /api/settings/update", "PUT /api/settings/update", "POST /api/settings/update/run",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
-              "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss"],
+              "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
+              "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
 }
 DEMO = b"ID3 to jest tylko krotkie demo" * 50
 STEM = b"cala sciezka wokalu" * 100
