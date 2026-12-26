@@ -83,6 +83,8 @@ export const api = {
   hasTracks: (params) => !!recent(`/api/tracks?${qs(params)}`),
   track: (id, signal) => req(`/api/tracks/${id}`, { signal }),
   categories: () => cached('categories', () => req('/api/categories')),
+  /** Podsumowanie kategorii z najwyżej 500 utworów (`summarize(odpowiedź)`); w pamięci zostaje sam wynik. */
+  categoryFacts: (category, summarize) => cached(`facts:${category}`, async () => summarize(await req(`/api/tracks?${qs({ category, limit: 500 })}`))),
   versions: (id, signal) => req(`/api/tracks/${id}/versions`, { signal }),
   similar: (id, limit, signal) => req(`/api/tracks/${id}/similar?limit=${limit}`, { signal }),
   path: (id, to, count, signal) => req(`/api/tracks/${id}/path?${qs({ to, count })}`, { signal }),

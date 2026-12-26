@@ -136,6 +136,10 @@ const LYRICS = {
 };
 for (const t of TRACKS) if (LYRICS[t.title]) t._lyrics = LYRICS[t.title];
 
+// Albumy jednego wykonawcy: dwa prawdziwe (w tym różny zapis nazwy), tag bez treści i utwory bez albumu.
+const ALBUMS = { 'Radio Hello': ['Kwadrat', 1], 'My Life Is A Party': ['KWADRAT', 2], 'Summer Air': ['Kwadrat', 3], Pulse: ['Trójkąt & „Koło”', 1], Ekstaza: ['Trójkąt & „Koło”', 2], 'Neon Rain': ['Unknown Album', 1], 'Zimowa fala': ['Unknown Album', 2] };
+for (const t of TRACKS) if (t.artist === 'ItaloBrothers') [t.album, t.track_no] = ALBUMS[t.title] || [null, null];
+
 // ---------- mutable state ----------
 const FS = {
   '/music': ['Rock', 'Pop', 'Disco Polo', 'Elektronika'],
@@ -303,7 +307,6 @@ function listTracks(p) {
   let list = visibleTracks().slice();
   const q = p.get('q')?.trim();
   const query = q ? parseQuery(q) : null;
-  if (query) list = query.nothing ? [] : list.filter((t) => query.groups.every((g) => g.some((c) => !!c.where(t) !== c.neg)));
   if (p.get('artist')) list = list.filter((t) => t.artist === p.get('artist') || mainArtist(t.artist) === p.get('artist'));
   if (p.get('genre')) list = list.filter((t) => t.genre === p.get('genre'));
   let def = { sort: 'title', order: 'asc' };
@@ -313,6 +316,7 @@ function listTracks(p) {
     list = c.pick(list);
     def = c;
   }
+  if (query) list = query.nothing ? [] : list.filter((t) => query.groups.every((g) => g.some((c) => !!c.where(t) !== c.neg)));
   const ranked = query?.groups.some((g) => g.every((c) => c.text && !c.neg));
   const byRelevance = ranked && (p.get('sort') || 'relevance') === 'relevance';
   const sort = byRelevance ? 'title' : (p.get('sort') || 'relevance') === 'relevance' ? def.sort : p.get('sort');
