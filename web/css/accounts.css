@@ -306,3 +306,17 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
   .searches { right: calc(-1 * var(--s-2)); }
   .searches li button { min-height: 44px; }
 }
+
+/* ---------- Inne wersje dema (tonacja, instrumental): początek ---------- */
+.demo-versions .segmented { max-width: 100%; }
+.version-key { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.version-key .field { width: 320px; min-width: 0; max-width: 100%; }
+.demo-versions .pitch-error span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .demo-versions .segmented { display: flex; flex: 1 1 100%; }
+  .demo-versions .segmented button { flex: 1; min-width: 0; min-height: 44px; padding-inline: var(--s-2); }
+  .version-key { flex: 1 1 100%; }
+  .version-key .field { flex: 1; width: auto; }
+  .demo-versions .pitch-row .btn, .demo-versions .pitch-row .play-btn { min-height: 44px; min-width: 44px; }
+}
+/* ---------- Inne wersje dema: koniec ---------- */

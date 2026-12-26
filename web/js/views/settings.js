@@ -13,6 +13,7 @@ import { stemsSettings } from './stems.js';
 import { lyricsSettings } from './lyrics-asr.js';
 import { processingSettings } from './processing-settings.js';
 import { demoSettings } from './demo-settings.js';
+import { demoVersionsSettings } from './demo-versions-settings.js';
 import { navidromeSettings } from './navidrome-settings.js';
 import { statsSettings } from './stats-settings.js';
 import { claimCard } from './auth.js';
@@ -160,7 +161,7 @@ async function adminPanel(root, signal, cat) {
   ];
   const shell = settingsShell({
     biblioteka: library,
-    dzwiek: [...processingSettings(signal, expired), demoSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
+    dzwiek: [...processingSettings(signal, expired), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
     statystyki: [statsSettings(signal, expired)],
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
     system: [updateSettings(signal, expired)],

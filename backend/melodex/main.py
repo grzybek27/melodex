@@ -104,6 +104,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
         genres.stop()
         app.state.processing.stop()
         similar.stop()
+        app.state.demo_variants.stop()
         app.state.demo.stop()
         app.state.keys.stop()
         app.state.asr.stop()

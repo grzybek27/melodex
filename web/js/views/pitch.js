@@ -23,7 +23,29 @@ export const KEY_NAMES = {
   major: ['C-dur (C)', 'Des-dur (D♭)', 'D-dur (D)', 'Es-dur (E♭)', 'E-dur (E)', 'F-dur (F)',
     'Fis-dur (F♯)', 'G-dur (G)', 'As-dur (A♭)', 'A-dur (A)', 'B-dur (B♭)', 'H-dur (B)'],
 };
-const keyName = (key, n = 0) => KEY_NAMES[key.mode][(((key.tonic + n) % 12) + 12) % 12];
+export const keyName = (key, n = 0) => KEY_NAMES[key.mode][(((key.tonic + n) % 12) + 12) % 12];
+
+/** „Zapamiętaj dla mnie” przy menu tonacji `select`; sync() odświeża przycisk i zwraca true, gdy jest niepotrzebny. */
+export function rememberKey(t, select, name, testid) {
+  const el = h('button.btn.ghost', { type: 'button', testid, hidden: true });
+  const sync = () => {
+    const mine = session.keys.get(t.id) || 0, n = Number(select.value);
+    el.textContent = n === mine || !n ? 'Zapomnij moją tonację' : 'Zapamiętaj dla mnie';
+    el.dataset.set = n === mine || !n ? '' : String(n);
+    el.hidden = !session.features.has('track-key') || !session.user || !(n || mine);
+    return el.hidden;
+  };
+  el.addEventListener('click', async () => {
+    const n = Number(el.dataset.set) || 0;
+    el.disabled = true;
+    try {
+      await accounts.rememberKey(t.id, n);
+      if (n) session.keys.set(t.id, n); else session.keys.delete(t.id);
+      toast(n ? `Zapamiętano: ${name(n)}` : 'Zapomniano tonację', { type: 'ok' });
+    } catch (e) { actionFailed(e, 'Nie udało się zapamiętać tonacji'); } finally { el.disabled = false; sync(); }
+  });
+  return { el, sync };
+}
 
 const localKeys = new Map(); // id utworu -> tonacja wybrana przez gościa; znika po odświeżeniu strony
 
@@ -40,22 +62,7 @@ export function pitchPanel(t, signal, cleanups) {
   const hint = h('p.pitch-hint', { role: 'status', testid: 'pitch-hint' });
   const list = h('ul.pitch-list', { testid: 'pitch-list' });
   // Własna tonacja utworu: po powrocie na stronę menu od razu ją pokazuje.
-  const remember = h('button.btn.ghost', { type: 'button', testid: 'pitch-remember', hidden: true });
-  const syncRemember = () => {
-    const mine = session.keys.get(t.id) || 0, n = Number(select.value);
-    remember.hidden = tooLong || !session.features.has('track-key') || !session.user || !(n || mine);
-    remember.textContent = n === mine || !n ? 'Zapomnij moją tonację' : 'Zapamiętaj dla mnie';
-    remember.dataset.set = n === mine || !n ? '' : String(n);
-  };
-  remember.addEventListener('click', async () => {
-    const n = Number(remember.dataset.set) || 0;
-    remember.disabled = true;
-    try {
-      await accounts.rememberKey(t.id, n);
-      if (n) session.keys.set(t.id, n); else session.keys.delete(t.id);
-      toast(n ? `Zapamiętano: ${name(n)}` : 'Zapomniano tonację', { type: 'ok' });
-    } catch (e) { actionFailed(e, 'Nie udało się zapamiętać tonacji'); } finally { remember.disabled = false; syncRemember(); }
-  });
+  const remember = rememberKey(t, select, name, 'pitch-remember');
   const listBox = h('div.pitch-done', { hidden: true }, h('h3', { text: 'Gotowe tonacje' }), list);
 
   const rows = new Map(); // półtony -> {el, status, timer, rename}
@@ -75,7 +82,7 @@ export function pitchPanel(t, signal, cleanups) {
       : s === 'pending' ? 'Ta tonacja jest właśnie przygotowywana.' : '';
     for (const [k, r] of rows) r.el.classList.toggle('is-chosen', k === n);
     listBox.hidden = rows.size === 0;
-    syncRemember();
+    if (!tooLong) remember.sync();
   };
 
   const rowFor = (n) => {
@@ -193,12 +200,12 @@ export function pitchPanel(t, signal, cleanups) {
     h('p.muted', { text: tooLong ? 'Ten utwór jest za długi, żeby zmienić jego tonację (limit: 3 godziny).'
       : `Tempo i długość pozostają bez zmian.${minutes >= 1 ? ` To długie nagranie — przygotowanie potrwa około ${fmtNum(minutes)} min.` : ''}` }),
     keyBox,
-    h('div.pitch-form', h('label.label', { for: 'pitch-select', text: 'Nowa tonacja' }), select, apply, remember),
+    h('div.pitch-form', h('label.label', { for: 'pitch-select', text: 'Nowa tonacja' }), select, apply, remember.el),
     hint, listBox);
 }
 
 /** „Tonacja utworu: a-moll (Am)” i poprawka: administratora dla wszystkich, gościa tylko u niego. */
-function keyPanel(t, signal, cleanups, onKey) {
+export function keyPanel(t, signal, cleanups, onKey) {
   let state = null, admin = false, timer = 0, gone = false;
   cleanups.push(() => { gone = true; clearTimeout(timer); });
 
