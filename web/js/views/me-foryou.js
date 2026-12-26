@@ -8,7 +8,7 @@ import { followButton } from '../components/follow.js';
 import { toastError } from '../components/toast.js';
 import { session } from '../session.js';
 
-export const WHY = { artist: (n) => `Bo słuchasz: ${n}`, genre: (n) => `Bo lubisz: ${n}`, popular: () => 'Popularne w bibliotece' };
+export const WHY = { artist: (n) => `Bo słuchasz: ${n}`, genre: (n) => `Bo lubisz: ${n}`, similar: (n) => `Brzmi podobnie do: ${n}`, popular: () => 'Popularne w bibliotece' };
 const NEW = 12;
 
 export async function forYou(body, signal) {

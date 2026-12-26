@@ -11,6 +11,7 @@ import { tokenize } from './query.js';
 import { fold } from './util.js';
 
 import { accountsFetch, isAdmin, canDownload, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { noSimilar } from './panel-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -554,7 +555,7 @@ export async function mockFetch(input, init = {}) {
     const total = visibleTracks().length, p = n.start ? Math.min(1, (Date.now() - n.start) / 9000) : 0;
     if (p === 1) { n.last = new Date(n.start + 9000).toISOString(); n.start = 0; }
     const matched = n.last ? total - 6 : Math.floor(p * (total - 6));
-    return json({ url: n.url, username: n.username, has_password: !!n.password, state: { syncing: !!n.start, processed: Math.floor(p * total), total: n.start && p < 0.2 ? 0 : total, genres: n.last ? 6 : 0, matched, tracks: total, last_sync: n.last, error: null } });
+    return json({ url: n.url, username: n.username, has_password: !!n.password, state: { syncing: !!n.start, processed: Math.floor(p * total), total: n.start && p < 0.2 ? 0 : total, genres: n.last ? 6 : 0, matched, tracks: total, last_sync: n.last, error: null, similar: n.last && !noSimilar ? { linked: 48 } : null } });
   }
   if (path === '/api/settings/demo') {
     const a = needAuth(); if (a) return a;
@@ -682,6 +683,12 @@ export async function mockFetch(input, init = {}) {
         .map((x) => ({ ...pub(x), same_artist: fold(mainArtist(x.artist)) === me }))
         .sort((a, b) => (b.same_artist - a.same_artist) || (b.downloads - a.downloads) || a.title.localeCompare(b.title, 'pl'));
       return json({ items: items.slice(0, 24) });
+    }
+    if (sub === 'similar') { // co siódmy utwór nie ma analizy, a przy 13 Navidrome nie odpowiada
+      if (t.id === 13) return err(503, 'Navidrome nie odpowiada');
+      const limit = Number(u.searchParams.get('limit')) || 12;
+      const items = t.id % 7 ? visibleTracks().filter((x) => x.id !== t.id && songKey(x.title) !== songKey(t.title)).sort((a, b) => ((a.id * t.id * 31) % 97) - ((b.id * t.id * 31) % 97)) : [];
+      return json({ items: items.slice(0, limit).map((x, i) => ({ ...pub(x), similarity: Math.max(0, 0.98 - i * 0.01) })) });
     }
     if (sub === 'waveform') { await sleep(300); return json(waveform(t)); }
     if (sub === 'play' && method === 'POST') { t.plays++; logUse('play', t); return empty(204); }

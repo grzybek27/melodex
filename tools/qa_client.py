@@ -8,7 +8,7 @@ def client(browser, q, mobile=False):
     ctx = q.new_ctx(browser, mobile)
     page = ctx.new_page(); q.attach(page)
     name = "telefon" if mobile else "komputer"
-    for step in (_guest, _select, _home, _product):
+    for step in (_guest, _select, _home, _product, _mix):
         step(page, q, name)
     ctx.close()
 
@@ -107,7 +107,8 @@ def _product(page, q, name):
     # Utwór z gatunku, w którym jest co najmniej trzech wykonawców.
     tid_ = page.evaluate("""async () => { const { items } = await (await import('/js/api.js')).api.tracks({ limit: 500 });
         return items.find((t) => t.genre && new Set(items.filter((x) => x.genre === t.genre).map((x) => x.main_artist)).size > 2).id; }""")
-    q.go(page, f"/?mock=1#/t/{tid_}", 1200)
+    q.go(page, f"/?mock=1&similar=0#/t/{tid_}", 1200)
+    q.check(tid("sounds-like").count() == 0, f"{name}: bez analizy w Navidrome nie ma „Podobnie brzmiących”")
     me = page.evaluate("""async () => { const { api } = await import('/js/api.js'); const t = await api.track(location.hash.split('/').pop());
         const near = await Promise.all([...document.querySelectorAll('[data-testid=similar] [data-track-id]')].map((e) => api.track(e.dataset.trackId)));
         return { n: near.length, ok: near.every((x) => x.genre === t.genre && x.main_artist !== t.main_artist) }; }""")
@@ -120,3 +121,34 @@ def _product(page, q, name):
     page.screenshot(path=q.OUT / f"cl-{name}-4-udostepnij.png")
     page.keyboard.press("Escape")
     q.check(q.overflow(page) <= 1 and not q.unnamed(page), f"{name}: strona utworu bez przewijania w bok i pustych przycisków")
+
+
+def _mix(page, q, name):
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    q.go(page, "/?mock=1#/t/14", 1000)
+    q.check(tid("sounds-like").count() == 0 and tid("similar").count() == 1, f"{name}: utwór bez analizy dostaje sekcję z gatunku")
+    noise = len(q.bad_responses), len(q.console_errors)
+    q.go(page, "/?mock=1#/t/13", 1000)
+    q.check(tid("sounds-like").count() == 0 and page.locator(".toast").count() == 0, f"{name}: gdy Navidrome nie odpowiada, bez komunikatu")
+    del q.bad_responses[noise[0]:], q.console_errors[noise[1]:]
+    q.go(page, "/?mock=1#/t/5", 1000)
+    q.check(tid("sounds-like").locator("[data-testid=product-card]").count() == 12 and tid("similar").count() == 0, f"{name}: „Podobnie brzmiące” zamiast sekcji z gatunku")
+    tid("mix-start").click(); expect(tid("mix")).to_be_visible()
+    rows = tid("mix").locator("[data-testid=track-row]")
+    q.check(rows.count() > 12, f"{name}: miks ma {rows.count()} utworów")
+    expect(rows.nth(0)).to_have_class(__import__("re").compile("is-current"))
+    page.wait_for_function("window.__qaAudio && !window.__qaAudio.paused")
+    page.evaluate("window.__qaAudio.dispatchEvent(new Event('ended'))")
+    expect(rows.nth(1)).to_have_class(__import__("re").compile("is-current"))
+    q.check(True, f"{name}: po końcu utworu gra następny z miksu")
+    tid("mix").scroll_into_view_if_needed(); page.wait_for_timeout(300)
+    page.screenshot(path=q.OUT / f"cl-{name}-5-miks.png")
+    q.check(q.overflow(page) <= 1 and not q.unnamed(page), f"{name}: miks bez przewijania w bok i pustych przycisków")
+    tid("mix-save").click(); expect(tid("add-dialog")).to_be_visible(); page.keyboard.press("Escape")
+    tid("mix-close").click()
+    q.check(tid("mix").count() == 0 and page.evaluate("window.__qaAudio.paused") and tid("mix-start").is_visible(), f"{name}: zamknięcie miksu zatrzymuje dźwięk")
+    tid("mix-start").click(); page.wait_for_function("!window.__qaAudio.paused")
+    page.evaluate("location.hash = '#/artists'"); page.wait_for_timeout(800)
+    q.check(page.evaluate("window.__qaAudio.paused"), f"{name}: wyjście ze strony zatrzymuje miks")
+    q.go(page, "/?mock=1#/me/dla-ciebie", 900)
+    q.check("Brzmi podobnie do:" in page.locator("#view").inner_text(), f"{name}: powód „Brzmi podobnie do” w polecanych")
