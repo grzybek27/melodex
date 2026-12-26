@@ -83,14 +83,32 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/logout` | `204`, kończy sesję także na serwerze |
 | PUT | `/api/auth/password` | `{current_password, new_password}` -> `204` i nowe ciasteczko, pozostałe sesje i link do resetu przestają działać; `403` złe obecne hasło |
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
-| GET 🔒 | `/api/users?q=&limit=50&offset=0` | `{"total": 2, "items": [User + "blocked"]}`; `limit` do 200 |
-| PATCH 🔒 | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download}` -> User + `blocked`. Działa od razu, blokada kończy sesje. `409`, gdy nie zostałby żaden aktywny administrator |
-| DELETE 🔒 | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej |
-| POST 🔒 | `/api/users/{id}/reset-link` | `{token, path: "#/reset/<token>", expires_at}`; nowy link unieważnia poprzedni |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true}`; w PUT wystarczy jedno pole |
 
 `User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
+
+### Zarządzanie kontami 🔒
+
+Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache-Control: no-store`.
+`AdminUser = User + {blocked, last_active}`; `last_active` ma dokładność 5 minut i zostaje po wylogowaniu, `null` = nikt się jeszcze nie zalogował.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/users?q=&role=&access=&blocked=&activity=&sort=oldest&limit=50&offset=0` | `{"total": 2, "items": [AdminUser]}`. `q`: nazwa i e-mail, bez polskich znaków; `role`: `user`, `admin`; `access`: `full` (także każdy administrator), `demo`; `blocked`: `true`, `false`; `activity`: `active` (ostatnie 30 dni), `inactive` (dawniej), `never`; `sort`: `oldest`, `newest`, `name`, `active`; `limit` do 1000 |
+| GET | `/api/users/summary` | `{total, new, active, full, blocked}`; `new` i `active` z ostatnich 30 dni, `full` jak filtr `access=full` |
+| POST | `/api/users` | `{email, name, role?, can_download?}` -> `201` `{"user": AdminUser, "link": ResetLink}`. Działa też przy wyłączonej rejestracji. Hasła nie przyjmuje ani nie zwraca (`422`): ustawia je właściciel konta linkiem. `409` zajęty adres |
+| GET | `/api/users/{id}` | AdminUser + `counts: {favorites, lists, comments, requests}` i `sessions` jak w `GET /api/me/sessions`. Tylko liczby: treści list i historii słuchania administrator nie dostaje |
+| PATCH | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download}` -> AdminUser. Działa od razu, blokada kończy sesje. `409`: własna rola lub blokada albo nie zostałby żaden aktywny administrator |
+| DELETE | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej (własne konto usuwa się przez `DELETE /api/me`) |
+| DELETE | `/api/users/{id}/sessions` | wylogowuje ze wszystkich urządzeń, `204`; na własnym koncie poza bieżącym |
+| POST | `/api/users/{id}/reset-link` | `ResetLink = {token, path: "#/reset/<token>", expires_at}`; ważny 24 h, nowy unieważnia poprzedni |
+| POST | `/api/users/bulk` | `{ids: [1–500], can_download}` albo `{ids, blocked}` -> `{changed, unchanged, failed: [{id, name, reason}]}`. Odmowa (własne konto, zabranie dostępu administratorowi, nieistniejące konto) nie zatrzymuje pozostałych. Rola i usuwanie tylko pojedynczo |
+| GET | `/api/users/log?limit=20&offset=0` | `{total, items: [{id, at, actor, action, target}]}`, najnowsze pierwsze. `actor` i `target` to nazwy z chwili zmiany. `action`: `created`, `role_admin`, `role_user`, `access_on`, `access_off`, `blocked`, `unblocked`, `reset_link`, `sessions_ended`, `deleted` |
+
+- Aktywny administrator to taki, który nie jest zablokowany i choć raz się zalogował.
+- Dziennik trzyma 1000 ostatnich wpisów, bez adresów e-mail, IP, haseł i linków. Zmiana, która już obowiązywała, nie dodaje wpisu.
+- Dla kont sprzed wersji z `last_active` bez trwającej sesji jest to data założenia konta.
 
 ### Ulubione i listy (wymagają konta)
 

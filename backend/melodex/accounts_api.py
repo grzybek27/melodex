@@ -1,21 +1,16 @@
-"""Endpointy kont: /api/auth/*, /api/users, /api/settings/accounts. Kontrakt: docs/KONTA.md."""
+"""Endpointy kont: /api/auth/*, /api/settings/accounts. Zarządzanie kontami: users_api.py. Kontrakt: docs/KONTA.md."""
 from __future__ import annotations
 
 import sqlite3
-from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from . import accounts, auth, db, mail, panel, processing, requests, social, sonic
-from .text import fold
 
-NO_USER = "Nie znaleziono konta"
-LAST_ADMIN = "Musi zostać co najmniej jeden aktywny administrator"
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
-RowId = Annotated[int, Path(ge=1, le=2**53)]
 
 
 class Login(BaseModel):
@@ -37,14 +32,6 @@ class PasswordUpdate(BaseModel):
 class PasswordReset(BaseModel):
     token: str = Field("", max_length=200)
     new_password: str = ""
-
-
-class UserUpdate(BaseModel):
-    """Pola pominięte zostają bez zmian; innych pól konta ta droga nie zmienia."""
-    model_config = ConfigDict(extra="forbid")
-    role: Literal["user", "admin"] = "user"
-    blocked: StrictBool = False
-    can_download: StrictBool = False
 
 
 class AccountSettings(BaseModel):
@@ -174,44 +161,6 @@ def register(app: FastAPI) -> None:
         return Response(status_code=204)
 
     # --- administrator ----------------------------------------------------------------
-
-    def admin_out(u: sqlite3.Row) -> dict:
-        return {**user_out(u), "blocked": bool(u["blocked"])}
-
-    @app.get("/api/users", dependencies=[Depends(require_admin)])
-    def users(q: str = Query("", max_length=200), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
-              conn=Depends(get_conn)):
-        found = conn.execute("SELECT * FROM users ORDER BY id").fetchall()
-        if words := fold(q).split():  # jak w katalogu: bez polskich znaków i wielkości liter
-            found = [u for u in found if all(w in f"{fold(u['name'])} {u['email']}" for w in words)]
-        return {"total": len(found), "items": [admin_out(u) for u in found[offset:offset + limit]]}
-
-    @app.patch("/api/users/{user_id}", dependencies=[Depends(require_admin)])
-    def update_user(user_id: RowId, body: UserUpdate, conn=Depends(get_conn)):
-        try:
-            user = accounts.update(conn, user_id, body.model_dump(exclude_unset=True))
-        except accounts.LastAdmin:
-            raise HTTPException(409, LAST_ADMIN)
-        if user is None:
-            raise HTTPException(404, NO_USER)
-        return admin_out(user)
-
-    @app.delete("/api/users/{user_id}", status_code=204, dependencies=[Depends(require_admin)])
-    def delete_user(user_id: RowId, conn=Depends(get_conn)):
-        try:
-            if not accounts.delete(conn, user_id):
-                raise HTTPException(404, NO_USER)
-        except accounts.LastAdmin:
-            raise HTTPException(409, LAST_ADMIN)
-        return Response(status_code=204)
-
-    @app.post("/api/users/{user_id}/reset-link", dependencies=[Depends(require_admin)])
-    def reset_link(user_id: RowId, conn=Depends(get_conn)):
-        if accounts.get(conn, user_id) is None:
-            raise HTTPException(404, NO_USER)
-        token, expires_at = accounts.make_reset(conn, user_id)
-        return JSONResponse({"token": token, "path": f"#/reset/{token}", "expires_at": accounts.iso(expires_at)},
-                            headers={"Cache-Control": "no-store"})
 
     def account_settings(conn) -> dict:
         return {"registration": accounts.registration(conn), "comments": social.comments_on(conn), "requests": requests.enabled(conn)}

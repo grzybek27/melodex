@@ -1,91 +1,37 @@
-// Ustawienia → Konto: rejestracja i lista kont (tylko administrator).
+// Ustawienia → Użytkownicy: liczby, zakładanie kont, lista ze zmianami zbiorczymi i dziennik zmian (tylko administrator).
+import { saveBlob } from '../api.js';
 import { accounts } from '../accounts-api.js';
-import { h, debounce, plural, fmtDate } from '../util.js';
+import { h, debounce, plural, fmtAgo, fmtDate, fmtNum } from '../util.js';
+import { icon } from '../components/icons.js';
 import { avatar } from '../components/avatar.js';
-import { emptyState } from '../components/ui.js';
-import { openModal } from '../components/modal.js';
+import { emptyState, spinner } from '../components/ui.js';
 import { confirmDialog } from '../components/lists.js';
-import { copyField } from '../components/copy-field.js';
+import { csvCell } from '../components/list-files.js';
 import { toast, toastError } from '../components/toast.js';
 import { session } from '../session.js';
+import { accessName, createDialog, manageDialog, roleName } from './user-dialog.js';
 
-const PAGE = 50;
+const PAGE = 25, LOG_PAGE = 10;
+const BULK_MAX = 500, EXPORT_PAGE = 1000; // tyle przyjmuje serwer
+const nAccounts = (n) => plural(n, 'konto', 'konta', 'kont');
 
 export function usersSettings(signal, onExpired) {
-  const list = h('ul.user-list', { testid: 'users-list' });
-  const count = h('p.muted', { testid: 'users-count', role: 'status' });
-  const more = h('button.btn', { type: 'button', testid: 'users-more', text: 'Pokaż więcej', hidden: true });
-  const search = h('input.field', { type: 'search', id: 'users-search', testid: 'users-search', placeholder: 'Nazwa lub e-mail', autocomplete: 'off' });
-  let items = [], seq = 0;
+  const failed = (e, prefix) => { if (e.name === 'AbortError') return; if (e.status === 401) onExpired(); else toastError(e, prefix); };
+  const summary = summaryCard(signal, failed), log = logCard(signal, failed);
+  const list = listCard(signal, failed, onExpired, () => Promise.all([summary.load(), log.load()]));
+  return [summary.el, list, log.el];
+}
 
-  const failed = (e, prefix) => { if (e.status === 401) onExpired(); else toastError(e, prefix); };
-
-  async function load(append = false) {
-    const my = ++seq;
+// ---------- liczby i rejestracja ----------
+function summaryCard(signal, failed) {
+  const values = {};
+  const tile = (key, label, sub) => h('div.kpi', { testid: `users-kpi-${key}` }, h('div.kpi-label', { text: label }), values[key] = h('div.kpi-value', { text: '–' }), sub ? h('div.kpi-sub', { text: sub }) : null);
+  const load = async () => {
     try {
-      const r = await accounts.users({ q: search.value.trim(), limit: PAGE, offset: append ? items.length : 0 }, signal);
-      if (my !== seq) return; // nowsze wyszukiwanie jest już w drodze
-      items = append ? [...items, ...r.items] : r.items;
-      count.textContent = plural(r.total, 'konto', 'konta', 'kont');
-      more.hidden = items.length >= r.total;
-      list.replaceChildren(...(items.length ? items.map(row) : [h('li', emptyState('user', 'Brak kont', 'Nic nie pasuje do wyszukiwania.'))]));
-    } catch (e) { if (my === seq) failed(e, 'Nie udało się wczytać kont'); }
-  }
-
-  function row(u) {
-    const manage = h('button.btn.sm', { type: 'button', testid: 'user-manage', text: 'Zarządzaj', 'aria-label': `Zarządzaj kontem: ${u.name}`, on: { click: () => manageDialog(u) } });
-    return h('li.user-row', { testid: 'user-row', class: u.blocked ? 'blocked' : '' }, avatar(u),
-      h('div.t-text', h('span.t-title', { text: u.name }), h('div.t-sub', { text: `${u.email} · od ${fmtDate(u.created_at)}` })),
-      u.role === 'admin' ? h('span.badge', { text: 'Administrator' }) : null, u.role !== 'admin' && u.can_download ? h('span.badge', { text: 'Pełne utwory' }) : null, u.blocked ? h('span.badge.warn', { text: 'Zablokowane' }) : null, manage);
-  }
-
-  function manageDialog(u) {
-    const self = u.id === session.user.id;
-    const err = h('p.field-error', { role: 'alert', testid: 'user-error' });
-    const linkBox = h('div.link-box', { hidden: true });
-    const act = (label, testid, run, cls = '') => {
-      const b = h(`button.btn${cls}`, { type: 'button', testid, text: label });
-      b.addEventListener('click', async () => {
-        b.disabled = true;
-        err.textContent = '';
-        try { await run(); } catch (e) {
-          if (e.status === 401) { m.close(); onExpired(); } else err.textContent = e.message;
-        } finally { b.disabled = false; }
-      });
-      return b;
-    };
-    const change = (d, msg) => async () => {
-      await accounts.updateUser(u.id, d);
-      m.close();
-      toast(msg, { type: 'ok' });
-      await load();
-    };
-    const reset = act('Utwórz link do nowego hasła', 'user-reset', async () => {
-      const r = await accounts.resetLink(u.id);
-      linkBox.replaceChildren(copyField(r.path, { label: 'Link do ustawienia hasła', testid: 'reset', hint: `Przekaż go tylko tej osobie. Działa raz, do ${fmtDate(r.expires_at, true)}.` }));
-      linkBox.hidden = false;
-    });
-    const m = openModal({
-      title: u.name, testid: 'user-dialog',
-      body: [h('p.muted.dialog-what', { text: u.email }), err, h('div.user-actions', reset, linkBox,
-        // Własnego konta administrator nie odetnie sobie przypadkiem jednym kliknięciem.
-        self ? h('p.muted', { text: 'To Twoje konto. Rolę, blokadę i usunięcie może zmienić inny administrator.' }) : [
-          u.role === 'admin' ? act('Odbierz rolę administratora', 'user-role', change({ role: 'user' }, `${u.name}: odebrano rolę administratora`))
-            : act('Nadaj rolę administratora', 'user-role', change({ role: 'admin' }, `${u.name}: nadano rolę administratora`)),
-          u.role === 'admin' ? null : u.can_download ? act('Zabierz dostęp do pełnych utworów', 'user-download', change({ can_download: false }, `${u.name}: tylko demo`))
-            : act('Pozwól słuchać i pobierać pełne utwory', 'user-download', change({ can_download: true }, `${u.name}: pełny dostęp`)),
-          u.blocked ? act('Odblokuj konto', 'user-block', change({ blocked: false }, `${u.name}: konto odblokowane`))
-            : act('Zablokuj konto', 'user-block', change({ blocked: true }, `${u.name}: konto zablokowane`)),
-          act('Usuń konto', 'user-delete', async () => {
-            m.close();
-            confirmDialog({
-              title: 'Usunąć konto?', text: `Konto „${u.name}” zniknie na stałe razem z ulubionymi, listami i komentarzami.`, label: 'Usuń konto',
-              run: async () => { await accounts.deleteUser(u.id); toast(`Usunięto konto „${u.name}”`, { type: 'ok' }); await load(); },
-            });
-          }, '.danger'),
-        ])],
-    });
-  }
+      const r = await accounts.usersSummary(signal);
+      for (const [key, el] of Object.entries(values)) el.textContent = fmtNum(r[key]);
+    } catch (e) { failed(e, 'Nie udało się policzyć kont'); }
+  };
 
   const reg = h('input', { type: 'checkbox', id: 'accounts-registration', testid: 'accounts-registration', disabled: true });
   accounts.settings().then((s) => { reg.checked = s.registration; reg.disabled = false; }).catch((e) => failed(e, 'Nie udało się wczytać ustawień kont'));
@@ -97,11 +43,204 @@ export function usersSettings(signal, onExpired) {
     } catch (e) { reg.checked = !reg.checked; failed(e, 'Nie udało się zapisać'); } finally { reg.disabled = false; }
   });
 
-  search.addEventListener('input', debounce(() => load(), 250));
-  more.addEventListener('click', () => load(true));
+  load();
+  return { load, el: h('section.card-panel', { testid: 'settings-users-summary' }, h('h2', { text: 'Podsumowanie' }),
+    h('div.kpis.users-kpis', { testid: 'users-kpis' }, tile('total', 'Wszystkie konta'), tile('new', 'Nowe', 'ostatnie 30 dni'), tile('active', 'Aktywne', 'ostatnie 30 dni'),
+      tile('full', 'Pełny dostęp', 'z administratorami'), tile('blocked', 'Zablokowane')),
+    h('label.check-row', reg, h('span', h('b', { text: 'Każdy może założyć konto' }), h('span.muted', { text: 'Po wyłączeniu istniejące konta działają dalej, a nowe dodajesz tylko Ty.' })))) };
+}
+
+// ---------- lista kont ----------
+function listCard(signal, failed, onExpired, refreshOthers) {
+  const search = h('input.field', { type: 'search', id: 'users-search', testid: 'users-search', placeholder: 'Nazwa lub e-mail', autocomplete: 'off', maxlength: 200 });
+  const choice = (testid, label, options) => h('select.field', { testid, 'aria-label': label }, options.map(([value, text]) => h('option', { value, text })));
+  const filters = {
+    role: choice('users-role', 'Rola', [['', 'Każda rola'], ['user', 'Użytkownicy'], ['admin', 'Administratorzy']]),
+    access: choice('users-access', 'Dostęp do utworów', [['', 'Każdy dostęp'], ['full', 'Pełne utwory'], ['demo', 'Tylko demo']]),
+    blocked: choice('users-blocked', 'Blokada', [['', 'Z blokadą i bez'], ['false', 'Niezablokowane'], ['true', 'Zablokowane']]),
+    activity: choice('users-activity', 'Aktywność', [['', 'Każda aktywność'], ['active', 'Aktywne w ostatnich 30 dniach'], ['inactive', 'Nieaktywne ponad 30 dni'], ['never', 'Nikt się nie zalogował']]),
+  };
+  const sort = choice('users-sort', 'Kolejność', [['newest', 'Najnowsze'], ['name', 'Według nazwy'], ['active', 'Ostatnio aktywne']]);
+  const count = h('p.muted', { testid: 'users-count', role: 'status' });
+  const state = h('div', spinner('Wczytywanie kont…'));
+  const rows = h('tbody', { role: 'rowgroup' });
+  const table = h('table.users-table', { role: 'table', testid: 'users-list', 'aria-label': 'Konta', hidden: true },
+    h('thead', { role: 'rowgroup' }, h('tr', { role: 'row' }, ['Zaznaczenie', 'Konto', 'Rola', 'Dostęp', 'Ostatnio aktywne', 'Utworzone', 'Działania']
+      .map((text, i) => h('th', { role: 'columnheader', scope: 'col' }, i % 6 ? text : h('span.sr-only', { text }))))), rows);
+  let items = [], offset = 0, seq = 0;
+  const picked = new Set(); // tylko z bieżących filtrów, żeby nie zmieniać kont, których nie widać na liście
+
+  const query = () => ({ q: search.value.trim(), ...Object.fromEntries(Object.entries(filters).map(([k, el]) => [k, el.value])) });
+  const filtered = () => Object.values(query()).some(Boolean);
+
+  async function load() {
+    const my = ++seq;
+    try {
+      const r = await accounts.users({ ...query(), sort: sort.value, limit: PAGE, offset }, signal);
+      if (my !== seq) return; // nowsze zapytanie jest już w drodze
+      if (!r.items.length && offset) { offset = Math.max(0, Math.ceil(r.total / PAGE) - 1) * PAGE; await load(); return; } // ostatnia strona właśnie zniknęła
+      items = r.items;
+      draw(r.total);
+    } catch (e) {
+      if (my !== seq || e.name === 'AbortError') return;
+      if (e.status === 401) { onExpired(); return; }
+      table.hidden = pager.hidden = true;
+      count.textContent = '';
+      state.replaceChildren(emptyState('error', 'Nie udało się wczytać kont', e.message, h('button.btn', { type: 'button', testid: 'users-retry', text: 'Spróbuj ponownie', on: { click: load } })));
+    }
+  }
+  const refresh = () => Promise.all([load(), refreshOthers()]);
+  const restart = () => { offset = 0; picked.clear(); load(); };
+
+  function draw(total) {
+    const held = rows.contains(document.activeElement) && document.activeElement;
+    const at = held && [held.closest('tr').dataset.id, held.dataset.testid];
+    const pages = Math.ceil(total / PAGE);
+    count.textContent = nAccounts(total) + (pages > 1 ? `, widoczne ${fmtNum(offset + 1)}–${fmtNum(offset + items.length)}` : '');
+    state.replaceChildren(...(items.length ? [] : [emptyState('user', 'Brak kont', filtered() ? 'Nic nie pasuje do wyszukiwania i filtrów.' : 'Nikt nie ma jeszcze konta.')]));
+    table.hidden = !items.length;
+    rows.replaceChildren(...items.map(row));
+    clear.hidden = !filtered();
+    pager.hidden = pages < 2;
+    prev.disabled = !offset;
+    next.disabled = offset + PAGE >= total;
+    where.textContent = `Strona ${fmtNum(offset / PAGE + 1)} z ${fmtNum(pages)}`;
+    if (at) focusRow(...at);
+    drawPicked();
+  }
+  const focusRow = (id, testid) => rows.querySelector(`tr[data-id="${id}"] [data-testid="${testid}"]`)?.focus();
+
+  function row(u) {
+    const self = u.id === session.user?.id;
+    const check = h('input', { type: 'checkbox', testid: 'user-pick', disabled: self, checked: picked.has(u.id), title: self ? 'Własnego konta nie zmienisz zbiorczo' : null, 'aria-label': `Zaznacz: ${u.name}` });
+    check.addEventListener('change', () => { if (check.checked) picked.add(u.id); else picked.delete(u.id); drawPicked(); });
+    const manage = h('button.btn.sm', { type: 'button', testid: 'user-manage', text: 'Zarządzaj', 'aria-label': `Zarządzaj kontem: ${u.name}` });
+    manage.addEventListener('click', () => manageDialog(u, { onChange: refresh, onExpired, onClose: () => focusRow(u.id, 'user-manage') }));
+    const cell = (label, ...kids) => h('td', { role: 'cell', 'data-label': label }, h('div', kids));
+    return h('tr', { role: 'row', testid: 'user-row', dataset: { id: u.id }, class: u.blocked ? 'blocked' : '' },
+      h('td.u-check', { role: 'cell' }, h('label.u-pick', check)),
+      h('td.u-who', { role: 'cell' }, h('div', avatar(u), h('div.t-text', h('span.t-title', { text: u.name, title: u.name }), h('div.t-sub', { text: u.email, title: u.email })))),
+      cell('Rola', u.role === 'admin' ? h('span.badge', { text: roleName(u) }) : roleName(u)),
+      cell('Dostęp', accessName(u), u.blocked ? h('span.badge.warn', { text: 'Zablokowane' }) : null),
+      cell('Ostatnio aktywne', u.last_active ? h('span', { text: fmtAgo(u.last_active), title: fmtDate(u.last_active, true) }) : 'nigdy'),
+      cell('Utworzone', h('span', { text: fmtDate(u.created_at), title: fmtDate(u.created_at, true) })),
+      h('td.u-act', { role: 'cell' }, manage));
+  }
+
+  // --- zaznaczanie i zmiany zbiorcze ---
+  const all = h('input', { type: 'checkbox', testid: 'users-pick-page' });
+  const allRow = h('label.check-line', all, h('span', { text: 'Zaznacz wszystkie na tej stronie' }));
+  all.addEventListener('change', () => {
+    for (const box of rows.querySelectorAll('input:not(:disabled)')) {
+      const id = Number(box.closest('tr').dataset.id);
+      box.checked = all.checked;
+      if (all.checked) picked.add(id); else picked.delete(id);
+    }
+    drawPicked();
+  });
+  function drawPicked() {
+    const boxes = [...rows.querySelectorAll('input:not(:disabled)')], on = boxes.filter((b) => b.checked).length;
+    for (const tr of rows.children) tr.classList.toggle('picked', tr.querySelector('input').checked);
+    all.checked = on > 0 && on === boxes.length;
+    all.indeterminate = on > 0 && on < boxes.length;
+    allRow.hidden = !boxes.length;
+    bar.hidden = !picked.size;
+    sum.textContent = `Zaznaczono: ${fmtNum(picked.size)}`;
+  }
+  const result = h('div.users-result', { role: 'alert', testid: 'users-result', hidden: true });
+  function report(r, done) {
+    const text = `Zmieniono: ${fmtNum(r.changed)}.${r.unchanged ? ` Bez zmian, bo już tak było: ${fmtNum(r.unchanged)}.` : ''}`;
+    result.hidden = !r.failed.length;
+    if (!r.failed.length) { toast(`${done}. ${text}`, { type: 'ok' }); return; }
+    result.replaceChildren(h('p', h('b', { text: `Nie udało się zmienić: ${fmtNum(r.failed.length)}. ` }), text),
+      h('ul', r.failed.map((f) => h('li', h('b', { text: f.name || `Konto nr ${f.id}` }), `: ${f.reason}`))),
+      h('button.btn.sm', { type: 'button', testid: 'users-result-close', text: 'Zamknij', on: { click: () => { result.hidden = true; } } }));
+  }
+  const bulk = (testid, label, change, text, done) => h('button.btn', { type: 'button', testid, text: label, on: { click: () => {
+    if (picked.size > BULK_MAX) { toast(`Naraz można zmienić najwyżej ${BULK_MAX} kont`, { type: 'error' }); return; }
+    confirmDialog({ title: `${label}: ${nAccounts(picked.size)}?`, text, label, run: async () => {
+      const r = await accounts.updateUsers([...picked], change);
+      picked.clear();
+      report(r, done);
+      await refresh();
+    } });
+  } } });
+  const sum = h('b', { role: 'status', testid: 'users-picked' });
+  const bar = h('div.users-bulk', { role: 'group', 'aria-label': 'Zmiany zaznaczonych kont', testid: 'users-bulk', hidden: true }, sum,
+    h('button.btn.ghost', { type: 'button', testid: 'users-pick-clear', text: 'Odznacz', on: { click: () => { picked.clear(); rows.querySelectorAll('input').forEach((b) => { b.checked = false; }); drawPicked(); } } }),
+    h('div.users-bulk-actions',
+      bulk('bulk-access-on', 'Daj pełny dostęp', { can_download: true }, 'Zaznaczone osoby będą mogły słuchać całych utworów i je pobierać.', 'Dano pełny dostęp'),
+      bulk('bulk-access-off', 'Zabierz pełny dostęp', { can_download: false }, 'Zaznaczonym osobom zostaną krótkie fragmenty demo.', 'Zabrano pełny dostęp'),
+      bulk('bulk-block', 'Zablokuj', { blocked: true }, 'Zaznaczone osoby zostaną od razu wylogowane i nie zalogują się, dopóki ich nie odblokujesz.', 'Konta zablokowane'),
+      bulk('bulk-unblock', 'Odblokuj', { blocked: false }, 'Zaznaczone osoby będą mogły znowu się zalogować.', 'Konta odblokowane')));
+
+  // --- strony ---
+  const turn = (by) => async () => { offset += by; await load(); count.scrollIntoView({ block: 'start' }); };
+  const prev = h('button.btn', { type: 'button', testid: 'users-prev', on: { click: turn(-PAGE) } }, icon('chevronLeft'), 'Poprzednia');
+  const next = h('button.btn', { type: 'button', testid: 'users-next', on: { click: turn(PAGE) } }, 'Następna', icon('chevronRight'));
+  const where = h('span', { testid: 'users-page' });
+  const pager = h('nav.users-pager', { 'aria-label': 'Strony listy kont', hidden: true }, prev, where, next);
+
+  // --- eksport i nowe konto ---
+  const exportBtn = h('button.btn', { type: 'button', testid: 'users-export' }, icon('download'), 'Eksport CSV');
+  exportBtn.addEventListener('click', async () => {
+    exportBtn.disabled = true;
+    try {
+      const found = new Map(); // po id, bo konto usunięte w trakcie przesuwa strony
+      for (let at = 0, total = 1; at < total; at += EXPORT_PAGE) {
+        const r = await accounts.users({ ...query(), sort: 'oldest', limit: EXPORT_PAGE, offset: at }, signal);
+        r.items.forEach((u) => found.set(u.id, u));
+        total = r.total;
+      }
+      saveBlob(new Blob([usersCsv([...found.values()])], { type: 'text/csv;charset=utf-8' }), `melodex-konta-${stamp(new Date()).slice(0, 10)}.csv`);
+      toast(`Zapisano ${nAccounts(found.size)}${filtered() ? ' (tylko pasujące do filtrów)' : ''}`, { type: 'ok' });
+    } catch (e) { failed(e, 'Nie udało się przygotować pliku'); } finally { exportBtn.disabled = false; }
+  });
+  const add = h('button.btn.primary', { type: 'button', testid: 'user-create', on: { click: () => createDialog({ onChange: refresh, onExpired }) } }, icon('plus'), 'Dodaj konto');
+  const clear = h('button.btn.ghost', { type: 'button', testid: 'users-clear', text: 'Wyczyść filtry', hidden: true, on: { click: () => { search.value = ''; Object.values(filters).forEach((f) => { f.value = ''; }); restart(); search.focus(); } } });
+
+  search.addEventListener('input', debounce(restart, 250));
+  for (const f of Object.values(filters)) f.addEventListener('change', restart);
+  sort.addEventListener('change', () => { offset = 0; load(); });
   load();
   return h('section.card-panel', { testid: 'settings-users' },
-    h('h2', { text: 'Użytkownicy' }),
-    h('label.check-row', reg, h('span', h('b', { text: 'Każdy może założyć konto' }), h('span.muted', { text: 'Po wyłączeniu istniejące konta działają dalej.' }))),
-    h('label.label', { for: 'users-search', text: 'Szukaj konta' }), search, count, list, more);
+    h('div.panel-head', h('h2', { text: 'Konta' }), h('div.actions-inline', exportBtn, add)),
+    h('label.label', { for: 'users-search', text: 'Szukaj konta' }), search,
+    h('div.users-filters', { role: 'group', 'aria-label': 'Filtry i kolejność' }, Object.values(filters), sort, clear),
+    result, count, allRow, state, h('div.users-box', table), bar, pager);
+}
+
+// ---------- plik CSV ----------
+/** „2026-12-27 10:00” w czasie przeglądarki; arkusze rozpoznają to jako datę. */
+const stamp = (at) => (at ? new Date(at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : '');
+function usersCsv(items) {
+  const lines = items.map((u) => [u.name, u.email, roleName(u), accessName(u), u.blocked ? 'tak' : 'nie', stamp(u.created_at), stamp(u.last_active)]);
+  return '\ufeff' + [['Nazwa', 'E-mail', 'Rola', 'Dostęp', 'Zablokowane', 'Utworzone', 'Ostatnio aktywne'], ...lines].map((line) => `${line.map(csvCell).join(';')}\r\n`).join('');
+}
+
+// ---------- dziennik ----------
+const ACTIONS = {
+  created: 'Utworzono konto', role_admin: 'Nadano rolę administratora', role_user: 'Odebrano rolę administratora', access_on: 'Dano pełny dostęp', access_off: 'Zabrano pełny dostęp',
+  blocked: 'Zablokowano konto', unblocked: 'Odblokowano konto', reset_link: 'Utworzono link do nowego hasła', sessions_ended: 'Wylogowano z urządzeń', deleted: 'Usunięto konto',
+};
+function logCard(signal, failed) {
+  const list = h('ul.users-log', { testid: 'users-log' }), empty = h('p.muted', { text: 'Nie ma jeszcze żadnych zmian.', hidden: true });
+  const more = h('button.btn', { type: 'button', testid: 'users-log-more', text: 'Pokaż starsze', hidden: true });
+  let items = [], seq = 0;
+  async function load(older = false) {
+    const my = ++seq;
+    try {
+      const r = await accounts.usersLog({ limit: LOG_PAGE, offset: older ? items.length : 0 }, signal);
+      if (my !== seq) return;
+      items = older ? [...items, ...r.items.filter((e) => !items.some((x) => x.id === e.id))] : r.items;
+      list.replaceChildren(...items.map((e) => h('li', { testid: 'users-log-row' }, h('div', `${ACTIONS[e.action] || e.action}: `, h('b', { text: e.target })),
+        h('div.muted', { text: `${e.actor}, ${fmtDate(e.at, true)}` }))));
+      empty.hidden = !!items.length;
+      more.hidden = items.length >= r.total;
+    } catch (e) { if (my === seq) failed(e, 'Nie udało się wczytać dziennika zmian'); }
+  }
+  more.addEventListener('click', () => load(true));
+  load();
+  return { load: () => load(), el: h('section.card-panel', { testid: 'settings-users-log' }, h('h2', { text: 'Zmiany na kontach' }),
+    h('p.muted', { text: 'Co administratorzy zrobili z kontami. Zostaje 1000 ostatnich wpisów.' }), empty, list, more) };
 }

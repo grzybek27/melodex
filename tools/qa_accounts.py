@@ -24,6 +24,8 @@ def accounts(browser, q):
         finally:
             ctx.close()
     _phone(browser, q)
+    _frames(browser, q, False)
+    _frames(browser, q, True)
 
 
 def _route(page, route):
@@ -144,21 +146,21 @@ def _user(page, q):
 
 
 def _admin(page, q):
-    q.go(page, MOCK + "#/login?next=" + quote("#/settings/konto", safe=""))
+    q.go(page, MOCK + "#/login?next=" + quote("#/settings/uzytkownicy", safe=""))
     _login(page, q, "admin@example.com", "admin")
     rows = q.tid(page, "user-row")
     expect(rows).to_have_count(3)
     ola = rows.filter(has_text="ola@example.com")
     q.tid(ola, "user-manage").click()
     q.tid(page, "user-download").click()
+    expect(q.tid(page, "user-download")).to_have_text("Zabierz pełny dostęp")
     expect(ola).to_contain_text("Pełne utwory")
-    q.tid(ola, "user-manage").click()
     q.tid(page, "user-reset").click()
     url = q.tid(page, "reset-url").input_value()
     page.screenshot(path=q.OUT / "52-user.png")
     page.keyboard.press("Escape")
     rows.filter(has_text="admin@example.com").locator('[data-testid="user-manage"]').click()
-    expect(q.tid(page, "user-dialog")).to_be_visible()
+    expect(q.tid(page, "user-self")).to_be_visible()
     expect(q.tid(page, "user-delete")).to_have_count(0)  # własnego konta nie da się tu usunąć
     page.keyboard.press("Escape")
 
@@ -167,6 +169,7 @@ def _admin(page, q):
     registration.uncheck()
     expect(registration).to_be_enabled()
     expect(registration).not_to_be_checked()
+    q.tid(page, "settings-cat-konto").click()
     q.tid(page, "logout").click()
     expect(q.tid(page, "settings-login")).to_be_visible()  # zalogowanego #/register odsyła do #/me
     _route(page, "#/register")
@@ -199,7 +202,7 @@ def _phone(browser, q):
     q.go(page, MOCK + "#/login")
     _login(page, q, "admin@example.com", "admin")
     expect(q.tid(page, "me-dla-ciebie")).to_be_visible()  # przekierowanie po zalogowaniu
-    for route, ready in (("#/me/ulubione", "me-ulubione"), ("#/me/listy", "me-listy"), ("#/me/konto", "me-konto"), ("#/settings/konto", "user-row")):
+    for route, ready in (("#/me/ulubione", "me-ulubione"), ("#/me/listy", "me-listy"), ("#/me/konto", "me-konto"), ("#/settings/uzytkownicy", "user-row")):
         _route(page, route)
         expect(q.tid(page, ready).first).to_be_visible()
         q.check(q.overflow(page) <= 1, f"telefon: {route} bez poziomego przewijania")
@@ -209,4 +212,32 @@ def _phone(browser, q):
     box = q.tid(page, "user-dialog").bounding_box()
     q.check(box["x"] >= 0 and box["x"] + box["width"] <= 390, f"telefon: okno konta mieści się na ekranie ({box['x']:.0f}–{box['x'] + box['width']:.0f} z 390 px)")
     page.screenshot(path=q.OUT / "m12-user-dialog.png")
+    ctx.close()
+
+
+# Najdłuższe tytuły i nazwy, po czym lista tego, co wystaje z ramki w bok.
+STICKS_OUT = """() => { document.querySelectorAll('#view .t-title, #view .t-sub a, #view .hb-label').forEach((a) => { a.textContent = 'Bardzo długi tytuł utworu bez żadnego skracania '.repeat(4); });
+    return [...document.querySelectorAll('#view .chart-card, #view [data-testid=history]')].flatMap((box) => { const b = box.getBoundingClientRect(); const slack = box.matches('.chart-card') ? 0 : 9;
+        return [...box.querySelectorAll('ol, li, .t-text, .icon-btn, .rank-v, .hb-row > *, .segmented')].filter((x) => { const r = x.getBoundingClientRect(); return r.width && (r.right > b.right + slack || r.left < b.left - slack); }).map((x) => `${box.dataset.testid}: ${x.className || x.tagName}`); }); }"""
+
+
+def _frames(browser, q, mobile):
+    """Długie tytuły w historii i statystykach skracają się, zamiast wychodzić z ramki."""
+    name = "telefon" if mobile else "komputer"
+    ctx = q.new_ctx(browser, mobile=mobile)
+    page = ctx.new_page()
+    q.attach(page)
+    q.go(page, MOCK + "#/login")
+    _login(page, q, "admin@example.com", "admin")
+    expect(q.tid(page, "me-dla-ciebie")).to_be_visible()
+    for route, ready in (("#/me/historia", "rank-my-tracks"), ("#/stats", "rank-played")):
+        _route(page, route)
+        expect(q.tid(page, ready)).to_be_visible()
+        page.locator("#view .rank li").first.wait_for()
+        for width in ((320, 390) if mobile else (1024, 1440)):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(200)
+            out = page.evaluate(STICKS_OUT)
+            q.check(not out and q.overflow(page) <= 1, f"{name}, {width} px: {route}: długie tytuły zostają w ramce {sorted(set(out))}")
+        page.screenshot(path=q.OUT / f"frames-{name}-{ready}.png", full_page=True)
     ctx.close()
