@@ -59,14 +59,17 @@ export function confirmDialog({ title, text, label, run }) {
   const m = openModal({ title, body: [h('p', { text }), err], footer: [no, yes], testid: 'confirm-dialog' });
 }
 
-export function addToListDialog(tracks) {
+export function addToListDialog(tracks, { onAdded = null } = {}) {
   const ids = tracks.map((t) => t.id);
   const what = tracks.length === 1 ? trackLabel(tracks[0]) : nTracks(tracks.length);
 
   async function add(l) {
     const { added } = await accounts.addToList(l.id, ids);
     m.close();
-    toast(added ? `Dodano do listy „${l.name}”` : `Lista „${l.name}” ma już ten utwór`, { type: added ? 'ok' : 'info' });
+    const many = tracks.length > 1;
+    toast(added ? `Dodano ${many ? `${nTracks(added)} ` : ''}do listy „${l.name}”${added < tracks.length ? ' (reszta już na niej jest)' : ''}`
+      : `Lista „${l.name}” ma już ${many ? 'wszystkie te utwory' : 'ten utwór'}`, { type: added ? 'ok' : 'info' });
+    onAdded?.();
     if (added) await session.refreshLibrary();
   }
 

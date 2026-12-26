@@ -5,6 +5,7 @@ import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
 import { productGrid, kindLabel, categoryIcon } from '../components/product.js';
 import { applyGradient } from '../components/cover.js';
+import { selectButton } from '../components/select.js';
 import { downloadZip } from '../components/actions.js';
 import { toastError } from '../components/toast.js';
 import { replaceQuery, render } from '../router.js';
@@ -78,7 +79,8 @@ export async function categoryView(root, { params, query, signal }) {
 
   const grid = productGrid(first.items);
   root.append(hero,
-    h('div.toolbar', h('label.sort-label', { for: 'category-sort' }, h('span', { text: 'Sortuj' }), select), session.canDownload ? zip : null),
+    h('div.toolbar', h('label.sort-label', { for: 'category-sort' }, h('span', { text: 'Sortuj' }), select),
+      first.items.length ? h('div.toolbar-actions', selectButton((max) => api.allTracks(filter, max)), session.canDownload ? zip : null) : null),
     first.items.length ? grid : emptyState('note', 'Brak utworów', 'Ta kategoria jest teraz pusta.'));
   return paged(root, grid, first, (offset) => api.tracks({ ...filter, limit: PAGE, offset }, signal));
 }

@@ -101,7 +101,7 @@ def _user(page, q):
     q.tid(page, "list-pick").click()
     expect(q.tid(page, "add-dialog")).to_have_count(0)
 
-    _route(page, "#/me")
+    _route(page, "#/me/ulubione")
     expect(q.tid(page, "track-row")).to_have_count(1)
     q.tid(page, "me-tab-listy").click()
     q.tid(page, "list-card").click()
@@ -198,6 +198,7 @@ def _phone(browser, q):
     q.attach(page)
     q.go(page, MOCK + "#/login")
     _login(page, q, "admin@example.com", "admin")
+    expect(q.tid(page, "me-dla-ciebie")).to_be_visible()  # przekierowanie po zalogowaniu
     for route, ready in (("#/me/ulubione", "me-ulubione"), ("#/me/listy", "me-listy"), ("#/me/konto", "me-konto"), ("#/settings/konto", "user-row")):
         _route(page, route)
         expect(q.tid(page, ready).first).to_be_visible()

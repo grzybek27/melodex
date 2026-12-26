@@ -665,6 +665,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .asr-field .field { width: 100%; max-width: none; }
 .asr-row.check .field { border-color: var(--warn); }
 .asr-hint { display: block; padding: 2px 0 var(--s-1); font-size: 13px; color: var(--warn); }
+.asr-model { margin-top: var(--s-4); max-width: 420px; }
 @media (max-width: 600px) {
   .asr-lines .asr-time { min-height: 40px; }
   .asr-lines p { align-items: flex-start; padding: 0; }
@@ -789,4 +790,46 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .fp-foot .btn, .fp-example, .empty-tips .btn { min-height: 44px; }
   .fp-help summary { min-height: 44px; }
   .fp-help ul { grid-template-columns: 1fr; }
+}
+
+/* ---------- Zaznaczanie wielu utworów ---------- */
+.toolbar-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.select-start[aria-pressed="true"] { border-color: var(--accent-2-soft); color: var(--accent-2-soft); }
+.pc-select { position: absolute; inset: 0; z-index: 5; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+.pc-select:focus-visible { box-shadow: var(--focus); outline: none; }
+.pc-check { position: absolute; top: var(--s-2); left: var(--s-2); display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--text); border-radius: 50%; background: rgba(12, 11, 18, .82); color: var(--on-accent); }
+.pc-check .ico { width: 18px; height: 18px; visibility: hidden; }
+.is-picked .pc-check { border-color: var(--accent-2-soft); background: var(--accent-2-soft); }
+.is-picked .pc-check .ico { visibility: visible; }
+.product.is-picked { border-color: var(--accent-2-soft); }
+.selecting .product :is(.pc-play, .track-actions, .cta) { visibility: hidden; }
+.selecting .view { padding-bottom: 120px; }
+.selecting { --toast-bottom: 96px; }
+.select-bar {
+  position: fixed; left: calc(var(--sidebar-w) + 50% - var(--sidebar-w) / 2); bottom: var(--s-5); transform: translateX(-50%); z-index: 100;
+  display: flex; align-items: center; gap: var(--s-2); max-width: calc(100vw - var(--sidebar-w) - 48px); padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--overlay); box-shadow: var(--shadow);
+}
+.sb-count { min-width: 168px; font-weight: 650; white-space: nowrap; }
+.sb-main { display: flex; gap: var(--s-2); }
+@media (max-width: 1000px) {
+  .search-box { min-width: 0; }
+  .select-bar { width: max-content; flex-wrap: wrap; }
+  .sb-count { flex: 1; }
+  .sb-main { flex: 1 0 100%; }
+  .sb-main .btn { flex: 1; min-width: 0; padding: 0 var(--s-3); }
+}
+@media (max-width: 767px) {
+  .toolbar-actions { width: 100%; }
+  .selecting { --toast-bottom: 190px; }
+  .selecting .view { padding-bottom: 150px; }
+  .select-bar { width: auto; left: var(--s-2); right: var(--s-2); bottom: calc(68px + env(safe-area-inset-bottom)); transform: none; max-width: none; flex-wrap: wrap; }
+  .select-bar .btn, .select-bar .icon-btn { min-height: 44px; }
+  .select-bar .icon-btn { min-width: 44px; }
+  .sb-count { flex: 1; min-width: 0; white-space: normal; }
+  .select-bar .btn.ghost { padding: 0 var(--s-2); }
+}
+@media (max-width: 360px) {
+  .sb-main .btn .ico { display: none; }
+  .nav a { font-size: 10px; letter-spacing: -.02em; }
 }
