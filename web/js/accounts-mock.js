@@ -13,7 +13,7 @@ function seed() {
   const db = { nextId: 100, me: null, registration: true, fails: [], users: [], favorites: {}, lists: [], tokens: {}, claimPassword: claim ? 'admin' : null };
   if (fresh || claim) return db;
   db.users = [
-    { id: 1, email: 'admin@example.com', name: 'Bartek', role: 'admin', can_download: true, password: 'admin', blocked: false, created_at: ago(90) },
+    { id: 1, email: 'admin@example.com', name: 'Anna', role: 'admin', can_download: true, password: 'admin', blocked: false, created_at: ago(90) },
     { id: 2, email: 'ola@example.com', name: 'Ola', role: 'user', can_download: false, password: 'haslo-ola', blocked: false, created_at: ago(20) },
     { id: 3, email: 'marek@example.com', name: 'Marek Zieliński', role: 'user', can_download: true, password: 'haslo-marek', blocked: true, created_at: ago(5) },
   ];
@@ -22,6 +22,8 @@ function seed() {
   db.lists = [
     { id: 10, owner: 2, name: 'Na imprezę', description: 'Szybkie kawałki na sobotę.', updated_at: ago(1), items: [item(11, 1), item(12, 5), item(13, 9), item(14, 14), item(15, 999999, { title: 'Stare nagranie', artist: 'Nieznany zespół' })] },
     { id: 11, owner: 2, name: 'Do śpiewania', description: '', updated_at: ago(8), items: [] },
+    { id: 12, owner: 1, name: 'Klasyka parkietu', description: 'Same pewniaki.', updated_at: ago(2), visibility: 'public', share: 'mock-public', items: [2, 4, 6, 7].map((t, i) => item(20 + i, t, { added_by: 1 })) },
+    { id: 13, owner: 1, name: 'Wspólna składanka', description: '', updated_at: ago(4), invite: 'mock-invite', items: [item(30, 8, { added_by: 1 }), item(31, 10, { added_by: 1 })] },
   ];
   return db;
 }
@@ -38,7 +40,7 @@ const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
 export function accountsFetch(url, method, body, { json, err, empty, getTrack }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|users|settings\/accounts)(\/|$)/.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts)(\/|$)/.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
@@ -61,7 +63,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), setup, registration: db.registration && !setup, mail: false, access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), setup, registration: db.registration && !setup, mail: false, features: qs.get('stage') === '1' ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome'], access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {
@@ -101,8 +103,42 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
     return done(empty());
   }
 
-  // ---------- od tego miejsca potrzebna jest sesja ----------
   const u = me();
+  const userRef = (id) => { const x = db.users.find((y) => y.id === id); return x ? { id: x.id, name: x.name } : null; };
+  const roleIn = (l) => (l.owner === u?.id ? 'owner' : u && l.members?.includes(u.id) ? 'editor' : 'viewer');
+  const outItem = (i) => {
+    const track = getTrack(i.track_id);
+    return { item_id: i.item_id, track, title: track?.title ?? i.title, artist: track?.artist ?? i.artist, added_by: userRef(i.added_by), added_at: i.added_at };
+  };
+  const summary = (l) => {
+    const tracks = l.items.map((i) => getTrack(i.track_id)).filter(Boolean);
+    return {
+      id: l.id, name: l.name, description: l.description, visibility: l.visibility || 'private', role: roleIn(l), owner: userRef(l.owner),
+      track_count: l.items.length, total_duration: tracks.reduce((s, t) => s + (t.duration || 0), 0),
+      cover_track_ids: tracks.filter((t) => t.has_cover).slice(0, 4).map((t) => t.id), updated_at: l.updated_at,
+    };
+  };
+
+  // ---------- listy udostępnione: także dla gościa ----------
+  if (at('GET', '/api/shared')) {
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase(), off = +url.searchParams.get('offset') || 0, limit = +url.searchParams.get('limit') || 24;
+    const found = db.lists.filter((l) => l.visibility === 'public' && `${l.name} ${userRef(l.owner)?.name}`.toLowerCase().includes(q)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    return json({ total: found.length, items: found.slice(off, off + limit).map((l) => ({ ...summary(l), share_token: l.share })) });
+  }
+  if ((m = match('GET', /^\/api\/shared\/([\w-]+)$/))) {
+    const l = db.lists.find((x) => x.share === m[1] && (x.visibility || 'private') !== 'private');
+    return l ? json({ ...summary(l), items: l.items.map((i) => ({ ...outItem(i), added_by: null })) }) : err(404, 'Nie znaleziono listy');
+  }
+  if ((m = /^\/api\/invites\/([\w-]+)$/.exec(path))) {
+    const l = db.lists.find((x) => x.invite === m[1]);
+    if (!l) return err(404, 'Nie znaleziono zaproszenia');
+    if (method === 'GET') return json({ list: { name: l.name, owner: userRef(l.owner) } });
+    if (!u) return err(401, 'Zaloguj się');
+    if (roleIn(l) === 'viewer') (l.members ||= []).push(u.id);
+    return done(json(summary(l)));
+  }
+
+  // ---------- od tego miejsca potrzebna jest sesja ----------
   if (!u) return err(401, 'Zaloguj się');
   if (at('PUT', '/api/auth/password')) {
     if (body.current_password !== u.password) return err(403, 'Nieprawidłowe obecne hasło');
@@ -112,20 +148,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
   }
 
   const fav = db.favorites[u.id] ||= [];
-  const userRef = (id) => { const x = db.users.find((y) => y.id === id); return x ? { id: x.id, name: x.name } : null; };
-  const outItem = (i) => {
-    const track = getTrack(i.track_id);
-    return { item_id: i.item_id, track, title: track?.title ?? i.title, artist: track?.artist ?? i.artist, added_by: userRef(i.added_by), added_at: i.added_at };
-  };
-  const summary = (l) => {
-    const tracks = l.items.map((i) => getTrack(i.track_id)).filter(Boolean);
-    return {
-      id: l.id, name: l.name, description: l.description, visibility: 'private', role: 'owner', owner: userRef(l.owner),
-      track_count: l.items.length, total_duration: tracks.reduce((s, t) => s + (t.duration || 0), 0),
-      cover_track_ids: tracks.filter((t) => t.has_cover).slice(0, 4).map((t) => t.id), updated_at: l.updated_at,
-    };
-  };
-  const mine = () => db.lists.filter((l) => l.owner === u.id).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const mine = () => db.lists.filter((l) => roleIn(l) !== 'viewer').sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const newItem = (track_id) => ({ item_id: db.nextId++, track_id, added_by: u.id, added_at: now() });
 
   if (at('GET', '/api/me/library')) return json({ favorites: fav.filter((i) => getTrack(i.track_id)).map((i) => i.track_id), lists: mine().map(summary) });
@@ -149,10 +172,36 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
     db.lists.push(l);
     return done(json(summary(l), 201));
   }
+  if (at('POST', '/api/lists/match')) {
+    const norm = (s) => String(s || '').toLowerCase().trim();
+    const all = Array.from({ length: 200 }, (_, i) => getTrack(i + 1)).filter(Boolean);
+    return json({ track_ids: body.entries.map((e) => all.find((t) => norm(t.title) === norm(e.title) && (!e.artist || norm(t.artist) === norm(e.artist)))?.id ?? null) });
+  }
+  if ((m = /^\/api\/lists\/(\w+)\/(order|membership|share)(?:\/(link|invite|members\/(\d+)))?$/.exec(path))) {
+    const l = mine().find((x) => String(x.id) === m[1]);
+    if (!l) return err(404, 'Nie znaleziono listy');
+    if (m[2] === 'order') {
+      const by = new Map(l.items.map((i) => [i.item_id, i]));
+      if (body.item_ids.length !== by.size || body.item_ids.some((id) => !by.has(id))) return err(409, 'Lista zmieniła się w międzyczasie');
+      l.items = body.item_ids.map((id) => by.get(id));
+      l.updated_at = now();
+      return done(empty());
+    }
+    if (m[2] === 'membership') { l.members = (l.members || []).filter((id) => id !== u.id); return done(empty()); }
+    if (l.owner !== u.id) return err(403, 'Tylko właściciel może udostępniać listę');
+    if (method === 'PATCH') {
+      l.visibility = body.visibility;
+      if (l.visibility !== 'private') l.share ||= `mock-s${db.nextId++}`;
+    } else if (m[3] === 'link') l.share = `mock-s${db.nextId++}`;
+    else if (m[3] === 'invite') l.invite = method === 'DELETE' ? null : `mock-i${db.nextId++}`;
+    else if (m[4]) l.members = (l.members || []).filter((id) => id !== +m[4]);
+    return done(json({ visibility: l.visibility || 'private', share_token: l.share || null, invite_token: l.invite || null, members: (l.members || []).map(userRef).filter(Boolean) }));
+  }
   if ((m = /^\/api\/lists\/(\w+)(\/items)?$/.exec(path))) {
     const l = mine().find((x) => String(x.id) === m[1]);
     if (!l) return err(404, 'Nie znaleziono listy');
     if (!m[2]) {
+      if (method !== 'GET' && l.owner !== u.id) return err(403, 'Tylko właściciel może to zrobić');
       if (method === 'GET') return json({ ...summary(l), items: l.items.map(outItem) });
       if (method === 'DELETE') { db.lists = db.lists.filter((x) => x !== l); return done(empty()); }
       if (method === 'PATCH') {

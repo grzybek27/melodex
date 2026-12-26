@@ -203,4 +203,9 @@ def _phone(browser, q):
         expect(q.tid(page, ready).first).to_be_visible()
         q.check(q.overflow(page) <= 1, f"telefon: {route} bez poziomego przewijania")
     page.screenshot(path=q.OUT / "m11-users.png")
+    # overflow() nie widzi okna wystającego poza ekran, bo tło okna jest „fixed”.
+    q.tid(page, "user-row").filter(has_text="ola@example.com").locator('[data-testid="user-manage"]').click()
+    box = q.tid(page, "user-dialog").bounding_box()
+    q.check(box["x"] >= 0 and box["x"] + box["width"] <= 390, f"telefon: okno konta mieści się na ekranie ({box['x']:.0f}–{box['x'] + box['width']:.0f} z 390 px)")
+    page.screenshot(path=q.OUT / "m12-user-dialog.png")
     ctx.close()

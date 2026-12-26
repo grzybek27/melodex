@@ -13,10 +13,12 @@ import { browseView } from './views/browse.js';
 import { categoryView } from './views/category.js';
 import { productView } from './views/product.js';
 import { artistsView, artistView, fold } from './views/artists.js';
+import { genresView } from './views/genres.js';
 import { statsView } from './views/stats.js';
 import { settingsView } from './views/settings.js';
 import { setupScreen, loginView, registerView, resetView } from './views/auth.js';
-import { meView, listView } from './views/me.js';
+import { meView } from './views/me.js';
+import { listView, sharedView, inviteView, publicListsView } from './views/list.js';
 import { accountButton } from './components/avatar.js';
 import { session } from './session.js';
 import { errorView, notFoundView } from './views/common.js';
@@ -43,6 +45,7 @@ async function boot() {
   route('/t/:id', productView, 'product');
   route('/artists', artistsView, 'artists');
   route('/artist/:name', artistView, 'artist');
+  route('/genres', genresView, 'genres');
   route('/settings', settingsView, 'settings');
   route('/settings/:cat', settingsView, 'settings');
   route('/stats', statsView, 'stats');
@@ -55,6 +58,9 @@ async function boot() {
   route('/me', meView, 'me');
   route('/me/:tab', meView, 'me');
   route('/list/:id', listView, 'me');
+  route('/lists', publicListsView, 'me');
+  route('/shared/:token', sharedView, 'me');
+  route('/invite/:token', inviteView, 'me');
   route('/__error', async (root, ctx) => { toastError(ctx.error); return errorView(root, ctx); }, 'error');
   route('/__404', notFoundView, 'notfound');
 
@@ -64,18 +70,19 @@ async function boot() {
   initSidebar();
   initKeyboard();
   initPlayback();
+  initAccess();
   start($('view'));
 }
 
 // ---------- Nawigacja ----------
-const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', settings: 'settings', stats: 'settings', me: 'me', login: 'me' };
+const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', stats: 'settings', me: 'me', login: 'me' };
 
 function initNav() {
   const main = $('main');
   onRoute((name) => {
     trackRoute();
     document.querySelectorAll('#nav a').forEach((a) => {
-      const on = a.dataset.route === NAV[name];
+      const on = a.dataset.route === (name === 'category' && parseHash().path.startsWith('/c/genre%3A') ? 'genres' : NAV[name]);
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -104,6 +111,23 @@ function initPlayback() {
     }
     syncPlayState();
   });
+}
+
+// ---------- Zmiana dostępu przy otwartej stronie ----------
+function initAccess() {
+  let busy = false;
+  const check = async () => {
+    // Nie w trakcie pisania ani przy otwartym oknie: odświeżenie widoku skasowałoby wpisane dane.
+    if (busy || document.hidden || isTyping(document.activeElement) || document.querySelector('.backdrop')) return;
+    busy = true;
+    try {
+      if (await session.refresh()) { player.stop(); render(); }
+    } catch { /* brak sieci: następna próba za chwilę */ } finally { busy = false; }
+  };
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('melodex:forbidden', check);
+  player.addEventListener('error', check);
+  setInterval(check, 60_000);
 }
 
 function initTopbar() {
@@ -139,7 +163,8 @@ function initSidebar() {
   let count = null;
   const drawFoot = (s) => {
     const kids = [h('div.lib-row', h('span.lib-count', { text: count == null ? 'Biblioteka' : nTracks(count) }),
-      h('a.lib-link', { href: '#/settings', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')))];
+      session.seesScan ? h('a.lib-link', { href: '#/settings', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null)];
+    if (!session.seesScan) s = null;
     if (s?.running) {
       const pct = s.total ? Math.round((s.processed / s.total) * 100) : 0;
       kids.push(h('div.muted', { text: s.total ? `Skanowanie… ${pct}%` : 'Skanowanie…' }),
@@ -157,10 +182,18 @@ function initSidebar() {
   onScanDone((s) => {
     loadHealth();
     load();
+    if (!session.seesScan) return; // wylogował się w trakcie skanowania
     const parts = [s.added && `dodano ${fmtNum(s.added)}`, s.updated && `zaktualizowano ${fmtNum(s.updated)}`, s.removed && `usunięto ${fmtNum(s.removed)}`].filter(Boolean);
     toast(`Skanowanie zakończone${parts.length ? ': ' + parts.join(', ') : ' — bez zmian'}`, { type: 'ok', timeout: 8000, action: { label: 'Odśwież widok', run: () => render() } });
   });
   loadHealth().then(refreshScan);
+  let seesScan = session.seesScan;
+  session.addEventListener('change', () => {
+    if (seesScan === session.seesScan) return;
+    seesScan = session.seesScan;
+    drawFoot(null);
+    refreshScan();
+  });
   load();
 }
 

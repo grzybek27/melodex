@@ -28,7 +28,7 @@ export function demoPanel(t, { position, onRange, onMode }) {
   const setInfo = (next) => {
     info = next;
     const known = info.start != null;
-    text.textContent = known ? `Demo ${fmtTime(info.start)}–${fmtTime(info.start + info.duration)}${SOURCE[info.source] ? ` · ${SOURCE[info.source]}` : ''}` : 'Fragment demo powstanie przy pierwszym odsłuchu';
+    text.textContent = known ? `Fragment ${fmtTime(info.start)}–${fmtTime(info.start + info.duration)}${SOURCE[info.source] ? ` · ${SOURCE[info.source]}` : ''}` : 'Fragment demo powstanie przy pierwszym odsłuchu';
     onRange(known ? info : null);
   };
 

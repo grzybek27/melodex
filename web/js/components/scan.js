@@ -1,5 +1,7 @@
 // Wspólny monitor skanowania: odpytuje GET /api/scan co 1 s, gdy skan trwa; powiadamia subskrybentów.
+// Skanowanie to sprawa administratora: dla pozostałych nic nie jest odpytywane ani pokazywane.
 import { api } from '../api.js';
+import { session } from '../session.js';
 
 const subs = new Set();
 let state = null;
@@ -20,9 +22,11 @@ export function onScanDone(fn) { doneHandlers.add(fn); return () => doneHandlers
 
 export async function refreshScan() {
   clearTimeout(timer);
+  if (!session.seesScan) { state = null; wasRunning = false; return null; }
   try {
     state = await api.scanStatus();
   } catch (e) {
+    if (e.status === 401 || e.status === 403) { state = null; wasRunning = false; subs.forEach((fn) => fn({ running: false })); return null; } // rola lub sesja wygasła
     state = state ? { ...state, error: e.message } : { running: false, error: e.message };
   }
   subs.forEach((fn) => fn(state));

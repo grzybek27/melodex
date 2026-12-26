@@ -1,5 +1,6 @@
 // Kategorie Ustawień i indeks wyszukiwarki. Nowe ustawienie = jedna pozycja w SETTINGS.
 import { fold } from './artists.js';
+import { session } from '../session.js';
 
 export const CATEGORIES = [
   { id: 'biblioteka', name: 'Biblioteka', icon: 'folder' },
@@ -14,7 +15,10 @@ export const SETTINGS = [
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-interval', title: 'Automatyczne skanowanie', text: 'Jak często szukać nowych, zmienionych i usuniętych plików.', words: 'interwał harmonogram godzina minut odświeżanie wykrywanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-now', title: 'Skanuj teraz', text: 'Sprawdza foldery od razu i pokazuje wynik ostatniego skanowania.', words: 'skanowanie odśwież aktualizuj ręcznie postęp' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'lyrics-note', title: 'Teksty piosenek', text: 'Skąd biorą się słowa do wyszukiwania i ile utworów je ma.', words: 'lyrics lrc txt słowa napisy szukaj wyszukiwarka tekst' },
+  { cat: 'biblioteka', section: 'settings-navidrome', target: 'navidrome-url', needs: 'navidrome', title: 'Gatunki z Navidrome', text: 'Adres, konto i pobieranie gatunków z serwera Navidrome.', words: 'subsonic gatunek połączenie serwer hasło synchronizacja' },
 
+  { cat: 'dzwiek', section: 'settings-demo', target: 'demo-length', title: 'Długość dema', text: 'Ile sekund utworu słyszą goście i konta bez pełnego dostępu.', words: 'refren fragment próbka odsłuch czas sekundy' },
+  { cat: 'dzwiek', section: 'settings-demo', target: 'demo-fill', title: 'Przygotowywanie dem w tle', text: 'Demo każdego utworu jest gotowe przed pierwszym odsłuchem.', words: 'refren fragment cała biblioteka automatycznie' },
   { cat: 'dzwiek', section: 'settings-pitch', target: 'pitch-limit', title: 'Limit plików tonacji', text: 'Ile miejsca na dysku mogą zająć gotowe pliki zmienionych tonacji.', words: 'cache bufor pamięć rozmiar gb pitch transpozycja najdawniej używane' },
   { cat: 'dzwiek', section: 'settings-pitch', target: 'pitch-choose', title: 'Folder plików tonacji', text: 'Gdzie zapisywać gotowe pliki zmienionych tonacji.', words: 'katalog ścieżka lokalizacja dysk przenieś domyślny pitch transpozycja cache' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-enabled', title: 'Separacja wokalu i podkładu', text: 'Włącza rozdzielanie utworów i pokazuje stan kontenera separacji.', words: 'uvr karaoke instrumental stems roformer model włączona wyłączona' },
@@ -25,12 +29,15 @@ export const SETTINGS = [
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-cache', title: 'Limit miejsca na gotowe ścieżki', text: 'Ile miejsca mogą zająć wyniki separacji.', words: 'cache bufor dysk rozmiar gb' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-queue', title: 'Długość kolejki separacji', text: 'Ile utworów może czekać na rozdzielenie.', words: 'zadania oczekujące limit' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-clear', title: 'Usuń gotowe ścieżki', text: 'Zwalnia miejsce zajęte przez wyniki separacji.', words: 'wyczyść czyszczenie kasuj cache dysk' },
+  { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-enabled', title: 'Rozpoznawanie tekstu piosenek', text: 'Zamienia śpiew na tekst, po którym można szukać utworów.', words: 'słowa lyrics whisper transkrypcja wokal włącz wyłącz' },
+  { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-library', title: 'Rozpoznawanie całej biblioteki w tle', text: 'Uzupełnia po kolei utwory bez tekstu.', words: 'słowa teksty automatycznie wszystkie kolejka' },
+  { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-minutes', title: 'Najdłuższy utwór do rozpoznawania tekstu', text: 'Limit długości w minutach.', words: 'czas maksymalny słowa' },
 
   { cat: 'statystyki', section: 'settings-stats', target: 'open-stats', title: 'Statystyki biblioteki', text: 'Rozmiar biblioteki, jakość plików i rankingi utworów.', words: 'wykresy podsumowanie odsłuchy pobrania liczniki najczęściej' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-clear', title: 'Wyczyść statystyki', text: 'Zeruje liczniki odsłuchów i pobrań.', words: 'reset resetuj zerowanie wyzeruj czyszczenie kasuj usuń ranking historia' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-undo', title: 'Cofnij czyszczenie statystyk', text: 'Przywraca liczniki sprzed ostatniego czyszczenia.', words: 'odzyskaj kopia' },
 
-  { cat: 'konto', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik administrator rola zablokuj usuń hasło reset link demo pobieranie' },
+  { cat: 'konto', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie' },
   { cat: 'konto', section: 'settings-account', target: 'logout', title: 'Wyloguj', text: 'Kończy sesję administratora w tej przeglądarce.', words: 'wylogowanie konto' },
   { cat: 'konto', section: 'settings-account', title: 'Wersja serwera', text: 'Numer zainstalowanej wersji Melodexa.', words: 'aktualizacja informacje program' },
 ];
@@ -45,5 +52,5 @@ export function searchSettings(q) {
   const ts = tokens(q);
   if (!ts.length) return [];
   const rank = (x) => ts.filter((t) => hits(x.title, t)).length;
-  return index.filter((x) => ts.every((t) => hits(x.all, t))).sort((a, b) => rank(b) - rank(a)).map((x) => x.s);
+  return index.filter((x) => (!x.s.needs || session.features.has(x.s.needs)) && ts.every((t) => hits(x.all, t))).sort((a, b) => rank(b) - rank(a)).map((x) => x.s);
 }

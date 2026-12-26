@@ -19,6 +19,10 @@ export function listCover(l, size = 300) {
   return ids.length < 4 ? one(ids[0], size) : h('div.mosaic', ids.slice(0, 4).map((id) => one(id, size / 2)));
 }
 
+/** Kafel listy; przy cudzej podpisany właścicielem. */
+export const listCard = (l, href = listHref(l)) => h('a.card', { href, testid: 'list-card' }, listCover(l), h('div.card-title', { text: l.name }),
+  h('div.card-sub', { text: `${nTracks(l.track_count)}${l.role === 'owner' ? '' : ` · ${l.owner.name}`}` }));
+
 const nameInput = (value = '') => field('list-name', 'Nazwa listy', { maxlength: 80, autocomplete: 'off', value });
 
 /** Tworzy listę albo, gdy podano `list`, zmienia jej nazwę i opis. */

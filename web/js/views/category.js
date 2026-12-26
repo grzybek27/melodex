@@ -25,7 +25,8 @@ const SORTS = {
 export async function categoryView(root, { params, query, signal }) {
   const id = params.id;
   const { items } = await api.categories();
-  const cat = items.find((c) => c.id === id);
+  let cat = items.find((c) => c.id === id)
+    || (id.startsWith('genre:') ? { id, kind: 'genre', name: id.slice(6) } : undefined); // mały gatunek nie ma kafla na stronie głównej
 
   const key = `${query.get('sort') || ''}:${query.get('order') || ''}`;
   const sel = key in SORTS ? key : '';
@@ -40,7 +41,13 @@ export async function categoryView(root, { params, query, signal }) {
     return;
   }
 
-  const name = cat?.name || id;
+  // Stary link do kolekcji ma inne id niż lista kategorii, więc nazwę bierzemy z utworu.
+  if (!cat && id.startsWith('folder:') && first.items.length) {
+    const { collection } = await api.track(first.items[0].id, signal);
+    if (collection) cat = { ...collection, kind: 'collection' };
+  }
+
+  const name = cat?.name || 'Kategoria';
   const total = cat?.track_count ?? first.total;
   document.title = `${name} — Melodex`;
   const hero = h('header.hero.hero-slim', { testid: 'category-hero' },

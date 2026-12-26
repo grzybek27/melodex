@@ -63,7 +63,7 @@ def attach(page):
 
     def on_resp(r):
         # 401 przed logowaniem jest oczekiwane; resztę ≥400 zgłaszamy.
-        if r.status >= 400 and not (r.status == 401 and re.search(r"/api/(settings|admin|fs)", r.url)) and not no_cover(r.url):
+        if r.status >= 400 and not (r.status == 401 and re.search(r"/api/(settings|admin|fs|auth/login)", r.url)) and not no_cover(r.url):
             bad_responses.append(f"{r.status} {r.request.method} {r.url}")
     page.on("response", on_resp)
     page.on("request", lambda r: play_posts.append(r.url) if r.method == "POST" and r.url.endswith("/play") else None)
@@ -399,7 +399,7 @@ def phone(browser):
         go(page, route, 900)
         check(overflow(page) <= 1, f"{route}: brak poziomego przewijania ({overflow(page)} px)")
         page.screenshot(path=OUT / f"{name}.png")
-    check(page.locator('[data-testid^="nav-"]:visible').count() == 3, "dolna nawigacja: 3 pozycje")
+    check(page.locator('[data-testid^="nav-"]:visible').count() == 4, "dolna nawigacja: 4 pozycje")
     go(page, f"/#/t/{some}", 1000)
     page.evaluate("document.querySelector('[data-testid=pitch-panel]').scrollIntoView({block: 'center'})"); page.wait_for_timeout(400)
     page.screenshot(path=OUT / "m8-pitch.png")
@@ -678,7 +678,7 @@ def settings_search(browser):
     check(tid(page, "settings-search").count() == 0 and tid(page, "settings-login").count() == 1, "niezalogowany widzi tylko zachętę do logowania")
     tid(page, "settings-login").click(); fill_login(page, "admin@example.com", "admin")
     expect(tid(page, "settings-users")).to_be_visible()
-    cards = {"biblioteka": ["settings-library", "settings-scan"], "dzwiek": ["settings-pitch", "settings-stems"],
+    cards = {"biblioteka": ["settings-library", "settings-scan"], "dzwiek": ["settings-pitch", "settings-stems", "settings-lyrics"],
              "statystyki": ["settings-stats"], "konto": ["settings-users", "settings-account"]}
     every = [c for group in cards.values() for c in group]
 
@@ -781,6 +781,7 @@ def settings_search(browser):
         check(overflow(page) <= 1, f"telefon, {name}: bez poziomego przewijania")
         page.screenshot(path=OUT / f"m12-settings-{name}.png")
     small = page.evaluate("""() => [...document.querySelectorAll('.set-layout a.set-cat, .set-layout button, .set-layout a.btn, .set-layout input, .set-layout select')].filter(e => e.offsetParent)
+        .map(e => (e.type === 'checkbox' && e.closest('label')) || e)
         .filter(e => e.getBoundingClientRect().height < 44).map(e => e.dataset.testid || e.className)""")
     check(not small, f"telefon: cele dotyku ≥ 44 px: {small[:4]}")
     tid(page, "settings-search").fill("limit"); page.wait_for_timeout(300)

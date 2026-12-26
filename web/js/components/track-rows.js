@@ -6,17 +6,44 @@ import { playButton, productHref, keyOf, isCurrent } from './product.js';
 import { onDownloadClick } from './actions.js';
 import { favoriteButton, addButton } from './track-actions.js';
 import { demoBadge } from './access.js';
+import { reorderable } from './reorder.js';
 import { session } from '../session.js';
 import { player } from '../player.js';
 
 const inOrder = (items) => items.filter((i) => i.track).map((i) => i.track);
 
 /**
- * trackRows(items, {onRemove}) -> {el, draw(items), play(), destroy()}
- * items: [{item_id, track, title, artist}]; track = null, gdy pliku nie ma już w bibliotece.
+ * trackRows(items, {onRemove, onReorder, showAuthor}) -> {el, items, draw(items), play(), destroy()}
+ * items: [{item_id, track, title, artist, added_by}]; track = null, gdy pliku nie ma już w bibliotece.
+ * onReorder(items) zapisuje kolejność i zwraca, czy się udało; po niepowodzeniu wraca ostatnia zapisana.
  */
-export function trackRows(items, { onRemove = null } = {}) {
-  const el = h('ol.track-rows', { testid: 'track-rows' });
+export function trackRows(items, { onRemove = null, onReorder = null, showAuthor = false } = {}) {
+  const list = h('ol.track-rows', { testid: 'track-rows' });
+  const order = onReorder && reorderable(list, { onChange: moved });
+  const el = order ? h('div', list, order.live) : list;
+  const itemOf = new WeakMap();
+  let saved = items, timer = 0, saving = false, gone = false;
+
+  /** Kilka szybkich ruchów zapisuje się jednym zapytaniem, a zapisy nie wyprzedzają się nawzajem. */
+  function moved() {
+    items = [...list.children].map((li) => itemOf.get(li));
+    clearTimeout(timer);
+    timer = setTimeout(saveOrder, 500);
+  }
+  async function saveOrder() {
+    clearTimeout(timer);
+    timer = 0;
+    if (saving) return;
+    saving = true;
+    const want = items;
+    const ok = await onReorder(want);
+    saving = false;
+    if (ok) saved = want;
+    if (items !== want) saveOrder();
+    else if (!ok && !gone) draw(saved);
+  }
+  const author = (i) => (showAuthor && i.added_by ? h('span', { text: ` · dodane przez: ${i.added_by.name}` }) : null);
+  const handle = (li, i) => (order ? order.handle(li, `${i.artist} – ${i.title}`) : null);
 
   function removeButton(i) {
     const b = h('button.icon-btn', { type: 'button', testid: 'row-remove', title: 'Usuń z listy', 'aria-label': `Usuń z listy: ${i.artist} – ${i.title}` }, icon('close'));
@@ -28,6 +55,13 @@ export function trackRows(items, { onRemove = null } = {}) {
   }
 
   function row(i) {
+    const li = rowOf(i);
+    itemOf.set(li, i);
+    if (order) { li.classList.add('movable'); li.prepend(handle(li, i)); }
+    return li;
+  }
+
+  function rowOf(i) {
     const t = i.track;
     if (!t) {
       return h('li.track-row.gone', { testid: 'track-row' }, h('span.row-cover', cover({ size: 64, seed: i.artist })),
@@ -38,7 +72,7 @@ export function trackRows(items, { onRemove = null } = {}) {
     if (dl) dl.addEventListener('click', (e) => onDownloadClick(e, t));
     const li = h('li.track-row', { testid: 'track-row', dataset: { cardKey: keyOf(t) } },
       h('span.row-cover', trackCover(t, 64), playButton(t, { cls: 'play-btn.row-play', testid: 'row-play' })),
-      h('div.t-text', h('a.t-title', { href: productHref(t), text: t.title }), h('div.t-sub', h('a', { href: artistHref(t), text: t.artist }))),
+      h('div.t-text', h('a.t-title', { href: productHref(t), text: t.title }), h('div.t-sub', h('a', { href: artistHref(t), text: t.artist }), author(i))),
       session.canDownload ? h('span.row-time', { text: fmtTime(t.duration) }) : demoBadge(),
       h('div.row-actions', favoriteButton(t), addButton(t), dl, onRemove ? removeButton(i) : null));
     li.classList.toggle('is-current', isCurrent(t));
@@ -46,8 +80,8 @@ export function trackRows(items, { onRemove = null } = {}) {
   }
 
   function draw(next) {
-    items = next;
-    el.replaceChildren(...items.map(row));
+    items = saved = next;
+    list.replaceChildren(...items.map(row));
     // Usunięto grający utwór: nie ma już przycisku pauzy, więc dźwięk nie może grać dalej.
     if (player.active && !inOrder(items).some(isCurrent)) player.pause();
   }
@@ -58,11 +92,17 @@ export function trackRows(items, { onRemove = null } = {}) {
     if (next && tracks.some(isCurrent)) player.playTrack(next);
   };
   player.audio.addEventListener('ended', onEnded);
-  el.replaceChildren(...items.map(row));
+  list.replaceChildren(...items.map(row));
 
   return {
     el, draw,
+    get items() { return items; },
     play() { const [first] = inOrder(items); if (first) player.playTrack(first); },
-    destroy() { player.audio.removeEventListener('ended', onEnded); },
+    destroy() {
+      gone = true;
+      order?.destroy();
+      if (timer) saveOrder(); // wyjście ze strony tuż po przeciągnięciu nie gubi zmiany
+      player.audio.removeEventListener('ended', onEnded);
+    },
   };
 }
