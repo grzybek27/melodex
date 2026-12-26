@@ -59,7 +59,8 @@ export function confirmDialog({ title, text, label, run }) {
   const m = openModal({ title, body: [h('p', { text }), err], footer: [no, yes], testid: 'confirm-dialog' });
 }
 
-export function addToListDialog(tracks, { onAdded = null } = {}) {
+/** `skip`: id listy, z której pochodzą utwory; nie ma po co jej proponować. */
+export function addToListDialog(tracks, { onAdded = null, skip = null } = {}) {
   const ids = tracks.map((t) => t.id);
   const what = tracks.length === 1 ? trackLabel(tracks[0]) : nTracks(tracks.length);
 
@@ -73,7 +74,7 @@ export function addToListDialog(tracks, { onAdded = null } = {}) {
     if (added) await session.refreshLibrary();
   }
 
-  const editable = session.lists.filter((l) => l.role !== 'viewer');
+  const editable = session.lists.filter((l) => l.role !== 'viewer' && l.id !== skip);
   const rows = editable.map((l) => {
     const b = h('button.list-pick', { type: 'button', testid: 'list-pick' }, h('span.list-pick-cover', listCover(l, 64)),
       h('span.t-text', h('span.t-title', { text: l.name }), h('span.t-sub', { text: nTracks(l.track_count) })), icon('plus'));
