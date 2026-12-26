@@ -66,7 +66,7 @@ def _select(page, q, name):
     q.check(tid("select-bar").count() == 0 and tid("select-box").count() == 0, f"{name}: po dodaniu tryb się kończy")
 
     tid("select-start").click(); tid("select-all").click(); page.wait_for_timeout(500)
-    every = page.evaluate("async () => (await (await import('/js/api.js')).api.tracks({ category: 'new', limit: 1 })).total")
+    every = page.evaluate("async () => (await (await import(new URL('api.js', document.querySelector('script[type=module]').src).href)).api.tracks({ category: 'new', limit: 1 })).total")
     q.check(tid("select-count").inner_text().startswith(f"Zaznaczono {every} "), f"{name}: „Zaznacz wszystkie” obejmuje całą kategorię ({every})")
     tid("select-none").click(); q.check(tid("select-count").inner_text() == "Wybierz utwory", f"{name}: „Odznacz” czyści wybór")
     page.keyboard.press("Escape"); q.check(tid("select-bar").count() == 0, f"{name}: Esc kończy zaznaczanie")
@@ -105,11 +105,11 @@ def _home(page, q, name):
 def _product(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     # Utwór z gatunku, w którym jest co najmniej trzech wykonawców.
-    tid_ = page.evaluate("""async () => { const { items } = await (await import('/js/api.js')).api.tracks({ limit: 500 });
+    tid_ = page.evaluate("""async () => { const { items } = await (await import(new URL('api.js', document.querySelector('script[type=module]').src).href)).api.tracks({ limit: 500 });
         return items.find((t) => t.genre && new Set(items.filter((x) => x.genre === t.genre).map((x) => x.main_artist)).size > 2).id; }""")
     q.go(page, f"/?mock=1&similar=0#/t/{tid_}", 1200)
     q.check(tid("sounds-like").count() == 0, f"{name}: bez analizy w Navidrome nie ma „Podobnie brzmiących”")
-    me = page.evaluate("""async () => { const { api } = await import('/js/api.js'); const t = await api.track(location.hash.split('/').pop());
+    me = page.evaluate("""async () => { const { api } = await import(new URL('api.js', document.querySelector('script[type=module]').src).href); const t = await api.track(location.hash.split('/').pop());
         const near = await Promise.all([...document.querySelectorAll('[data-testid=similar] [data-track-id]')].map((e) => api.track(e.dataset.trackId)));
         return { n: near.length, ok: near.every((x) => x.genre === t.genre && x.main_artist !== t.main_artist) }; }""")
     q.check(me["n"] > 1 and me["ok"], f"{name}: podobne utwory: ten sam gatunek, inni wykonawcy ({me['n']})")
