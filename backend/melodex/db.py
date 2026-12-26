@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 
 -- v5: liczniki sprzed ostatniego czyszczenia statystyk. Usunięty utwór znika i stąd,
--- więc nowy utwór z tym samym (ponownie nadanym) id nie dostanie cudzych liczników.
+-- więc plik, który wróci pod swoim id, nie dostanie liczników sprzed czyszczenia.
 CREATE TABLE IF NOT EXISTS stats_backup (
     track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
     plays      INTEGER NOT NULL,
@@ -61,6 +61,69 @@ CREATE TABLE IF NOT EXISTS lyrics (
     model      TEXT,
     language   TEXT,                      -- kod ISO, np. pl
     updated_at TEXT NOT NULL
+);
+
+-- v7: konta, sesje, ulubione i listy (docs/KONTA.md). AUTOINCREMENT: id usuniętego konta lub listy nie wraca do obiegu.
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    email         TEXT NOT NULL UNIQUE,   -- zawsze małymi literami
+    name          TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+    can_download  INTEGER NOT NULL DEFAULT 0,
+    blocked       INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,      -- SHA-256 tokenu z ciasteczka
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at INTEGER NOT NULL           -- sekundy uniksowe
+);
+CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS password_resets (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,  -- nowy link unieważnia poprzedni
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL
+);
+
+-- track_id w ulubionych i na listach celowo bez klucza obcego: utwór, który zniknął, ma tam zostać (gone_tracks).
+CREATE TABLE IF NOT EXISTS favorites (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id   INTEGER NOT NULL,
+    added_at   TEXT NOT NULL,
+    UNIQUE (user_id, track_id)
+);
+CREATE TABLE IF NOT EXISTS lists (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    visibility  TEXT NOT NULL DEFAULT 'private',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_lists_owner ON lists(owner_id);
+CREATE TABLE IF NOT EXISTS list_items (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    list_id   INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+    track_id  INTEGER NOT NULL,
+    added_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    added_at  TEXT NOT NULL,
+    UNIQUE (list_id, track_id)
+);
+CREATE INDEX IF NOT EXISTS ix_list_items_added_by ON list_items(added_by);
+
+-- v7: utwory, których plik zniknął. Wypełnia je wyzwalacz, więc id żadnego usuniętego utworu nie wróci do obiegu,
+-- listy pokazują jego tytuł, a plik, który wróci, dostaje z powrotem swoje id.
+CREATE TABLE IF NOT EXISTS gone_tracks (
+    id          INTEGER PRIMARY KEY,
+    path        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    artist      TEXT NOT NULL,
+    fingerprint TEXT
 );
 """
 
@@ -98,6 +161,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE tracks ADD COLUMN lyrics_sig TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_has_lyrics ON tracks(has_lyrics) WHERE has_lyrics = 1")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_sort_title ON tracks(sort_title)")
+    if "fingerprint" not in cols:  # v7: rozmiar i skrót fragmentów pliku; po nim skaner poznaje przeniesiony plik
+        conn.execute("ALTER TABLE tracks ADD COLUMN fingerprint TEXT")
+    conn.execute("CREATE TRIGGER IF NOT EXISTS tr_tracks_gone AFTER DELETE ON tracks BEGIN "
+                 "INSERT OR REPLACE INTO gone_tracks(id, path, title, artist, fingerprint) "
+                 "VALUES(OLD.id, OLD.path, OLD.title, OLD.artist, OLD.fingerprint); END")
 
 
 def init(db_path: Path) -> None:
@@ -105,8 +173,8 @@ def init(db_path: Path) -> None:
     with closing(connect(db_path)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
-        _migrate(conn)
         with transaction(conn):  # usługa i melodex-cli mogą wystartować razem
+            _migrate(conn)
             if conn.execute("PRAGMA user_version").fetchone()[0] < 6:
                 search.rebuild(conn)  # nowy układ indeksu: gatunek, teksty, krótkie prefiksy
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

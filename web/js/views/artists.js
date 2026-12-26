@@ -9,6 +9,7 @@ import { downloadZip } from '../components/actions.js';
 import { toastError } from '../components/toast.js';
 import { firstLimit } from '../scroll.js';
 import { PAGE, paged } from './browse.js';
+import { session } from '../session.js';
 import { emptyLibrary } from './common.js';
 
 export { fold };
@@ -104,6 +105,6 @@ export async function artistView(root, { params, signal }) {
   const filter = { artist: name, sort: 'title', order: 'asc' };
   const first = await api.tracks({ ...filter, limit: firstLimit(PAGE) }, signal);
   const grid = productGrid(first.items);
-  root.append(hero, h('div.actions', zipBtn), grid);
+  root.append(hero, h('div.actions', session.canDownload ? zipBtn : null), grid);
   return paged(root, grid, first, (offset) => api.tracks({ ...filter, limit: PAGE, offset }, signal));
 }

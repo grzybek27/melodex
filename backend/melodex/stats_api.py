@@ -17,7 +17,7 @@ class StatsReset(BaseModel):
 
 
 def register(app: FastAPI) -> None:
-    from .main import confirm_password, get_conn, require_admin  # main importuje ten moduł
+    from .main import admin_password_hash, confirm_password, get_conn, require_admin  # main importuje ten moduł
 
     def out(conn) -> dict:
         # Jedno zapytanie = jeden spójny odczyt, także gdy ktoś właśnie czyści albo pobiera.
@@ -43,7 +43,7 @@ def register(app: FastAPI) -> None:
         stored = confirm_password(request, conn, req.password, "Nieprawidłowe hasło administratora")
         chosen = {"p": req.plays, "d": req.downloads}
         with db.transaction(conn):
-            if db.get_setting(conn, "admin_password") != stored:
+            if admin_password_hash(request, conn) != stored:
                 raise HTTPException(403, "Hasło zostało właśnie zmienione w innym miejscu")
             dirty = "(:p AND plays > 0 OR :d AND downloads > 0)"
             # Bez niczego do wyczyszczenia zostaje poprzednia kopia, inaczej zastąpiłaby ją pusta.

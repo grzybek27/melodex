@@ -1,6 +1,7 @@
 """Przyrostowe skanowanie folderów biblioteki w wątku tła."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import threading
@@ -16,6 +17,8 @@ from .text import fold, main_artist, song_key
 log = logging.getLogger(__name__)
 
 BATCH = 50
+SAMPLE = 64 * 1024     # trzy fragmenty tej wielkości rozpoznają przeniesiony plik bez czytania go w całości
+FILL_SECONDS = 10      # tyle najwyżej trwa dopełnianie skrótów po skanie z melodex-cli; usługa kończy je w tle
 
 
 def utcnow() -> str:
@@ -66,11 +69,48 @@ def iter_audio_files(dirs: list[Path], sidecars: dict[str, list[Path]] | None = 
                     yield Path(full)
 
 
+def fingerprint(path: Path, size: int) -> str:
+    """Rozmiar i skrót początku, środka i końca pliku."""
+    digest = hashlib.blake2b(digest_size=16)
+    with open(path, "rb") as f:
+        for at in sorted({0, max(0, size // 2 - SAMPLE // 2), max(0, size - SAMPLE)}):
+            f.seek(at)
+            digest.update(f.read(SAMPLE))
+    return f"{size}-{digest.hexdigest()}"
+
+
+def _inside(path: str, folders: list[Path]) -> bool:
+    return path.startswith(tuple(str(f).rstrip(os.sep) + os.sep for f in folders))
+
+
+def pair(new: dict[str, str], old: dict[str, tuple[int, str]]) -> dict[str, int]:
+    """{nowa ścieżka: id} dla tych samych plików pod inną nazwą. `new`: ścieżka -> skrót, `old`: ścieżka -> (id, skrót).
+
+    Tylko dopasowania jeden do jednego. Kopie tego samego pliku rozstrzyga niezmieniona nazwa, a gdy i ona się powtarza, nic.
+    """
+    found: dict[str, int] = {}
+    for key in (lambda path, mark: mark, lambda path, mark: (mark, os.path.basename(path))):
+        sources: dict[object, list[int]] = {}
+        targets: dict[object, list[str]] = {}
+        used = set(found.values())
+        for path, (track_id, mark) in old.items():
+            if track_id not in used:
+                sources.setdefault(key(path, mark), []).append(track_id)
+        for path, mark in new.items():
+            if path not in found:
+                targets.setdefault(key(path, mark), []).append(path)
+        for k, paths in targets.items():
+            if len(paths) == 1 and len(sources.get(k, ())) == 1:
+                found[paths[0]] = sources[k][0]
+    return found
+
+
 class Scanner:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.state = ScanState()
         self._run_lock = threading.Lock()
+        self._fill_lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
 
@@ -87,6 +127,7 @@ class Scanner:
     def scan_blocking(self) -> None:
         with self._run_lock:
             self._scan()
+        self._fill_fingerprints(time.monotonic() + FILL_SECONDS)
 
     def start_scheduler(self) -> None:
         threading.Thread(target=self._schedule_loop, name="melodex-scheduler", daemon=True).start()
@@ -104,6 +145,7 @@ class Scanner:
             self._scan()
         finally:
             self._run_lock.release()
+        self._fill_fingerprints()  # już po skanie: niczego nie blokuje, a nowy skan je przerywa
 
     def _schedule_loop(self) -> None:
         while not self._stop.is_set():
@@ -132,18 +174,25 @@ class Scanner:
                 with st._lock:
                     st.total = len(files)
 
-                known = {r["path"]: (r["id"], r["mtime"], r["size"], r["lyrics_sig"])
-                         for r in conn.execute("SELECT id, path, mtime, size, lyrics_sig FROM tracks")}
+                known = {r["path"]: (r["id"], r["mtime"], r["size"], r["lyrics_sig"], r["fingerprint"])
+                         for r in conn.execute("SELECT id, path, mtime, size, lyrics_sig, fingerprint FROM tracks")}
+                present = {str(p) for p in files}
+                # Folder skonfigurowany, ale niedostępny (np. odmontowany udział): NIE kasujemy
+                # jego utworów, bo stracilibyśmy liczniki. Usunięty z ustawień -> kasujemy.
+                missing = [d for d in dirs if not d.is_dir()]
+                vanished = {p: row for p, row in known.items() if p not in present and not _inside(p, missing)}
+                gone = {r["path"]: r for r in conn.execute("SELECT * FROM gone_tracks ORDER BY id")} \
+                    if any(p not in known for p in present) else {}
+                moved, marks = self._recognize([p for p in files if str(p) not in known], vanished, gone)
+                kept = set(moved.values())
                 reparse = db.get_setting(conn, "parser_version") != metadata.PARSER_VERSION
                 if reparse:
                     log.info("Nowa wersja parsera (%s) — ponowny odczyt metadanych", metadata.PARSER_VERSION)
-                present: set[str] = set()
                 pending: list[tuple] = []
                 pending_lyrics: list[tuple] = []
 
                 for path in files:
                     key = str(path)
-                    present.add(key)
                     try:
                         stt = path.stat()
                     except OSError:
@@ -161,6 +210,8 @@ class Scanner:
                         continue
                     try:
                         meta = metadata.read(path)
+                        same = prev and prev[1] == stt.st_mtime and prev[2] == stt.st_size
+                        mark = marks.get(key) or (prev[4] if same else None) or fingerprint(path, stt.st_size)
                     except Exception as exc:
                         log.exception("Błąd odczytu %s", path)
                         with st._lock:
@@ -169,33 +220,28 @@ class Scanner:
                         self._bump("processed")
                         continue
                     found = lyrics.from_files(texts, lambda: meta.lyrics)
-                    pending.append((prev[0] if prev else None, path, stt, meta, sig, found))
+                    track_id = prev[0] if prev else moved.get(key) or self._returned(gone.get(key), meta, kept)
+                    pending.append((track_id, path, stt, meta, sig, found, mark))
                     if len(pending) >= BATCH:
                         self._flush(conn, pending)
                     self._bump("processed")
                 self._flush(conn, pending)
                 self._flush_lyrics(conn, pending_lyrics)
 
-                # Folder skonfigurowany, ale niedostępny (np. odmontowany udział): NIE kasujemy
-                # jego utworów, bo stracilibyśmy liczniki. Usunięty z ustawień -> kasujemy.
-                missing = [d for d in dirs if not d.is_dir()]
+                missing = [d for d in dirs if not d.is_dir()]  # jeszcze raz: udział mógł zniknąć w trakcie skanu
                 if missing:
                     with st._lock:
                         st.last_error = "Niedostępne foldery: " + ", ".join(map(str, missing))
 
-                def is_gone(p: str) -> bool:
-                    if p in present:
-                        return False
-                    return not any(p.startswith(str(m).rstrip("/") + "/") for m in missing)
-
-                gone = [(row[0],) for p, row in known.items() if is_gone(p)]
-                if gone:
+                # Bez przeniesionych, także tych, których nowego pliku nie dało się teraz odczytać: następny skan spróbuje znowu.
+                removed = [(row[0],) for p, row in vanished.items() if row[0] not in kept and not _inside(p, missing)]
+                if removed:
                     with db.transaction(conn):
-                        conn.executemany("DELETE FROM tracks WHERE id=?", gone)
-                        for (track_id,) in gone:
+                        conn.executemany("DELETE FROM tracks WHERE id=?", removed)
+                        for (track_id,) in removed:
                             search.unindex(conn, track_id)
                     with st._lock:
-                        st.removed = len(gone)
+                        st.removed = len(removed)
                 if reparse:
                     db.set_setting(conn, "parser_version", metadata.PARSER_VERSION)
             log.info("Skan zakończony w %.1fs: %s", time.monotonic() - started, self.state.snapshot())
@@ -208,6 +254,60 @@ class Scanner:
                 st.running = False
                 st.last_scan = utcnow()
 
+    @staticmethod
+    def _recognize(new: list[Path], vanished: dict[str, tuple], gone: dict) -> tuple[dict[str, int], dict[str, str]]:
+        """Nowe pliki, które są przeniesionymi utworami: ({ścieżka: id}, {ścieżka: policzony skrót}).
+
+        Najpierw utwory, które zniknęły właśnie teraz, potem usunięte wcześniej. Czytamy tylko pliki o pasującym rozmiarze.
+        """
+        now = {p: (row[0], row[4]) for p, row in vanished.items() if row[4]}
+        before = {p: (r["id"], r["fingerprint"]) for p, r in gone.items() if r["fingerprint"]}
+        sizes = {mark.split("-")[0] for _, mark in (*now.values(), *before.values())}
+        marks: dict[str, str] = {}
+        for path in new if sizes else ():
+            try:
+                size = path.stat().st_size
+                if str(size) in sizes:
+                    marks[str(path)] = fingerprint(path, size)
+            except OSError:  # zgłosi go pętla skanu
+                pass
+        moved = pair(marks, now)
+        return {**pair({p: m for p, m in marks.items() if p not in moved}, before), **moved}, marks
+
+    @staticmethod
+    def _returned(gone, meta, taken: set[int]) -> int | None:
+        """Id utworu, który wrócił na swoje miejsce ze zmienioną treścią (np. nowe tagi), ale nadal jest tym samym utworem."""
+        same = gone and (fold(gone["title"]), fold(gone["artist"])) == (fold(meta.title), fold(meta.artist))
+        return gone["id"] if same and gone["id"] not in taken else None
+
+    def _fill_fingerprints(self, deadline: float | None = None) -> None:
+        """Skróty utworów sprzed wersji, która je zapisuje. Ustępuje nowemu skanowi, a reszta czeka na następny."""
+        def interrupted() -> bool:
+            return self._stop.is_set() or self._run_lock.locked() or bool(deadline and time.monotonic() > deadline)
+
+        if not self._fill_lock.acquire(blocking=False):
+            return
+        try:
+            with db.closing(db.connect(self.settings.db_path)) as conn:
+                rows = conn.execute("SELECT id, path, mtime, size FROM tracks WHERE fingerprint IS NULL").fetchall()
+                for at in range(0, len(rows), BATCH):
+                    if interrupted():
+                        return
+                    done = []
+                    for r in rows[at:at + BATCH]:
+                        try:
+                            stt = os.stat(r["path"])
+                            if (stt.st_mtime, stt.st_size) == (r["mtime"], r["size"]):  # zmieniony odczyta skan
+                                done.append((fingerprint(Path(r["path"]), r["size"]), r["id"], r["path"], r["mtime"]))
+                        except OSError:
+                            continue
+                    with db.transaction(conn):
+                        conn.executemany("UPDATE tracks SET fingerprint = ? WHERE id = ? AND path = ? AND mtime = ?", done)
+        except Exception as exc:  # to tylko przygotowanie na przyszłe przenosiny
+            log.warning("Dopełnianie skrótów plików przerwane: %s", exc)
+        finally:
+            self._fill_lock.release()
+
     def _bump(self, attr: str) -> None:
         with self.state._lock:
             setattr(self.state, attr, getattr(self.state, attr) + 1)
@@ -218,7 +318,10 @@ class Scanner:
         added = updated = 0
         now = utcnow()
         with db.transaction(conn):
-            for track_id, path, stt, m, sig, found in pending:
+            # Id nadajemy sami: SQLite dałby nowemu utworowi numer usuniętego, a z nim miejsce na cudzych listach.
+            next_id = conn.execute("SELECT MAX(COALESCE((SELECT MAX(id) FROM tracks), 0), "
+                                   "COALESCE((SELECT MAX(id) FROM gone_tracks), 0)) + 1").fetchone()[0]
+            for track_id, path, stt, m, sig, found, mark in pending:
                 values = dict(
                     path=str(path), mtime=stt.st_mtime, size=stt.st_size, title=m.title,
                     artist=m.artist, album=m.album, genre=m.genre, year=m.year,
@@ -227,13 +330,17 @@ class Scanner:
                     has_cover=int(m.has_cover), sort_title=fold(m.title), sort_artist=fold(m.artist),
                     main_artist=main_artist(m.artist),
                     folder=str(path.parent),
-                    song_key=song_key(m.title), lyrics_sig=sig,
+                    song_key=song_key(m.title), lyrics_sig=sig, fingerprint=mark,
                 )
-                if track_id is None:
-                    values["added_at"] = now
+                if track_id is None or conn.execute("SELECT 1 FROM tracks WHERE id = ?", (track_id,)).fetchone() is None:
+                    if track_id is None:
+                        track_id, next_id = next_id, next_id + 1
+                    else:  # wrócił po usunięciu: to samo id przywraca go na listach i w ulubionych
+                        conn.execute("DELETE FROM gone_tracks WHERE id = ?", (track_id,))
+                    values["id"], values["added_at"] = track_id, now
                     cols = ", ".join(values)
                     marks = ", ".join(f":{k}" for k in values)
-                    track_id = conn.execute(f"INSERT INTO tracks({cols}) VALUES({marks})", values).lastrowid
+                    conn.execute(f"INSERT INTO tracks({cols}) VALUES({marks})", values)
                     added += 1
                 else:
                     sets = ", ".join(f"{k}=:{k}" for k in values)

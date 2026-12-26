@@ -1,15 +1,16 @@
 // Atrapa backendu — ładowana przez api.js WYŁĄCZNIE, gdy adres strony zawiera ?mock=1.
 // Zwraca prawdziwe obiekty Response zgodne z docs/API.md, więc UI wykonuje te same ścieżki kodu.
-// Hasło administratora w trybie mock: admin (do czasu zmiany w Ustawieniach; pamiętane w tej karcie)
+// Konta w trybie mock: patrz accounts-mock.js
 //
 // Dodatkowe przełączniki QA (wymagają ?mock=1):
 //   &empty=1           → biblioteka z 0 utworów (pusty stan)
 //   &fail=stats,tracks → endpointy, których ścieżka zawiera któreś słowo, zwracają HTTP 500
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
-//   &setup=1           → świeża instalacja bez hasła administratora (ekran konfiguracji)
 
 import { tokenize } from './query.js';
 import { fold } from './util.js';
+
+import { accountsFetch, isAdmin, canDownload, adminPassword } from './accounts-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -145,9 +146,8 @@ const FS = {
 };
 const state = {
   stems: { enabled: true, access: 'admin', max_minutes: 15 },
+  asr: { enabled: true, library: false, max_minutes: 10 },
   settings: { library_dirs: ['/music'], scan_interval: 60, allowed_roots: ['/music', '/mnt', '/media'] },
-  auth: sessionStorage.getItem('melodex-mock-auth') === '1',
-  password: sessionStorage.getItem('melodex-mock-pw') || (qs.get('setup') === '1' ? null : 'admin'),
   loginFails: [],
   scan: { running: false, processed: TRACKS.length, total: TRACKS.length, last_scan: '2026-12-24T09:30:00Z', added: 0, removed: 0, updated: 0, startedAt: 0 },
 };
@@ -414,6 +414,7 @@ function songKey(title) {
   return k.length >= 5 ? k : null;
 }
 
+const demos = new Map(); // id -> {manual, readyAt}
 const pitchJobs = new Map(); // `${id}:${n}` -> {start}
 const PITCH_MS = 3000;
 
@@ -424,6 +425,21 @@ const STEMS_WORKER = {
   system: { cpus: 4, memory: { total: 8589934592, available: 7900000000 }, disk: { total: 21474836480, free: 17000000000 } },
   jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
 };
+// Rozpoznawanie tekstu (symulowane): 4 s na utwór, utwór 2 zawsze kończy się błędem.
+const asrJobs = new Map(), asrTexts = new Map();
+const ASR_LINES = ['Idę przed siebie, świt otwiera drzwi', 'Miasto jeszcze śpi, a ja liczę dni', 'Zostań tu ze mną, zanim zgaśnie noc', 'Zostań tu ze mną, mamy całą moc'];
+function lyricsState(t) {
+  const start = asrJobs.get(t.id), p = start ? Math.min(1, (Date.now() - start) / 4000) : 0;
+  let status = start ? (p < 0.1 ? 'queued' : 'processing') : 'none';
+  if (p >= 1 && t.id === 2) status = 'error';
+  else if (p >= 1) {
+    asrJobs.delete(t.id);
+    asrTexts.set(t.id, { source: 'asr', text: ASR_LINES.join('\n'), lines: ASR_LINES.map((text, i) => ({ start: 12 + i * 4.5, end: 16 + i * 4.5, text })), model: 'mock-large', updated_at: new Date().toISOString() });
+    status = 'none';
+  }
+  const file = t._lyrics && { source: 'file', text: t._lyrics, lines: [], model: null, updated_at: '2026-12-24T09:30:00Z' };
+  return { status, progress: status === 'processing' ? p : 0, queue_position: 0, lyrics: file || asrTexts.get(t.id) || null };
+}
 function stemJob(t) {
   const start = stemJobs.get(t.id);
   const p = start ? Math.min(1, (Date.now() - start) / 5000) : 0;
@@ -478,24 +494,43 @@ export async function mockFetch(input, init = {}) {
   if (init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
+  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; } });
+  if (forAccounts) return forAccounts;
+  if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');
+
   const tooManyFails = () => (state.loginFails = state.loginFails.filter((x) => Date.now() - x < 60000)).length >= 5;
   let m;
-  const needAuth = () => (state.auth ? null : err(401, 'Wymagane zalogowanie administratora.'));
+  const needAuth = () => (isAdmin() ? null : err(401, 'Wymagane zalogowanie administratora.'));
 
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
   // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 5 s na utwór) ----
-  if (path === '/api/stems') return json({ available: state.stems.enabled, can_order: state.stems.enabled && (state.auth || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
+  if (path === '/api/stems') return json({ available: state.stems.enabled, can_order: state.stems.enabled && (isAdmin() || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
   if ((m = /^\/api\/tracks\/(\d+)\/stems$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu.');
     if (method === 'POST') {
-      if (!state.auth && state.stems.access !== 'everyone') return err(401, 'Separację może zlecić tylko administrator');
+      if (!isAdmin() && state.stems.access !== 'everyone') return err(401, 'Separację może zlecić tylko administrator');
       if (!STEMS_WORKER.model.ready) return err(503, 'Model separacji nie jest pobrany');
       if (!stemJobs.has(t.id) || t.id === 2) stemJobs.set(t.id, Date.now());
       return json(stemJob(t), 202);
     }
     return json(stemJob(t));
+  }
+  if ((m = /^\/api\/tracks\/(\d+)\/lyrics$/.exec(path))) {
+    const a = needAuth(); if (a) return a;
+    const t = visibleTracks().find((x) => x.id === Number(m[1]));
+    if (!t) return err(404, 'Nie znaleziono utworu.');
+    if (method === 'POST') { asrJobs.set(t.id, Date.now()); return json(lyricsState(t), 202); }
+    if (method === 'DELETE' && u.searchParams.get('only') === 'job') { lyricsState(t); asrJobs.delete(t.id); return new Response(null, { status: 204 }); }
+    if (method === 'DELETE') return asrJobs.delete(t.id) || asrTexts.delete(t.id) ? new Response(null, { status: 204 }) : err(404, 'Brak rozpoznanego tekstu');
+    return json(lyricsState(t));
+  }
+  if (path === '/api/settings/lyrics') {
+    const a = needAuth(); if (a) return a;
+    if (method === 'PUT') Object.assign(state.asr, body);
+    const left = visibleTracks().filter((t) => !t._lyrics && !asrTexts.has(t.id) && t.duration <= state.asr.max_minutes * 60);
+    return json({ ...state.asr, ready: true, waiting: asrJobs.size, errors: 0, recognized: asrTexts.size, left: left.length, left_seconds: left.reduce((n, t) => n + t.duration, 0) });
   }
   if (path === '/api/settings/pitch') {
     const a = needAuth(); if (a) return a;
@@ -518,7 +553,7 @@ export async function mockFetch(input, init = {}) {
     if (path.endsWith('/reset')) {
       if (!body?.plays && !body?.downloads) return err(422, 'Wybierz, co wyczyścić: odsłuchy, pobrania albo jedno i drugie');
       if (tooManyFails()) return err(429, 'Za dużo nieudanych prób. Spróbuj za minutę.');
-      if (body.password !== state.password) { state.loginFails.push(Date.now()); return err(403, 'Nieprawidłowe hasło administratora'); }
+      if (body.password !== adminPassword()) { state.loginFails.push(Date.now()); return err(403, 'Nieprawidłowe hasło administratora'); }
       const items = visibleTracks().map((t) => ({ t, plays: body.plays ? t.plays : 0, downloads: body.downloads ? t.downloads : 0 })).filter((x) => x.plays || x.downloads);
       if (items.length) state.statsBackup = { at: new Date().toISOString(), items };
       for (const x of items) { x.t.plays -= x.plays; x.t.downloads -= x.downloads; }
@@ -542,6 +577,22 @@ export async function mockFetch(input, init = {}) {
   }
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/categories') return json({ items: listCategories() });
+  if ((m = /^\/api\/tracks\/(\d+)\/demo(\/info)?$/.exec(path))) {
+    const t = TRACKS.find((x) => x.id === Number(m[1]));
+    if (!t) return err(404, 'Nie znaleziono utworu');
+    if (method !== 'GET') { const a = needAuth(); if (a) return a; }
+    const d = demos.get(t.id) || {};
+    if (method === 'PUT') {
+      if (!(body.start >= 0) || body.start + (body.duration || 30) > t.duration) return err(422, 'Demo nie mieści się w utworze');
+      if (body.duration && (body.duration < 15 || body.duration > 60)) return err(422, 'Długość dema musi być w zakresie 15–60 s');
+      demos.set(t.id, { manual: { start: body.start, duration: body.duration || 30 }, readyAt: Date.now() + 700 });
+    } else if (method === 'DELETE') demos.set(t.id, { readyAt: Date.now() + 700 });
+    else if (!m[2] && !d.readyAt) { demos.set(t.id, { ...d, readyAt: Date.now() + 700 }); return json({ status: 'processing' }, 202); }
+    const now = demos.get(t.id) || {};
+    const status = !now.readyAt ? 'none' : now.readyAt > Date.now() ? 'processing' : 'ready';
+    const range = now.manual || (status === 'none' ? { start: null, duration: null } : { start: Math.round(t.duration * 0.35), duration: 30 });
+    return json({ status, ...range, source: now.manual ? 'manual' : range.start == null ? null : 'audio', confidence: now.manual ? 1 : 0.7 });
+  }
   if ((m = /^\/api\/tracks\/(\d+)\/key$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu.');
@@ -634,35 +685,7 @@ export async function mockFetch(input, init = {}) {
   }
 
   // ---- admin ----
-  if (path === '/api/admin/me') return json({ authenticated: state.auth, setup_required: !state.password });
-  if (path === '/api/admin/login' && method === 'POST') {
-    if (tooManyFails()) return err(429, 'Zbyt wiele nieudanych prób. Spróbuj ponownie za minutę.');
-    if (body && state.password && body.password === state.password) {
-      state.auth = true; sessionStorage.setItem('melodex-mock-auth', '1');
-      return empty(204);
-    }
-    state.loginFails.push(Date.now());
-    return err(401, 'Nieprawidłowe hasło.');
-  }
-  const savePassword = (pw) => { state.password = pw; sessionStorage.setItem('melodex-mock-pw', pw); };
-  if (path === '/api/admin/setup' && method === 'POST') {
-    if (state.password) return err(409, 'Hasło administratora jest już ustawione');
-    if (String(body?.password || '').length < 6) return err(422, 'Hasło musi mieć co najmniej 6 znaków');
-    savePassword(body.password);
-    state.auth = true; sessionStorage.setItem('melodex-mock-auth', '1');
-    return empty(204);
-  }
-  if (path === '/api/admin/password' && method === 'PUT') {
-    const a = needAuth(); if (a) return a;
-    if (body?.current_password !== state.password) return err(403, 'Nieprawidłowe obecne hasło');
-    if (String(body?.new_password || '').length < 6) return err(422, 'Hasło musi mieć co najmniej 6 znaków');
-    savePassword(body.new_password);
-    return empty(204);
-  }
-  if (path === '/api/admin/logout' && method === 'POST') {
-    state.auth = false; sessionStorage.removeItem('melodex-mock-auth');
-    return empty(204);
-  }
+  if (path === '/api/admin/me') return json({ authenticated: isAdmin() });
   if (path === '/api/settings') {
     const a = needAuth(); if (a) return a;
     if (method === 'GET') return json(state.settings);

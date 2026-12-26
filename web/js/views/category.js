@@ -10,6 +10,7 @@ import { toastError } from '../components/toast.js';
 import { replaceQuery, render } from '../router.js';
 import { firstLimit } from '../scroll.js';
 import { PAGE, paged } from './browse.js';
+import { session } from '../session.js';
 
 const SORTS = {
   '': 'Domyślnie',
@@ -69,7 +70,7 @@ export async function categoryView(root, { params, query, signal }) {
 
   const grid = productGrid(first.items);
   root.append(hero,
-    h('div.toolbar', h('label.sort-label', { for: 'category-sort' }, h('span', { text: 'Sortuj' }), select), zip),
+    h('div.toolbar', h('label.sort-label', { for: 'category-sort' }, h('span', { text: 'Sortuj' }), select), session.canDownload ? zip : null),
     first.items.length ? grid : emptyState('note', 'Brak utworów', 'Ta kategoria jest teraz pusta.'));
   return paged(root, grid, first, (offset) => api.tracks({ ...filter, limit: PAGE, offset }, signal));
 }

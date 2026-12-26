@@ -5,13 +5,16 @@ import { h, fmtNum, fmtDate, fmtAgo, nTracks } from '../util.js';
 import { icon } from '../components/icons.js';
 import { toast, toastError } from '../components/toast.js';
 import { openModal } from '../components/modal.js';
-import { spinner } from '../components/ui.js';
+import { spinner, emptyState } from '../components/ui.js';
 import { onScan, refreshScan, expectScan } from '../components/scan.js';
 import { render } from '../router.js';
 import { pitchSettings } from './pitch-settings.js';
 import { stemsSettings } from './stems.js';
 import { statsSettings } from './stats-settings.js';
-import { passwordSettings } from './account.js';
+import { claimCard } from './auth.js';
+import { usersSettings } from './users.js';
+import { loginHref } from '../components/track-actions.js';
+import { session } from '../session.js';
 import { settingsShell } from './settings-shell.js';
 
 const INTERVALS = [
@@ -19,41 +22,14 @@ const INTERVALS = [
 ];
 
 export async function settingsView(root, { signal, params }) {
-  const me = await api.me();
   root.append(h('div.page-head', h('div', h('h1', { text: 'Ustawienia' }), h('div.sub', { text: 'Biblioteka, dźwięk, statystyki i konto administratora.' }))));
-  if (!me.authenticated) { root.append(loginCard()); return; }
+  if (session.setup === 'claim') { root.append(claimCard(render)); return; }
+  if (!session.isAdmin) {
+    root.append(emptyState('lock', 'Tylko dla administratora', session.user ? 'Twoje konto nie ma dostępu do ustawień.' : 'Zaloguj się kontem administratora.',
+      session.user ? null : h('a.btn.primary', { href: loginHref(), testid: 'settings-login', text: 'Zaloguj się' })));
+    return;
+  }
   return adminPanel(root, signal, params.cat);
-}
-
-// ---------- logowanie ----------
-function loginCard() {
-  const input = h('input.field', { type: 'password', id: 'admin-pass', name: 'password', autocomplete: 'current-password', required: true, testid: 'login-password', autofocus: true });
-  const err = h('p.field-error', { id: 'login-err', role: 'alert', testid: 'login-error' });
-  const btn = h('button.btn.primary', { type: 'submit', testid: 'login-submit' }, icon('lock'), 'Zaloguj');
-  const form = h('form.card-panel.login', { testid: 'login-form', novalidate: true },
-    h('div.panel-icon', icon('lock')),
-    h('h2', { text: 'Zaloguj się jako administrator' }),
-    h('p.muted', { text: 'Ustawienia biblioteki są chronione hasłem administratora. Nie pamiętasz go? Zresetujesz je skryptem Melodex na hoście Proxmox.' }),
-    h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'admin', hidden: true, 'aria-hidden': 'true', tabindex: '-1' }),
-    h('label.label', { for: 'admin-pass', text: 'Hasło' }), input, err, btn);
-  input.setAttribute('aria-describedby', 'login-err');
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!input.value) { err.textContent = 'Wpisz hasło.'; input.focus(); return; }
-    btn.disabled = true;
-    err.textContent = '';
-    try {
-      await api.login(input.value);
-      toast('Zalogowano', { type: 'ok' });
-      render();
-    } catch (ex) {
-      err.textContent = ex.status === 401 ? 'Nieprawidłowe hasło.' : ex.message;
-      input.select();
-      input.setAttribute('aria-invalid', 'true');
-    } finally { btn.disabled = false; }
-  });
-  setTimeout(() => input.focus(), 0);
-  return form;
 }
 
 // ---------- panel administratora ----------
@@ -153,10 +129,10 @@ async function adminPanel(root, signal, cat) {
 
   const logoutBtn = h('button.btn', { type: 'button', testid: 'logout' }, icon('logout'), 'Wyloguj');
   logoutBtn.addEventListener('click', async () => {
-    try { await api.logout(); toast('Wylogowano'); render(); } catch (e) { toastError(e); }
+    try { await session.logout(); toast('Wylogowano'); render(); } catch (e) { toastError(e); }
   });
 
-  const expired = () => { toast('Sesja wygasła — zaloguj się ponownie', { type: 'error' }); render(); };
+  const expired = () => { session.expire(); toast('Sesja wygasła — zaloguj się ponownie', { type: 'error' }); render(); };
   const library = [
     h('section.card-panel', { testid: 'settings-library' },
       h('div.panel-head', h('div', h('h2', { text: 'Foldery biblioteki' }),
@@ -175,7 +151,7 @@ async function adminPanel(root, signal, cat) {
     dzwiek: [pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired)],
     statystyki: [statsSettings(signal, expired)],
     konto: [
-      passwordSettings(expired),
+      usersSettings(signal, expired),
       h('section.card-panel.row', { testid: 'settings-account' },
         h('div', h('h2', { text: 'Administrator' }), h('p.muted', { text: `Zalogowano. Wersja serwera: ${health?.version || '—'}` })), logoutBtn),
     ],

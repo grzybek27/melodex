@@ -10,6 +10,7 @@ export class Waveform {
     this.canvas = host.querySelector('canvas');
     this.ctx = this.canvas.getContext('2d');
     this.peaks = null;
+    this.range = null;
     this.time = 0;
     this.duration = 0;
     this.hoverX = null;
@@ -64,6 +65,24 @@ export class Waveform {
     this.draw();
   }
 
+  /** Zaznacza fragment {start, duration} w sekundach; null usuwa zaznaczenie. */
+  setRange(range) {
+    this.range = range;
+    this.draw();
+  }
+
+  _drawRange() {
+    if (!this.range || !this.duration) return;
+    const { ctx, w, h } = this;
+    const a = clamp(this.range.start / this.duration, 0, 1) * w;
+    const b = clamp((this.range.start + this.range.duration) / this.duration, 0, 1) * w;
+    ctx.fillStyle = 'rgba(45,212,191,0.16)';
+    ctx.fillRect(a, 0, b - a, h);
+    ctx.fillStyle = '#2dd4bf';
+    ctx.fillRect(a, 0, 2, h);
+    ctx.fillRect(Math.max(a, b - 2), 0, 2, h);
+  }
+
   setTime(time, duration) {
     if (this.dragging) return;
     this.time = time;
@@ -104,6 +123,7 @@ export class Waveform {
     const { ctx, w, h } = this;
     if (!w || !h) return;
     ctx.clearRect(0, 0, w, h);
+    this._drawRange();
     const prog = this.duration ? clamp(this.time / this.duration, 0, 1) : 0;
     const px = prog * w;
     const grad = ctx.createLinearGradient(0, 0, w, 0);

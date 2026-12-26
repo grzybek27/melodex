@@ -16,7 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, categories, db, keys_api, media, pitch, pitch_api, search, stats_api, stems, stems_api, text
+from . import (access, accounts, accounts_api, auth, categories, db, demo_api, keys_api, lists_api, media, pitch, pitch_api, search,
+               stats_api, stems, stems_api, text)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -58,11 +59,14 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
         if background:
             scanner.start_async()
             scanner.start_scheduler()
+            app.state.demo.start(lambda: scanner.state.running)  # dopełnianie dem, gdy skan nie trwa
         yield
         scanner.stop()
+        app.state.demo.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
-                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
+                  dependencies=[Depends(access.guard)])  # pełne utwory tylko dla uprawnionych
     app.state.settings = settings
     app.state.scanner = scanner
     app.state.pitch = pitch_service
@@ -73,6 +77,9 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     keys_api.register(app)
     stems_api.register(app)
     stats_api.register(app)
+    demo_api.register(app)
+    accounts_api.register(app)
+    lists_api.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
@@ -89,9 +96,37 @@ def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def current_user(request: Request, conn: sqlite3.Connection) -> sqlite3.Row | None:
+    return accounts.session_user(conn, request.cookies.get(accounts.COOKIE))
+
+
+def is_admin(request: Request, conn: sqlite3.Connection) -> bool:
+    """Konto administratora, a dopóki takiego nie ma, dawna sesja z samym hasłem."""
+    if accounts.has_admin(conn):
+        user = current_user(request, conn)
+        return user is not None and user["role"] == "admin"
+    return auth.check_token(auth.secret_key(conn), request.cookies.get(auth.COOKIE))
+
+
+def has_full_access(request: Request, conn: sqlite3.Connection) -> bool:
+    """Pełne utwory i pobieranie. Bez konta administratora nie ma kto dawać dostępu, więc wszystko działa jak przed kontami."""
+    if not accounts.has_admin(conn):
+        return True
+    user = current_user(request, conn)
+    return user is not None and (user["role"] == "admin" or bool(user["can_download"]))
+
+
+def require_user(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> sqlite3.Row:
+    user = current_user(request, conn)
+    if user is None:
+        raise HTTPException(401, "Zaloguj się")
+    return user
+
+
 def require_admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> None:
-    key = auth.secret_key(conn)
-    if not auth.check_token(key, request.cookies.get(auth.COOKIE)):
+    if not is_admin(request, conn):
+        if current_user(request, conn):
+            raise HTTPException(403, "Tylko administrator")
         raise HTTPException(401, "Wymagane logowanie administratora")
 
 
@@ -99,23 +134,49 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
 
 
-def check_limit(request: Request) -> None:
-    if request.app.state.limiter.blocked(client_ip(request)):
+def take_attempt(request: Request) -> None:
+    """Próba podania hasła; po udanej trzeba wywołać limiter.release() albo reset()."""
+    if not request.app.state.limiter.take(client_ip(request)):
         raise HTTPException(429, "Za dużo nieudanych prób. Spróbuj za minutę.")
+
+
+def check_new_password(password: str) -> None:
+    if error := auth.password_error(password):
+        raise HTTPException(422, error)
+
+
+def admin_password_hash(request: Request, conn: sqlite3.Connection) -> str | None:
+    """Skrót hasła osoby, która potwierdza operację: zalogowanego administratora albo dawnego wspólnego hasła."""
+    if accounts.has_admin(conn):
+        user = current_user(request, conn)
+        return user["password_hash"] if user and user["role"] == "admin" else None
+    return db.get_setting(conn, "admin_password")
 
 
 def confirm_password(request: Request, conn: sqlite3.Connection, password: str, error: str) -> str | None:
     """Ponowne hasło przy ważnej sesji (wspólny limit prób z logowaniem). Zwraca sprawdzony skrót z bazy."""
-    check_limit(request)
-    stored = db.get_setting(conn, "admin_password")
+    take_attempt(request)
+    stored = admin_password_hash(request, conn)
     # 403, nie 401: sesja jest ważna, złe jest tylko podane hasło.
     if not auth.verify_password(password, stored):
-        request.app.state.limiter.fail(client_ip(request))
         raise HTTPException(403, error)
+    request.app.state.limiter.release(client_ip(request))
     return stored
 
 
 # --- serializacja --------------------------------------------------------------
+
+def tracks_out(app: FastAPI, conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict]:
+    """Lista `Track` z fragmentem demo; dema całej strony wyników czyta jedno zapytanie."""
+    D = app.state.demo
+    loaded, seconds = D.load_many(conn, [r["id"] for r in rows]), D.settings(conn)["duration"]
+    out = []
+    for r in rows:
+        plan = D.plan(loaded[r["id"]], seconds) if r["id"] in loaded else None  # brak: usunięty przez skan w tej chwili
+        demo = {"start": plan.start, "duration": plan.duration, "source": plan.source} if plan and plan.start is not None else None
+        out.append({**track_out(r), "demo": demo})
+    return out
+
 
 def track_out(r: sqlite3.Row) -> dict:
     tid = r["id"]
@@ -288,7 +349,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             # t.id: stabilna paginacja przy remisach
             ids = found.by_column(conn, "RANDOM()" if sort == "random" else f"{cols}, t.id {direction}", limit, offset)
         rows = search.load_rows(conn, ids)
-        out["items"] = [track_out(r) for r in rows]
+        out["items"] = tracks_out(app, conn, rows)
         search.Snippets(query).add(conn, rows, out["items"])
         return JSONResponse(out)  # gotowe dane: bez kopiowania przez jsonable_encoder
 
@@ -301,7 +362,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
         if r is None:
             raise HTTPException(404, "Nie znaleziono utworu")
-        out = track_out(r)
+        out = tracks_out(app, conn, [r])[0]
         # Strona produktu: link „Z tej kolekcji” (tylko gdy folder jest kolekcją, nie korzeniem biblioteki).
         out["collection"] = None
         folder = r["folder"]
@@ -324,7 +385,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         rows = conn.execute(
             "SELECT * FROM tracks WHERE song_key = ? AND id != ? LIMIT 200",
             (r["song_key"], track_id)).fetchall()
-        items = [{**track_out(x), "same_artist": text.fold(x["main_artist"] or x["artist"]) == me} for x in rows]
+        items = [{**t, "same_artist": text.fold(t["main_artist"]) == me} for t in tracks_out(app, conn, rows)]
         # Najpierw ten sam wykonawca (wersje/remiksy), potem inne wykonania o tym samym tytule.
         items.sort(key=lambda t: (not t["same_artist"], -t["downloads"], -t["plays"], t["title"].lower(), t["id"]))
         return {"items": items[:24]}
@@ -399,6 +460,8 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
 
     @app.api_route("/api/tracks/{track_id}/stream", methods=["GET", "HEAD"])
     def stream(track_id: int, request: Request, conn=Depends(get_conn)):
+        if not has_full_access(request, conn):
+            return app.state.serve_demo(request, conn, track_id)
         return file_response(request, load_track(conn, track_id, S), attachment=False)
 
     @app.api_route("/api/tracks/{track_id}/download", methods=["GET", "HEAD"])
@@ -491,7 +554,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     def stats(conn=Depends(get_conn)):
         one = lambda sql, *p: conn.execute(sql, p).fetchone()[0]  # noqa: E731
         pairs = lambda sql: [{"name": str(r[0]), "count": r[1]} for r in conn.execute(sql)]  # noqa: E731
-        tracks = lambda sql: [track_out(r) for r in conn.execute(sql)]  # noqa: E731
+        tracks = lambda sql: tracks_out(app, conn, conn.execute(sql).fetchall())  # noqa: E731
         return {
             "tracks": one("SELECT COUNT(*) FROM tracks"),
             "artists": one("SELECT COUNT(DISTINCT COALESCE(main_artist, artist)) FROM tracks WHERE artist != ?", UNKNOWN_ARTIST),
@@ -543,14 +606,14 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
 
     @app.get("/api/admin/me")
     def admin_me(request: Request, conn=Depends(get_conn)):
-        ok = auth.check_token(auth.secret_key(conn), request.cookies.get(auth.COOKIE))
-        return {"authenticated": ok, "setup_required": db.get_setting(conn, "admin_password") is None}
+        return {"authenticated": is_admin(request, conn), "setup_required": accounts.setup_state(conn) == "new"}
 
     limiter: auth.LoginLimiter = app.state.limiter
 
-    def check_new_password(password: str) -> None:
-        if error := auth.password_error(password):
-            raise HTTPException(422, error)
+    # Hasło bez konta: działa do przejęcia go przez konto administratora (/api/auth/setup), potem 409.
+    def only_before_accounts(conn=Depends(get_conn)) -> None:
+        if accounts.has_admin(conn):
+            raise HTTPException(409, "Administrator ma już konto. Zaloguj się e-mailem i hasłem.")
 
     def open_session(request: Request, key: str) -> Response:
         limiter.reset(client_ip(request))
@@ -561,7 +624,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
 
     # Trzy endpointy niżej to zwykłe `def`: PBKDF2 jest celowo wolne, więc liczy się w puli wątków, nie w pętli.
 
-    @app.post("/api/admin/setup", status_code=204)
+    @app.post("/api/admin/setup", status_code=204, dependencies=[Depends(only_before_accounts)])
     def admin_setup(request: Request, body: SetupRequest, conn=Depends(get_conn)):
         taken = HTTPException(409, "Hasło administratora jest już ustawione. Zaloguj się.")
         if db.get_setting(conn, "admin_password") is not None:
@@ -572,19 +635,18 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             raise taken
         return open_session(request, key)
 
-    @app.post("/api/admin/login", status_code=204)
+    @app.post("/api/admin/login", status_code=204, dependencies=[Depends(only_before_accounts)])
     def admin_login(request: Request, body: LoginRequest, conn=Depends(get_conn)):
-        check_limit(request)
         key = auth.secret_key(conn)  # przed sprawdzeniem: zmiana hasła w trakcie unieważni i tę sesję
         stored = db.get_setting(conn, "admin_password")
         if stored is None:
             raise HTTPException(401, "Hasło administratora nie jest jeszcze ustawione")
+        take_attempt(request)
         if not auth.verify_password(body.password, stored):
-            limiter.fail(client_ip(request))
             raise HTTPException(401, "Nieprawidłowe hasło")
         return open_session(request, key)
 
-    @app.put("/api/admin/password", status_code=204, dependencies=[Depends(require_admin)])
+    @app.put("/api/admin/password", status_code=204, dependencies=[Depends(require_admin), Depends(only_before_accounts)])
     def admin_password(request: Request, body: PasswordChange, conn=Depends(get_conn)):
         check_new_password(body.new_password)
         stored = confirm_password(request, conn, body.current_password, "Obecne hasło jest nieprawidłowe")
@@ -594,8 +656,10 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         return open_session(request, key)
 
     @app.post("/api/admin/logout", status_code=204)
-    def admin_logout():
+    def admin_logout(request: Request, conn=Depends(get_conn)):
+        accounts.close_session(conn, request.cookies.get(accounts.COOKIE))
         resp = Response(status_code=204)
+        resp.delete_cookie(accounts.COOKIE, path="/")
         resp.delete_cookie(auth.COOKIE, path="/")
         return resp
 

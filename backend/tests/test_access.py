@@ -1,0 +1,216 @@
+"""Dostęp do pełnych utworów: każda trasa aplikacji ma tu świadomie wybraną regułę."""
+from __future__ import annotations
+
+import os
+from itertools import product
+
+import pytest
+from starlette.routing import Mount
+
+from melodex import access, demo
+from test_accounts import accounts, admin, make_user, me, other  # noqa: F401 — fixtures
+from test_api import by_title, client, library, tracks  # noqa: F401 — fixtures
+
+# Nowa trasa zatrzyma test_every_route_is_classified. Zanim dopiszesz ją tutaj, sprawdź, czy może oddać dźwięk albo plik utworu:
+#   open  = dane bez dźwięku, dla każdego            demo = dźwięk, ale bez dostępu wyłącznie krótki fragment
+#   full  = pełny utwór, 403 bez dostępu (dopisz też do access.FULL_ONLY)
+#   user  = wymaga konta (401)                       admin = tylko administrator (401 gość, 403 zwykłe konto)
+T = "/api/tracks/{track_id}"
+ROUTES = {
+    "open": ["GET /api/openapi.json", "GET /api/docs", "GET /docs/oauth2-redirect", "GET /api/health", "GET /api/tracks", "GET /api/categories",
+             f"GET {T}", f"GET {T}/versions", f"GET {T}/pitch", f"GET {T}/pitch/{{semitones}}", f"GET {T}/cover", f"GET {T}/waveform",
+             f"POST {T}/play", f"GET {T}/key", f"GET {T}/demo/info", f"GET {T}/stems", "GET /api/artists", "GET /api/genres", "GET /api/stats",
+             "GET /api/scan", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
+             "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset"],
+    "demo": [f"GET {T}/stream", f"GET {T}/demo"],
+    "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
+             f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download"],
+    "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
+             "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",
+             "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items"],
+    "admin": ["PUT /api/admin/password", "POST /api/scan", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
+              "PUT /api/settings/pitch", f"PUT {T}/key", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
+              "DELETE /api/settings/stems/cache", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
+              f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo", "GET /api/users", "PATCH /api/users/{user_id}",
+              "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts"],
+}
+DEMO = b"ID3 to jest tylko krotkie demo" * 50
+STEM = b"cala sciezka wokalu" * 100
+PITCHED = b"caly utwor w innej tonacji" * 100
+
+
+def all_routes(app):
+    for r in app.routes:
+        if isinstance(r, Mount):
+            continue  # statyczne pliki web/
+        for method in sorted(r.methods - {"HEAD"}):
+            yield method, r.path
+
+
+def test_every_route_is_classified(client):
+    known = {x: kind for kind, items in ROUTES.items() for x in items}
+    assert len(known) == sum(map(len, ROUTES.values()))
+    found = {f"{m} {p}" for m, p in all_routes(client.app)}
+    assert found - set(known) == set(), "nowa trasa: wybierz dla niej regułę w ROUTES"
+    assert set(known) - found == set(), "trasa zniknęła: usuń ją z ROUTES"
+    assert {f"{m} {p}" for m, p in access.FULL_ONLY} == set(ROUTES["full"])
+
+
+@pytest.fixture()
+def shop(admin, monkeypatch):
+    """Sklep po przejęciu konta, z gotowym demem, tonacją +2 i ścieżkami separacji (atrapy plików)."""
+    state = admin.app.state
+    t = by_title(admin, "Boten Anna")
+    monkeypatch.setattr(state.demo, "request", demo.Job)  # nic nie renderuje się naprawdę
+    r = admin.put(f"/api/tracks/{t['id']}/demo", json={"start": 0})
+    assert r.status_code == 200, r.text
+    with accounts.db.closing(accounts.db.connect(admin.app_settings.db_path)) as conn:
+        track = state.demo.load(conn, t["id"])
+        state.demo.path_for(track, state.demo.plan(track, 30), 0).write_bytes(DEMO)
+        row = dict(conn.execute("SELECT * FROM tracks WHERE id = ?", (t["id"],)).fetchone())
+    state.pitch.path_for(row, 2).write_bytes(PITCHED)
+    job = {"status": "ready", "progress": 1, "error": None, "queue_position": 0, "files": {"vocals": {"size": len(STEM), "ext": "mp3"}}}
+    monkeypatch.setattr(state.stems, "status", lambda: {})
+    monkeypatch.setattr(state.stems, "job", lambda track: job)
+    monkeypatch.setattr(state.stems, "order", lambda track: job)
+    monkeypatch.setattr(state.stems, "open_file", lambda *a: (200, {"content-type": "audio/mpeg"}, iter([STEM])))
+    admin.track, admin.path = t, row["path"]
+    with open(row["path"], "rb") as f:
+        admin.whole = f.read()
+    return admin
+
+
+def request(c, method, path, track_id, **kw):
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999)
+    body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith("/pitch") else {}
+    return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
+
+
+def leaks(shop, data: bytes) -> bool:
+    """Czy odpowiedź zawiera kawałek pełnego utworu, tonacji lub ścieżki (środek pliku, bez nagłówków)."""
+    middle = len(shop.whole) // 2
+    return any(x in data for x in (shop.whole[middle:middle + 64], PITCHED[:64], STEM[:64]))
+
+
+@pytest.mark.parametrize("who", ["guest", "user"])
+def test_no_route_gives_full_audio_without_access(shop, who):
+    c = other(shop) if who == "guest" else make_user(shop)
+    tid = shop.track["id"]
+    rules = {x: kind for kind, items in ROUTES.items() for x in items}
+    skip = {"POST /api/auth/logout", "POST /api/admin/logout"}  # zakończyłyby sprawdzaną sesję
+    for (method, path), extra in product(all_routes(shop.app), ({}, {"Range": "bytes=0-"}, {"Range": "bytes=100-200"})):
+        rule = rules[f"{method} {path}"]
+        if f"{method} {path}" in skip:
+            continue
+        r = request(c, method, path, tid, headers=extra)
+        where = (method, path, extra, r.status_code)
+        assert not leaks(shop, r.content), where
+        if rule == "full":
+            assert r.status_code == 403 and isinstance(r.json()["detail"], str), where
+        elif rule == "demo":
+            assert r.status_code in (200, 206) and r.content in DEMO, where
+        else:
+            assert not r.headers.get("content-type", "").startswith(("audio/", "application/zip", "application/octet")), where
+            if rule == "admin":
+                assert r.status_code == (401 if who == "guest" else 403), where
+            if rule == "user" and who == "guest":
+                assert r.status_code == 401, where
+
+
+def test_head_and_range_describe_only_the_demo(shop):
+    guest, url = other(shop), f"/api/tracks/{shop.track['id']}/stream"
+    head = guest.head(url)
+    assert head.status_code == 200 and head.headers["content-length"] == str(len(DEMO)) and head.content == b""
+    assert guest.get(url).content == DEMO
+    r = guest.get(url, headers={"Range": "bytes=10-19"})
+    assert (r.status_code, r.content, r.headers["content-range"]) == (206, DEMO[10:20], f"bytes 10-19/{len(DEMO)}")
+    assert guest.get(url, headers={"Range": f"bytes={len(DEMO)}-"}).status_code == 416
+    for path in ("download", "pitch/2/stream", "pitch/2/download", "stems/vocals/stream", "stems/vocals/download"):
+        assert guest.head(f"/api/tracks/{shop.track['id']}/{path}").status_code == 403
+
+
+def test_stream_without_ready_demo_waits_instead_of_playing_all(shop):
+    guest = other(shop)
+    for p in shop.app.state.demo.cache_dir.glob("*.mp3"):
+        p.unlink()
+    for method in ("GET", "HEAD"):
+        r = guest.request(method, f"/api/tracks/{shop.track['id']}/stream")
+        assert r.status_code == 202 and not leaks(shop, r.content)
+    assert guest.get("/api/tracks/99999/stream").status_code == 404
+
+
+def test_refused_download_is_not_counted(shop):
+    guest, tid = other(shop), shop.track["id"]
+    before = by_title(shop, "Boten Anna")["downloads"]
+    guest.get(f"/api/tracks/{tid}/download")
+    assert guest.post("/api/download/zip", data={"ids": str(tid)}).status_code == 403  # także zwykły formularz
+    assert by_title(shop, "Boten Anna")["downloads"] == before
+
+
+@pytest.mark.parametrize("who", ["admin", "allowed"])
+def test_full_access(shop, who):
+    c = shop if who == "admin" else make_user(shop, can_download=True)
+    tid = shop.track["id"]
+    assert me(c)["access"] == "full"
+    assert c.get(f"/api/tracks/{tid}/stream").content == shop.whole and c.get(f"/api/tracks/{tid}/download").content == shop.whole
+    assert c.head(f"/api/tracks/{tid}/stream").headers["content-length"] == str(len(shop.whole))
+    assert c.post("/api/download/zip", json={"ids": [tid]}).content[:2] == b"PK"
+    assert c.get(f"/api/tracks/{tid}/pitch/2/stream").content == PITCHED and c.get(f"/api/tracks/{tid}/pitch/2/download").content == PITCHED
+    assert c.post(f"/api/tracks/{tid}/pitch", json={"semitones": 2}).status_code == 200
+    assert c.get(f"/api/tracks/{tid}/stems/vocals/stream").content == STEM
+    if who == "allowed":  # cofnięcie zgody działa od razu
+        assert shop.patch(f"/api/users/{c.user['id']}", json={"can_download": False}).status_code == 200
+        assert c.get(f"/api/tracks/{tid}/download").status_code == 403 and c.get(f"/api/tracks/{tid}/stream").content == DEMO
+
+
+def test_stems_ordering_needs_full_access(shop):
+    allowed, user, guest = make_user(shop, can_download=True), make_user(shop, {"email": "b@example.com", "name": "B", "password": "haslo-b"}), other(shop)
+    can = lambda c: c.get("/api/stems").json()["can_order"]  # noqa: E731
+    assert [can(c) for c in (shop, allowed, user, guest)] == [True, False, False, False]
+    assert shop.put("/api/settings/stems", json={"access": "everyone"}).status_code == 200
+    assert [can(c) for c in (shop, allowed, user, guest)] == [True, True, False, False]
+    order = lambda c: c.post(f"/api/tracks/{shop.track['id']}/stems").status_code  # noqa: E731
+    assert [order(c) for c in (shop, allowed, user, guest)] == [200, 200, 403, 403]
+
+
+def test_old_cookies_lose_access(shop):
+    c = make_user(shop, can_download=True)
+    url, account = f"/api/tracks/{shop.track['id']}/download", f"/api/users/{c.user['id']}"
+    assert c.get(url).status_code == 200
+    assert shop.patch(account, json={"blocked": True}).status_code == 200 and c.get(url).status_code == 403
+    shop.patch(account, json={"blocked": False})
+    assert c.get(url).status_code == 403
+    c.post("/api/auth/login", json={"email": "ola@example.com", "password": "haslo-oli"})
+    assert c.get(url).status_code == 200
+    assert shop.delete(account).status_code == 204 and c.get(url).status_code == 403
+
+
+def test_before_admin_account_everything_works_as_before(client):
+    """Świadoma decyzja (D34): ograniczenie włącza dopiero konto administratora."""
+    t = by_title(client, "Boten Anna")
+    assert me(client)["setup"] == "claim" and me(client)["access"] == "full"
+    assert client.get(f"/api/tracks/{t['id']}/stream").headers["content-length"] == str(t["size"])
+    assert client.get(f"/api/tracks/{t['id']}/download").status_code == 200
+    assert client.post("/api/download/zip", json={"ids": [t["id"]]}).status_code == 200
+
+
+def test_track_demo_field(shop):
+    t = by_title(shop, "Boten Anna")
+    assert t["demo"]["start"] == 0 and t["demo"]["duration"] > 0 and t["demo"]["source"] == "manual"
+    assert all(x["demo"] is None for x in tracks(shop, limit=50)["items"] if x["id"] != t["id"])
+    assert shop.get(f"/api/tracks/{t['id']}").json()["demo"] == t["demo"]
+
+
+def test_demo_field_costs_one_query_per_page(shop, monkeypatch):
+    calls = []
+    real = type(shop.app.state.demo).load_many
+    monkeypatch.setattr(shop.app.state.demo, "load_many", lambda conn, ids: (calls.append(len(ids)), real(conn, ids))[1])
+    n = len(tracks(shop, limit=50)["items"])
+    assert n > 1 and calls == [n]
+
+
+def test_symlink_outside_library_stays_closed(shop):
+    link = next(x for x in tracks(shop, limit=50)["items"] if x["id"] != shop.track["id"] and "zly" in x["title"].lower())
+    assert os.path.islink(shop.app_settings.default_music_dir / "zly-link.mp3")
+    for c in (shop, other(shop)):
+        assert c.get(f"/api/tracks/{link['id']}/stream").status_code == 404

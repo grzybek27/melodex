@@ -9,6 +9,7 @@ import { emptyLibrary } from './common.js';
 import { firstLimit, saveCount } from '../scroll.js';
 import { SEARCH_PAGE, showTotal } from '../components/search.js';
 import { chips, plainWords, plainText } from '../query.js';
+import { session } from '../session.js';
 
 export const PAGE = SEARCH_PAGE;
 const GROUPS = [
@@ -30,7 +31,7 @@ async function browseAll(root, { signal }) {
 
   root.append(h('div.page-head', h('div',
     h('h1', { text: 'Przeglądaj' }),
-    h('div.sub', { text: `${nTracks(health.tracks)} do odsłuchania i pobrania` }))));
+    h('div.sub', { text: `${nTracks(health.tracks)} ${session.canDownload ? 'do odsłuchania i pobrania' : 'do odsłuchania'}` }))));
 
   const items = cats.items || [];
   for (const [kind, title] of GROUPS) {

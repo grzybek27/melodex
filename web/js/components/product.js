@@ -5,6 +5,9 @@ import { h, fmtTime, fmtSize, nTracks, artistHref } from '../util.js';
 import { icon, setIcon } from './icons.js';
 import { trackCover, cover, applyGradient } from './cover.js';
 import { onDownloadClick } from './actions.js';
+import { trackActions } from './track-actions.js';
+import { downloadLock, demoBadge } from './access.js';
+import { session } from '../session.js';
 import { player } from '../player.js';
 
 // ---------- odsłuch ----------
@@ -28,11 +31,11 @@ export function playButton(t, { cls = 'play-btn', testid = 'card-play', label } 
 
 function paintButton(b) {
   const on = !!player.current && keyOf(player.current) === b.dataset.playKey;
-  const playing = on && player.playing;
+  const playing = on && player.active;
   setIcon(b, playing ? 'pause' : 'play');
   b.setAttribute('aria-label', `${playing ? 'Wstrzymaj' : 'Odsłuchaj'}: ${b.dataset.playName}`);
   b.setAttribute('aria-pressed', playing ? 'true' : 'false');
-  b.classList.toggle('buffering', on && !player.audio.paused && player.audio.readyState < 3);
+  b.classList.toggle('buffering', on && (player.preparing || (!player.audio.paused && player.audio.readyState < 3)));
 }
 
 /** Jedno miejsce synchronizacji: przyciski, kafle i paski postępu w całym dokumencie. */
@@ -67,6 +70,7 @@ player.addEventListener('time', syncProgress);
  * t: utwór (albo wersja w innej tonacji z własnym download_url).
  */
 export function ctaButton(t, { size = 'sm', label = 'Pobierz', detail = null, testid = 'card-cta' } = {}) {
+  if (!session.canDownload) return downloadLock();
   const a = h(`a.btn.primary.cta.${size}`, {
     href: t.download_url, download: '', rel: 'nofollow', testid,
     'aria-label': `${label}: ${t.artist} – ${t.title}${detail ? ` (${detail})` : ''}`,
@@ -97,6 +101,7 @@ export function productCard(t, { note = null } = {}) {
   const card = h('article.product', { testid: 'product-card', dataset: { cardKey: key, trackId: String(t.id) } },
     h('div.pc-cover', trackCover(t, 300),
       playButton(t, { cls: 'play-btn.pc-play' }),
+      trackActions(t),
       h('div.pc-prog', { dataset: { progKey: key }, 'aria-hidden': 'true' }),
       h('span.eq.pc-eq', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))),
     h('div.pc-body',
@@ -105,7 +110,7 @@ export function productCard(t, { note = null } = {}) {
       note ? h('div.pc-note', { text: note }) : null,
       t.match ? matchNote(t.match) : null,
       h('div.pc-foot',
-        h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), qualityBadge(t)),
+        h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), session.canDownload ? qualityBadge(t) : demoBadge()),
         ctaButton(t))));
   if (isCurrent(t)) { card.classList.add('is-current'); if (player.playing) card.classList.add('is-playing'); }
   return card;

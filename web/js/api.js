@@ -1,3 +1,5 @@
+import { initAccounts } from './accounts-api.js';
+
 // Jedyny klient API (docs/API.md v1). Ten sam origin -> ścieżki względne.
 // Tryb mock (?mock=1) podmienia fetch na js/mock.js; bez tego parametru mock nigdy się nie ładuje.
 
@@ -18,7 +20,8 @@ export const ZIP_MAX = 200;
 
 const doFetch = (url, opts) => (mock ? mock.mockFetch(url, opts) : fetch(url, opts));
 
-async function req(url, opts = {}) {
+/** Dla widoków z własnymi endpointami (np. lyrics-asr.js); reszta korzysta z `api`. */
+export async function req(url, opts = {}) {
   let r;
   try {
     r = await doFetch(url, { credentials: 'same-origin', ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } });
@@ -31,6 +34,8 @@ async function req(url, opts = {}) {
   const ct = r.headers.get('content-type') || '';
   return ct.includes('json') ? r.json() : null;
 }
+
+initAccounts(req);
 
 async function errorDetail(r) {
   try {
@@ -85,6 +90,13 @@ export const api = {
   /** Rozpoznana tonacja: processing = odpytuj dalej. Zapis (administrator) poprawia ją dla wszystkich, null przywraca automat. */
   trackKey: (id, signal) => req(`/api/tracks/${id}/key`, { signal }),
   saveTrackKey: (id, key) => req(`/api/tracks/${id}/key`, json('PUT', { key })),
+  /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
+  demoInfo: (id, semitones = 0) => req(`/api/tracks/${id}/demo/info?${qs({ semitones })}`),
+  orderDemo: (id, semitones = 0) => req(`/api/tracks/${id}/demo?${qs({ semitones })}`, { headers: { Range: 'bytes=0-0' } }),
+  /** Fragment w adresie: po zmianie dema przeglądarka nie odtworzy starego z pamięci podręcznej. */
+  demoSrc: (t, semitones, info) => (mock ? mock.mockStreamUrl(t) : `/api/tracks/${t.id}/demo?${qs({ semitones, v: `${info.start}-${info.duration}` })}`),
+  saveDemo: (id, range) => req(`/api/tracks/${id}/demo`, json('PUT', range)),
+  resetDemo: (id) => req(`/api/tracks/${id}/demo`, { method: 'DELETE' }),
   /** Separacja wokal/podkład (osobny kontener melodex-stems). Trwa minuty: odpytywać co kilka sekund. */
   stems: (signal) => req('/api/stems', { signal }),
   stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
@@ -118,13 +130,6 @@ export const api = {
   // --- skan i administracja ---
   scanStatus: () => req('/api/scan'),
   startScan: () => req('/api/scan', { method: 'POST' }),
-  me: () => req('/api/admin/me'),
-  login: (password) => req('/api/admin/login', json('POST', { password })),
-  /** Pierwsze ustawienie hasła; 409, gdy hasło już istnieje. */
-  setup: (password) => req('/api/admin/setup', json('POST', { password })),
-  /** 403 = złe obecne hasło, 401 = sesja wygasła. */
-  changePassword: (current, next) => req('/api/admin/password', json('PUT', { current_password: current, new_password: next })),
-  logout: () => req('/api/admin/logout', { method: 'POST' }),
   settings: () => req('/api/settings'),
   saveSettings: (s) => req('/api/settings', json('PUT', s)),
   pitchSettings: () => req('/api/settings/pitch'),

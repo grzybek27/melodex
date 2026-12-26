@@ -6,6 +6,7 @@ import { api } from '../api.js';
 import { h, fmtNum, clamp } from '../util.js';
 import { icon } from '../components/icons.js';
 import { playButton, ctaButton, semitoneLabel, keyOf, syncPlayState } from '../components/product.js';
+import { session } from '../session.js';
 
 const MAX_PITCH_DURATION = 3 * 3600; // limit serwera (docs/API.md)
 const POLL_MS = 800;
@@ -270,7 +271,8 @@ function keyPanel(t, signal, cleanups, onKey) {
   edit.addEventListener('click', () => {
     if (!form.hidden) { open(false); return; }
     open(true);
-    api.me().then((me) => { if (!gone) { admin = me.authenticated; draw(); } }).catch(() => { /* zostaje widok gościa */ });
+    admin = session.isAdmin;
+    draw();
   });
   form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); open(false); } });
   form.addEventListener('submit', (e) => { e.preventDefault(); localKeys.set(t.id, chosen()); draw(); open(false); });

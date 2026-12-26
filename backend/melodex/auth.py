@@ -1,4 +1,7 @@
-"""Hasło administratora (PBKDF2) i sesja w podpisanym ciasteczku (HMAC-SHA256)."""
+"""Hasła (PBKDF2), limit prób oraz sesja w podpisanym ciasteczku (HMAC-SHA256) z czasów jednego hasła administratora.
+
+Konta i ich sesje są w accounts.py; ciasteczko z tego modułu działa tylko do założenia konta administratora.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -58,9 +61,12 @@ def set_password(conn, password: str, *, expected: object = _ANY) -> str | None:
     """Zapisuje hasło i nowy klucz sesji (stare sesje wygasają). Zwraca ten klucz.
 
     `expected`: zapis tylko, gdy w bazie nadal jest ten skrót (None = brak hasła); inaczej zwraca None.
+    None także wtedy, gdy administrator ma już konto: samo hasło nic by nie otwierało.
     """
     hashed, key = hash_password(password), secrets.token_hex(32)  # wolne PBKDF2 przed blokadą bazy
     with db.transaction(conn):
+        if conn.execute("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").fetchone():
+            return None
         if expected is not _ANY and db.get_setting(conn, "admin_password") != expected:
             return None
         db.set_setting(conn, "admin_password", hashed)
@@ -85,7 +91,10 @@ def check_token(key: str, token: str | None, now: float | None = None) -> bool:
 
 
 class LoginLimiter:
-    """Maks. `limit` nieudanych prób na IP w oknie `window` sekund."""
+    """Maks. `limit` nieudanych prób na IP w oknie `window` sekund.
+
+    take() liczy próbę przed sprawdzeniem hasła, więc równoległe zgadywanie nie ominie limitu; dobrą cofa release().
+    """
 
     def __init__(self, limit: int = 5, window: float = 60.0):
         self.limit, self.window = limit, window
@@ -98,13 +107,18 @@ class LoginLimiter:
             q.popleft()
         return q
 
-    def blocked(self, ip: str) -> bool:
+    def take(self, ip: str) -> bool:
         with self._lock:
-            return len(self._prune(ip, time.monotonic())) >= self.limit
+            q = self._prune(ip, time.monotonic())
+            if len(q) >= self.limit:
+                return False
+            q.append(time.monotonic())
+            return True
 
-    def fail(self, ip: str) -> None:
+    def release(self, ip: str) -> None:
         with self._lock:
-            self._prune(ip, time.monotonic()).append(time.monotonic())
+            if q := self._fails.get(ip):
+                q.pop()
 
     def reset(self, ip: str) -> None:
         with self._lock:

@@ -30,7 +30,8 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "downloads": 1,
   "cover_url": "/api/tracks/42/cover",      // null gdy has_cover=false -> UI rysuje placeholder
   "stream_url": "/api/tracks/42/stream",
-  "download_url": "/api/tracks/42/download"
+  "download_url": "/api/tracks/42/download",
+  "demo": { "start": 62.4, "duration": 30, "source": "lyrics" }   // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
 }
 ```
 
@@ -38,11 +39,21 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
 (`"Wykonawca - Tytuł (Official Video).mp3"` -> artist=`Wykonawca`, title=`Tytuł`; dopiski typu
 `(Official Video)`, `[HD]`, `www.xxx.pl` są usuwane). Gdy nie da się ustalić wykonawcy: `"Nieznany wykonawca"`.
 
+## Dostęp do pełnych utworów
+
+Pełny dostęp ma administrator i konto z `can_download`. Pozostali, także goście:
+
+- `/api/tracks/{id}/stream` oddaje im wyłącznie demo, dokładnie jak `GET /api/tracks/{id}/demo` (także `202`, gdy demo dopiero powstaje);
+- `403` zwracają: pobieranie, ZIP, zlecanie, odsłuch i pobieranie tonacji oraz ścieżek separacji.
+
+Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/setup`); do tego czasu pełny dostęp ma każdy, jak w wersji 1.0.
+`GET /api/auth/me` podaje wynik w polu `access`: `full` albo `demo`. Lista chronionych endpointów jest w `backend/melodex/access.py`.
+
 ## Endpointy
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/health` | `{"status":"ok","version":"1.1.0","tracks":621,"with_lyrics":12}` |
+| GET | `/api/health` | `{"status":"ok","version":"1.0.0","tracks":621,"with_lyrics":12}` |
 | GET | `/api/tracks` | lista z filtrami, patrz niżej |
 | GET | `/api/tracks/{id}` | jeden `Track` |
 | GET | `/api/tracks/{id}/stream` | audio, obsługuje `Range` (206) — do `<audio>` i przewijania |
@@ -57,11 +68,58 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
 | GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0,"with_lyrics":12}` |
 | POST | `/api/scan` | uruchamia ponowne skanowanie, `202`; `409` gdy już trwa |
 
+### Konta i logowanie
+
+Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secure) działa 30 dni. `401` = brak sesji, `403` = brak uprawnień.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "access": "full"\|"demo"}`. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
+| POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
+| POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
+| POST | `/api/auth/logout` | `204`, kończy sesję także na serwerze |
+| PUT | `/api/auth/password` | `{current_password, new_password}` -> `204` i nowe ciasteczko, pozostałe sesje i link do resetu przestają działać; `403` złe obecne hasło |
+| POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
+| GET 🔒 | `/api/users?q=&limit=50&offset=0` | `{"total": 2, "items": [User + "blocked"]}`; `limit` do 200 |
+| PATCH 🔒 | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download}` -> User + `blocked`. Działa od razu, blokada kończy sesje. `409`, gdy nie zostałby żaden aktywny administrator |
+| DELETE 🔒 | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej |
+| POST 🔒 | `/api/users/{id}/reset-link` | `{token, path: "#/reset/<token>", expires_at}`; nowy link unieważnia poprzedni |
+| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true}` |
+
+`User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`; `avatar_url` jest na razie zawsze `null`.
+Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
+
+### Ulubione i listy (wymagają konta)
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary]}`; bez ulubionych, których plik zniknął |
+| GET | `/api/me/favorites` | `{"items": [ListItem]}`, najnowsze pierwsze |
+| PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem; `404` nieznany utwór (tylko PUT) |
+| GET | `/api/lists` | `{"items": [ListSummary]}`, ostatnio zmienione pierwsze |
+| POST | `/api/lists` | `{name, description}` -> `201` ListSummary. Nazwa 1–80 znaków, opis do 300, najwyżej 200 list na konto |
+| GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]`; cudza lista daje `404`, także administratorowi |
+| PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204` |
+| POST | `/api/lists/{id}/items` | `{track_ids: [1–500]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. Lista mieści 5000 pozycji (`422`) |
+| DELETE | `/api/lists/{id}/items` | `{item_ids: [1–500]}` -> `204` |
+
+```json
+ListSummary = {"id": 10, "name": "Na imprezę", "description": "", "visibility": "private", "role": "owner", "owner": {"id": 2, "name": "Ola"},
+               "track_count": 5, "total_duration": 1012.4, "cover_track_ids": [12, 40], "updated_at": "2026-12-26T10:00:00Z"}
+ListItem = {"item_id": 11, "track": Track, "title": "Boten Anna", "artist": "Basshunter", "added_by": {"id": 2, "name": "Ola"}, "added_at": "…"}
+```
+
+`track: null` znaczy, że plik zniknął z biblioteki; `title` i `artist` zostają. Gdy plik wróci, pozycja działa znowu, bo utwór odzyskuje swoje `id`.
+
 ### Administracja i ustawienia (wymagają zalogowania administratora)
+
+Endpointy 🔒 zwracają `401` bez sesji i `403` zwykłemu kontu. Poniższe logowanie samym hasłem działa tylko do założenia konta administratora
+(`/api/auth/setup`); potem `setup`, `login` i `password` zwracają `409`, a `me` i `logout` dotyczą sesji konta.
 
 Hasło administratora ustawia się na stronie przy pierwszym wejściu (`/api/admin/setup`) albo podaje instalatorowi
 w `MELODEX_ADMIN_PASSWORD`; ma od 6 do 512 znaków. Logowanie ustawia ciasteczko `melodex_admin` (HttpOnly, SameSite=Strict, 7 dni);
-przeglądarka wysyła je sama — UI nie musi przechowywać tokenu. Endpointy oznaczone 🔒 zwracają `401` bez sesji.
+przeglądarka wysyła je sama — UI nie musi przechowywać tokenu.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
@@ -181,7 +239,7 @@ Category = {
 
 ## Transpozycja (zmiana tonacji) — v1.1
 
-Bez logowania (to funkcja sklepu). Tempo i długość się nie zmieniają (rubberband, formanty zachowane).
+Zlecanie, odsłuch i pobieranie wymagają pełnego dostępu (`403`). Tempo i długość się nie zmieniają (rubberband, formanty zachowane).
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
@@ -255,7 +313,7 @@ PitchSettings = {
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET 🔒 | `/api/settings/stats` | StatsSettings |
-| POST 🔒 | `/api/settings/stats/reset` | body `{"password":"…","plays":true,"downloads":true}` → StatsSettings. Zeruje wybrane liczniki (`plays`, `downloads`) wszystkich utworów i zapisuje kopię do cofnięcia. `403` złe hasło, `422` nic nie wybrano lub złe dane, `429` wspólnie z logowaniem |
+| POST 🔒 | `/api/settings/stats/reset` | body `{"password":"…","plays":true,"downloads":true}` → StatsSettings. Hasło zalogowanego administratora. Zeruje wybrane liczniki (`plays`, `downloads`) wszystkich utworów i zapisuje kopię do cofnięcia. `403` złe hasło, `422` nic nie wybrano lub złe dane, `429` wspólnie z logowaniem |
 | POST 🔒 | `/api/settings/stats/undo` | → StatsSettings. Dodaje liczby z kopii do bieżących i kasuje kopię; bez hasła. `409`, gdy nie ma czego cofnąć |
 
 ```json
@@ -268,10 +326,40 @@ StatsSettings = {
 Kopia jest jedna: kolejne czyszczenie ją zastępuje, chyba że wybrane liczniki są już zerowe (wtedy nic się nie zmienia).
 Obejmuje tylko wyczyszczone liczniki, a utwory usunięte z biblioteki z niej znikają.
 
+## Demo z refrenem
+
+Fragment utworu z refrenem (domyślnie 30 s, MP3 192 kb/s). Osobny plik bez metadanych i okładki źródła.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/demo?semitones=0` | `200`/`206` audio, Range jak w `/stream`; `202` `{"status":"processing"}`, gdy dopiero powstaje (zwykle kilka sekund). `semitones` −12…12. `404`, `422` zła tonacja lub nieczytelny plik, `429` kolejka pełna |
+| GET | `/api/tracks/{id}/demo/info?semitones=0` | DemoInfo; niczego nie zleca, więc nadaje się do odpytywania po `202` |
+| PUT 🔒 | `/api/tracks/{id}/demo` | `{"start":62.4,"duration":30}` → DemoInfo. Poprawka wygrywa z automatem i zostaje po ponownym skanie. Bez `duration` obowiązuje długość z ustawień |
+| DELETE 🔒 | `/api/tracks/{id}/demo` | powrót do automatu → DemoInfo |
+| GET 🔒 | `/api/settings/demo` | DemoSettings |
+| PUT 🔒 | `/api/settings/demo` | dowolny podzbiór: `{"duration":30,"fill":true}` → DemoSettings |
+
+```json
+DemoInfo = {
+  "status": "ready",           // none | processing | ready | error
+  "start": 62.4, "duration": 30,   // null, dopóki utwór nie był analizowany; długość bywa inna o kilka sekund, żeby nie uciąć linijki
+  "source": "lyrics",          // manual | lyrics (refren z tekstu) | audio (z samego dźwięku) | null
+  "confidence": 0.82           // 0–1; niska = warto sprawdzić początek; ręczna poprawka = 1
+}
+DemoSettings = {
+  "duration": 30, "min_duration": 15, "max_duration": 60,
+  "fill": true,                // przygotowywanie dem całej biblioteki w tle, po skanie
+  "state": {"running": true, "total": 621, "ready": 210, "to_analyze": 400, "to_render": 11, "failed": 0},
+  "files": 230, "used_bytes": 166000000, "limit_mb": 1024
+}
+```
+
+Nowy lub zmieniony tekst utworu unieważnia wynik automatyczny. `MELODEX_DEMO_CACHE_MB` (domyślnie 1024) ogranicza miejsce; najdawniej używane pliki znikają i powstają ponownie na żądanie.
+
 ## Separacja wokal / podkład — v1.2
 
-Działa, gdy jest zainstalowany osobny kontener **Melodex Stems** (`melodex-stems.sh`). Gotowe ścieżki są publiczne;
-zlecać może administrator albo każdy (ustawienie `access`).
+Działa, gdy jest zainstalowany osobny kontener **Melodex Stems** (`melodex-stems.sh`). Odsłuch, pobieranie i zlecanie
+wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kto ma taki dostęp (ustawienie `access`).
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|

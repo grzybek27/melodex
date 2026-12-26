@@ -1,6 +1,7 @@
 // Odsłuch pojedynczego utworu: jeden wspólny <audio> + Web Audio AnalyserNode (wizualizer) + Media Session.
-// Bez kolejki: start innego utworu zastępuje poprzedni. Zdarzenia: track, state, time, volume, error.
+// Bez kolejki: start innego utworu zastępuje poprzedni. Zdarzenia: track, state, time, volume, error, demo (znany fragment).
 import { api } from './api.js';
+import { playsDemo, prepareDemo } from './demo.js';
 import { store, clamp } from './util.js';
 
 class Player extends EventTarget {
@@ -12,6 +13,9 @@ class Player extends EventTarget {
     this.ctx = null;
     this.analyser = null;
     this._startAt = 0;
+    this.demo = false; // gra demo, więc `time` liczy się od początku fragmentu
+    this.preparing = false; // serwer dopiero przygotowuje demo
+    this._seq = 0; // rośnie przy każdym starcie i anulowaniu
 
     const a = this.audio;
     const vol = Number(store.get('volume', 0.8));
@@ -37,6 +41,8 @@ class Player extends EventTarget {
   }
 
   get playing() { return !this.audio.paused && !this.audio.ended && !this.audio.error; }
+  /** Gra albo zaraz zacznie. */
+  get active() { return this.playing || this.preparing; }
   get time() { return this.audio.currentTime || 0; }
   get duration() {
     const d = this.audio.duration;
@@ -44,17 +50,56 @@ class Player extends EventTarget {
   }
 
   /** Odtwarza utwór od początku albo od sekundy `at`. */
-  playTrack(t, at = 0) {
+  async playTrack(t, at = 0) {
+    const my = ++this._seq;
     this.current = t;
     this._startAt = at;
-    this.audio.src = api.streamSrc(t);
+    this.demo = playsDemo(t);
+    this.preparing = this.demo;
+    let src;
+    if (this.demo) {
+      this._unload();
+      this.emit('track', t);
+      this._ensureGraph();
+      this.ctx?.resume().catch(() => {}); // jeszcze w trakcie gestu użytkownika
+      try {
+        const demo = await prepareDemo(t, () => my !== this._seq);
+        if (!demo) return;
+        src = demo.src;
+        this.emit('demo', { id: t.id, info: demo.info });
+      } catch (e) {
+        if (my !== this._seq) return;
+        this.stop();
+        this.emit('error', { message: `${t.artist} – ${t.title}: ${e.message}`, track: t });
+        return;
+      }
+      this.preparing = false;
+    }
+    this.audio.src = src || api.streamSrc(t);
     this.emit('track', t);
     api.play(t.id); // jeden POST na start utworu
-    return this.resume();
+    await this.resume();
+  }
+
+  /** Bez tego „odtwórz” w czasie przygotowywania dema puściłoby poprzedni utwór. */
+  _unload() {
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
+  }
+
+  /** Zatrzymuje i zapomina utwór. */
+  stop() {
+    this._seq++;
+    this.preparing = false;
+    this.current = null;
+    this._unload();
+    this.emit('track', null);
   }
 
   async toggle() {
     if (!this.current) return;
+    if (this.preparing) { this.stop(); return; }
     // Po błędzie (np. chwilowy brak sieci) element audio trzeba załadować od nowa.
     if (this.audio.error) { await this.playTrack(this.current); return; }
     if (this.audio.paused) await this.resume(); else this.audio.pause();
@@ -69,7 +114,7 @@ class Player extends EventTarget {
     }
   }
 
-  pause() { this.audio.pause(); }
+  pause() { if (this.preparing) this.stop(); else this.audio.pause(); }
 
   seek(sec) {
     if (!this.current) return;

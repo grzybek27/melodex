@@ -1,0 +1,75 @@
+"""Rozpoznawanie tekstu: endpointy. Pełny tekst widzi tylko administrator (decyzja D31: na zewnątrz idzie krótki fragment)."""
+from __future__ import annotations
+
+import json
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from . import asr, db
+from .config import Settings
+
+
+class AsrSettingsUpdate(BaseModel):
+    """Pola pominięte zostają bez zmian."""
+    enabled: bool | None = None
+    library: bool | None = None
+    max_minutes: int | None = Field(None, ge=1, le=60)
+
+
+def register(app: FastAPI) -> None:
+    from .main import get_conn, load_track, require_admin  # main importuje ten moduł
+
+    S: Settings = app.state.settings
+    service: asr.AsrService = app.state.asr
+    admin = [Depends(require_admin)]
+
+    def out(conn, track) -> dict:
+        row = conn.execute("SELECT * FROM lyrics WHERE track_id=?", (track["id"],)).fetchone()
+        text = None
+        if row:
+            text = {"source": row["source"], "text": row["text"], "lines": json.loads(row["lines"]) if row["lines"] else [],
+                    "model": row["model"], "updated_at": row["updated_at"]}
+        return {**service.state(conn, track), "lyrics": text}
+
+    @app.get("/api/tracks/{track_id}/lyrics", dependencies=admin)
+    def get_lyrics(track_id: int, conn=Depends(get_conn)):
+        return out(conn, load_track(conn, track_id, S))
+
+    @app.post("/api/tracks/{track_id}/lyrics", dependencies=admin)
+    def order(track_id: int, conn=Depends(get_conn)):
+        track, cfg = load_track(conn, track_id, S), asr.config(conn)
+        if not cfg["enabled"]:
+            raise HTTPException(409, "Rozpoznawanie tekstu jest wyłączone")
+        if not track["duration"] or track["duration"] > cfg["max_minutes"] * 60:
+            raise HTTPException(422, f"Rozpoznawanie działa dla utworów do {cfg['max_minutes']} min")
+        if conn.execute("SELECT 1 FROM lyrics WHERE track_id=? AND source='file'", (track_id,)).fetchone():
+            raise HTTPException(409, "Ten utwór ma tekst z pliku, a on ma pierwszeństwo")
+        if not service.ready():
+            raise HTTPException(503, "Kontener separacji jest niedostępny albo wymaga aktualizacji")
+        service.order(conn, track_id)
+        return JSONResponse(out(conn, track), status_code=202)
+
+    @app.delete("/api/tracks/{track_id}/lyrics", status_code=204, dependencies=admin)
+    def delete(track_id: int, only: Literal["job"] | None = None, conn=Depends(get_conn)):
+        """`only=job` tylko przerywa zadanie; bez zadania nic nie robi i też zwraca 204."""
+        if not service.cancel(conn, load_track(conn, track_id, S), only == "job") and only is None:
+            raise HTTPException(404, "Brak rozpoznanego tekstu")
+        return Response(status_code=204)
+
+    def settings_out(conn) -> dict:
+        return {**asr.config(conn), "ready": service.ready(), **service.summary(conn)}
+
+    @app.get("/api/settings/lyrics", dependencies=admin)
+    def get_settings(conn=Depends(get_conn)):
+        return settings_out(conn)
+
+    @app.put("/api/settings/lyrics", dependencies=admin)
+    def put_settings(body: AsrSettingsUpdate, conn=Depends(get_conn)):
+        changes = body.model_dump(exclude_none=True)
+        if changes:
+            db.set_setting(conn, "asr", {**asr.config(conn), **changes})
+            service.wake()
+        return settings_out(conn)

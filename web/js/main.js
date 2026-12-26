@@ -15,7 +15,10 @@ import { productView } from './views/product.js';
 import { artistsView, artistView, fold } from './views/artists.js';
 import { statsView } from './views/stats.js';
 import { settingsView } from './views/settings.js';
-import { setupScreen } from './views/account.js';
+import { setupScreen, loginView, registerView, resetView } from './views/auth.js';
+import { meView, listView } from './views/me.js';
+import { accountButton } from './components/avatar.js';
+import { session } from './session.js';
 import { errorView, notFoundView } from './views/common.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,8 +32,8 @@ async function boot() {
   if (MOCK) $('mock-badge').hidden = false;
 
   // Świeża instalacja: najpierw hasło administratora, potem wybór folderów.
-  const me = await api.me().catch(() => null); // błąd sieci pokaże już właściwy widok
-  if (me?.setup_required) {
+  await session.load().catch(() => {}); // błąd sieci pokaże już właściwy widok
+  if (session.setup === 'new') {
     await setupScreen();
     history.replaceState(null, '', '#/settings');
   }
@@ -46,6 +49,12 @@ async function boot() {
   route('/library', redirect(() => '#/'), 'browse');
   route('/search', redirect(({ query }) => (query.get('q') ? `#/?q=${encodeURIComponent(query.get('q'))}` : '#/')), 'browse');
   route('/genre/:name', redirect(({ params }) => categoryHref(`genre:${params.name}`)), 'browse');
+  route('/login', loginView, 'login');
+  route('/register', registerView, 'login');
+  route('/reset/:token', resetView, 'login');
+  route('/me', meView, 'me');
+  route('/me/:tab', meView, 'me');
+  route('/list/:id', listView, 'me');
   route('/__error', async (root, ctx) => { toastError(ctx.error); return errorView(root, ctx); }, 'error');
   route('/__404', notFoundView, 'notfound');
 
@@ -59,7 +68,7 @@ async function boot() {
 }
 
 // ---------- Nawigacja ----------
-const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', settings: 'settings', stats: 'settings' };
+const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', settings: 'settings', stats: 'settings', me: 'me', login: 'me' };
 
 function initNav() {
   const main = $('main');
@@ -79,9 +88,16 @@ function initNav() {
 // ---------- Odsłuch ----------
 function initPlayback() {
   player.addEventListener('error', (e) => toast(e.detail.message, { type: 'error' }));
+  let wait = 0, note = null; // demo zwykle jest gotowe od razu; komunikat tylko, gdy trzeba poczekać
+  player.addEventListener('track', () => {
+    clearTimeout(wait);
+    note?.close();
+    note = null;
+    if (player.preparing) wait = setTimeout(() => { note = toast('Przygotowuję demo…', { spinner: true, timeout: 0 }); }, 1500);
+  });
   onRendered(() => {
     // Nie ma globalnego odtwarzacza: dźwięk nie może grać bez widocznego przycisku pauzy.
-    if (player.current && player.playing) {
+    if (player.current && player.active) {
       const key = keyOf(player.current);
       const visible = [...document.querySelectorAll('button[data-play-key]')].some((b) => b.dataset.playKey === key);
       if (!visible) player.pause();
@@ -93,6 +109,7 @@ function initPlayback() {
 function initTopbar() {
   const main = $('main'), bar = $('topbar');
   main.addEventListener('scroll', () => bar.classList.toggle('scrolled', main.scrollTop > 8), { passive: true });
+  bar.append(accountButton());
   $('btn-back').addEventListener('click', () => history.back());
   $('btn-fwd').addEventListener('click', () => history.forward());
 }

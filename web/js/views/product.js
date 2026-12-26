@@ -6,12 +6,17 @@ import { emptyState, section } from '../components/ui.js';
 import {
   playButton, ctaButton, productGrid, productShelf, qualityBadge, techLine, categoryHref,
 } from '../components/product.js';
+import { trackActions } from '../components/track-actions.js';
 import { trackCover, applyGradient } from '../components/cover.js';
+import { demoPanel } from '../components/demo-panel.js';
+import { playsDemo } from '../demo.js';
+import { session } from '../session.js';
 import { Waveform } from '../components/waveform.js';
 import { createVisualizer } from '../visualizer.js';
 import { player } from '../player.js';
 import { pitchPanel } from './pitch.js';
 import { loadStemsPanel } from './stems.js';
+import { loadLyricsPanel } from './lyrics-asr.js';
 
 export async function productView(root, { params, signal }) {
   let t;
@@ -28,12 +33,13 @@ export async function productView(root, { params, signal }) {
 
   page.append(hero(t));
   page.append(listen(t, cleanups));
-  page.append(pitchPanel(t, signal, cleanups));
+  if (session.canDownload) page.append(pitchPanel(t, signal, cleanups));
 
   // Sekcje dodatkowe ładują się obok siebie i nie blokują strony produktu; błąd jednej nie psuje reszty.
-  const stemsHost = h('div');
-  page.append(stemsHost);
-  loadStemsPanel(stemsHost, t, signal, cleanups);
+  const stemsHost = h('div'), lyricsHost = h('div');
+  page.append(stemsHost, lyricsHost);
+  if (session.canDownload) loadStemsPanel(stemsHost, t, signal, cleanups);
+  if (session.isAdmin) loadLyricsPanel(lyricsHost, t, signal, cleanups);
   const versionsHost = h('div'), artistHost = h('div'), collectionHost = h('div');
   page.append(versionsHost, artistHost, collectionHost);
   loadVersions(versionsHost, t, signal);
@@ -54,8 +60,8 @@ function hero(t) {
       h('div.ph-tech', qualityBadge(t), h('span', { text: techLine(t) })),
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
-        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() })),
-      h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : 'Jeszcze nikt nie pobrał — bądź pierwszy' })));
+        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), trackActions(t)),
+      h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' })));
   applyGradient(el, t.artist);
   return el;
 }
@@ -72,8 +78,12 @@ function listen(t, cleanups) {
 
   // Waveform obsługuje oryginał i wersję w innej tonacji (ta sama długość).
   const mine = () => player.current?.id === t.id;
+  let info = null; // {start, duration} fragmentu demo
   const wave = new Waveform(waveEl, {
-    onSeek: (sec) => { if (mine()) player.seek(sec); else player.playTrack(t, Math.max(0, sec)); },
+    onSeek: (sec) => {
+      const at = Math.max(0, playsDemo(t) ? sec - (info?.start || 0) : sec); // demo ma własny czas, od początku fragmentu
+      if (mine()) player.seek(at); else player.playTrack(t, at);
+    },
   });
   api.waveform(t.id).then((w) => wave.setPeaks(w.peaks)).catch(() => { /* zostaje zwykły pasek postępu */ });
 
@@ -84,6 +94,12 @@ function listen(t, cleanups) {
 
   const drawTime = () => {
     const on = mine();
+    if (playsDemo(t)) {
+      wave.setTime(on && info ? info.start + player.time : 0, t.duration || 0);
+      cur.textContent = fmtTime(on ? player.time : 0);
+      dur.textContent = info ? fmtTime(info.duration) : '–:––';
+      return;
+    }
     const d = (on && player.duration) || t.duration || 0;
     wave.setTime(on ? player.time : 0, d);
     cur.textContent = fmtTime(on ? player.time : 0);
@@ -102,11 +118,17 @@ function listen(t, cleanups) {
   const subs = [['time', drawTime], ['track', onState], ['state', onState], ['volume', drawVolume]];
   subs.forEach(([ev, fn]) => player.addEventListener(ev, fn));
   cleanups.push(() => { subs.forEach(([ev, fn]) => player.removeEventListener(ev, fn)); vis.destroy(); });
+  const demo = demoPanel(t, {
+    position: () => (mine() ? player.time + (player.demo && info ? info.start : 0) : 0),
+    onRange: (r, draft) => { if (!draft) info = r; wave.setRange(r); drawTime(); }, // podgląd nie zmienia granego fragmentu
+    onMode: drawTime,
+  });
+  cleanups.push(() => demo.destroy());
   onState();
   drawVolume();
 
   return h('section.listen', { 'aria-label': 'Odsłuch' }, viz,
-    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)));
+    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)), demo.el);
 }
 
 // ---------- sekcje dodatkowe ----------

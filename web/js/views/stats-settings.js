@@ -5,7 +5,8 @@ import { icon } from '../components/icons.js';
 import { toast } from '../components/toast.js';
 import { openModal } from '../components/modal.js';
 import { spinner } from '../components/ui.js';
-import { passField, username } from './account.js';
+import { currentPassword } from '../components/form.js';
+import { session } from '../session.js';
 
 export function statsSettings(signal, onUnauthorized) {
   const body = h('div', spinner('Wczytywanie…'));
@@ -60,7 +61,7 @@ function resetDialog(s, signal, onUnauthorized, onDone) {
   const box = (name, n) => h('input', { type: 'checkbox', name, testid: `stats-reset-${name}`, checked: n > 0, disabled: !n });
   const plays = box('plays', s.plays);
   const downloads = box('downloads', s.downloads);
-  const pass = passField('stats-password', 'Hasło administratora', 'current-password');
+  const pass = currentPassword('stats-password', 'Twoje hasło');
   const err = h('p.field-error', { role: 'alert', testid: 'stats-reset-error' });
   const cancel = h('button.btn.ghost', { type: 'button', text: 'Anuluj' });
   const submit = h('button.btn.danger', { type: 'submit', testid: 'stats-reset-submit' }, icon('trash'), 'Wyczyść');
@@ -75,7 +76,7 @@ function resetDialog(s, signal, onUnauthorized, onDone) {
     s.undo
       ? h('p.note.warn', { testid: 'stats-reset-replaces' }, icon('info'), h('span', { text: `Cofnąć można tylko ostatnie czyszczenie. To z ${fmtDate(s.undo.at, true)} (${counts(s.undo)}) przepadnie na stałe.` }))
       : h('p.muted', { text: 'Czyszczenie będzie można cofnąć w tym samym miejscu.' }),
-    username(), pass.el, err);
+    h('input', { type: 'text', name: 'username', autocomplete: 'username', value: session.user.email, hidden: true }), pass.el, err);
   sync();
   const m = openModal({ title: 'Wyczyść statystyki', body: form, footer: [cancel, submit], testid: 'stats-reset' });
   cancel.addEventListener('click', () => m.close());

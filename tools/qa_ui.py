@@ -1,8 +1,10 @@
 """QA interfejsu Melodex (sklep) w headless Chromium (Playwright).
 
-  MELODEX_URL=http://192.168.1.50:8080 MELODEX_PW=... python qa_ui.py /root/shots [mock|keys|desktop|product|settings|phone|account|stats-reset|settings-search|search|stems-mock|stems]
+  MELODEX_URL=http://192.168.1.50:8080 MELODEX_EMAIL=admin@... MELODEX_PW=... python qa_ui.py /root/shots [mock|keys|desktop|product|settings|phone|account|stats-reset|settings-search|search|stems-mock|stems]
 Bez drugiego argumentu wykonuje wszystkie części; można je też uruchomić równolegle, każdą osobno. Zrzuty ekranu trafiają do katalogu z argumentu.
 Kod wyjścia 0 = wszystko zaliczone. Części poza „mock” zwiększają liczniki odsłuchów i pobrań.
+MELODEX_EMAIL i MELODEX_PW to konto z rolą administratora. Bez MELODEX_EMAIL części „desktop”, „product” i „phone” działają bez logowania,
+czyli sprawdzają stronę, na której nikt nie założył jeszcze konta administratora.
 """
 import os
 import re
@@ -10,11 +12,15 @@ import sys
 import traceback
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from playwright.sync_api import expect, sync_playwright
 
+from qa_accounts import accounts
+
 URL = os.environ["MELODEX_URL"].rstrip("/")
 PW = os.environ.get("MELODEX_PW", "")
+EMAIL = os.environ.get("MELODEX_EMAIL", "")
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 PART = sys.argv[2] if len(sys.argv) > 2 else "all"
 results: list[tuple[bool, str]] = []
@@ -47,13 +53,17 @@ def tid(root, name):
 
 
 def attach(page):
+    # Mock celowo podaje okładki, których nie ma (test obrazka zastępczego).
+    def no_cover(url):
+        return "/cover" in url and "mock=1" in page.url
+
     page.on("console", lambda m: console_errors.append(f"{m.type}: {m.text}")
-            if m.type == "error" and "status of 401" not in m.text else None)
+            if m.type == "error" and "status of 401" not in m.text and not no_cover(m.location.get("url", "")) else None)
     page.on("pageerror", lambda e: console_errors.append(f"pageerror: {e}"))
 
     def on_resp(r):
         # 401 przed logowaniem jest oczekiwane; resztę ≥400 zgłaszamy.
-        if r.status >= 400 and not (r.status == 401 and re.search(r"/api/(settings|admin|fs)", r.url)):
+        if r.status >= 400 and not (r.status == 401 and re.search(r"/api/(settings|admin|fs)", r.url)) and not no_cover(r.url):
             bad_responses.append(f"{r.status} {r.request.method} {r.url}")
     page.on("response", on_resp)
     page.on("request", lambda r: play_posts.append(r.url) if r.method == "POST" and r.url.endswith("/play") else None)
@@ -93,9 +103,34 @@ def new_ctx(browser, mobile=False):
     return ctx
 
 
+def signed_ctx(browser, mobile=False):
+    """Kontekst z sesją administratora: pełne utwory i pobieranie."""
+    ctx = new_ctx(browser, mobile)
+    if EMAIL:
+        r = ctx.request.post(f"{URL}/api/auth/login", data={"email": EMAIL, "password": PW})
+        assert r.ok, f"logowanie {EMAIL}: {r.status} {r.text()}"
+    return ctx
+
+
+def fill_login(page, email, password):
+    expect(tid(page, "login-form")).to_be_visible()
+    tid(page, "login-email").fill(email); tid(page, "login-password").fill(password); tid(page, "login-submit").click()
+
+
+def mock_as(page, who):
+    """Sesja na atrapie: "admin" albo "full" (zwykłe konto z dostępem do pełnych utworów)."""
+    go(page, "/?mock=1#/", 100)
+    page.evaluate("""async (who) => { const { mockFetch } = await import('/js/mock.js');
+        const call = async (method, path, body) => { const r = await mockFetch(path, { method, body: JSON.stringify(body) }); if (!r.ok) throw new Error(`${path}: ${r.status}`); };
+        await call('POST', '/api/auth/login', { email: 'admin@example.com', password: 'admin' });
+        if (who === 'full') { await call('PATCH', '/api/users/2', { can_download: true }); await call('POST', '/api/auth/login', { email: 'ola@example.com', password: 'haslo-ola' }); } }""", who)
+    page.reload(wait_until="networkidle")
+    expect(tid(page, "account-link")).to_be_visible()
+
+
 # ================= Prawdziwy serwer, desktop =================
 def desktop(browser):
-    ctx = new_ctx(browser)
+    ctx = signed_ctx(browser)
     page = ctx.new_page(); attach(page)
 
     go(page, "/", 800)
@@ -198,7 +233,7 @@ def desktop(browser):
 
 
 def product(browser):
-    ctx = new_ctx(browser)
+    ctx = signed_ctx(browser)
     page = ctx.new_page(); attach(page)
     go(page, "/")
     # Utwór, który ma wersje u tego samego i u innych wykonawców
@@ -328,10 +363,12 @@ def settings(browser):
     ctx = new_ctx(browser)
     page = ctx.new_page(); attach(page)
     go(page, "/#/settings")
-    tid(page, "login-password").fill("zle-haslo-qa"); tid(page, "login-submit").click()
-    expect(tid(page, "login-error")).to_have_text("Nieprawidłowe hasło.")
+    check(tid(page, "settings-search").count() == 0, "gość nie widzi ustawień")
+    tid(page, "settings-login").click()
+    fill_login(page, EMAIL, "zle-haslo-qa")
+    expect(tid(page, "login-password-error")).to_have_text("Nieprawidłowy e-mail lub hasło.")
     check(True, "złe hasło → komunikat")
-    tid(page, "login-password").fill(PW); tid(page, "login-submit").click()
+    fill_login(page, EMAIL, PW)
     expect(tid(page, "settings-library")).to_be_visible()
     check("/music" in tid(page, "library-dirs").inner_text(), "po zalogowaniu: lista folderów zawiera /music")
     tid(page, "add-folder").click(); expect(tid(page, "folder-picker")).to_be_visible(); page.wait_for_timeout(500)
@@ -348,12 +385,12 @@ def settings(browser):
     cat(page, "statystyki"); tid(page, "open-stats").click(); expect(tid(page, "kpis")).to_be_visible()
     check(True, "statystyki dostępne z ustawień")
     page.go_back(); cat(page, "konto"); tid(page, "logout").click(); page.wait_for_timeout(600)
-    check(tid(page, "login-form").count() == 1, "wylogowanie")
+    check(tid(page, "settings-login").count() == 1 and tid(page, "settings-search").count() == 0, "wylogowanie")
     ctx.close()
 
 
 def phone(browser):
-    ctx = new_ctx(browser, mobile=True)
+    ctx = signed_ctx(browser, mobile=True)
     page = ctx.new_page(); attach(page)
     go(page, "/")
     some = page.evaluate("fetch('/api/tracks?q=alone&limit=1').then(r => r.json()).then(j => j.items[0].id)")
@@ -391,6 +428,9 @@ def mock(browser):
     check("<img src=x" in tid(page, "product-link").first.inner_text() and page.locator('img[src="x"]').count() == 0, "HTML w tytule pokazany jako tekst")
     tid(page, "product-link").first.click(); page.wait_for_timeout(1200)
     check(page.locator('img[src="x"]').count() == 0 and "<img" in tid(page, "product-title").inner_text(), "HTML w tytule na stronie utworu też jako tekst")
+
+    check(tid(page, "pitch-panel").count() == 0 and tid(page, "product-cta").count() == 0, "gość nie widzi zmiany tonacji ani pobierania")
+    mock_as(page, "full")
 
     def pitch(track, n):
         go(page, f"/?mock=1#/t/{track}", 1000)
@@ -446,7 +486,7 @@ def mock(browser):
 
 
 def keys(browser):
-    """Menu tonacji po nazwach, niepewny i nieudany wynik, poprawka gościa i administratora."""
+    """Menu tonacji po nazwach, niepewny i nieudany wynik, poprawka zwykłego konta i administratora."""
     for mobile in (False, True):
         who = "telefon" if mobile else "komputer"
         shot = lambda name: page.screenshot(path=OUT / f"{'m-' if mobile else ''}{name}.png")  # noqa: E731
@@ -459,7 +499,7 @@ def keys(browser):
         def option(n):
             return page.locator(f'[data-testid="pitch-select"] option[value="{n}"]').inner_text()
 
-        ctx = new_ctx(browser, mobile); page = ctx.new_page(); attach(page)
+        ctx = new_ctx(browser, mobile); page = ctx.new_page(); attach(page); mock_as(page, "full")
         value = panel(5)  # mock: a-moll
         expect(value).to_have_text("a-moll (Am)")
         check(option(2) == "h-moll (Bm) · +2 półtony" and option(1) == "b-moll (B♭m) · +1 półton", f"{who}: utwór molowy → tonacje molowe po nazwie")
@@ -472,13 +512,13 @@ def keys(browser):
         check("h-moll (Bm) · +2 półtony" in tid(page, "pitch-row").inner_text() and "✓ gotowa" in option(2), f"{who}: gotowy wiersz z nazwą tonacji")
         check(overflow(page) <= 1, f"{who}: bez poziomego przewijania"); shot("60-key-minor")
 
-        # Gość: poprawka tylko u niego, przeżywa przejście na inny utwór i powrót.
+        # Zwykłe konto: poprawka tylko u niego, przeżywa przejście na inny utwór i powrót.
         tid(page, "key-edit").click(); page.wait_for_timeout(300)
-        check(page.evaluate("document.activeElement.dataset.testid") == "key-mode" and not tid(page, "key-save").is_visible(), f"{who}: gość nie widzi zapisu dla wszystkich")
+        check(page.evaluate("document.activeElement.dataset.testid") == "key-mode" and not tid(page, "key-save").is_visible(), f"{who}: zwykłe konto nie widzi zapisu dla wszystkich")
         tid(page, "key-mode").select_option("major"); tid(page, "key-tonic").select_option("6")
         check(overflow(page) <= 1, f"{who}: formularz mieści się na ekranie"); shot("61-key-form")
         tid(page, "key-use").click()
-        check(value.inner_text() == "Fis-dur (F♯)" and option(5) == "H-dur (B) · +5 półtonów", f"{who}: poprawka gościa zmienia menu na durowe")
+        check(value.inner_text() == "Fis-dur (F♯)" and option(5) == "H-dur (B) · +5 półtonów", f"{who}: poprawka zwykłego konta zmienia menu na durowe")
         check("Gis" not in tid(page, "pitch-row").inner_text() and "As-dur (A♭) · +2 półtony" in tid(page, "pitch-row").inner_text(), f"{who}: gotowy wiersz ma nową nazwę")
         check(page.evaluate("document.activeElement.dataset.testid") == "key-edit", f"{who}: fokus wraca na „Popraw”")
         page.evaluate("location.hash = '#/t/6'"); page.wait_for_timeout(1000)
@@ -501,8 +541,8 @@ def keys(browser):
         ctx.close()
 
         # Administrator: zapis dla wszystkich i powrót do automatu.
-        ctx = new_ctx(browser, mobile); ctx.add_init_script("sessionStorage.setItem('melodex-mock-auth', '1')")
-        page = ctx.new_page(); attach(page); value = panel(5); expect(value).to_have_text("a-moll (Am)")
+        ctx = new_ctx(browser, mobile)
+        page = ctx.new_page(); attach(page); mock_as(page, "admin"); value = panel(5); expect(value).to_have_text("a-moll (Am)")
         tid(page, "key-edit").click(); expect(tid(page, "key-save")).to_be_visible()
         tid(page, "key-tonic").select_option("4"); shot("63-key-admin"); tid(page, "key-save").click()
         expect(value).to_have_text("e-moll (Em)")
@@ -517,9 +557,10 @@ def stems_mock(browser):
     page = ctx.new_page(); attach(page)
     page.on("dialog", lambda d: d.accept())
     go(page, "/?mock=1#/t/5", 1000)
-    check(tid(page, "stems-panel").count() == 0, "separacja: gość nie widzi panelu, gdy zlecać może tylko administrator")
-    go(page, "/?mock=1#/settings/dzwiek")
-    tid(page, "login-password").fill("admin"); tid(page, "login-submit").click()
+    check(tid(page, "stems-panel").count() == 0, "separacja: gość nie widzi panelu")
+    mock_as(page, "full"); go(page, "/?mock=1#/t/5", 1000)
+    check(tid(page, "pitch-panel").count() == 1 and tid(page, "stems-panel").count() == 0, "separacja: konto z dostępem nie widzi panelu, gdy zlecać może tylko administrator")
+    mock_as(page, "admin"); go(page, "/?mock=1#/settings/dzwiek")
     expect(tid(page, "stems-threads")).to_be_visible(timeout=12000)
     check("Mel-Band RoFormer" in tid(page, "stems-model-info").inner_text(), "ustawienia pokazują nazwę modelu")
     check(tid(page, "stems-cache").locator("option").last.get_attribute("value") == "16384", "limit miejsca nie przekracza dysku kontenera")
@@ -547,10 +588,9 @@ def stems_mock(browser):
 def stems(browser):
     """Wymaga działającego kontenera separacji. MELODEX_STEMS_TRACK = id krótkiego utworu."""
     track = os.environ["MELODEX_STEMS_TRACK"]
-    ctx = new_ctx(browser)
+    ctx = signed_ctx(browser)
     page = ctx.new_page(); attach(page)
     go(page, "/#/settings/dzwiek")
-    tid(page, "login-password").fill(PW); tid(page, "login-submit").click()
     expect(tid(page, "stems-threads")).to_be_visible()
     check("Działa" in tid(page, "stems-status").inner_text(), f"kontener: {tid(page, 'stems-status').inner_text()!r}")
     tid(page, "settings-stems").screenshot(path=OUT / "40-stems-settings.png")
@@ -569,69 +609,22 @@ def stems(browser):
     check("/stems/vocals/stream" in a["src"] and a["t"] > 1 and not a["paused"], "odsłuch wokalu")
     check(not unnamed(page), f"kontrolki bez nazwy: {unnamed(page)[:3]}")
     ctx.close()
-    ctx = new_ctx(browser, mobile=True)
+    ctx = signed_ctx(browser, mobile=True)
     page = ctx.new_page(); attach(page)
     go(page, f"/#/t/{track}", 1200)
-    check(tid(page, "stem-download-vocals").count() == 1, "gość widzi gotowe ścieżki")
+    check(tid(page, "stem-download-vocals").count() == 1, "telefon: gotowe ścieżki")
     check(overflow(page) <= 1, "telefon: panel bez poziomego przewijania")
-    go(page, "/#/settings/dzwiek"); tid(page, "login-password").fill(PW); tid(page, "login-submit").click()
+    go(page, "/#/settings/dzwiek")
     expect(tid(page, "stems-threads")).to_be_visible()
     check(overflow(page) <= 1, "telefon: ustawienia bez poziomego przewijania")
     page.screenshot(path=OUT / "m9-stems-settings.png", full_page=True)
     ctx.close()
 
 
-def account(browser):
-    """Pierwsza konfiguracja administratora i zmiana hasła (mock, bez wpływu na serwer)."""
-    ctx = new_ctx(browser)
-    page = ctx.new_page(); attach(page)
-    go(page, "/?mock=1&setup=1#/artists")
-    expect(tid(page, "setup-screen")).to_be_visible()
-    check(not page.locator("#app").is_visible(), "świeża instalacja: zamiast sklepu ekran konfiguracji")
-    check(not unnamed(page), f"konfiguracja: kontrolki bez nazwy: {unnamed(page)[:3]}")
-    page.screenshot(path=OUT / "50-setup.png")
-    tid(page, "setup-password").fill("abc"); tid(page, "setup-submit").click()
-    check("co najmniej 6" in tid(page, "setup-password-error").inner_text(), "za krótkie hasło → błąd przy polu")
-    tid(page, "setup-password").fill("haslo-1"); tid(page, "setup-repeat").fill("haslo-2"); tid(page, "setup-submit").click()
-    check("różnią" in tid(page, "setup-repeat-error").inner_text(), "różne hasła → błąd przy polu")
-    tid(page, "setup-repeat").fill("haslo-1"); tid(page, "setup-submit").click()
-    expect(tid(page, "settings-library")).to_be_visible()
-    check(tid(page, "setup-screen").count() == 0 and page.url.endswith("#/settings"), "po konfiguracji: zalogowany, wybór folderów")
-
-    def change(current, new, repeat):
-        for name, value in (("current", current), ("new", new), ("repeat", repeat)):
-            tid(page, f"password-{name}").fill(value)
-        tid(page, "password-save").click()
-
-    cat(page, "konto")
-    change("zle-haslo", "haslo-3", "haslo-3")
-    expect(tid(page, "password-current-error")).to_have_text("Nieprawidłowe obecne hasło.")
-    change("haslo-1", "haslo-3", "haslo-4")
-    expect(tid(page, "password-repeat-error")).to_have_text("Hasła się różnią.")
-    tid(page, "settings-password").screenshot(path=OUT / "51-password.png")
-    change("haslo-1", "haslo-3", "haslo-3")
-    expect(tid(page, "password-current")).to_have_value("")
-    tid(page, "logout").click()
-    tid(page, "login-password").fill("haslo-1"); tid(page, "login-submit").click()
-    expect(tid(page, "login-error")).to_have_text("Nieprawidłowe hasło.")
-    tid(page, "login-password").fill("haslo-3"); tid(page, "login-submit").click()
-    expect(tid(page, "settings-password")).to_be_visible()
-    check(True, "po zmianie działa tylko nowe hasło")
-    page.reload(wait_until="networkidle")
-    check(tid(page, "setup-screen").count() == 0, "konfiguracja pojawia się tylko raz")
-    ctx.close()
-    ctx = new_ctx(browser, mobile=True)
-    page = ctx.new_page(); attach(page)
-    go(page, "/?mock=1&setup=1")
-    expect(tid(page, "setup-screen")).to_be_visible()
-    check(overflow(page) <= 1, "telefon: konfiguracja bez poziomego przewijania")
-    page.screenshot(path=OUT / "m10-setup.png")
-    ctx.close()
-
 
 def mock_login(page, category, pw="admin"):
     go(page, f"/?mock=1#/settings/{category}")
-    tid(page, "login-password").fill(pw); tid(page, "login-submit").click()
+    tid(page, "settings-login").click(); fill_login(page, "admin@example.com", pw)
     expect(tid(page, f"settings-panel-{category}")).to_be_visible()
 
 
@@ -682,11 +675,11 @@ def settings_search(browser):
     ctx = new_ctx(browser)
     page = ctx.new_page(); attach(page)
     go(page, "/?mock=1#/settings/konto")
-    check(tid(page, "settings-search").count() == 0 and tid(page, "login-form").count() == 1, "niezalogowany widzi tylko logowanie")
-    tid(page, "login-password").fill("admin"); tid(page, "login-submit").click()
-    expect(tid(page, "settings-password")).to_be_visible()
+    check(tid(page, "settings-search").count() == 0 and tid(page, "settings-login").count() == 1, "niezalogowany widzi tylko zachętę do logowania")
+    tid(page, "settings-login").click(); fill_login(page, "admin@example.com", "admin")
+    expect(tid(page, "settings-users")).to_be_visible()
     cards = {"biblioteka": ["settings-library", "settings-scan"], "dzwiek": ["settings-pitch", "settings-stems"],
-             "statystyki": ["settings-stats"], "konto": ["settings-password", "settings-account"]}
+             "statystyki": ["settings-stats"], "konto": ["settings-users", "settings-account"]}
     every = [c for group in cards.values() for c in group]
 
     def shows(name):
@@ -720,7 +713,7 @@ def settings_search(browser):
     def first(q):
         box.fill(q)
         return found.first.locator("b").inner_text() if found.count() else None
-    for q, title in (("hasl", "Hasło administratora"), ("HASŁO", "Hasło administratora"), ("login", "Hasło administratora"), ("bufor", "Limit plików tonacji"),
+    for q, title in (("hasl", "Użytkownicy"), ("HASŁO", "Użytkownicy"), ("rejestracja", "Użytkownicy"), ("bufor", "Limit plików tonacji"),
                      ("tonacja dysk", "Limit plików tonacji"), ("uvr", "Separacja wokalu i podkładu"), ("karaoke", "Separacja wokalu i podkładu"),
                      ("wokal", "Separacja wokalu i podkładu"), ("reset", "Wyczyść statystyki"), ("zerowanie", "Wyczyść statystyki"), ("interwał", "Automatyczne skanowanie")):
         got = first(q)
@@ -971,7 +964,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/chromium", args=["--autoplay-policy=no-user-gesture-required", "--no-sandbox"])
     for key, name, fn in (("mock", "Tryb mock", mock), ("keys", "Tonacje po nazwie (mock)", keys), ("desktop", "Desktop 1440×900", desktop), ("product", "Strona utworu", product),
                           ("settings", "Ustawienia", settings), ("phone", "Telefon 390×844", phone),
-                          ("account", "Konto administratora (mock)", account), ("stats-reset", "Czyszczenie statystyk (mock)", stats_reset),
+                          ("account", "Konta i listy (mock)", lambda b: accounts(b, SimpleNamespace(**globals()))), ("stats-reset", "Czyszczenie statystyk (mock)", stats_reset),
                           ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
         if PART == key or (PART == "all" and (key != "stems" or os.environ.get("MELODEX_STEMS_TRACK"))):
             part(name, fn, b)

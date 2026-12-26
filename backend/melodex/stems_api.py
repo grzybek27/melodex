@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import auth, db, stems
+from . import db, stems
 from .config import Settings
 
 
@@ -20,7 +20,7 @@ class StemsSettingsUpdate(BaseModel):
 
 
 def register(app: FastAPI) -> None:
-    from .main import content_disposition, download_name, get_conn, load_track, require_admin  # main importuje ten moduł
+    from .main import content_disposition, download_name, get_conn, has_full_access, is_admin, load_track, require_admin  # main importuje ten moduł
 
     S: Settings = app.state.settings
     W: stems.StemsClient = app.state.stems
@@ -38,7 +38,7 @@ def register(app: FastAPI) -> None:
         return {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}
 
     def may_order(request: Request, conn, cfg: dict) -> bool:
-        return cfg["access"] == "everyone" or auth.check_token(auth.secret_key(conn), request.cookies.get(auth.COOKIE))
+        return is_admin(request, conn) or (cfg["access"] == "everyone" and has_full_access(request, conn))
 
     def track(track_id: int, conn):
         if not config(conn)["enabled"]:
