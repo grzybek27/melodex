@@ -92,6 +92,7 @@ export const api = {
   pitchList: (id, signal) => req(`/api/tracks/${id}/pitch`, { signal }),
   /** Rozpoznana tonacja: processing = odpytuj dalej. Zapis (administrator) poprawia ją dla wszystkich, null przywraca automat. */
   trackKey: (id, signal) => req(`/api/tracks/${id}/key`, { signal }),
+  unsureKeys: (p, signal) => req(`/api/settings/keys?${qs(p)}`, { signal }),
   saveTrackKey: (id, key) => req(`/api/tracks/${id}/key`, json('PUT', { key })),
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
   demoInfo: (id, semitones = 0) => req(`/api/tracks/${id}/demo/info?${qs({ semitones })}`),
@@ -115,6 +116,8 @@ export const api = {
   stems: (signal) => req('/api/stems', { signal }),
   stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
   stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
+  /** Przy literówce: {suggestion: {q, total} | null}. */
+  suggest: (q, signal) => req(`/api/suggest?${qs({ q })}`, { signal }),
   artists: () => cached('artists', () => req('/api/artists')),
   genres: () => cached('genres', () => req('/api/genres')),
   stats: () => cached('stats', () => req('/api/stats'), 10_000),

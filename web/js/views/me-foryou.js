@@ -30,7 +30,7 @@ export async function forYou(body, signal) {
   if (can('follow')) {
     body.append(section('Obserwowani wykonawcy', following.items.length ? h('ul.follow-list', following.items.map(row))
       : h('p.muted', { testid: 'following-empty' }, 'Nikogo jeszcze nie obserwujesz. Przycisk „Obserwuj” znajdziesz na stronie ', h('a', { href: '#/artists', text: 'wykonawcy' }), '.'), { testid: 'following' }));
-    if (following.items.some((a) => a.new_count)) accounts.followingSeen().catch(() => {}); // liczniki „nowe” zerują się po obejrzeniu
+    if (following.items.some((a) => a.new_count)) accounts.followingSeen().then(() => session.seenNews('followed')).catch(() => {}); // liczniki „nowe” zerują się po obejrzeniu
   }
 }
 

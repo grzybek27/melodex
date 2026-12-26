@@ -292,6 +292,13 @@ function computeStats() {
   };
 }
 
+/** Uproszczona wersja serwerowej podpowiedzi: jedna brakująca, zbędna albo zamieniona litera w nazwie wykonawcy. */
+function suggest(q) {
+  const near = (a, b) => { if (Math.abs(a.length - b.length) > 1) return false; const s = (x) => [...x].sort().join(''); if (a.length === b.length) return s(a) === s(b); const [l, k] = a.length > b.length ? [a, b] : [b, a]; return [...l].some((_, i) => l.slice(0, i) + l.slice(i + 1) === k); };
+  const name = [...new Set(visibleTracks().map((t) => mainArtist(t.artist)))].find((a) => near(a.toLowerCase(), q.trim().toLowerCase()));
+  return name ? { q: name.toLowerCase(), total: visibleTracks().filter((t) => mainArtist(t.artist) === name).length } : null;
+}
+
 function listTracks(p) {
   let list = visibleTracks().slice();
   const q = p.get('q')?.trim();
@@ -479,6 +486,7 @@ function pitchJob(t, n) {
 }
 
 // Tonacje: utwór 3 bez wyniku, co czwarty niepewny, pierwsze zapytanie zawsze „w trakcie”.
+const keyLabel = ({ tonic, mode }) => `${'C Cis D Es E F Fis G Gis A B H'.split(' ')[tonic]}-${mode === 'minor' ? 'moll' : 'dur'}`.replace(/^\w/, (c) => (mode === 'minor' ? c.toLowerCase() : c));
 const mockKeys = new Map(); // id -> {asked, manual}
 function trackKey(t) {
   const k = mockKeys.get(t.id) || {};
@@ -603,6 +611,16 @@ export async function mockFetch(input, init = {}) {
     const left = visibleTracks().filter((t) => !t._lyrics && !asrTexts.has(t.id) && t.duration <= state.asr.max_minutes * 60);
     return json({ ...state.asr, ready: true, models: ASR_MODELS, waiting: asrJobs.size, errors: 0, recognized: asrTexts.size, left: left.length, left_seconds: left.reduce((n, t) => n + t.duration, 0) });
   }
+  if (path === '/api/settings/keys') {
+    const a = needAuth(); if (a) return a;
+    const all = visibleTracks().filter((t) => t.id % 4 === 0 && !mockKeys.get(t.id)?.manual);
+    const from = Number(u.searchParams.get('offset')) || 0, n = Number(u.searchParams.get('limit')) || 20;
+    return json({ total: all.length, known: visibleTracks().length - 1, tracks: visibleTracks().length, items: all.slice(from, from + n).map((t) => {
+      mockKeys.set(t.id, { ...mockKeys.get(t.id), asked: true });
+      const k = trackKey(t), named = (x) => ({ ...x, name: keyLabel(x) });
+      return { track: t, key: named(k.key), alternative: named(k.alternative), confidence: k.confidence };
+    }) });
+  }
   if (path === '/api/settings/pitch') {
     const a = needAuth(); if (a) return a;
     const s = (state.pitchCache ||= { limit_mb: 2048, location: null, movedAt: 0 });
@@ -662,6 +680,7 @@ export async function mockFetch(input, init = {}) {
     return json({ removed });
   }
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
+  if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });
   if ((m = /^\/api\/tracks\/(\d+)\/demo(\/info)?$/.exec(path))) {
     const t = TRACKS.find((x) => x.id === Number(m[1]));

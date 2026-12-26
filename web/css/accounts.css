@@ -287,3 +287,22 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
   .wanted-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (max-width: 379px) { .tabs { display: grid; grid-template-columns: repeat(3, 1fr); } } /* sześć zakładek w dwóch rzędach */
+
+/* ---------- Nowości, ostatnio szukane, podpowiedź przy literówce ---------- */
+.news-badge { flex: none; min-width: 20px; padding: 0 6px; border-radius: var(--pill); background: var(--accent-2-soft); color: var(--on-accent); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+.nav .news-badge { margin-left: auto; }
+.did-you-mean a { color: var(--text); font-weight: 700; text-decoration: underline; }
+.search-box { position: relative; }
+.searches { position: absolute; z-index: 25; top: calc(100% + 6px); left: 0; right: 0; padding: var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-2); box-shadow: 0 16px 40px rgba(0, 0, 0, .5); }
+.searches-head { display: flex; align-items: center; justify-content: space-between; padding: var(--s-1) var(--s-2); font-size: 13px; }
+.searches ul { list-style: none; margin: 0; padding: 0; }
+.searches li button { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 40px; padding: 0 var(--s-2); border-radius: var(--radius-sm); color: var(--text); text-align: left; }
+.searches li button:hover, .searches li button:focus-visible { background: var(--hover); }
+.searches li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.searches .ico { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+@media (max-width: 767px) {
+  .nav a, .tab { position: relative; }
+  .nav .news-badge, .tab .news-badge { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; letter-spacing: 0; }
+  .searches { right: calc(-1 * var(--s-2)); }
+  .searches li button { min-height: 44px; }
+}

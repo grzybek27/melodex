@@ -33,6 +33,7 @@ NAMES = {
 }
 
 ANALYSIS_VERSION = 1             # podbij przy zmianie analizy: wyniki automatyczne policzą się od nowa
+SURE = 0.6                       # poniżej: niepewna, do sprawdzenia; ten sam próg w web/js/views/pitch.js (pilnuje test)
 MAX_SECONDS = 240                # dłuższe nagrania: tyle ze środka
 MAX_QUEUE = 20                   # publiczne API: nadmiar nie jest odrzucany, tylko poczeka na kolejne zapytanie
 RETRY_AFTER = 3600               # po błędzie nie próbujemy przy każdym wejściu na stronę
@@ -229,6 +230,18 @@ class KeyService:
         conn.execute("INSERT INTO track_keys(track_id, manual_tonic, manual_mode) VALUES(?,?,?) ON CONFLICT(track_id) "
                      "DO UPDATE SET manual_tonic=excluded.manual_tonic, manual_mode=excluded.manual_mode",
                      (track_id, *(key or (None, None))))
+
+    def unsure(self, conn: sqlite3.Connection, limit: int, offset: int) -> dict:
+        """Aktualne wyniki analizy poniżej progu, bez poprawionych ręcznie; najczęściej słuchane pierwsze."""
+        fresh = "FROM track_keys k JOIN tracks t ON t.id = k.track_id WHERE (k.manual_tonic IS NOT NULL OR (k.mtime = t.mtime AND k.version = ?))"
+        doubtful = fresh + " AND k.manual_tonic IS NULL AND k.source = 'auto' AND k.confidence < ?"
+        rows = conn.execute(f"SELECT t.*, k.tonic, k.mode, k.confidence, k.alt_tonic, k.alt_mode {doubtful} "
+                            "ORDER BY t.plays DESC, k.confidence, t.id LIMIT ? OFFSET ?", (ANALYSIS_VERSION, SURE, limit, offset)).fetchall()
+        return {"total": conn.execute(f"SELECT COUNT(*) {doubtful}", (ANALYSIS_VERSION, SURE)).fetchone()[0],
+                "known": conn.execute(f"SELECT COUNT(*) {fresh}", (ANALYSIS_VERSION,)).fetchone()[0],
+                "tracks": conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0],
+                "items": [{"track": r, "key": _key_out(r["tonic"], r["mode"]), "confidence": r["confidence"],
+                           "alternative": _key_out(r["alt_tonic"], r["alt_mode"])} for r in rows]}
 
     def request(self, track: dict) -> str:
         """Dopisuje utwór do kolejki. Zwraca „processing” albo „error” (niedawna nieudana analiza)."""

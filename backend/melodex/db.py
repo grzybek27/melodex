@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -282,6 +282,7 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
         "sessions": {"user_agent": "TEXT", "ip": "TEXT", "last_seen": "TEXT"},
         "tracks": {"rating_count": "INTEGER NOT NULL DEFAULT 0", "rating_avg": "REAL", "rating_score": "REAL",  # liczą wyzwalacze
                    "nav_id": "TEXT"},  # v10: id tego utworu w Navidrome
+        "request_votes": {"news": "INTEGER NOT NULL DEFAULT 0"},  # v12: administrator odpowiedział, a osoba jeszcze tego nie widziała
     }.items():
         present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         for name, kind in columns.items():

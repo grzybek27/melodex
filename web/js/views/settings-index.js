@@ -29,6 +29,7 @@ export const SETTINGS = [
   { cat: 'dzwiek', section: 'settings-demo', target: 'demo-limit', title: 'Limit miejsca na dema', text: 'Ile miejsca na dysku mogą zająć gotowe dema.', words: 'cache bufor rozmiar gb najstarsze najdawniej używane czyszczenie refren' },
   { cat: 'dzwiek', section: 'settings-pitch', target: 'pitch-limit', title: 'Limit plików tonacji', text: 'Ile miejsca na dysku mogą zająć gotowe pliki zmienionych tonacji.', words: 'cache bufor pamięć rozmiar gb pitch transpozycja najdawniej używane' },
   { cat: 'dzwiek', section: 'settings-pitch', target: 'pitch-choose', title: 'Folder plików tonacji', text: 'Gdzie zapisywać gotowe pliki zmienionych tonacji.', words: 'katalog ścieżka lokalizacja dysk przenieś domyślny pitch transpozycja cache' },
+  { cat: 'dzwiek', section: 'settings-keys', target: 'keys-list', title: 'Niepewne tonacje', text: 'Utwory, których tonację warto sprawdzić na ucho.', words: 'tonacja akord sprawdź popraw dur moll pewność rozpoznawanie lista' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-access', title: 'Kto może zlecać separację', text: 'Tylko administrator albo każdy użytkownik.', words: 'dostęp uprawnienia goście' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-minutes', title: 'Najdłuższy utwór do separacji', text: 'Limit długości w minutach.', words: 'czas maksymalny' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-threads', title: 'Rdzenie procesora', text: 'Ile rdzeni kontenera może zająć separacja.', words: 'cpu wątki wydajność obciążenie' },

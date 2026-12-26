@@ -7,7 +7,7 @@ export const REQUEST_PATHS = /^\/api\/(me\/)?requests(\/|$)/;
 
 /** votes: {id konta: uwaga albo null} */
 export const seedRequests = () => ({
-  on: true,
+  on: true, news: { 2: [803] },
   items: [
     { id: 801, title: 'Latarnie', artist: 'Północny Peron', status: 'new', track: null, reply: null, created_at: ago(200), updated_at: ago(200), votes: { 1: null, 2: 'Najlepiej wersja koncertowa.' } },
     { id: 802, title: 'Ostatni tramwaj', artist: 'Północny Peron', status: 'talks', track: null, reply: 'Rozmawiamy z zespołem.', created_at: ago(150), updated_at: ago(20), votes: { 1: null } },
@@ -33,7 +33,8 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
   const same = (title, artist, but) => s.items.find((r) => r !== but && keyOf(r.title, r.artist) === keyOf(title, artist));
   const off = () => err(403, 'Zgłaszanie utworów jest wyłączone');
 
-  if (at('GET', '/api/me/requests')) return json({ items: s.items.filter((r) => u.id in r.votes).sort((a, b) => b.id - a.id).map((r) => ({ ...out(r), note: r.votes[u.id], voted_at: r.created_at })) });
+  if (at('GET', '/api/me/requests')) return json({ items: s.items.filter((r) => u.id in r.votes).sort((a, b) => b.id - a.id).map((r) => ({ ...out(r), note: r.votes[u.id], voted_at: r.created_at, news: (s.news[u.id] || []).includes(r.id) })) });
+  if (at('POST', '/api/me/requests/seen')) { s.news[u.id] = []; return done(empty()); }
   if (at('GET', '/api/requests/matches')) {
     if (!s.on) return off();
     const words = fold(p.get('title') || '').split(/\s+/).filter(Boolean);
@@ -88,11 +89,12 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
   }
   if (method === 'PATCH') {
     if (same(body.title ?? r.title, body.artist ?? r.artist, r)) return err(409, 'Takie zgłoszenie już jest. Połącz oba zamiast zmieniać nazwę.');
-    const { track_id, ...rest } = body;
+    const { track_id, ...rest } = body, was = JSON.stringify([r.status, r.track, r.reply]);
     Object.assign(r, rest, { updated_at: ago(0) });
     if (track_id !== undefined) r.track = track_id;
     if (r.status !== 'added') r.track = null;
     r.reply ||= null;
+    if (JSON.stringify([r.status, r.track, r.reply]) !== was) for (const id of Object.keys(r.votes)) if (+id !== u.id) s.news[id] = [...new Set([...(s.news[id] || []), r.id])];
     return done(empty());
   }
   return null;

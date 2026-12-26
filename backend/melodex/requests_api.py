@@ -105,7 +105,12 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/me/requests")
     def mine(user=Depends(require_user), conn=Depends(get_conn)):
-        return private({"items": [{**out(r), "note": r["note"], "voted_at": r["voted_at"]} for r in requests.mine(conn, user["id"])]})
+        return private({"items": [{**out(r), "note": r["note"], "voted_at": r["voted_at"], "news": bool(r["news"])} for r in requests.mine(conn, user["id"])]})
+
+    @app.post("/api/me/requests/seen", status_code=204)
+    def seen(user=Depends(require_user), conn=Depends(get_conn)):
+        requests.mark_seen(conn, user["id"])
+        return Response(status_code=204)
 
     # --- administrator: działa także po wyłączeniu zgłoszeń --------------------------------
 
@@ -126,7 +131,7 @@ def register(app: FastAPI) -> None:
         return private({"items": requests.wanted_artists(conn, limit)})
 
     @app.patch("/api/requests/{request_id}", status_code=204, dependencies=[Depends(require_admin)])
-    def update(request_id: RowId, body: RequestUpdate, conn=Depends(get_conn)):
+    def update(request: Request, request_id: RowId, body: RequestUpdate, conn=Depends(get_conn)):
         changes = body.model_dump(exclude_unset=True)
         if "title" in changes:
             changes["title"] = line(body.title, "Tytuł", True)
@@ -137,7 +142,8 @@ def register(app: FastAPI) -> None:
         if body.track_id is not None and conn.execute("SELECT 1 FROM tracks WHERE id = ?", (body.track_id,)).fetchone() is None:
             raise HTTPException(404, "Nie znaleziono utworu")
         try:
-            if not requests.update(conn, request_id, changes):
+            user = current_user(request, conn)
+            if not requests.update(conn, request_id, changes, user and user["id"]):
                 raise HTTPException(404, NOT_FOUND)
         except requests.Taken:
             raise HTTPException(409, "Takie zgłoszenie już jest. Połącz oba zamiast zmieniać nazwę.") from None
