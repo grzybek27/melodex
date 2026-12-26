@@ -95,8 +95,9 @@ async function lists(body) {
   add.addEventListener('click', () => listDialog({ onSaved: (l) => navigate(listHref(l)) }));
   const can = (f) => session.features.has(f);
   const imp = can('list-import') && h('button.btn', { type: 'button', testid: 'import-list', on: { click: () => importDialog((l) => navigate(listHref(l))) } }, icon('folderOpen'), 'Importuj z pliku');
+  const way = can('similar') && h('a.btn.ghost', { href: '#/path', testid: 'path-link', text: 'Droga do…' });
   const others = can('list-share') && h('a.btn.ghost', { href: '#/lists', testid: 'public-lists', text: 'Publiczne listy' });
-  body.append(h('div.actions', add, imp || null, others || null), session.lists.length ? h('div.grid', session.lists.map((l) => listCard(l)))
+  body.append(h('div.actions', add, imp || null, others || null, way || null), session.lists.length ? h('div.grid', session.lists.map((l) => listCard(l)))
     : emptyState('queue', 'Nie masz jeszcze list', 'Utwórz pierwszą albo użyj przycisku „Dodaj do listy” przy dowolnym utworze.'));
 }
 

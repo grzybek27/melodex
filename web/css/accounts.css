@@ -221,3 +221,19 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
   [data-testid="history"] .demo-badge { display: none; } /* miejsce na datę */
 }
 [data-testid="my-stats"] .kpi-value { font-size: 22px; white-space: normal; }
+
+/* „Droga do…” */
+.path-form { display: grid; gap: var(--s-4); max-width: none; margin: var(--s-4) 0; }
+.path-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.path-pick .label { margin: 0 0 var(--s-1); }
+.path-pick .field { max-width: none; }
+.path-pick .list-picks { margin: var(--s-1) 0 0; }
+.path-chosen { display: flex; align-items: center; gap: var(--s-3); min-height: 60px; padding: var(--s-2); border-radius: var(--radius-sm); background: var(--surface-3); }
+.path-chosen .t-text { flex: 1; min-width: 0; }
+.path-chosen .t-sub { display: block; }
+.path-form .hint:empty { display: none; }
+@media (max-width: 767px) {
+  .path-picks { grid-template-columns: minmax(0, 1fr); }
+  .path-pick .field { height: 44px; font-size: 16px; }
+  .path-form .btn { min-height: 44px; }
+}

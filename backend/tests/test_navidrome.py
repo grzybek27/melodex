@@ -26,6 +26,7 @@ class Fake:
     def __init__(self):
         self.songs, self.password, self.calls, self.lines, self.broken, self.page_limit = [], SECRET, [], [], None, 500
         self.sonic = None  # {id: [(id, podobieństwo)]}: Navidrome z wtyczką AudioMuse-AI
+        self.paths = {}    # {(początek, koniec): [id]}
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -71,6 +72,11 @@ class Fake:
             if q["id"] not in (self.sonic or {}):
                 return {**ok, "status": "failed", "error": {"code": 0, "message": "brak analizy"}}
             return {**ok, "sonicMatch": [{"entry": {"id": i}, "similarity": s} for i, s in self.sonic[q["id"]]]}
+        if endpoint == "findSonicPath":
+            way = self.paths.get((q["startSongId"], q["endSongId"]))
+            if way is None:
+                return {**ok, "status": "failed", "error": {"code": 0, "message": "brak analizy"}}
+            return {**ok, "sonicMatch": [{"entry": {"id": i}, "similarity": -1} for i in way[:int(q["count"])]]}
         return ok
 
 

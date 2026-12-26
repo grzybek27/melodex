@@ -699,6 +699,14 @@ export async function mockFetch(input, init = {}) {
       const items = t.id % 7 ? visibleTracks().filter((x) => x.id !== t.id && songKey(x.title) !== songKey(t.title)).sort((a, b) => ((a.id * t.id * 31) % 97) - ((b.id * t.id * 31) % 97)) : [];
       return json({ items: items.slice(0, limit).map((x, i) => ({ ...pub(x), similarity: Math.max(0, 0.98 - i * 0.01) })) });
     }
+    if (sub === 'path') { // jak przy podobnych: 13 to awaria, co siódmy bez analizy; dwóch utworów drogi nie ma w bibliotece
+      const end = visibleTracks().find((x) => x.id === Number(u.searchParams.get('to'))), n = Number(u.searchParams.get('count'));
+      if (!end) return err(404, 'Nie znaleziono utworu');
+      if (t.id === 13) return err(503, 'Navidrome chwilowo nie odpowiada');
+      if (!(t.id % 7) || !(end.id % 7)) return err(409, 'Nie da się ułożyć drogi między tymi utworami. Któregoś nie ma w Navidrome albo nie jest tam jeszcze zanalizowany.');
+      const middle = visibleTracks().filter((x) => x.id !== t.id && x.id !== end.id).slice(0, n - 4);
+      return json({ items: [t, ...middle, end].map(pub), total: middle.length + 4 });
+    }
     if (sub === 'waveform') { await sleep(300); return json(waveform(t)); }
     if (sub === 'play' && method === 'POST') { t.plays++; logUse('play', t); return empty(204); }
     if (sub === 'cover') return err(404, 'Brak okładki.');

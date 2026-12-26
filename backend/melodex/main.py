@@ -465,6 +465,23 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         rows = search.load_rows(conn, list(found))
         return JSONResponse({"items": [{**t, "similarity": found[t["id"]]} for t in tracks_out(app, conn, rows)]})
 
+    @app.get("/api/tracks/{track_id}/path")
+    def sonic_path(track_id: int, to: int = Query(ge=1, le=2**63 - 1), count: int = Query(25, ge=10, le=50), _user=Depends(require_user),
+                   conn=Depends(get_conn)):
+        """Droga do innego utworu: kolejne brzmią coraz bardziej jak cel. Oba końce są zawsze, środek bywa krótszy od `count`."""
+        ends = {r["id"]: r for r in conn.execute("SELECT * FROM tracks WHERE id IN (?, ?)", (track_id, to))}
+        if track_id not in ends or to not in ends:
+            raise HTTPException(404, "Nie znaleziono utworu")
+        if track_id == to:
+            raise HTTPException(422, "Wybierz dwa różne utwory")
+        try:
+            ids, total = app.state.sonic.path(conn, ends[track_id], ends[to], count)
+        except sonic.NoPath:
+            raise HTTPException(409, "Nie da się ułożyć drogi między tymi utworami. Któregoś nie ma w Navidrome albo nie jest tam jeszcze zanalizowany.")
+        except sonic.Unavailable:
+            raise HTTPException(503, "Navidrome chwilowo nie odpowiada")
+        return JSONResponse({"items": tracks_out(app, conn, search.load_rows(conn, ids)), "total": total})
+
     # --- transpozycja (zmiana tonacji) ---------------------------------------------
 
     P: pitch.PitchService = app.state.pitch

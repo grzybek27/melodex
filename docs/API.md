@@ -382,6 +382,7 @@ OpenSubsonic `sonicSimilarity` (Navidrome 0.62 lub nowsze, wtyczka 8 lub nowsza)
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/api/tracks/{id}/similar?limit=12` | `{"items": [Track + "similarity": 0.87]}`, `limit` 1–50, najbliższe pierwsze: tylko utwory z tej biblioteki, po jednej wersji. Pusta lista: brak wtyczki albo Navidrome nie zna utworu. `404` nieznany utwór, `503` Navidrome chwilowo nie odpowiada |
+| GET | `/api/tracks/{id}/path?to=<id>&count=25` | „Droga do…”, wymaga konta (`401`): `{"items": [Track], "total": 25}`, `count` 10–50. Utwory po kolei, od `{id}` do `to`, każdy bliższy brzmieniem celowi. `total` to długość drogi w Navidrome; `items` bywa krótsze, bo pomija utwory spoza tej biblioteki. `409` droga nieznana (utworu nie ma w Navidrome albo nie jest zanalizowany), `422` ten sam utwór, `404`, `503` jak wyżej |
 
 `GET /api/me/recommended` podaje wtedy także powód `{"kind": "similar", "name": "<tytuł lubianego utworu>"}`. Odpowiedzi Navidrome są pamiętane przez 7 dni.
 

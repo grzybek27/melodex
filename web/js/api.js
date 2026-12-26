@@ -85,6 +85,7 @@ export const api = {
   categories: () => cached('categories', () => req('/api/categories')),
   versions: (id, signal) => req(`/api/tracks/${id}/versions`, { signal }),
   similar: (id, limit, signal) => req(`/api/tracks/${id}/similar?limit=${limit}`, { signal }),
+  path: (id, to, count, signal) => req(`/api/tracks/${id}/path?${qs({ to, count })}`, { signal }),
   /** Zmiana tonacji: POST zleca (200 gotowe z cache / 202 w toku / 429 kolejka pełna), GET odpytuje stan. */
   pitchStart: (id, semitones) => req(`/api/tracks/${id}/pitch`, json('POST', { semitones })),
   pitchStatus: (id, semitones, signal) => req(`/api/tracks/${id}/pitch/${semitones}`, { signal }),

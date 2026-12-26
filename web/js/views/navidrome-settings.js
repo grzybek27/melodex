@@ -38,7 +38,7 @@ export function navidromeSettings(signal, onUnauthorized) {
         h('div.progress', { class: pct === null ? 'indeterminate' : '', role: 'progressbar', 'aria-label': 'Postęp pobierania gatunków', ...(pct === null ? {} : { 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }) },
           h('i', { style: { width: `${pct ?? 0}%` } })))
         : h('p.muted', { text: st.last_sync ? `Ostatnie pobranie ${fmtAgo(st.last_sync)}. Kolejne ruszy po każdym skanowaniu biblioteki.` : 'Gatunki nie były jeszcze pobierane.' }),
-      st.similar === null && !st.syncing && !st.error ? h('p.hint', { testid: 'navidrome-similar-hint', text: 'Wtyczka AudioMuse-AI w Navidrome włącza w Melodexie sekcję „Podobnie brzmiące” i trafniejsze polecane. Po jej zainstalowaniu wybierz „Pobierz teraz”.' }) : '',
+      st.similar === null && !st.syncing && !st.error ? h('p.hint', { testid: 'navidrome-similar-hint', text: 'Wtyczka AudioMuse-AI w Navidrome włącza w Melodexie sekcję „Podobnie brzmiące”, „Droga do…” w listach i trafniejsze polecane. Po jej zainstalowaniu wybierz „Pobierz teraz”.' }) : '',
       h('div.set-actions', again));
     if (st.syncing) timer = setTimeout(async () => { try { const n = await api.navidrome(signal); if (!signal.aborted) drawStatus(n); } catch (e) { failed(e, 'Nie udało się sprawdzić postępu'); } }, POLL_MS);
   }
