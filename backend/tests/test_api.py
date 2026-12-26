@@ -470,6 +470,10 @@ def test_migration_from_schema_v1(tmp_path):
 
 # --- kategorie (sklep) -------------------------------------------------------------
 
+def titles_of(c, category):
+    return [t["title"] for t in tracks(c, category=category)["items"]]
+
+
 def test_categories(client):
     s = client.app_settings
     col = s.default_music_dir / "Top Hity 2012"
@@ -489,10 +493,11 @@ def test_categories(client):
     assert cats["remix"]["track_count"] == 1 and cats["extended"]["track_count"] == 1
     assert cats["sets"]["track_count"] == 1
     assert "popular" not in cats  # nic jeszcze nie pobrano -> pusta kategoria ukryta
-    col_id = f"folder:{col}"
+    col_id = next(k for k in cats if k.startswith("folder:"))  # dokładnie jedna: korzeń biblioteki to nie kolekcja
+    assert len([k for k in cats if k.startswith("folder:")]) == 1
     assert cats[col_id]["kind"] == "collection" and cats[col_id]["name"] == "Top Hity 2012"
     assert cats[col_id]["track_count"] == 3
-    assert not any(k == f"folder:{s.default_music_dir}" for k in cats)  # korzeń biblioteki to nie kolekcja
+    assert "Hity" not in col_id and titles_of(client, f"folder:{col}") == titles_of(client, col_id)  # id bez ścieżki, stare linki działają
     assert cats["genre:Dance"]["track_count"] == 3
     assert "genre:Hip-Hop" not in cats  # 1 utwór < MIN_TRACKS
     assert cats["decade:2010"]["name"] == "Lata 2010." and cats["decade:2010"]["track_count"] == 4  # +peja.mp3 (2012)
@@ -620,3 +625,9 @@ def test_pitch_queue_limit(client, monkeypatch):
     t = by_title(client, "Boten Anna")
     codes = [client.post(f"/api/tracks/{t['id']}/pitch", json={"semitones": n}).status_code for n in (1, 2, 3, 4, 5)]
     assert codes[:pitch_mod.MAX_PENDING] == [202] * pitch_mod.MAX_PENDING and codes[-1] == 429
+
+
+def test_genres_without_meaning_are_hidden(client):
+    with db.closing(db.connect(client.app_settings.db_path)) as conn:
+        conn.execute("UPDATE tracks SET genre = ' Other' WHERE title = 'Boten Anna'")
+    assert [g["name"] for g in client.get("/api/genres").json()["items"]] == ["Hip-Hop"]

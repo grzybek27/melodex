@@ -1,7 +1,7 @@
 """Teksty piosenek: odczyt z plików (tagi, .lrc, .txt) i zapis w bazie. Decyzja D31 w docs/DECYZJE.md.
 
 Pełny tekst nie wychodzi przez publiczne API: na zewnątrz trafia tylko krótki fragment pasujący do zapytania (search.py).
-`save` i `delete` to także styk z rozpoznawaniem głosu (source "asr").
+`save` i `delete` to także styk z rozpoznawaniem głosu (source "asr") i poprawkami administratora ("manual").
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from .config import is_within
 
 log = logging.getLogger(__name__)
 
-SOURCES = ("file", "asr")
+SOURCES = ("asr", "file", "manual")   # rosnące pierwszeństwo: źródło nie nadpisuje ważniejszego
 SIDECARS = (".lrc", ".txt")       # w kolejności pierwszeństwa, oba przed tagami
 MAX_FILE = 256 * 1024
 MAX_CHARS = 100_000
@@ -46,9 +46,9 @@ Lyrics = tuple[str, Lines | None]
 
 def save(conn: sqlite3.Connection, track_id: int, text: str, *, source: str, lines: Lines | None = None,
          model: str | None = None, language: str | None = None) -> bool:
-    """Zapisuje tekst i odświeża indeks. „asr” nie nadpisuje „file” (False).
+    """Zapisuje tekst i odświeża indeks. Tekstu z ważniejszego źródła nie nadpisuje (False).
 
-    Pusty tekst: dla „asr” zapisuje wynik „brak śpiewu” (utwór nie ma tekstu, ale był rozpoznany),
+    Pusty tekst: dla „asr” i „manual” zapisuje wynik „brak śpiewu” (utwór nie ma tekstu, ale był sprawdzony),
     dla „file” znaczy brak tekstu w pliku, czyli to samo co delete().
     """
     if source not in SOURCES:
@@ -64,7 +64,7 @@ def save(conn: sqlite3.Connection, track_id: int, text: str, *, source: str, lin
             "INSERT INTO lyrics(track_id, text, lines, source, model, language, updated_at) VALUES(?,?,?,?,?,?,?) "
             "ON CONFLICT(track_id) DO UPDATE SET text=excluded.text, lines=excluded.lines, source=excluded.source, "
             "model=excluded.model, language=excluded.language, updated_at=excluded.updated_at "
-            "WHERE excluded.source = 'file' OR lyrics.source = 'asr'",
+            "WHERE excluded.source = 'manual' OR lyrics.source = 'asr' OR (excluded.source = 'file' AND lyrics.source = 'file')",
             (track_id, text, json.dumps(lines, ensure_ascii=False) if lines and text else None, source, model, language,
              datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
         if cur.rowcount == 0:
@@ -74,12 +74,17 @@ def save(conn: sqlite3.Connection, track_id: int, text: str, *, source: str, lin
 
 
 def delete(conn: sqlite3.Connection, track_id: int, *, source: str) -> bool:
-    """Usuwa tekst z podanego źródła; tekst z innego źródła zostaje (False)."""
+    """Usuwa tekst z podanego źródła; tekst z innego źródła zostaje (False).
+
+    Po usunięciu poprawki („manual”) najbliższy skan przywraca tekst z pliku.
+    """
     if source not in SOURCES:
         raise ValueError(f"nieznane źródło tekstu: {source}")
     with _transaction(conn):
         if conn.execute("DELETE FROM lyrics WHERE track_id = ? AND source = ?", (track_id, source)).rowcount == 0:
             return False
+        if source == "manual":
+            conn.execute("UPDATE tracks SET lyrics_sig = NULL WHERE id = ?", (track_id,))
         _refresh(conn, track_id, False)
     return True
 

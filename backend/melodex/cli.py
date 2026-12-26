@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import accounts, auth, db
+from . import accounts, auth, db, navidrome
 from .config import is_within, load_settings
 from .scanner import Scanner
 
@@ -70,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "scan":
             sc = Scanner(s)
             sc.scan_blocking()
+            if db.get_setting(conn, navidrome.SETTING) and (error := navidrome.NavidromeService(s.db_path).sync()):
+                print(f"Gatunki z Navidrome: {error}", file=sys.stderr)
             print(json.dumps(sc.state.snapshot(), ensure_ascii=False, indent=2))
         elif args.cmd == "info":
             n = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]

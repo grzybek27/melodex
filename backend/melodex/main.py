@@ -16,8 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import (access, accounts, accounts_api, auth, categories, db, demo_api, keys_api, lists_api, media, pitch, pitch_api, search,
-               stats_api, stems, stems_api, text)
+from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, media, navidrome,
+               navidrome_api, pitch, pitch_api, search, stats_api, stems, stems_api, text)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -51,6 +51,8 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
         auth.secret_key(conn)
 
     scanner = Scanner(settings)
+    genres = navidrome.NavidromeService(settings.db_path)
+    scanner.after_scan = genres.after_scan
     pitch_service = pitch.PitchService(settings.data_dir / "cache" / "pitch",
                                        int(os.environ.get("MELODEX_PITCH_CACHE_MB", "2048")))
 
@@ -60,26 +62,34 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
             scanner.start_async()
             scanner.start_scheduler()
             app.state.demo.start(lambda: scanner.state.running)  # dopełnianie dem, gdy skan nie trwa
+            app.state.asr.start()
         yield
         scanner.stop()
+        genres.stop()
         app.state.demo.stop()
+        app.state.asr.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
                   dependencies=[Depends(access.guard)])  # pełne utwory tylko dla uprawnionych
     app.state.settings = settings
     app.state.scanner = scanner
+    app.state.navidrome = genres
     app.state.pitch = pitch_service
     app.state.stems = stems.StemsClient(settings.stems_socket)
+    app.state.asr = asr.AsrService(settings.db_path, app.state.stems)
+    app.state.asr.init()
     app.state.limiter = auth.LoginLimiter()
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
     stems_api.register(app)
+    asr_api.register(app)
     stats_api.register(app)
     demo_api.register(app)
     accounts_api.register(app)
     lists_api.register(app)
+    navidrome_api.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
@@ -128,6 +138,12 @@ def require_admin(request: Request, conn: sqlite3.Connection = Depends(get_conn)
         if current_user(request, conn):
             raise HTTPException(403, "Tylko administrator")
         raise HTTPException(401, "Wymagane logowanie administratora")
+
+
+def require_admin_account(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> None:
+    """Jak require_admin, ale dopiero od założenia konta administratora: wcześniej wszystko działa jak przed kontami."""
+    if accounts.has_admin(conn):
+        require_admin(request, conn)
 
 
 def client_ip(request: Request) -> str:
@@ -316,7 +332,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         default_sort, default_order = "title", "asc"
         if category:
             try:
-                cat_where, cat_params, default_sort, default_order = categories.resolve(category)
+                cat_where, cat_params, default_sort, default_order = categories.resolve(conn, category)
             except categories.UnknownCategory:
                 raise HTTPException(422, f"Nieznana kategoria: {category}")
             where.append(f"({cat_where})")
@@ -370,7 +386,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         if folder and os.path.normpath(folder) not in roots:
             n = conn.execute("SELECT COUNT(*) FROM tracks WHERE folder = ?", (folder,)).fetchone()[0]
             if n >= categories.MIN_TRACKS:
-                out["collection"] = {"id": f"folder:{folder}", "name": os.path.basename(folder), "track_count": n}
+                out["collection"] = {"id": categories.folder_id(folder), "name": os.path.basename(folder), "track_count": n}
         return out
 
     @app.get("/api/tracks/{track_id}/versions")
@@ -548,7 +564,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             "SELECT genre AS name, COUNT(*) AS track_count FROM tracks "
             "WHERE genre IS NOT NULL GROUP BY genre ORDER BY track_count DESC, genre"
         ).fetchall()
-        return {"items": [dict(r) for r in rows]}
+        return {"items": [dict(r) for r in rows if categories.has_name(r["name"])]}
 
     @app.get("/api/stats")
     def stats(conn=Depends(get_conn)):
@@ -592,7 +608,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
 
     # --- skan ---------------------------------------------------------------
 
-    @app.get("/api/scan")
+    @app.get("/api/scan", dependencies=[Depends(require_admin_account)])
     def scan_status(conn=Depends(get_conn)):
         return {**scanner.state.snapshot(), "with_lyrics": with_lyrics(conn)}
 

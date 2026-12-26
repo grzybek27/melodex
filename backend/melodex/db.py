@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -52,12 +52,12 @@ CREATE TABLE IF NOT EXISTS stats_backup (
     at         TEXT NOT NULL
 );
 
--- v6: teksty piosenek. Pusty tekst z source='asr' znaczy „rozpoznano, brak śpiewu”.
+-- v6: teksty piosenek. Pusty tekst z source='asr' lub 'manual' znaczy „sprawdzono, brak śpiewu”.
 CREATE TABLE IF NOT EXISTS lyrics (
     track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
     text       TEXT NOT NULL,
     lines      TEXT,                      -- JSON [{start, end, text}] albo NULL
-    source     TEXT NOT NULL,             -- file | asr
+    source     TEXT NOT NULL,             -- asr | file | manual (rosnące pierwszeństwo)
     model      TEXT,
     language   TEXT,                      -- kod ISO, np. pl
     updated_at TEXT NOT NULL
@@ -125,6 +125,15 @@ CREATE TABLE IF NOT EXISTS gone_tracks (
     artist      TEXT NOT NULL,
     fingerprint TEXT
 );
+
+-- v8: współtwórcy list
+CREATE TABLE IF NOT EXISTS list_members (
+    list_id   INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (list_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_list_members_user ON list_members(user_id);
 """
 
 
@@ -166,12 +175,27 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TRIGGER IF NOT EXISTS tr_tracks_gone AFTER DELETE ON tracks BEGIN "
                  "INSERT OR REPLACE INTO gone_tracks(id, path, title, artist, fingerprint) "
                  "VALUES(OLD.id, OLD.path, OLD.title, OLD.artist, OLD.fingerprint); END")
+    if "file_genre" not in cols:  # v8: `genre` to gatunek obowiązujący, czyli nav_genre (z Navidrome), a bez niego file_genre (z pliku)
+        conn.execute("ALTER TABLE tracks ADD COLUMN file_genre TEXT")
+        conn.execute("ALTER TABLE tracks ADD COLUMN nav_genre TEXT")
+        conn.execute("UPDATE tracks SET file_genre = genre")
+    if "share_token" not in {r["name"] for r in conn.execute("PRAGMA table_info(lists)")}:  # v8: linki do listy, NULL = nie ma
+        conn.execute("ALTER TABLE lists ADD COLUMN share_token TEXT")
+        conn.execute("ALTER TABLE lists ADD COLUMN invite_token TEXT")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_lists_share ON lists(share_token) WHERE share_token IS NOT NULL")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_lists_invite ON lists(invite_token) WHERE invite_token IS NOT NULL")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_lists_public ON lists(updated_at) WHERE visibility = 'public'")
+    if "position" not in {r["name"] for r in conn.execute("PRAGMA table_info(list_items)")}:  # v8: kolejność ustalona przez użytkownika
+        conn.execute("ALTER TABLE list_items ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE list_items SET position = id")
 
 
 def init(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(db_path)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
+        with suppress(OSError):  # skróty haseł i dane logowania do Navidrome; pliki -wal i -shm dziedziczą te prawa
+            db_path.chmod(0o600)
         conn.executescript(SCHEMA)
         with transaction(conn):  # usługa i melodex-cli mogą wystartować razem
             _migrate(conn)

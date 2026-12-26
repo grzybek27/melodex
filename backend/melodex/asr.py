@@ -5,6 +5,7 @@ naraz najwyżej jedno zadanie w tle i sam przepuszcza przed nim zlecenia ręczne
 """
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import threading
@@ -23,7 +24,8 @@ CREATE TABLE IF NOT EXISTS asr_jobs (
     track_id  INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
     mark      TEXT NOT NULL,                 -- nagranie, którego dotyczy wynik; po podmianie pliku zadanie wraca
     manual    INTEGER NOT NULL DEFAULT 0,
-    state     TEXT NOT NULL                  -- waiting | done | error
+    state     TEXT NOT NULL,                 -- waiting | done | error
+    result    TEXT                           -- ostatnie rozpoznanie (JSON); wraca po usunięciu ręcznej poprawki
 );
 CREATE INDEX IF NOT EXISTS ix_asr_jobs_waiting ON asr_jobs(manual DESC) WHERE state = 'waiting';
 """
@@ -81,7 +83,26 @@ class AsrService:
             self.client.call("DELETE", self._url(track))
         except (stems.Offline, stems.WorkerError):
             pass
-        return bool(changed) or only_job or lyrics.delete(conn, track["id"], source="asr")
+        if changed or only_job:
+            return bool(changed)
+        if lyrics.delete(conn, track["id"], source="manual"):
+            row = conn.execute("SELECT result FROM asr_jobs WHERE track_id=?", (track["id"],)).fetchone()
+            if row and row["result"]:
+                self._save(conn, track["id"], json.loads(row["result"]))
+            return True
+        conn.execute("UPDATE asr_jobs SET result=NULL WHERE track_id=?", (track["id"],))
+        return lyrics.delete(conn, track["id"], source="asr")
+
+    @staticmethod
+    def _save(conn: sqlite3.Connection, track_id: int, res: dict) -> None:
+        lyrics.save(conn, track_id, res["text"], source="asr", lines=res["lines"], model=res["model"], language=res["language"])
+
+    @staticmethod
+    def edit(conn: sqlite3.Connection, track_id: int, lines: list[dict]) -> bool:
+        """Ręczna poprawka: ma pierwszeństwo przed plikiem i rozpoznaniem, nic jej nie nadpisuje."""
+        old = conn.execute("SELECT language FROM lyrics WHERE track_id=?", (track_id,)).fetchone()
+        return lyrics.save(conn, track_id, "\n".join(x["text"] for x in lines), source="manual", lines=lines,
+                           language=old["language"] if old else None)
 
     def state(self, conn: sqlite3.Connection, track) -> dict:
         row = conn.execute("SELECT state FROM asr_jobs WHERE track_id=?", (track["id"],)).fetchone()
@@ -172,7 +193,8 @@ class AsrService:
         if conn.execute("SELECT 1 FROM asr_jobs WHERE track_id=? AND state='waiting'", (r["id"],)).fetchone() is None:
             return True  # anulowane w tej chwili
         res = job["result"]
-        lyrics.save(conn, r["id"], res["text"], source="asr", lines=res["lines"], model=res["model"], language=res["language"])
+        conn.execute("UPDATE asr_jobs SET result=? WHERE track_id=?", (json.dumps(res, ensure_ascii=False), r["id"]))
+        self._save(conn, r["id"], res)
         self._finish(conn, r, "done")
         return True
 

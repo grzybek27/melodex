@@ -184,6 +184,25 @@ def test_cancel_removes_text_and_library_does_not_bring_it_back(env):
     assert s.cancel(conn, track(conn, 1)) and w.jobs == {}
 
 
+@pytest.mark.skipif("manual" not in lyrics.SOURCES, reason="lyrics.py bez źródła manual")
+def test_manual_edit_wins_and_removing_it_restores_recognized_text(env):
+    conn, w, s = env
+    s.order(conn, 1); s.step(conn); w.finish(); s.step(conn)
+    assert s.edit(conn, 1, [{"start": 1.0, "end": 2.0, "text": "ona tańczy dla nas"}])
+    s.order(conn, 1); s.step(conn); w.finish(); s.step(conn)       # rozpoznanie nie nadpisuje poprawki
+    assert lyrics.save(conn, 1, "tekst z pliku lrc", source="file") is False
+    row = conn.execute("SELECT text, source FROM lyrics WHERE track_id=1").fetchone()
+    assert tuple(row) == ("ona tańczy dla nas", "manual")
+    library(conn)
+    s.step(conn)
+    assert all(not k.startswith("/lyrics/1_") for k in w.jobs)
+    assert s.cancel(conn, track(conn, 1))
+    row = conn.execute("SELECT text, source FROM lyrics WHERE track_id=1").fetchone()
+    assert tuple(row) == (RESULT["text"], "asr")
+    assert s.cancel(conn, track(conn, 1))
+    assert conn.execute("SELECT COUNT(*) FROM lyrics").fetchone()[0] == 0
+
+
 def test_cancelling_a_repeat_keeps_the_old_text(env):
     conn, w, s = env
     s.order(conn, 1); s.step(conn); w.finish(); s.step(conn)

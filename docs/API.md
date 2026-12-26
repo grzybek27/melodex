@@ -63,9 +63,9 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | POST | `/api/tracks/{id}/play` | zlicza odtworzenie, `204` |
 | POST | `/api/download/zip` | body JSON `{"ids":[1,2,3]}` **lub** formularz `application/x-www-form-urlencoded` `ids=1,2,3` (max 200) -> `application/zip` jako załącznik `melodex-<n>-utworow.zip`. Formularz (`<form method=post>`) pozwala przeglądarce zapisywać ZIP strumieniowo na dysk, bez trzymania go w RAM. `422` przy złej liście, `404` gdy któryś utwór nie istnieje |
 | GET | `/api/artists` | `{"items":[{"name","track_count","total_duration","cover_track_id"}]}` — **grupowane po `main_artist`** (współprace „ft.” trafiają do głównego wykonawcy; „&”, „x”, „,” nie są dzielone), sort. po nazwie |
-| GET | `/api/genres` | `{"items":[{"name","track_count"}]}` |
+| GET | `/api/genres` | `{"items":[{"name","track_count"}]}`, bez nazw bez treści („Other”, „Unknown”) |
 | GET | `/api/stats` | statystyki biblioteki do wizualizacji, patrz niżej |
-| GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0,"with_lyrics":12}` |
+| GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0,"with_lyrics":12}`. Od założenia konta administratora tylko dla niego (`401`, `403`), bo zawiera m.in. ścieżki z błędów |
 | POST | `/api/scan` | uruchamia ponowne skanowanie, `202`; `409` gdy już trwa |
 
 ### Konta i logowanie
@@ -74,7 +74,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "access": "full"\|"demo"}`. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje etapu 2, które ten serwer obsługuje. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -97,18 +97,36 @@ Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i
 | GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary]}`; bez ulubionych, których plik zniknął |
 | GET | `/api/me/favorites` | `{"items": [ListItem]}`, najnowsze pierwsze |
 | PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem; `404` nieznany utwór (tylko PUT) |
-| GET | `/api/lists` | `{"items": [ListSummary]}`, ostatnio zmienione pierwsze |
+| GET | `/api/lists` | `{"items": [ListSummary]}`, własne i współtworzone (`role: "editor"`), ostatnio zmienione pierwsze |
 | POST | `/api/lists` | `{name, description}` -> `201` ListSummary. Nazwa 1–80 znaków, opis do 300, najwyżej 200 list na konto |
 | GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]`; cudza lista daje `404`, także administratorowi |
-| PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204` |
+| PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204`. Tylko właściciel, współtwórca dostaje `403` |
 | POST | `/api/lists/{id}/items` | `{track_ids: [1–500]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. Lista mieści 5000 pozycji (`422`) |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [1–500]}` -> `204` |
+| PUT | `/api/lists/{id}/order` | `{item_ids: [wszystkie pozycje w nowej kolejności]}` -> `204`; `409`, gdy zbiór pozycji jest inny niż na liście |
+| DELETE | `/api/lists/{id}/membership` | współtwórca opuszcza listę, `204`; właściciel `409` |
+| POST | `/api/lists/match` | import: `{entries: [{path, artist, title}]}` (1–500, pola opcjonalne) -> `{track_ids: [id\|null]}` w tej samej kolejności |
 
 ```json
 ListSummary = {"id": 10, "name": "Na imprezę", "description": "", "visibility": "private", "role": "owner", "owner": {"id": 2, "name": "Ola"},
                "track_count": 5, "total_duration": 1012.4, "cover_track_ids": [12, 40], "updated_at": "2026-12-26T10:00:00Z"}
 ListItem = {"item_id": 11, "track": Track, "title": "Boten Anna", "artist": "Basshunter", "added_by": {"id": 2, "name": "Ola"}, "added_at": "…"}
 ```
+
+### Udostępnianie list
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET, PATCH | `/api/lists/{id}/share` | ListShare; PATCH `{"visibility": "private"\|"link"\|"public"}`. Tylko właściciel: `403` współtwórca, `404` obcy |
+| POST | `/api/lists/{id}/share/link` | nowy `share_token`, stary od razu przestaje działać |
+| POST, DELETE | `/api/lists/{id}/share/invite` | nowy `invite_token` (stary przestaje działać) albo jego wyłączenie; obecni współtwórcy zostają |
+| DELETE | `/api/lists/{id}/share/members/{user_id}` | usuwa współtwórcę, powtórzenie nie jest błędem |
+| GET | `/api/shared/{token}` | bez konta: jak `GET /api/lists/{id}`, ale `added_by: null` i bez utworów, których plik zniknął. `404` dla złego tokenu, listy `private` i zablokowanego właściciela |
+| GET | `/api/shared?q=&limit=24&offset=0` | bez konta: listy `public`, `{total, items: [ListSummary + share_token]}`; `q` szuka w nazwie i autorze, `limit` do 100 |
+| GET | `/api/invites/{token}` | bez konta: `{"list": {"name", "owner": {"id", "name"}}}`; `404` |
+| POST | `/api/invites/{token}` | dołącza jako współtwórca -> ListSummary; `401` gość, `422` po przekroczeniu 100 współtwórców |
+
+`ListShare = {visibility, share_token, invite_token, members: [{id, name}]}`. Pobieranie i pełny odsłuch z listy udostępnionej podlegają tym samym regułom co w katalogu.
 
 `track: null` znaczy, że plik zniknął z biblioteki; `title` i `artist` zostają. Gdy plik wróci, pozycja działa znowu, bo utwór odzyskuje swoje `id`.
 
@@ -203,7 +221,7 @@ Przy `q` odpowiedź ma dodatkowo:
 
 ```json
 Category = {
-  "id": "remix",                 // stabilne; do URL-a koduj encodeURIComponent (folder:… zawiera „/”)
+  "id": "remix",                 // stabilne; do URL-a koduj encodeURIComponent. folder:… to skrót ścieżki, bo sama ścieżka nie jest publiczna
   "kind": "featured",            // featured | collection | genre | decade
   "name": "Remiksy",
   "description": "Remiksy, bootlegi i nowe wersje znanych utworów",
@@ -220,9 +238,12 @@ Category = {
 | `extended` | Wersje rozszerzone | tytuł: extended, club mix, original mix, dub mix | title asc |
 | `sets` | Sety DJ | czas ≥ 20 min | duration desc |
 | `hifi` | Hi-Fi | ≥ 256 kb/s lub FLAC/WAV | title asc |
-| `folder:<ścieżka>` | nazwa folderu | podfolder biblioteki z ≥ 3 utworami (korzeń biblioteki się nie liczy) | title asc |
+| `folder:<skrót>` | nazwa folderu | podfolder biblioteki z ≥ 3 utworami (korzeń biblioteki się nie liczy) | title asc |
 | `genre:<nazwa>` | gatunek | tag gatunku, ≥ 3 utwory, bez „Other/Unknown” | title asc |
 | `decade:<rok>` | „Lata 2010.” | tag roku, ≥ 3 utwory | title asc |
+
+`genre` w całym API to gatunek obowiązujący: z Navidrome, gdy jest połączony i zna utwór, a w pozostałych przypadkach z tagu pliku.
+Dawne id kolekcji z pełną ścieżką (`folder:/music/…`) nadal działa w `?category=`, ale API go nie zwraca.
 
 ## Inne wersje utworu — v1.1
 
@@ -307,6 +328,24 @@ PitchSettings = {
 ```
 
 `MELODEX_PITCH_CACHE_MB` to tylko wartość początkowa, dopóki limitu nie zmieniono w panelu.
+
+### Gatunki z Navidrome
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/navidrome` | NavidromeSettings |
+| PUT 🔒 | `/api/settings/navidrome` | `{url, username, password?}`: sprawdza połączenie, zapisuje i zaczyna pobieranie. `422` z opisem, gdy się nie uda (nic nie zapisuje). Bez `password` tylko przy tym samym adresie i użytkowniku |
+| DELETE 🔒 | `/api/settings/navidrome` | usuwa połączenie i wraca do gatunków z plików; przy bardzo dużej bibliotece kończy w tle |
+| POST 🔒 | `/api/settings/navidrome/sync` | pobiera ponownie; `409` bez połączenia |
+
+```json
+NavidromeSettings = {
+  "url": "http://nas:4533", "username": "melodex", "has_password": true,   // null, null, false bez połączenia
+  "state": {"syncing": false, "processed": 621, "total": 621, "genres": 24, "matched": 610, "tracks": 621, "last_sync": "2026-12-26T10:00:00Z", "error": null}
+}
+```
+
+Szczegóły dopasowania i przechowywania hasła: `KONTA.md`.
 
 ### Czyszczenie statystyk
 
@@ -408,3 +447,19 @@ StemsSettings = {
 ```
 Liczbę rdzeni, RAM i dysk samego kontenera zmienia skrypt hosta (`bash melodex-stems.sh`): kontener celowo nie ma władzy nad hostem.
 Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku kontenera zostaje mało wolnego miejsca.
+
+## Teksty piosenek 🔒
+
+Pełny tekst widzi tylko administrator; na zewnątrz wychodzi najwyżej krótki fragment w wynikach wyszukiwania. Pierwszeństwo:
+ręczna poprawka (`manual`), potem plik (`file`), potem rozpoznanie (`asr`). Rozpoznaje kontener Melodex Stems, jeśli ma pobrany model.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/tracks/{id}/lyrics` | LyricsJob |
+| POST 🔒 | `/api/tracks/{id}/lyrics` | zleca rozpoznanie, `202`; `409` wyłączone albo utwór ma tekst z pliku lub poprawkę, `422` za długi, `503` kontener niedostępny |
+| PUT 🔒 | `/api/tracks/{id}/lyrics` | `{"lines":[{"start":1.0,"end":2.5,"text":"…"}]}` zapisuje poprawkę w całości; `409` w trakcie rozpoznawania, `422` pusty tekst |
+| DELETE 🔒 | `/api/tracks/{id}/lyrics` | przerywa zadanie; bez zadania usuwa poprawkę (wraca wcześniejsze rozpoznanie albo, po skanie, tekst z pliku) lub rozpoznany tekst. `?only=job` tylko przerywa. `204`, `404` |
+| GET, PUT 🔒 | `/api/settings/lyrics` | `{"enabled":true,"library":false,"max_minutes":15,"ready":true,"waiting":0,"errors":0,"recognized":0,"left":621,"left_seconds":187374}`; zmieniać można trzy pierwsze pola. `library` rozpoznaje w tle całą bibliotekę |
+
+`LyricsJob = {status: "none"|"queued"|"processing"|"error", progress, queue_position, lyrics: null | {source, text, lines: [{start, end, text, unsure?}], model, updated_at}}`;
+`unsure` to numery niepewnych słów w linijce.

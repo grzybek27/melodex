@@ -170,6 +170,47 @@ def test_save_and_delete(client):
         assert total(client, "wewnatrz") == 1
 
 
+def test_manual_wins_until_deleted(client):
+    """Poprawki administratora nie rusza rozpoznawanie, zmiana .lrc ani nagrania; po usunięciu wraca tekst z pliku."""
+    tid = by_title(client, "Boten Anna")["id"]
+    lrc, audio = beside(client, "Boten Anna", ".lrc"), beside(client, "Boten Anna", ".mp3")
+    lrc.write_text(LRC, encoding="utf-8")
+    scan(client)
+    lines = [{"start": 0.5, "end": 2.0, "text": "poprawka administratora próbna", "unsure": [0, 2]}]
+
+    def current():
+        (r,) = rows(client)
+        return r["source"], r["text"], json.loads(r["lines"] or "null")
+
+    with db.closing(db.connect(client.app_settings.db_path)) as conn:
+        assert lyrics.save(conn, tid, lines[0]["text"], source="manual", lines=lines) is True  # zastępuje plik
+        for source in ("asr", "file"):
+            assert lyrics.save(conn, tid, "nie może nadpisać", source=source) is False
+            assert lyrics.delete(conn, tid, source=source) is False
+        assert lyrics.save(conn, tid, "", source="file") is False
+    manual = ("manual", lines[0]["text"], lines)
+    assert current() == manual and total(client, "administratora") == 1
+
+    lrc.write_text(LRC.replace("Pierwszy", "Zmieniony"), encoding="utf-8")
+    scan(client)
+    assert current() == manual
+    os.utime(audio, (1_700_000_000, 1_700_000_000))
+    assert scan(client)["updated"] == 1 and current() == manual
+
+    with db.closing(db.connect(client.app_settings.db_path)) as conn:
+        assert lyrics.delete(conn, tid, source="manual") is True
+    assert total(client, "administratora") == 0
+    scan(client)
+    assert current()[0] == "file" and total(client, "zmieniony") == 1
+
+    with db.closing(db.connect(client.app_settings.db_path)) as conn:  # „tu nikt nie śpiewa” też jest poprawką
+        assert lyrics.save(conn, tid, "", source="manual") is True
+        assert lyrics.save(conn, tid, "nie może nadpisać", source="asr") is False
+    lrc.unlink()
+    scan(client)
+    assert current() == ("manual", "", None) and client.get("/api/health").json()["with_lyrics"] == 0
+
+
 def test_asr_without_singing(client):
     """Pusty „asr” = rozpoznano, brak śpiewu: ślad zostaje, ale utwór nie ma tekstu."""
     tid = by_title(client, "Boten Anna")["id"]
