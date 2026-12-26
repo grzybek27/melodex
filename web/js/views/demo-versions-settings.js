@@ -66,6 +66,6 @@ export function demoVersionsSettings(signal, onUnauthorized) {
       body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
     }
   })();
-  return h('section.card-panel', { testid: 'settings-demo-versions' }, h('h2', { text: 'Inne wersje dema' }),
+  return h('section.card-panel.demo-versions-set', { testid: 'settings-demo-versions' }, h('h2', { text: 'Inne wersje dema' }),
     h('p.muted', { text: 'Zalogowane osoby mogą posłuchać tego samego fragmentu w innej tonacji i bez wokalu. Zawsze jest to tylko demo, bez pobierania. Gotowe wersje nie zużywają limitu.' }), body);
 }

@@ -179,10 +179,10 @@ def register(app: FastAPI) -> None:
             for n in range(pitch.MAX_SEMITONES, pitch.MIN_SEMITONES - 1, -1) if "demo-keys" in can else (0,):
                 if not n and not variant:
                     continue
+                job = V.job(track_id, n, variant) if variant else D.job(track_id, n)  # przed ready(): inaczej właśnie skończone zadanie by zniknęło
                 if D.ready(track, plan, n, variant):
                     status = "ready"
                 else:
-                    job = V.job(track_id, n, variant) if variant else D.job(track_id, n)
                     if job is None or (job.status == "error" and user["id"] not in (job.users if variant else (job.user,))):
                         continue
                     status = job.status

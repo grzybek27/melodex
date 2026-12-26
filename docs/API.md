@@ -45,7 +45,8 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
 Pełny dostęp ma administrator i konto z `can_download`. Pozostali, także goście:
 
 - `/api/tracks/{id}/stream` oddaje im wyłącznie demo, dokładnie jak `GET /api/tracks/{id}/demo` (także `202`, gdy demo dopiero powstaje);
-- `403` zwracają: pobieranie, ZIP, zlecanie, odsłuch i pobieranie tonacji oraz ścieżek separacji.
+- `403` zwracają: pobieranie, ZIP, zlecanie, odsłuch i pobieranie całych utworów w innej tonacji oraz całych ścieżek separacji;
+- zalogowane konto może za to zamówić **demo** w innej tonacji i bez wokalu, jeśli pozwala na to administrator (niżej, „Inne wersje dema”). Dostaje wtedy zawsze tylko fragment.
 
 Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/setup`); do tego czasu pełny dostęp ma każdy, jak w wersji 1.0.
 `GET /api/auth/me` podaje wynik w polu `access`: `full` albo `demo`. Lista chronionych endpointów jest w `backend/melodex/access.py`.
@@ -76,7 +77,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -434,7 +435,7 @@ Fragment utworu z refrenem (domyślnie 30 s, MP3 192 kb/s). Osobny plik bez meta
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/tracks/{id}/demo?semitones=0` | `200`/`206` audio, Range jak w `/stream`; `202` `{"status":"processing"}`, gdy dopiero powstaje (zwykle kilka sekund). `semitones` −12…12. `404`, `422` zła tonacja lub nieczytelny plik, `429` kolejka pełna |
+| GET | `/api/tracks/{id}/demo?semitones=0` | `200`/`206` audio, Range jak w `/stream`; `202` `{"status":"processing"}`, gdy dopiero powstaje (zwykle kilka sekund). `semitones` −12…12 i `variant` wymagają konta, zob. „Inne wersje dema”. `404`, `422` zła tonacja lub nieczytelny plik, `429` kolejka pełna |
 | GET | `/api/tracks/{id}/demo/info?semitones=0` | DemoInfo; niczego nie zleca, więc nadaje się do odpytywania po `202` |
 | PUT 🔒 | `/api/tracks/{id}/demo` | `{"start":62.4,"duration":30}` → DemoInfo. Poprawka wygrywa z automatem i zostaje po ponownym skanie. Bez `duration` obowiązuje długość z ustawień |
 | DELETE 🔒 | `/api/tracks/{id}/demo` | powrót do automatu → DemoInfo |
@@ -459,6 +460,38 @@ Nowy lub zmieniony tekst utworu unieważnia wynik automatyczny. Odsłuch dema ut
 (ustawienie `auto` w `/api/settings/lyrics`): słuchacz od razu dostaje refren wykryty z dźwięku, a po rozpoznaniu demo samo powstaje od nowa.
 Wyłączona funkcja dem: `403`. `limit_mb` (bez zapisanego ustawienia: `MELODEX_DEMO_CACHE_MB`, domyślnie 1024) ogranicza miejsce; po zapełnieniu nowe dema
 zastępują najdawniej używane, a te powstają ponownie na żądanie. Przebieg całej biblioteki zapisuje pliki tylko do 80% limitu, przebieg nowych utworów zawsze.
+
+### Inne wersje dema
+
+Ten sam fragment w innej tonacji, bez wokalu (`instrumental`) albo sam wokal (`vocals`). Tylko dla zalogowanych: gość dostaje `401`, konto bez zgody `403`,
+a wyłączona zmiana tonacji lub separacja to `404`. Dźwięk oddaje zwykłe `GET /api/tracks/{id}/demo?semitones=2&variant=instrumental`, bez pobierania jako plik.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST (konto) | `/api/tracks/{id}/demo` | body `{"semitones":2,"variant":"instrumental"}` (co najmniej jedno). `200` gotowe, `202` w toku (DemoInfo ze statusem także `queued`); `422` zła wersja albo kilka błędów z rzędu, `429` limit konta lub pełna kolejka, `503` kontener separacji nie działa |
+| GET (konto) | `/api/tracks/{id}/demo/variants` | DemoVersions; odpytuj co 2 s, dopóki coś jest w toku |
+| GET, PUT 🔒 | `/api/settings/demo/variants` | DemoVersionSettings; PUT przyjmuje dowolny podzbiór pięciu pierwszych pól |
+
+```json
+DemoVersions = {
+  "keys": true, "variants": ["instrumental"],        // co wolno temu kontu
+  "available": true,                                 // kontener separacji odpowiada
+  "left": {"keys": 100, "instrumental": 9},          // ile nowych wersji można jeszcze dziś zlecić; null = bez limitu
+  "items": [{"semitones": 2, "variant": "", "status": "ready", "error": null}]   // queued | processing | ready | error
+}
+DemoVersionSettings = {
+  "keys": "all", "instrumental": "all",              // off | full (tylko pełny dostęp) | all (każde zalogowane konto)
+  "vocals": false,                                   // także sam wokal; obowiązuje poziom z instrumental
+  "daily_keys": 100, "daily_instrumental": 10,       // na konto, 1–1000; null = bez limitu
+  "max_daily": 1000, "features": {"demo": true, "pitch": true, "stems": true}, "stems_online": true
+}
+```
+
+- `GET` z `variant` niczego nie zleca: brak pliku to `409`. `GET` z samymi `semitones` zleca jak zwykłe demo i liczy się do limitu.
+- Limit obejmuje tylko nowe zlecenia. Gotowe wersje i dołączenie do trwającego zadania są bezpłatne, a instrumental utworu liczy się raz dziennie, także w kilku tonacjach.
+  Limitów nie ma administrator, a limitu tonacji także konto z pełnym dostępem. Naraz konto przygotowuje najwyżej 3 tonacje i 2 instrumentale.
+- Do kontenera separacji trafia sam fragment z 3 s zapasu po bokach, pod osobnym kluczem. Gdy cały utwór jest już rozdzielony, fragment wycina się z gotowej ścieżki.
+- Pliki leżą w pamięci dem i podlegają jej `limit_mb`.
 
 ## Separacja wokal / podkład — v1.2
 
