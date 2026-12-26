@@ -106,7 +106,7 @@ restore() {  # restore [plik]: ręczne przywrócenie bazy
     file="${list[n-1]}"
   fi
   file="${file#"$dir"/}"
-  printf '%s\n' "${list[@]}" | grep -qxF -- "$file" || die "Nie ma takiej kopii w $dir: $file"
+  grep -qxF -- "$file" <<<"$(printf '%s\n' "${list[@]}")" || die "Nie ma takiej kopii w $dir: $file"
   schema=$(runuser -u "$NAME" -- python3 -I - "$dir/$file" 2>/dev/null <<'EOF'
 import sqlite3, sys
 conn = sqlite3.connect(sys.argv[1])
