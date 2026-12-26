@@ -230,7 +230,7 @@ main() {
   if older "$latest" "$current"; then die "Paczka ma wersję $latest, starszą niż zainstalowana $current. Nic nie zmieniam"; fi
   env "$SRC_VAR=$pkg" bash "$WORK/install/$NAME-install.sh" update </dev/null || {
     printf '%s\n' "$commit" > "$APP/update-failed"
-    die "Aktualizacja nie powiodła się, działa poprzednia wersja (szczegóły wyżej)"
+    die "Aktualizacja nie powiodła się, działa poprzednia wersja"
   }
   rm -f "$APP/update-failed"
   if [[ -n "$commit" ]]; then printf '%s\n' "$commit" > "$COMMIT_FILE"; fi   # dopiero po udanej aktualizacji

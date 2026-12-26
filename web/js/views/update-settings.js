@@ -10,7 +10,7 @@ const working = (p) => p.pending || ['running', 'waiting'].includes(p.last?.stat
 export function updateSettings(signal, onUnauthorized) {
   const on = h('input', { type: 'checkbox', id: 'update-enabled', testid: 'update-enabled', disabled: true });
   const run = h('button.btn', { type: 'button', testid: 'update-run', disabled: true }, icon('refresh'), 'Aktualizuj teraz');
-  const status = h('div', { testid: 'update-status', 'aria-live': 'polite' });
+  const status = h('div.scan-box', { testid: 'update-status', 'aria-live': 'polite' });
   const reload = h('button.btn.primary', { type: 'button', testid: 'update-reload', hidden: true, text: 'Odśwież stronę', on: { click: () => location.reload() } });
   let timer = 0, first = null;
   signal.addEventListener('abort', () => clearTimeout(timer));
