@@ -5,7 +5,7 @@
 /* ---------- Kolory: na czarnym ---------- */
 :root[data-contrast="high"] {
   --accent: #d4c4ff;
-  --accent-soft: #d4c4ff;
+  --accent-soft: #e2d6ff;
   --accent-2-soft: #7ff5e4;
   --grad: linear-gradient(135deg, #d4c4ff 0%, #7ff5e4 100%);
   --on-accent: #000000;
@@ -13,7 +13,7 @@
   --surface: #000000;
   --surface-2: #000000;
   --surface-3: #1c1c1c;
-  --surface-4: #262626;
+  --surface-4: #222222;
   --overlay: #000000;
   --hover: rgba(255, 255, 255, .12);
   --line: #8c8c8c;
@@ -23,7 +23,7 @@
   --text: #ffffff;
   --text-2: #ebebeb;
   --text-3: #dcdcdc;
-  --danger: #ffc2c2;
+  --danger: #ffcccc;
   --warn: #ffe066;
   --series: #c4b5fd;
   --shadow: 0 0 0 1px var(--line-strong);
@@ -46,7 +46,7 @@
   --mark-bg: #0a3d37;
   --hifi-line: var(--accent-2-soft);
   --console-bg: #000000;
-  --fav: #ff9ecb;
+  --fav: #ffbfdc;
   --toast-bg: #ffffff; --toast-text: #000000;
   --toast-spin-bg: #8a8a8a; --toast-spin: #3b0a91;
   --tip-bg: #ffffff; --tip-text: #000000;
@@ -94,9 +94,9 @@
   --round-bg: #ffffff;
   --cancel-filter: none;
   --backdrop: rgba(0, 0, 0, .7);
-  --track: #8a8a8a;
-  --progress-bg: #8a8a8a;
-  --spinner-bg: #8a8a8a;
+  --track: #858585;
+  --progress-bg: #858585;
+  --spinner-bg: #858585;
   --mark-bg: #d5f2ee;
   --console-bg: #ffffff;
   --fav: #7d0030;
@@ -109,7 +109,7 @@
   --on-hero-2: #000000;
   --donut-bg: #dcdcdc;
   --wave-1: #3b0a91; --wave-2: #00433c;
-  --wave-rest: #8a8a8a;
+  --wave-rest: #858585;
   --wave-hover: #5a5a5a;
   --wave-range: rgba(0, 67, 60, .06);
   --viz-l: 30%;
