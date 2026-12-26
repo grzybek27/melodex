@@ -52,12 +52,12 @@ CREATE TABLE IF NOT EXISTS stats_backup (
     at         TEXT NOT NULL
 );
 
--- v6: teksty piosenek. Pusty tekst z source='asr' znaczy „rozpoznano, brak śpiewu”.
+-- v6: teksty piosenek. Pusty tekst z source='asr' lub 'manual' znaczy „sprawdzono, brak śpiewu”.
 CREATE TABLE IF NOT EXISTS lyrics (
     track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
     text       TEXT NOT NULL,
     lines      TEXT,                      -- JSON [{start, end, text}] albo NULL
-    source     TEXT NOT NULL,             -- file | asr
+    source     TEXT NOT NULL,             -- asr | file | manual (rosnące pierwszeństwo)
     model      TEXT,
     language   TEXT,                      -- kod ISO, np. pl
     updated_at TEXT NOT NULL

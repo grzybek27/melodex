@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from . import asr, db
 from .config import Settings
@@ -17,6 +18,27 @@ class AsrSettingsUpdate(BaseModel):
     enabled: bool | None = None
     library: bool | None = None
     max_minutes: int | None = Field(None, ge=1, le=60)
+
+
+class Line(BaseModel):
+    start: float = Field(ge=0, le=86400)
+    end: float = Field(ge=0, le=86400)
+    text: str = Field(max_length=500)
+
+    @field_validator("text")
+    @classmethod
+    def one_line(cls, v: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", v).split())
+
+    @model_validator(mode="after")
+    def order(self) -> "Line":
+        if self.end < self.start:
+            raise ValueError("koniec linijki jest przed początkiem")
+        return self
+
+
+class LyricsEdit(BaseModel):
+    lines: list[Line] = Field(min_length=1, max_length=2000)
 
 
 def register(app: FastAPI) -> None:
@@ -45,12 +67,26 @@ def register(app: FastAPI) -> None:
             raise HTTPException(409, "Rozpoznawanie tekstu jest wyłączone")
         if not track["duration"] or track["duration"] > cfg["max_minutes"] * 60:
             raise HTTPException(422, f"Rozpoznawanie działa dla utworów do {cfg['max_minutes']} min")
-        if conn.execute("SELECT 1 FROM lyrics WHERE track_id=? AND source='file'", (track_id,)).fetchone():
-            raise HTTPException(409, "Ten utwór ma tekst z pliku, a on ma pierwszeństwo")
+        row = conn.execute("SELECT source FROM lyrics WHERE track_id=?", (track_id,)).fetchone()
+        if row and row["source"] != "asr":
+            raise HTTPException(409, "Ten utwór ma tekst z pliku, a on ma pierwszeństwo" if row["source"] == "file"
+                                else "Ten tekst jest poprawiony ręcznie. Usuń poprawkę, żeby rozpoznać utwór ponownie.")
         if not service.ready():
             raise HTTPException(503, "Kontener separacji jest niedostępny albo wymaga aktualizacji")
         service.order(conn, track_id)
         return JSONResponse(out(conn, track), status_code=202)
+
+    @app.put("/api/tracks/{track_id}/lyrics", dependencies=admin)
+    def edit(track_id: int, body: LyricsEdit, conn=Depends(get_conn)):
+        """Poprawiony tekst w całości. Linijki bez słów znikają."""
+        track = load_track(conn, track_id, S)
+        lines = sorted((x.model_dump() for x in body.lines if x.text), key=lambda x: x["start"])
+        if not lines:
+            raise HTTPException(422, "Tekst jest pusty")
+        if service.state(conn, track)["status"] in ("queued", "processing"):
+            raise HTTPException(409, "Trwa rozpoznawanie. Anuluj je albo poczekaj na wynik.")
+        service.edit(conn, track_id, lines)
+        return out(conn, track)
 
     @app.delete("/api/tracks/{track_id}/lyrics", status_code=204, dependencies=admin)
     def delete(track_id: int, only: Literal["job"] | None = None, conn=Depends(get_conn)):

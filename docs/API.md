@@ -447,3 +447,19 @@ StemsSettings = {
 ```
 Liczbę rdzeni, RAM i dysk samego kontenera zmienia skrypt hosta (`bash melodex-stems.sh`): kontener celowo nie ma władzy nad hostem.
 Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku kontenera zostaje mało wolnego miejsca.
+
+## Teksty piosenek 🔒
+
+Pełny tekst widzi tylko administrator; na zewnątrz wychodzi najwyżej krótki fragment w wynikach wyszukiwania. Pierwszeństwo:
+ręczna poprawka (`manual`), potem plik (`file`), potem rozpoznanie (`asr`). Rozpoznaje kontener Melodex Stems, jeśli ma pobrany model.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/tracks/{id}/lyrics` | LyricsJob |
+| POST 🔒 | `/api/tracks/{id}/lyrics` | zleca rozpoznanie, `202`; `409` wyłączone albo utwór ma tekst z pliku lub poprawkę, `422` za długi, `503` kontener niedostępny |
+| PUT 🔒 | `/api/tracks/{id}/lyrics` | `{"lines":[{"start":1.0,"end":2.5,"text":"…"}]}` zapisuje poprawkę w całości; `409` w trakcie rozpoznawania, `422` pusty tekst |
+| DELETE 🔒 | `/api/tracks/{id}/lyrics` | przerywa zadanie; bez zadania usuwa poprawkę (wraca wcześniejsze rozpoznanie albo, po skanie, tekst z pliku) lub rozpoznany tekst. `?only=job` tylko przerywa. `204`, `404` |
+| GET, PUT 🔒 | `/api/settings/lyrics` | `{"enabled":true,"library":false,"max_minutes":15,"ready":true,"waiting":0,"errors":0,"recognized":0,"left":621,"left_seconds":187374}`; zmieniać można trzy pierwsze pola. `library` rozpoznaje w tle całą bibliotekę |
+
+`LyricsJob = {status: "none"|"queued"|"processing"|"error", progress, queue_position, lyrics: null | {source, text, lines: [{start, end, text, unsure?}], model, updated_at}}`;
+`unsure` to numery niepewnych słów w linijce.

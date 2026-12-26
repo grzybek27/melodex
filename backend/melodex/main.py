@@ -16,8 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import (access, accounts, accounts_api, auth, categories, db, demo_api, keys_api, lists_api, media, navidrome, navidrome_api, pitch, pitch_api,
-               search, stats_api, stems, stems_api, text)
+from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, media, navidrome,
+               navidrome_api, pitch, pitch_api, search, stats_api, stems, stems_api, text)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -62,10 +62,12 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
             scanner.start_async()
             scanner.start_scheduler()
             app.state.demo.start(lambda: scanner.state.running)  # dopełnianie dem, gdy skan nie trwa
+            app.state.asr.start()
         yield
         scanner.stop()
         genres.stop()
         app.state.demo.stop()
+        app.state.asr.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
@@ -75,11 +77,14 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     app.state.navidrome = genres
     app.state.pitch = pitch_service
     app.state.stems = stems.StemsClient(settings.stems_socket)
+    app.state.asr = asr.AsrService(settings.db_path, app.state.stems)
+    app.state.asr.init()
     app.state.limiter = auth.LoginLimiter()
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
     stems_api.register(app)
+    asr_api.register(app)
     stats_api.register(app)
     demo_api.register(app)
     accounts_api.register(app)
