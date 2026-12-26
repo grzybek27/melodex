@@ -172,6 +172,41 @@ wait_api || { journalctl -u melodex -n 30 --no-pager; msg_error "API nie odpowia
 if [[ -n "$OLD" ]]; then rm -rf "$OLD"; OLD=""; fi
 msg_ok "API odpowiada: $(curl -fsS "http://127.0.0.1:$PORT/api/health")"
 
+# Aktualizacja z panelu. Usługa strony nie ma praw roota: zostawia plik, a systemd uruchamia `update --auto`.
+cat > /etc/systemd/system/melodex-update.service <<'EOF'
+[Unit]
+Description=Aktualizacja Melodexa
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/usr/bin/update --auto
+EOF
+cat > /etc/systemd/system/melodex-update.path <<EOF
+[Unit]
+Description=Aktualizacja Melodexa: prośba z panelu
+
+[Path]
+PathExists=$APP/data/update-now
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/systemd/system/melodex-update.timer <<'EOF'
+[Unit]
+Description=Automatyczna aktualizacja Melodexa w nocy (gdy włączono ją w Ustawieniach)
+
+[Timer]
+OnCalendar=*-*-* 04:00
+RandomizedDelaySec=20m
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable -q melodex-update.path melodex-update.timer
+systemctl restart melodex-update.path melodex-update.timer
+
 if ! runuser -u melodex -- test -r "$MUSIC_DIR" -a -x "$MUSIC_DIR"; then
   printf ' %s⚠️  Użytkownik melodex nie ma prawa odczytu %s — sprawdź uprawnienia folderu na hoście (others: r-x).%s\n' "$YW" "$MUSIC_DIR" "$CL"
 fi

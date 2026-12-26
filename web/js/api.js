@@ -149,6 +149,9 @@ export const api = {
   stemsSettings: () => req('/api/settings/stems'),
   saveStemsSettings: (s) => req('/api/settings/stems', json('PUT', s)),
   stemsClearCache: () => req('/api/settings/stems/cache', { method: 'DELETE' }),
+  updates: (signal) => req('/api/settings/update', { signal }),
+  saveUpdates: (enabled) => req('/api/settings/update', json('PUT', { enabled })),
+  runUpdate: () => req('/api/settings/update/run', { method: 'POST' }),
   fs: (path) => req(`/api/fs${path ? `?${qs({ path })}` : ''}`),
   invalidate() { cache.clear(); searches.clear(); },
 

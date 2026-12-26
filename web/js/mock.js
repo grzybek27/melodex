@@ -601,6 +601,15 @@ export async function mockFetch(input, init = {}) {
     const b = state.statsBackup;
     return json({ ...sum(visibleTracks()), undo: b ? { at: b.at, ...sum(b.items) } : null });
   }
+  if (path.startsWith('/api/settings/update')) {
+    const a = needAuth(); if (a) return a;
+    const s = (state.updates ||= { enabled: false, start: 0 });
+    if (method === 'PUT') s.enabled = body.enabled;
+    if (path.endsWith('/run')) s.start = Date.now();
+    const part = (version, name, ms) => ({ state: 'online', version, commit: 'a1b2c3d', supported: true, pending: false, busy: false,
+      last: s.start && { state: Date.now() - s.start < ms ? 'running' : 'ok', at: new Date(s.start).toISOString(), message: `${name} ${version} (a1b2c3d): brak nowych zmian` } });
+    return json({ enabled: s.enabled, melodex: part('1.3.0', 'Melodex', 3000), stems: part('1.2.2', 'Melodex Stems', 6000) });
+  }
   if (path === '/api/settings/stems') {
     const a = needAuth(); if (a) return a;
     if (method === 'PUT') { const { worker, ...rest } = body; Object.assign(state.stems, rest); Object.assign(STEMS_WORKER.config, worker); }

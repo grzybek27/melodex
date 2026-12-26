@@ -54,6 +54,12 @@ ustawiasz automatyczne skanowanie (wyłączone / 15 min … 24 h) i uruchamiasz 
 
 W kontenerze: `melodex-cli info | scan | set-password [e-mail] | admins | set-library /music [/mnt/…]`, logi: `journalctl -u melodex`.
 
+### Automatyczne aktualizacje
+
+W Ustawieniach, w kategorii Aktualizacje, administrator włącza lub wyłącza codzienną aktualizację Melodexa i Melodex Stems (około 4:00 w nocy)
+albo uruchamia ją od razu przyciskiem „Aktualizuj teraz”. Domyślnie jest wyłączona. Instaluje to samo co `update`, czyli najnowszy kod z `main`.
+Nieudana aktualizacja wraca do poprzedniej wersji i czeka na następną zmianę. Szczegóły: `journalctl -u melodex-update` w konsoli kontenera.
+
 ### Kopie bazy
 
 Każda aktualizacja zapisuje przed zmianami kopię bazy (konta, listy, liczniki, ustawienia) w `/opt/melodex/data/backups`; zostaje 10 najnowszych.

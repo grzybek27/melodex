@@ -18,6 +18,7 @@ import { claimCard } from './auth.js';
 import { usersSettings } from './users.js';
 import { commentsSettings } from './comments-settings.js';
 import { mailSettings } from './mail-settings.js';
+import { updateSettings } from './update-settings.js';
 import { loginHref } from '../components/track-actions.js';
 import { session } from '../session.js';
 import { settingsShell } from './settings-shell.js';
@@ -159,6 +160,7 @@ async function adminPanel(root, signal, cat) {
     biblioteka: library,
     dzwiek: [demoSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
     statystyki: [statsSettings(signal, expired)],
+    aktualizacje: [updateSettings(signal, expired)],
     konto: [
       usersSettings(signal, expired),
       ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji

@@ -6,6 +6,7 @@ export const CATEGORIES = [
   { id: 'biblioteka', name: 'Biblioteka', icon: 'folder' },
   { id: 'dzwiek', name: 'Dźwięk', icon: 'wave' },
   { id: 'statystyki', name: 'Statystyki', icon: 'chart' },
+  { id: 'aktualizacje', name: 'Aktualizacje', icon: 'refresh' },
   { id: 'konto', name: 'Konto', icon: 'lock' },
 ];
 
@@ -36,6 +37,9 @@ export const SETTINGS = [
   { cat: 'statystyki', section: 'settings-stats', target: 'open-stats', title: 'Statystyki biblioteki', text: 'Rozmiar biblioteki, jakość plików i rankingi utworów.', words: 'wykresy podsumowanie odsłuchy pobrania liczniki najczęściej' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-clear', title: 'Wyczyść statystyki', text: 'Zeruje liczniki odsłuchów i pobrań.', words: 'reset resetuj zerowanie wyzeruj czyszczenie kasuj usuń ranking historia' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-undo', title: 'Cofnij czyszczenie statystyk', text: 'Przywraca liczniki sprzed ostatniego czyszczenia.', words: 'odzyskaj kopia' },
+
+  { cat: 'aktualizacje', section: 'settings-update', target: 'update-enabled', title: 'Automatyczne aktualizacje', text: 'Melodex i kontener separacji same instalują nowe zmiany w nocy.', words: 'aktualizacja aktualizuj automatycznie wersja update stems kontener włącz wyłącz' },
+  { cat: 'aktualizacje', section: 'settings-update', target: 'update-run', title: 'Aktualizuj teraz', text: 'Od razu instaluje nowe zmiany w obu kontenerach.', words: 'aktualizacja wersja update nowa ręcznie sprawdź' },
 
   { cat: 'konto', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie' },
   { cat: 'konto', section: 'settings-comments', target: 'comments-enabled', needs: 'ratings', title: 'Komentarze', text: 'Włączanie komentarzy i przegląd zgłoszonych.', words: 'zgłoszenia moderacja opinie usuń spam wyłącz' },

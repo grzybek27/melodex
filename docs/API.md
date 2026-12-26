@@ -343,6 +343,17 @@ PitchSettings = {
 
 `MELODEX_PITCH_CACHE_MB` to tylko wartość początkowa, dopóki limitu nie zmieniono w panelu.
 
+### Aktualizacje
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/update` | `{enabled, melodex: Part, stems: Part}` |
+| PUT 🔒 | `/api/settings/update` | `{enabled}`: automatyczna aktualizacja obu kontenerów w nocy (04:00–04:20 czasu kontenera), domyślnie wyłączona |
+| POST 🔒 | `/api/settings/update/run` | aktualizuje oba kontenery teraz; `409`, gdy w kontenerze nie ma jeszcze usługi aktualizacji |
+
+`Part = {state: online|offline|not_installed, version, commit, supported, pending, busy, last: {state: waiting|running|ok|error, at, message} | null}`.
+Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpierw na koniec zleconych zadań (najwyżej 6 godzin).
+
 ### Gatunki z Navidrome
 
 | Metoda | Ścieżka | Opis |

@@ -46,6 +46,7 @@ ROUTES = {
               f"GET {T}/lyrics", f"POST {T}/lyrics", f"PUT {T}/lyrics", f"DELETE {T}/lyrics", "GET /api/settings/lyrics", "PUT /api/settings/lyrics",
               f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo", "GET /api/users", "PATCH /api/users/{user_id}",
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
+              "GET /api/settings/update", "PUT /api/settings/update", "POST /api/settings/update/run",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss"],
 }

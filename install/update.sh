@@ -4,6 +4,7 @@
 #   update           pokazuje i instaluje wszystkie nowe zmiany z gałęzi main, także niewydane
 #   update --check   tylko pokazuje nowe zmiany
 #   update --force   instaluje ponownie, nawet gdy nie ma zmian
+#   update --auto    dla systemd: aktualizacja z panelu Melodexa
 #   update --restore [plik]   przywraca bazę z kopii; każda aktualizacja robi kopię w <dane>/backups
 # UPDATE_REPO=właściciel/repo zmienia repozytorium, UPDATE_BRANCH gałąź, UPDATE_SRC=plik.tar.gz instaluje z pliku.
 set -Eeuo pipefail
@@ -161,12 +162,40 @@ else:
 ' "$1" <<<"$feed" 2>/dev/null || true
 }
 
+# --- aktualizacja z panelu: w nocy, gdy włączono to w Ustawieniach, albo po „Aktualizuj teraz” (systemd: melodex-update) ---
+report() {  # report stan komunikat -> plik, który pokazuje panel
+  python3 -I - "$APP/update-status.json" "$1" "$2" <<'EOF'
+import json, os, sys, time
+path, state, message = sys.argv[1:]
+with open(path + ".part", "w", encoding="utf-8") as f:
+    json.dump({"state": state, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "message": message}, f, ensure_ascii=False)
+os.chmod(path + ".part", 0o644)
+os.replace(path + ".part", path)
+EOF
+}
+
+auto() {
+  local data now skip="" manual=false out state=ok
+  data=$(data_dir); now="$data/update-now"
+  if [[ -e "$now" ]]; then manual=true; rm -f "$now"   # najpierw, bo dopóki plik istnieje, systemd uruchamia aktualizację od nowa
+  elif [[ -e "$data/auto-update" ]]; then skip=1
+  else return 0; fi
+  # Kontener separacji aktualizuje się sam; tu tylko prośba. Bez niego albo ze starszą jego wersją nic się nie dzieje.
+  curl -fsS --max-time 10 --unix-socket "$(env_value MELODEX_STEMS_SOCKET /srv/melodex-stems/stems.sock)" \
+    -X POST "http://localhost/update?manual=$manual" >/dev/null 2>&1 || true
+  report running "Trwa aktualizacja"
+  out=$(UPDATE_SKIP_FAILED=$skip bash /usr/bin/update 2>&1) || state=error
+  printf '%s\n' "$out"   # całość: journalctl -u $NAME-update
+  report "$state" "$(sed -E 's/\x1b\[[0-9;]*m//g; s/^[^[:alnum:]]+//' <<<"$out" | grep . | tail -1)"
+}
+
 main() {
   local mode="${1:-}" current latest pkg refs commit="" installed=""
   umask 022  # pliki z paczki czyta użytkownik usługi
-  case "$mode" in ""|--check|--force|--restore) ;; *) printf 'Użycie: update [--check|--force|--restore [plik]]\n'; [[ "$mode" == -h || "$mode" == --help ]]; exit ;; esac
+  case "$mode" in ""|--check|--force|--auto|--restore) ;; *) printf 'Użycie: update [--check|--force|--restore [plik]]\n'; [[ "$mode" == -h || "$mode" == --help ]]; exit ;; esac
   [[ $EUID -eq 0 ]] || die "Uruchom jako root"
   current=$(cat "$APP/VERSION" 2>/dev/null) || die "Nie znaleziono instalacji $APP_NAME w $APP"
+  if [[ "$mode" == --auto ]]; then auto; return; fi
   exec 9>"/run/$NAME-update.lock"; flock -n 9 || die "Aktualizacja już trwa"
   WORK=$(mktemp -d); trap 'rm -rf "${WORK:?}"' EXIT
   if [[ "$mode" == --restore ]]; then restore "${2:-}"; return; fi
@@ -182,6 +211,9 @@ main() {
     if [[ -f "$COMMIT_FILE" ]]; then installed=$(cat "$COMMIT_FILE")
     else installed=$(ref_commit "$refs" "refs/tags/v$current^{}"); installed="${installed:-$(ref_commit "$refs" "refs/tags/v$current")}"; fi
     if [[ "$mode" != --force && "$installed" == "$commit" ]]; then msg_ok "$APP_NAME $current (${commit:0:7}): brak nowych zmian"; return; fi
+    if [[ -n "${UPDATE_SKIP_FAILED:-}" && "$mode" != --force && "$(cat "$APP/update-failed" 2>/dev/null)" == "$commit" ]]; then
+      die "Zmiana ${commit:0:7} nie dała się wcześniej zainstalować. Czekam na następną"
+    fi
     if [[ "$installed" != "$commit" ]]; then show_changes "$installed"; fi
     if [[ "$mode" == --check ]]; then printf ' Aby zainstalować, wpisz: update\n'; return; fi
     msg_info "Pobieranie $APP_NAME (${commit:0:7})"
@@ -196,7 +228,11 @@ main() {
   if [[ "$mode" == --check ]]; then printf ' Wersja w pliku: %s, zainstalowana: %s\n' "$latest" "$current"; return; fi
   # Starszy kod nie zna nowszego schematu bazy.
   if older "$latest" "$current"; then die "Paczka ma wersję $latest, starszą niż zainstalowana $current. Nic nie zmieniam"; fi
-  env "$SRC_VAR=$pkg" bash "$WORK/install/$NAME-install.sh" update </dev/null || die "Aktualizacja nie powiodła się (komunikat wyżej)"
+  env "$SRC_VAR=$pkg" bash "$WORK/install/$NAME-install.sh" update </dev/null || {
+    printf '%s\n' "$commit" > "$APP/update-failed"
+    die "Aktualizacja nie powiodła się, działa poprzednia wersja (szczegóły wyżej)"
+  }
+  rm -f "$APP/update-failed"
   if [[ -n "$commit" ]]; then printf '%s\n' "$commit" > "$COMMIT_FILE"; fi   # dopiero po udanej aktualizacji
   msg_ok "$APP_NAME: $current → $latest${commit:+ (${commit:0:7})}. Dane i ustawienia zachowane."
 }

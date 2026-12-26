@@ -1,0 +1,90 @@
+"""Automatyczne aktualizacje obu kontenerów (/api/settings/update). Tylko administrator.
+
+Usługa nie ma praw roota i niczego sama nie instaluje: zapisuje znaczniki w katalogu danych, a robi to
+`update --auto` uruchamiane przez systemd (install/update.sh). O aktualizację Stems prosi jego usługę.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StrictBool
+
+from . import stems
+from .config import VERSION
+
+APP = Path(__file__).resolve().parents[2]
+UNIT = Path("/etc/systemd/system/melodex-update.path")
+RUNNING_HOURS = 2  # po tym czasie „trwa” znaczy, że aktualizację coś przerwało, np. wyłączenie kontenera
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+class UpdateSettings(BaseModel):
+    enabled: StrictBool
+
+
+def commit() -> str | None:
+    try:
+        return (APP / "backend" / "COMMIT").read_text("ascii").strip()[:7] or None
+    except (OSError, ValueError):
+        return None
+
+
+def last() -> dict | None:
+    """Wynik ostatniej aktualizacji zapisany przez `update --auto`."""
+    try:
+        data = json.loads((APP / "update-status.json").read_text("utf-8"))
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(data["at"].replace("Z", "+00:00"))
+        if data["state"] == "running" and age.total_seconds() > RUNNING_HOURS * 3600:
+            return {**data, "state": "error", "message": "Aktualizacja została przerwana"}
+        return {k: data[k] for k in ("state", "at", "message")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def register(app: FastAPI) -> None:
+    from .main import require_admin  # main importuje ten moduł
+
+    W: stems.StemsClient = app.state.stems
+    data: Path = app.state.settings.data_dir
+    enabled, now = data / "auto-update", data / "update-now"
+
+    def stems_out() -> dict:
+        try:
+            s = W.status()
+        except (stems.Offline, stems.WorkerError):
+            return {"state": "offline" if W.installed else "not_installed", "version": None, "commit": None,
+                    "supported": False, "pending": False, "busy": False, "last": None}
+        u = s.get("update") or {}
+        return {"state": "online", "version": s.get("version"), "commit": u.get("commit"), "supported": bool(u),
+                "pending": bool(u.get("pending")), "busy": bool(u.get("busy")), "last": u.get("last")}
+
+    def out() -> JSONResponse:
+        return JSONResponse({
+            "enabled": enabled.exists(),
+            "melodex": {"state": "online", "version": VERSION, "commit": commit(), "supported": UNIT.exists(),
+                        "pending": now.exists(), "busy": False, "last": last()},
+            "stems": stems_out()}, headers=NO_STORE)
+
+    @app.get("/api/settings/update", dependencies=[Depends(require_admin)])
+    def get_update():
+        return out()
+
+    @app.put("/api/settings/update", dependencies=[Depends(require_admin)])
+    def put_update(body: UpdateSettings):
+        if body.enabled:
+            enabled.touch()
+        else:
+            enabled.unlink(missing_ok=True)
+        return out()
+
+    @app.post("/api/settings/update/run", dependencies=[Depends(require_admin)])
+    def run_update():
+        """Aktualizuje oba kontenery teraz, niezależnie od przełącznika."""
+        if not UNIT.exists():
+            raise HTTPException(409, "Wpisz raz „update” w konsoli kontenera Melodex, żeby włączyć aktualizacje z panelu")
+        now.touch()
+        return out()

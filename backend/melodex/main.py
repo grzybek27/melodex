@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, profile_api, search, social_api, stats_api, stems, stems_api, text)
+               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, profile_api, search, social_api, stats_api, stems, stems_api, text, update_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -37,6 +37,17 @@ SORTS = {
     "relevance": "",  # tylko z q; bez słów do wyszukania znaczy domyślną kolejność
 }
 ZIP_MAX = 200
+
+
+class WebFiles(StaticFiles):
+    """Pliki strony zawsze sprawdzane na serwerze (304, gdy bez zmian). Bez tego przeglądarka i Cloudflare
+    po aktualizacji łączą nowe skrypty ze starymi stylami."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        response.headers["CDN-Cache-Control"] = "no-store"
+        return response
 
 
 # --- aplikacja i cykl życia ---------------------------------------------------
@@ -97,9 +108,10 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     panel_api.register(app)
     social_api.register(app)
     mail_api.register(app)
+    update_api.register(app)
 
     if settings.web_dir.is_dir():
-        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+        app.mount("/", WebFiles(directory=settings.web_dir, html=True), name="web")
     return app
 
 
