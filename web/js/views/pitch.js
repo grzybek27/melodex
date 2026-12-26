@@ -7,6 +7,7 @@ import { h, fmtNum, clamp } from '../util.js';
 import { icon } from '../components/icons.js';
 import { playButton, ctaButton, semitoneLabel, keyOf, syncPlayState } from '../components/product.js';
 import { session } from '../session.js';
+import { createEta, withEta } from '../eta.js';
 
 const MAX_PITCH_DURATION = 3 * 3600; // limit serwera (docs/API.md)
 const POLL_MS = 800;
@@ -59,7 +60,7 @@ export function pitchPanel(t, signal, cleanups) {
   const rowFor = (n) => {
     let r = rows.get(n);
     if (!r) {
-      r = { el: h('li.pitch-row', { testid: 'pitch-row', dataset: { semitones: String(n) } }), status: null, timer: 0, rename: null };
+      r = { el: h('li.pitch-row', { testid: 'pitch-row', dataset: { semitones: String(n) } }), status: null, timer: 0, rename: null, eta: createEta() };
       rows.set(n, r);
       // Kolejność jak w menu: od najwyższej tonacji.
       const after = [...rows.keys()].filter((k) => k < n).sort((a, b) => b - a)[0];
@@ -80,8 +81,9 @@ export function pitchPanel(t, signal, cleanups) {
       syncForm();
     }
     const bar = r.el.querySelector('.progress');
+    const eta = r.eta(queued ? 0 : job.progress || 0);
     r.rename = () => {
-      r.el.querySelector('.pp-text').textContent = `${name(n)} — ${text || (queued ? 'w kolejce, serwer kończy poprzedni utwór…' : `${pct}%`)}`;
+      r.el.querySelector('.pp-text').textContent = `${name(n)} — ${text || (queued ? 'w kolejce, serwer kończy poprzedni utwór…' : withEta(`${pct}%`, eta))}`;
       bar.setAttribute('aria-label', `Przygotowanie: ${name(n)}`);
     };
     r.rename();

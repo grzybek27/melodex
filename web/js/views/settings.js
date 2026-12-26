@@ -10,12 +10,16 @@ import { onScan, refreshScan, expectScan } from '../components/scan.js';
 import { render } from '../router.js';
 import { pitchSettings } from './pitch-settings.js';
 import { stemsSettings } from './stems.js';
+import { lyricsSettings } from './lyrics-asr.js';
+import { demoSettings } from './demo-settings.js';
+import { navidromeSettings } from './navidrome-settings.js';
 import { statsSettings } from './stats-settings.js';
 import { claimCard } from './auth.js';
 import { usersSettings } from './users.js';
 import { loginHref } from '../components/track-actions.js';
 import { session } from '../session.js';
 import { settingsShell } from './settings-shell.js';
+import { createEta, withEta } from '../eta.js';
 
 const INTERVALS = [
   [0, 'Wyłączone'], [15, 'Co 15 minut'], [30, 'Co 30 minut'], [60, 'Co godzinę'], [360, 'Co 6 godzin'], [1440, 'Raz dziennie'],
@@ -82,7 +86,9 @@ async function adminPanel(root, signal, cat) {
       else { toastError(e, 'Nie udało się uruchomić skanowania'); scanBtn.disabled = false; }
     }
   });
+  const eta = createEta();
   const unsub = onScan((s) => {
+    const left = eta(s.running && s.total ? s.processed / s.total : 0);
     const pct = s.total ? Math.round((s.processed / s.total) * 100) : 0;
     bar.hidden = !s.running;
     bar.classList.toggle('indeterminate', s.running && !s.total);
@@ -90,7 +96,7 @@ async function adminPanel(root, signal, cat) {
     bar.setAttribute('aria-valuenow', String(pct));
     scanBtn.disabled = !!s.running;
     if (s.error && !s.running) scanText.textContent = `Nie można odczytać stanu skanowania: ${s.error}`;
-    else if (s.running) scanText.textContent = s.total ? `Skanowanie… ${fmtNum(s.processed)} z ${fmtNum(s.total)} plików (${pct}%)` : 'Skanowanie… liczenie plików';
+    else if (s.running) scanText.textContent = s.total ? withEta(`Skanowanie… ${fmtNum(s.processed)} z ${fmtNum(s.total)} plików (${pct}%)`, left) : 'Skanowanie… liczenie plików';
     else scanText.textContent = s.last_scan ? `Ostatnie skanowanie: ${fmtDate(s.last_scan, true)} (${fmtAgo(s.last_scan)})` : 'Biblioteka nie była jeszcze skanowana.';
     scanSummary.replaceChildren(...(!s.running && s.last_scan ? [
       stat('Z tekstem piosenki', s.with_lyrics), stat('Dodane', s.added), stat('Zaktualizowane', s.updated), stat('Usunięte', s.removed), s.errors ? stat('Błędy', s.errors, true) : null,
@@ -144,11 +150,12 @@ async function adminPanel(root, signal, cat) {
       h('label.label', { for: 'scan-interval', text: 'Automatyczne skanowanie' }), select, intErr,
       h('div.scan-box', scanText, bar, scanSummary),
       h('p.note', { testid: 'lyrics-note', tabindex: '-1' }, icon('info'), h('span', { text: 'Aby szukać po słowach piosenki, połóż obok utworu plik .lrc lub .txt o tej samej nazwie i uruchom skanowanie.' }))),
+    ...(session.features.has('navidrome') ? [navidromeSettings(signal, expired)] : []),
     saveBar,
   ];
   const shell = settingsShell({
     biblioteka: library,
-    dzwiek: [pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired)],
+    dzwiek: [demoSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
     statystyki: [statsSettings(signal, expired)],
     konto: [
       usersSettings(signal, expired),

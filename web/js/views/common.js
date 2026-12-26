@@ -3,8 +3,10 @@ import { h } from '../util.js';
 import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
 import { render } from '../router.js';
+import { session } from '../session.js';
 
 export function emptyLibrary() {
+  if (!session.isAdmin && !session.setup) return emptyState('note', 'Nie ma tu jeszcze muzyki', 'Utwory pojawią się tutaj, gdy doda je administrator.');
   return emptyState('folderOpen', 'Biblioteka jest pusta',
     'Dodaj folder z muzyką w ustawieniach i uruchom skanowanie. Utwory pojawią się tutaj automatycznie.',
     h('a.btn.primary', { href: '#/settings', testid: 'empty-go-settings' }, icon('settings'), 'Przejdź do ustawień'));

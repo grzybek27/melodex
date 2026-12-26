@@ -147,6 +147,7 @@ const FS = {
 const state = {
   stems: { enabled: true, access: 'admin', max_minutes: 15 },
   asr: { enabled: true, library: false, max_minutes: 10 },
+  demo: { duration: 30, fill: true },
   settings: { library_dirs: ['/music'], scan_interval: 60, allowed_roots: ['/music', '/mnt', '/media'] },
   loginFails: [],
   scan: { running: false, processed: TRACKS.length, total: TRACKS.length, last_scan: '2026-12-24T09:30:00Z', added: 0, removed: 0, updated: 0, startedAt: 0 },
@@ -378,7 +379,12 @@ const FEATURED = [
     pick: (l) => l.filter((t) => (t.bitrate || 0) >= 256 || ['flac', 'wav'].includes(t.format)) },
 ];
 
+// Kolekcja atrapy; drugie id to dawny link ze ścieżką folderu.
+const COLLECTION = { id: 'folder:3f9a1c20b7d4', name: 'Hity na lato', old: 'folder:/music/Hity na lato' };
+const inCollection = (t) => t.id >= 5 && t.id <= 9;
+
 function categoryRule(id) {
+  if (id === COLLECTION.id || id === COLLECTION.old) return { sort: 'title', order: 'asc', pick: (l) => l.filter(inCollection) };
   const f = FEATURED.find((c) => c.id === id);
   if (f) return f;
   let m;
@@ -399,6 +405,7 @@ function listCategories() {
       cover_ids: list.filter((t) => t.cover_url && t.cover_url.startsWith('data:')).slice(0, 4).map((t) => t.id) });
   };
   for (const c of FEATURED) add(c, 'featured', c.pick(all));
+  add(COLLECTION, 'collection', all.filter(inCollection));
   for (const g of [...new Set(all.map((t) => t.genre).filter(Boolean))].sort()) {
     add({ id: `genre:${g}`, name: g }, 'genre', all.filter((t) => t.genre === g));
   }
@@ -426,7 +433,7 @@ const STEMS_WORKER = {
   jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
 };
 // Rozpoznawanie tekstu (symulowane): 4 s na utwór, utwór 2 zawsze kończy się błędem.
-const asrJobs = new Map(), asrTexts = new Map();
+const asrJobs = new Map(), asrTexts = new Map(), asrManual = new Map();
 const ASR_LINES = ['Idę przed siebie, świt otwiera drzwi', 'Miasto jeszcze śpi, a ja liczę dni', 'Zostań tu ze mną, zanim zgaśnie noc', 'Zostań tu ze mną, mamy całą moc'];
 function lyricsState(t) {
   const start = asrJobs.get(t.id), p = start ? Math.min(1, (Date.now() - start) / 4000) : 0;
@@ -434,15 +441,15 @@ function lyricsState(t) {
   if (p >= 1 && t.id === 2) status = 'error';
   else if (p >= 1) {
     asrJobs.delete(t.id);
-    asrTexts.set(t.id, { source: 'asr', text: ASR_LINES.join('\n'), lines: ASR_LINES.map((text, i) => ({ start: 12 + i * 4.5, end: 16 + i * 4.5, text })), model: 'mock-large', updated_at: new Date().toISOString() });
+    asrTexts.set(t.id, { source: 'asr', text: ASR_LINES.join('\n'), lines: ASR_LINES.map((text, i) => ({ start: 12 + i * 4.5, end: 16 + i * 4.5, text, unsure: i % 3 ? [] : [1] })), model: 'mock-large', updated_at: new Date().toISOString() });
     status = 'none';
   }
   const file = t._lyrics && { source: 'file', text: t._lyrics, lines: [], model: null, updated_at: '2026-12-24T09:30:00Z' };
-  return { status, progress: status === 'processing' ? p : 0, queue_position: 0, lyrics: file || asrTexts.get(t.id) || null };
+  return { status, progress: status === 'processing' ? p : 0, queue_position: 0, lyrics: asrManual.get(t.id) || file || asrTexts.get(t.id) || null };
 }
 function stemJob(t) {
   const start = stemJobs.get(t.id);
-  const p = start ? Math.min(1, (Date.now() - start) / 5000) : 0;
+  const p = start ? Math.min(1, (Date.now() - start) / 12000) : 0;
   const status = !start ? 'none' : t.id === 2 && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
   const base = `/api/tracks/${t.id}/stems`;
   const flac = STEMS_WORKER.config.output === 'flac';
@@ -504,7 +511,7 @@ export async function mockFetch(input, init = {}) {
 
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
-  // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 5 s na utwór) ----
+  // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 12 s na utwór) ----
   if (path === '/api/stems') return json({ available: state.stems.enabled, can_order: state.stems.enabled && (isAdmin() || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
   if ((m = /^\/api\/tracks\/(\d+)\/stems$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
@@ -523,8 +530,36 @@ export async function mockFetch(input, init = {}) {
     if (!t) return err(404, 'Nie znaleziono utworu.');
     if (method === 'POST') { asrJobs.set(t.id, Date.now()); return json(lyricsState(t), 202); }
     if (method === 'DELETE' && u.searchParams.get('only') === 'job') { lyricsState(t); asrJobs.delete(t.id); return new Response(null, { status: 204 }); }
+    if (method === 'PUT') {
+      const lines = body?.lines?.map((l) => ({ start: l.start, end: l.end, text: String(l.text).trim(), unsure: [] }));
+      if (!lines?.length) return err(422, 'Tekst jest pusty');
+      asrManual.set(t.id, { source: 'manual', text: lines.map((l) => l.text).join('\n'), lines, model: null, updated_at: new Date().toISOString() });
+      return json(lyricsState(t));
+    }
+    if (method === 'DELETE' && asrManual.delete(t.id)) return new Response(null, { status: 204 }); // wraca tekst rozpoznany
     if (method === 'DELETE') return asrJobs.delete(t.id) || asrTexts.delete(t.id) ? new Response(null, { status: 204 }) : err(404, 'Brak rozpoznanego tekstu');
     return json(lyricsState(t));
+  }
+  if (path.startsWith('/api/settings/navidrome')) {
+    const a = needAuth(); if (a) return a;
+    const n = (state.navidrome ||= { url: null, username: null, password: null, start: 0, last: null });
+    if (method === 'PUT') {
+      const password = body.password ?? n.password;
+      if (password !== 'navidrome') return err(422, 'Navidrome odrzucił nazwę użytkownika lub hasło'); // jedyne dobre hasło atrapy
+      Object.assign(n, { url: body.url.replace(/\/+$/, ''), username: body.username, password, start: Date.now() });
+    } else if (method === 'DELETE') Object.assign(n, { url: null, username: null, password: null, start: 0, last: null });
+    else if (method === 'POST') n.start = Date.now();
+    const total = visibleTracks().length, p = n.start ? Math.min(1, (Date.now() - n.start) / 9000) : 0;
+    if (p === 1) { n.last = new Date(n.start + 9000).toISOString(); n.start = 0; }
+    const matched = n.last ? total - 6 : Math.floor(p * (total - 6));
+    return json({ url: n.url, username: n.username, has_password: !!n.password, state: { syncing: !!n.start, processed: Math.floor(p * total), total: n.start && p < 0.2 ? 0 : total, genres: n.last ? 6 : 0, matched, tracks: total, last_sync: n.last, error: null } });
+  }
+  if (path === '/api/settings/demo') {
+    const a = needAuth(); if (a) return a;
+    if (body && 'duration' in body && !(body.duration >= 15 && body.duration <= 60)) return err(422, 'Długość dema musi być w zakresie 15–60 s');
+    if (method === 'PUT') Object.assign(state.demo, body);
+    const total = visibleTracks().length, ready = Math.min(total, 40 + Math.floor((Date.now() - (state.demoStart ||= Date.now())) / 3000));
+    return json({ ...state.demo, min_duration: 15, max_duration: 60, state: { running: state.demo.fill && ready < total, total, ready, to_analyze: total - ready, to_render: 0, failed: 0 }, files: ready, used_bytes: 29e6, limit_mb: 1024 });
   }
   if (path === '/api/settings/lyrics') {
     const a = needAuth(); if (a) return a;
@@ -633,7 +668,10 @@ export async function mockFetch(input, init = {}) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu.');
     const sub = m[2];
-    if (!sub) return json({ ...pub(t), collection: null });
+    if (!sub) {
+      const n = visibleTracks().filter(inCollection).length;
+      return json({ ...pub(t), collection: inCollection(t) && n >= 3 ? { id: COLLECTION.id, name: COLLECTION.name, track_count: n } : null });
+    }
     if (sub === 'versions') {
       const k = songKey(t.title);
       if (!k) return json({ items: [] });

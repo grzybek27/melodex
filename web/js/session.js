@@ -8,11 +8,15 @@ class Session extends EventTarget {
   registration = false;
   /** Pełne utwory i pobieranie; false = tylko demo. Uprawnień pilnuje serwer. */
   canDownload = false;
+  /** Funkcje, które serwer już obsługuje: 'list-order', 'list-share', 'list-import', 'navidrome'. Starszy serwer nie zgłasza żadnej. */
+  features = new Set();
   favorites = new Set();
   lists = [];
   #pending = new Set();
 
   get isAdmin() { return this.user?.role === 'admin'; }
+  /** Stan skanowania widzi administrator, a przed założeniem jego konta każdy, bo nie ma jeszcze ról. */
+  get seesScan() { return this.isAdmin || this.setup === 'claim'; }
 
   async load() {
     const me = await accounts.me();
@@ -20,6 +24,7 @@ class Session extends EventTarget {
     this.setup = me.setup;
     this.registration = me.registration;
     this.canDownload = me.access === 'full';
+    this.features = new Set(me.features);
     if (this.user) await this.refreshLibrary();
     else this.#clear();
   }

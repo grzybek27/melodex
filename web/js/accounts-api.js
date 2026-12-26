@@ -25,6 +25,22 @@ export const accounts = {
   deleteList: (id) => req(`/api/lists/${id}`, { method: 'DELETE' }),
   addToList: (id, trackIds) => req(`/api/lists/${id}/items`, json('POST', { track_ids: trackIds })),
   removeFromList: (id, itemIds) => req(`/api/lists/${id}/items`, json('DELETE', { item_ids: itemIds })),
+  /** 409 = lista zmieniła się w międzyczasie. */
+  orderList: (id, itemIds) => req(`/api/lists/${id}/order`, json('PUT', { item_ids: itemIds })),
+  matchTracks: (entries) => req('/api/lists/match', json('POST', { entries })),
+
+  // Udostępnianie: wszystkie zmiany zwracają ListShare {visibility, share_token, invite_token, members}.
+  listShare: (id) => req(`/api/lists/${id}/share`),
+  setVisibility: (id, visibility) => req(`/api/lists/${id}/share`, json('PATCH', { visibility })),
+  newShareLink: (id) => req(`/api/lists/${id}/share/link`, { method: 'POST' }),
+  newInvite: (id) => req(`/api/lists/${id}/share/invite`, { method: 'POST' }),
+  closeInvite: (id) => req(`/api/lists/${id}/share/invite`, { method: 'DELETE' }),
+  removeMember: (id, userId) => req(`/api/lists/${id}/share/members/${userId}`, { method: 'DELETE' }),
+  leaveList: (id) => req(`/api/lists/${id}/membership`, { method: 'DELETE' }),
+  sharedList: (token, signal) => req(`/api/shared/${encodeURIComponent(token)}`, { signal }),
+  publicLists: ({ q = '', limit = 24, offset = 0 } = {}, signal) => req(`/api/shared?${new URLSearchParams({ q, limit, offset })}`, { signal }),
+  invite: (token, signal) => req(`/api/invites/${encodeURIComponent(token)}`, { signal }),
+  acceptInvite: (token) => req(`/api/invites/${encodeURIComponent(token)}`, { method: 'POST' }),
 
   users: ({ q = '', limit = 50, offset = 0 } = {}, signal) => req(`/api/users?${new URLSearchParams({ q, limit, offset })}`, { signal }),
   updateUser: (id, d) => req(`/api/users/${id}`, json('PATCH', d)),

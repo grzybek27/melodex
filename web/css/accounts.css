@@ -77,6 +77,7 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 
 /* Użytkownicy */
 .user-list { list-style: none; margin: 0; padding: 0; }
+.card-panel p[data-testid="users-count"] { margin: var(--s-4) 0 var(--s-2); }
 .user-row { display: flex; align-items: center; gap: var(--s-3); padding: 10px 0; border-top: 1px solid var(--line); }
 .user-row.blocked .avatar { filter: grayscale(1); }
 .badge { flex: none; padding: 2px var(--s-2); border-radius: var(--pill); font-size: 12px; font-weight: 650; background: var(--surface-4); }
@@ -85,9 +86,38 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 .user-actions .btn { max-width: 100%; height: auto; min-height: 40px; white-space: normal; text-align: left; }
 .card-panel.row > div { min-width: 0; }
 .card-panel.row .muted { overflow-wrap: anywhere; }
-.reset-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); width: 100%; }
-.reset-link .field { max-width: none; }
-.reset-link .hint { grid-column: 1 / -1; margin: 0; }
+.copy-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); width: 100%; }
+.copy-field .field { max-width: none; }
+.copy-field .hint { grid-column: 1 / -1; margin: 0; }
+.link-box { display: grid; gap: var(--s-2); justify-items: start; width: 100%; margin: var(--s-3) 0; }
+.link-box .hint { margin: 0; }
+
+/* Udostępnianie, import i eksport list */
+.share { padding-bottom: var(--s-4); }
+.share h3 { margin: var(--s-5) 0 0; padding-top: var(--s-4); border-top: 1px solid var(--line); font-size: 15px; }
+.share .check-row { margin: var(--s-3) 0; }
+.plain { margin: 0; padding: 0; border: 0; min-width: 0; }
+.plain legend { padding: 0; color: var(--text-2); }
+.dialog-end { padding-bottom: var(--s-5); }
+.list-pick > .t-text { min-width: 0; }
+.import-pick { padding-bottom: var(--s-4); }
+.file-field { height: auto; max-width: none; margin-top: var(--s-1); padding: var(--s-2); }
+.file-field::file-selector-button { margin-right: var(--s-3); padding: 8px var(--s-3); border: 0; border-radius: var(--pill); background: var(--surface-4); color: var(--text); font: inherit; font-weight: 650; cursor: pointer; }
+.missing summary { width: fit-content; padding: var(--s-2) 0; cursor: pointer; }
+.missing ul { max-height: 180px; overflow-y: auto; margin: 0; padding-left: var(--s-5); color: var(--text-2); overflow-wrap: anywhere; }
+.missing { margin-bottom: var(--s-3); }
+
+/* Gatunki i Navidrome */
+.head-tools { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.head-tools .field { width: auto; }
+[data-testid="settings-navidrome"] .scan-summary, [data-testid="settings-demo"] .scan-summary { margin: var(--s-3) 0; }
+[data-testid="settings-navidrome"] .progress { margin-top: var(--s-2); }
+.actions-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+
+/* Zmiana kolejności */
+.row-handle { cursor: grab; touch-action: none; }
+.track-row.dragging { background: var(--surface-4); box-shadow: var(--shadow); cursor: grabbing; }
+.track-row.dragging .row-handle { cursor: grabbing; }
 
 @media (max-width: 767px) {
   .account-btn .btn span:not(.ico) { display: none; }
@@ -100,6 +130,8 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
   .track-row { flex-wrap: nowrap; gap: var(--s-2); }
   .track-row .row-actions .icon-btn { width: 40px; height: 44px; }
   .track-row .row-actions [data-testid="add-to-list"], .track-row .row-actions a { display: none; } /* są na stronie utworu */
+  .track-row .row-handle { width: 32px; height: 44px; margin-left: calc(-1 * var(--s-2)); }
+  .track-row.movable [data-testid="favorite"] { display: none; } /* miejsce na tytuł; serduszko jest na stronie utworu */
   .user-row { flex-wrap: wrap; }
   .user-row .t-text { flex: 1 0 calc(100% - 60px); }
 }

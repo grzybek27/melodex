@@ -6,6 +6,7 @@ import { toast, toastError } from '../components/toast.js';
 import { spinner } from '../components/ui.js';
 import { playButton, ctaButton, keyOf, syncPlayState } from '../components/product.js';
 import { player } from '../player.js';
+import { createEta, withEta } from '../eta.js';
 
 const INSTALL_CMD = 'bash -c "$(curl -fsSL https://raw.githubusercontent.com/grzybek27/melodex-stems/main/ct/melodex-stems.sh)"';
 const POLL_MS = 3000;
@@ -51,7 +52,9 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
       icon('error'), h('span', { text: message }), info.can_order ? retry : null)));
   };
 
+  const eta = createEta();
   const showProgress = (j) => {
+    const left = eta(j.status === 'queued' ? 0 : j.progress || 0);
     const pct = Math.round(clamp(j.progress || 0, 0, 1) * 100);
     const waiting = j.status === 'queued' || pct === 0;
     let box = out.querySelector('.pitch-progress');
@@ -61,7 +64,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
       out.replaceChildren(h('div.pitch-out', box));
     }
     box.querySelector('.pp-text').textContent = j.status === 'queued' ? `W kolejce (pozycja ${j.queue_position || 1})`
-      : pct === 0 ? 'Przygotowuję model…' : `Rozdzielam: ${pct}%. Możesz zamknąć stronę, zadanie działa dalej.`;
+      : pct === 0 ? 'Przygotowuję model…' : `Rozdzielam: ${withEta(`${pct}%`, left)}. Możesz zamknąć stronę, zadanie działa dalej.`;
     const bar = box.querySelector('.progress');
     bar.classList.toggle('indeterminate', waiting);
     bar.setAttribute('aria-valuenow', String(pct));

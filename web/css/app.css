@@ -645,14 +645,34 @@ select.field { cursor: pointer; }
 .set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s-3) var(--s-5); margin-top: var(--s-4); }
 .set-field .field { margin-top: var(--s-1); max-width: none; }
 .set-field p.muted { font-size: 13px; }
-.set-actions { display: flex; gap: var(--s-3); margin-top: var(--s-4); }
+.set-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-top: var(--s-4); }
 .set-h3 { margin: var(--s-5) 0 var(--s-2); font-size: 15px; }
 .note.warn { background: rgba(251, 191, 36, .1); }
 .note.warn .ico { color: var(--warn); }
 [data-testid="settings-pitch"] .scan-summary, [data-testid="settings-stems"] .scan-summary, [data-testid="settings-lyrics"] .scan-summary { margin-top: var(--s-3); }
 .asr-lines { max-height: 320px; overflow-y: auto; margin: var(--s-2) 0 var(--s-3); padding: var(--s-3); border-radius: var(--radius-sm); background: var(--surface-3); }
 .asr-lines p { display: flex; gap: var(--s-3); margin: 0; padding: 3px 0; line-height: 1.45; }
-.asr-lines .muted { flex: 0 0 5ch; font-variant-numeric: tabular-nums; }
+.asr-lines p.now, .asr-row.now { color: var(--accent-2-soft); }
+.asr-time { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--s-1); min-width: 9ch; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.asr-time:hover { color: var(--text); background: var(--hover); }
+.asr-time .ico { width: 14px; height: 14px; }
+mark.unsure { background: none; color: var(--warn); text-decoration: underline dotted; text-underline-offset: 3px; }
+.asr-edit { max-height: 60vh; }
+.asr-row { display: flex; align-items: flex-start; gap: var(--s-2); padding: 3px 0; }
+.asr-row .asr-time { height: 40px; }
+.asr-row .icon-btn { flex: 0 0 auto; margin-top: 4px; }
+.asr-field { flex: 1 1 0; min-width: 0; }
+.asr-field .field { width: 100%; max-width: none; }
+.asr-row.check .field { border-color: var(--warn); }
+.asr-hint { display: block; padding: 2px 0 var(--s-1); font-size: 13px; color: var(--warn); }
+@media (max-width: 600px) {
+  .asr-lines .asr-time { min-height: 40px; }
+  .asr-lines p { align-items: flex-start; padding: 0; }
+  .asr-lines p > span { padding: 9px 0; }
+  .asr-row { flex-wrap: wrap; gap: 0 var(--s-2); padding-bottom: var(--s-2); }
+  .asr-row .icon-btn { margin: 0 0 0 auto; width: 40px; height: 40px; }
+  .asr-field { order: 1; flex-basis: 100%; }
+}
 [data-testid="lyrics-text"] summary { width: fit-content; padding: var(--s-2) 0; cursor: pointer; }
 
 /* ---------- konto administratora ---------- */

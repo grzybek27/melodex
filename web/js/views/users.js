@@ -5,16 +5,11 @@ import { avatar } from '../components/avatar.js';
 import { emptyState } from '../components/ui.js';
 import { openModal } from '../components/modal.js';
 import { confirmDialog } from '../components/lists.js';
+import { copyField } from '../components/copy-field.js';
 import { toast, toastError } from '../components/toast.js';
 import { session } from '../session.js';
 
 const PAGE = 50;
-
-/** Schowek przez navigator.clipboard działa tylko po HTTPS, a Melodex zwykle stoi w sieci domowej po HTTP. */
-async function copy(input) {
-  input.select();
-  try { await navigator.clipboard.writeText(input.value); return true; } catch { return document.execCommand('copy'); }
-}
 
 export function usersSettings(signal, onExpired) {
   const list = h('ul.user-list', { testid: 'users-list' });
@@ -47,7 +42,7 @@ export function usersSettings(signal, onExpired) {
   function manageDialog(u) {
     const self = u.id === session.user.id;
     const err = h('p.field-error', { role: 'alert', testid: 'user-error' });
-    const linkBox = h('div.reset-link', { hidden: true });
+    const linkBox = h('div.link-box', { hidden: true });
     const act = (label, testid, run, cls = '') => {
       const b = h(`button.btn${cls}`, { type: 'button', testid, text: label });
       b.addEventListener('click', async () => {
@@ -67,11 +62,7 @@ export function usersSettings(signal, onExpired) {
     };
     const reset = act('Utwórz link do nowego hasła', 'user-reset', async () => {
       const r = await accounts.resetLink(u.id);
-      const url = `${location.origin}${location.pathname}${location.search}${r.path}`;
-      const input = h('input.field', { type: 'text', readOnly: true, value: url, 'aria-label': 'Link do ustawienia hasła', testid: 'reset-url' });
-      const btn = h('button.btn', { type: 'button', testid: 'reset-copy', text: 'Kopiuj' });
-      btn.addEventListener('click', async () => { btn.textContent = (await copy(input)) ? 'Skopiowano' : 'Zaznaczono, użyj Ctrl+C'; });
-      linkBox.replaceChildren(input, btn, h('p.hint', { text: `Przekaż go tylko tej osobie. Działa raz, do ${fmtDate(r.expires_at, true)}.` }));
+      linkBox.replaceChildren(copyField(r.path, { label: 'Link do ustawienia hasła', testid: 'reset', hint: `Przekaż go tylko tej osobie. Działa raz, do ${fmtDate(r.expires_at, true)}.` }));
       linkBox.hidden = false;
     });
     const m = openModal({

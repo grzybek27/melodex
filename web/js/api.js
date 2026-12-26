@@ -97,6 +97,13 @@ export const api = {
   /** Fragment w adresie: po zmianie dema przeglądarka nie odtworzy starego z pamięci podręcznej. */
   demoSrc: (t, semitones, info) => (mock ? mock.mockStreamUrl(t) : `/api/tracks/${t.id}/demo?${qs({ semitones, v: `${info.start}-${info.duration}` })}`),
   saveDemo: (id, range) => req(`/api/tracks/${id}/demo`, json('PUT', range)),
+  /** Hasła serwer nigdy nie zwraca, tylko `has_password`. */
+  navidrome: (signal) => req('/api/settings/navidrome', { signal }),
+  saveNavidrome: (d) => req('/api/settings/navidrome', json('PUT', d)),
+  disconnectNavidrome: () => req('/api/settings/navidrome', { method: 'DELETE' }),
+  syncNavidrome: () => req('/api/settings/navidrome/sync', { method: 'POST' }),
+  demoSettings: (signal) => req('/api/settings/demo', { signal }),
+  saveDemoSettings: (d) => req('/api/settings/demo', json('PUT', d)),
   resetDemo: (id) => req(`/api/tracks/${id}/demo`, { method: 'DELETE' }),
   /** Separacja wokal/podkład (osobny kontener melodex-stems). Trwa minuty: odpytywać co kilka sekund. */
   stems: (signal) => req('/api/stems', { signal }),
