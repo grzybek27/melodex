@@ -43,7 +43,7 @@ Uruchom polecenie instalacji ponownie. Gdy istnieje kontener Melodex, pojawi si�
 
 | Opcja | Co robi |
 |---|---|
-| Aktualizuj aplikację | podmienia kod, zachowuje bazę, liczniki i ustawienia (bez pytań: polecenie instalacji z dopiskiem ` -- update <CTID>`; w konsoli kontenera: `update`, samo sprawdzenie: `update --check`). Polecenie instalacji uruchomione w konsoli kontenera też aktualizuje Melodexa, również z wersji 1.0.0 |
+| Aktualizuj aplikację | podmienia kod, zachowuje bazę, liczniki i ustawienia (bez pytań: polecenie instalacji z dopiskiem ` -- update <CTID>`; w konsoli kontenera: `update`, samo sprawdzenie: `update --check`). `update` zawsze sprawdza gałąź `main`, wypisuje nowe zmiany i instaluje je wszystkie, także te sprzed kolejnego wydania. Polecenie instalacji uruchomione w konsoli kontenera też aktualizuje Melodexa, również z wersji 1.0.0 |
 | Zmień folder biblioteki | zmienia folder hosta zamontowany jako `/music` (krótki restart CT) |
 | Dodaj kolejny folder | montuje następny folder hosta jako `/mnt/<nazwa>`; potem dodaj go w UI: Ustawienia → Dodaj folder |
 | Dodaj folder na pliki tonacji | montuje folder hosta z zapisem jako `/mnt/<nazwa>` i tworzy w nim podfolder `melodex-tonacje` (praw Twojego folderu nie zmienia); potem wybierz go w UI: Ustawienia → Dźwięk → Pliki zmienionych tonacji |
@@ -93,7 +93,7 @@ docs/API.md                 kontrakt API
 Budowanie paczki: `bash tools/package.sh` → `dist/melodex.tar.gz` + `dist/melodex.sh`. Skrypt uruchomiony z `dist/` instaluje tę lokalną paczkę.
 
 Nowe wydanie: podnieś `VERSION` w `backend/melodex/config.py`, potem `git tag vX.Y.Z && git push origin main vX.Y.Z`.
-Instalator zawsze pobiera najnowsze wydanie.
+Nowa instalacja pobiera najnowsze wydanie, a `update` najnowszy kod z `main`. Dlatego na `main` trafia tylko sprawdzony kod.
 
 ## Licencja
 

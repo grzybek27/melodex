@@ -97,6 +97,7 @@ if [[ "$MODE" == "update" ]]; then
   for f in backend web; do if [[ -d "$APP/$f" ]]; then mv "$APP/$f" "$OLD/"; fi; done
 fi
 rm -rf "$APP/backend" "$APP/web"
+rm -f "$APP/COMMIT"   # zapisuje go „update” po sukcesie; bez niego liczy się tag wydania
 cp -a "$STAGE/backend" "$APP/backend"
 if [[ -d "$STAGE/web" ]]; then cp -a "$STAGE/web" "$APP/web"; else mkdir -p "$APP/web"; fi
 cp "$STAGE/VERSION" "$APP/VERSION" 2>/dev/null || true
