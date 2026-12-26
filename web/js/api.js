@@ -97,10 +97,15 @@ export const api = {
   unsureKeys: (p, signal) => req(`/api/settings/keys?${qs(p)}`, { signal }),
   saveTrackKey: (id, key) => req(`/api/tracks/${id}/key`, json('PUT', { key })),
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
-  demoInfo: (id, semitones = 0) => req(`/api/tracks/${id}/demo/info?${qs({ semitones })}`),
+  demoInfo: (id, semitones = 0, variant = '') => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant })}`),
   orderDemo: (id, semitones = 0) => req(`/api/tracks/${id}/demo?${qs({ semitones })}`, { headers: { Range: 'bytes=0-0' } }),
   /** Fragment w adresie: po zmianie dema przeglądarka nie odtworzy starego z pamięci podręcznej. */
-  demoSrc: (t, semitones, info) => (mock ? mock.mockStreamUrl(t) : `/api/tracks/${t.id}/demo?${qs({ semitones, v: `${info.start}-${info.duration}` })}`),
+  demoSrc: (t, semitones, info, variant = '') => (mock ? mock.mockStreamUrl(t) : `/api/tracks/${t.id}/demo?${qs({ semitones, variant, v: `${info.start}-${info.duration}` })}`),
+  /** Inne wersje dema dla kont: {keys, variants, available, left, items: [{semitones, variant, status, error}]}. Zlecenie: 200 gotowe, 202 w toku. */
+  demoVersions: (id, signal) => req(`/api/tracks/${id}/demo/variants`, { signal }),
+  orderDemoVersion: (id, semitones, variant) => req(`/api/tracks/${id}/demo`, json('POST', { semitones, variant })),
+  demoVersionSettings: (signal) => req('/api/settings/demo/variants', { signal }),
+  saveDemoVersionSettings: (d) => req('/api/settings/demo/variants', json('PUT', d)),
   saveDemo: (id, range) => req(`/api/tracks/${id}/demo`, json('PUT', range)),
   /** Hasła serwer nigdy nie zwraca, tylko `has_password`. */
   navidrome: (signal) => req('/api/settings/navidrome', { signal }),
