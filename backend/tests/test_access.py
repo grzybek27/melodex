@@ -18,7 +18,7 @@ from test_api import PASSWORD, by_title, client, library, tracks  # noqa: F401 â
 T = "/api/tracks/{track_id}"
 ROUTES = {
     "open": ["GET /api/openapi.json", "GET /api/docs", "GET /docs/oauth2-redirect", "GET /api/health", "GET /api/tracks", "GET /api/categories",
-             f"GET {T}", f"GET {T}/versions", f"GET {T}/pitch", f"GET {T}/pitch/{{semitones}}", f"GET {T}/cover", f"GET {T}/waveform",
+             f"GET {T}", f"GET {T}/versions", f"GET {T}/similar", f"GET {T}/pitch", f"GET {T}/pitch/{{semitones}}", f"GET {T}/cover", f"GET {T}/waveform",
              f"POST {T}/play", f"GET {T}/key", f"GET {T}/demo/info", f"GET {T}/stems", "GET /api/artists", "GET /api/genres", "GET /api/stats",
              "GET /api/shared", "GET /api/shared/{token}", "GET /api/invites/{token}", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",

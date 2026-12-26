@@ -1,4 +1,4 @@
-"""Gatunki z Navidrome: klient API Subsonic i pobieranie w tle. Kontrakt: docs/KONTA.md.
+"""Gatunki i identyfikatory utworów z Navidrome: klient API Subsonic i pobieranie w tle. Kontrakt: docs/KONTA.md.
 
 W tabeli tracks `nav_genre` trzyma gatunek z Navidrome, `file_genre` z pliku, a `genre` ten obowiązujący (pierwszy, który jest).
 Zapis następuje dopiero po pobraniu i dopasowaniu całości, więc nieudane pobranie niczego nie zmienia.
@@ -35,6 +35,10 @@ SIZE_SECONDS = 2                            # tyle może się różnić długoś
 
 class NavidromeError(Exception):
     """Opis dla administratora. Nigdy nie zawiera treści odpowiedzi serwera ani danych logowania."""
+
+
+class Refused(NavidromeError):
+    """Navidrome działa, ale odmówił na to jedno zapytanie."""
 
 
 class Changed(Exception):
@@ -114,7 +118,7 @@ def call(server: Server, endpoint: str, **params) -> dict:
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise NavidromeError("Pod tym adresem nie odpowiada Navidrome") from None
     if failed:
-        raise NavidromeError({40: "Navidrome odrzucił nazwę użytkownika lub hasło", 50: "To konto Navidrome nie ma potrzebnych uprawnień"}
+        raise Refused({40: "Navidrome odrzucił nazwę użytkownika lub hasło", 50: "To konto Navidrome nie ma potrzebnych uprawnień"}
                              .get(code if isinstance(code, int) else None, "Navidrome zwrócił błąd"))
     return out
 
@@ -150,12 +154,13 @@ class Song:
     size: float
     duration: float
     genre: str | None
+    id: str = ""
 
     @classmethod
     def read(cls, raw: dict) -> "Song":
         names = [_str(raw.get("genre")), *(_str(_dict(g).get("name")) for g in _list(raw.get("genres")))]
         return cls(_str(raw.get("path")), _str(raw.get("artist")), _str(raw.get("title")), _number(raw.get("size")),
-                   _number(raw.get("duration")), next(filter(None, map(genre_name, names)), None))
+                   _number(raw.get("duration")), next(filter(None, map(genre_name, names)), None), _str(raw.get("id")))
 
 
 def genre_name(raw: str) -> str | None:
@@ -165,19 +170,23 @@ def genre_name(raw: str) -> str | None:
 
 
 def match_genres(library: matching.Library, songs: list[Song]) -> dict[int, str]:
-    """{id utworu: gatunek}. Najpewniejszy jest ten sam plik, potem ten sam rozmiar i czas, na końcu wykonawca i tytuł.
+    return {track_id: song.genre for track_id, song in match_songs(library, songs).items() if song.genre}
+
+
+def match_songs(library: matching.Library, songs: list[Song]) -> dict[int, Song]:
+    """{id utworu: utwór z Navidrome}. Najpewniejszy jest ten sam plik, potem ten sam rozmiar i czas, na końcu wykonawca i tytuł.
 
     Sama ścieżka nie wystarcza: Navidrome domyślnie podaje ścieżkę ułożoną z tagów, a nie prawdziwą.
     """
     sizes: dict[int, list[int]] = {}
     for r in library.rows:
         sizes.setdefault(r["size"], []).append(r["id"])
-    best: dict[int, tuple[tuple, str | None]] = {}
+    best: dict[int, tuple[tuple, Song]] = {}
 
     def offer(track_id: int, strength: int, song: Song) -> None:
         score = (strength, -abs((library.by_id[track_id]["duration"] or 0) - song.duration))
         if track_id not in best or score > best[track_id][0]:
-            best[track_id] = score, song.genre
+            best[track_id] = score, song
 
     for song in songs:
         files, common = library.by_file(song.path)
@@ -190,7 +199,7 @@ def match_genres(library: matching.Library, songs: list[Song]) -> dict[int, str]
             offer(same[0], 2, song)
         for track_id in library.by_tags(song.artist, song.title):
             offer(track_id, 1, song)
-    return {track_id: genre for track_id, (_, genre) in best.items() if genre}
+    return {track_id: song for track_id, (_, song) in best.items()}
 
 
 # --- usługa ---------------------------------------------------------------------
@@ -215,12 +224,14 @@ class NavidromeService:
                                            "id": secrets.token_hex(8)})
             if not old or (old["url"], old["username"]) != (server.url, server.username):
                 conn.execute("DELETE FROM settings WHERE key = ?", (RESULT,))
+                conn.execute("DELETE FROM sonic_similar")
         self.start()
         return True
 
     def disconnect(self, conn: sqlite3.Connection) -> None:
         with db.transaction(conn):
             conn.execute("DELETE FROM settings WHERE key IN (?, ?)", (SETTING, RESULT))
+            conn.execute("DELETE FROM sonic_similar")
         # Osobny wątek, bo pobieranie może właśnie czekać na serwer. Zwykle to chwila; ogromna biblioteka (minuta na 50 tys. utworów) kończy się w tle.
         restore = threading.Thread(target=self._restore, name="melodex-navidrome-off", daemon=True)
         restore.start()
@@ -239,17 +250,19 @@ class NavidromeService:
         with self._lock:
             syncing, processed, total = self._running, self._processed, self._total
         result = db.get_setting(conn, RESULT, {})
-        counts = conn.execute("SELECT COUNT(*) AS tracks, COUNT(nav_genre) AS matched, COUNT(DISTINCT nav_genre) AS genres FROM tracks").fetchone()
+        counts = conn.execute("SELECT COUNT(*) AS tracks, COUNT(nav_genre) AS matched, COUNT(DISTINCT nav_genre) AS genres, COUNT(nav_id) AS linked FROM tracks").fetchone()
         connected = db.get_setting(conn, SETTING) is not None
+        counts = dict(counts)
+        linked = counts.pop("linked")
         return {"syncing": syncing and connected, "processed": processed if connected else 0, "total": max(total, processed) if connected else 0,
-                **dict(counts), "last_sync": result.get("last_sync"), "error": None if syncing else result.get("error")}
+                **counts, "similar": {"linked": linked} if connected and result.get("sonic") else None, "last_sync": result.get("last_sync"), "error": None if syncing else result.get("error")}
 
     # --- pobieranie -----------------------------------------------------------------
 
     def after_scan(self) -> None:
         """Bez połączenia tylko kończy powrót do gatunków z plików, gdyby przerwał go restart."""
         with db.closing(db.connect(self.db_path)) as conn:
-            if db.get_setting(conn, SETTING) or conn.execute("SELECT 1 FROM tracks WHERE nav_genre IS NOT NULL LIMIT 1").fetchone():
+            if db.get_setting(conn, SETTING) or conn.execute("SELECT 1 FROM tracks WHERE nav_genre IS NOT NULL OR nav_id IS NOT NULL LIMIT 1").fetchone():
                 self.start()
 
     def start(self, *, again: bool = True) -> None:
@@ -283,8 +296,10 @@ class NavidromeService:
                     if cfg is None:
                         self._apply(conn, None, {})
                         return None
-                    songs = self._fetch(Server(cfg["url"], cfg["username"], cfg["salt"], cfg["token"]))
-                    self._apply(conn, cfg["id"], match_genres(matching.Library(conn), songs))
+                    server = Server(cfg["url"], cfg["username"], cfg["salt"], cfg["token"])
+                    songs = self._fetch(server)
+                    sonic = self._has_sonic(server)
+                    self._apply(conn, cfg["id"], match_songs(matching.Library(conn), songs))
                 except NavidromeError as exc:
                     error = str(exc)
                     log.warning("Gatunki z Navidrome: %s", error)
@@ -295,13 +310,23 @@ class NavidromeService:
                     log.exception("Gatunki z Navidrome")
                 with db.transaction(conn):
                     self._check(conn, cfg["id"])
-                    last = accounts.utcnow() if error is None else db.get_setting(conn, RESULT, {}).get("last_sync")
-                    db.set_setting(conn, RESULT, {"last_sync": last, "error": error})
+                    old = db.get_setting(conn, RESULT, {})  # po błędzie zostaje poprzedni wynik
+                    db.set_setting(conn, RESULT, {"last_sync": accounts.utcnow(), "error": None, "sonic": sonic} if error is None
+                                   else {**old, "error": error})
         except Changed:
             return None
         except sqlite3.Error as exc:  # np. baza zajęta: następne pobranie ruszy po skanie
             log.warning("Gatunki z Navidrome: %s", exc)
         return error
+
+    @staticmethod
+    def _has_sonic(server: Server) -> bool:
+        """Czy Navidrome ma wtyczkę, która porównuje brzmienie (AudioMuse-AI). Starsze wersje nie znają tego pytania."""
+        try:
+            found = _list(call(server, "getOpenSubsonicExtensions").get("openSubsonicExtensions"))
+        except NavidromeError:
+            return False
+        return any(_dict(e).get("name") == "sonicSimilarity" for e in found)
 
     def _fetch(self, server: Server) -> list[Song]:
         try:  # tylko do paska postępu
@@ -335,21 +360,24 @@ class NavidromeService:
         if (db.get_setting(conn, SETTING) or {}).get("id") != connection_id:
             raise Changed()
 
-    def _apply(self, conn: sqlite3.Connection, connection_id: str | None, genres: dict[int, str]) -> None:
-        """Ustawia gatunki z Navidrome; utwory spoza `genres` wracają do gatunku z pliku.
+    def _apply(self, conn: sqlite3.Connection, connection_id: str | None, songs: dict[int, Song]) -> None:
+        """Ustawia gatunki i identyfikatory z Navidrome; utwory spoza `songs` wracają do gatunku z pliku.
 
         Krótkie transakcje, tylko zmienione utwory. Każda sprawdza, czy połączenie jest nadal to samo.
         """
-        changes = [(genres.get(r["id"]), r["id"]) for r in conn.execute("SELECT id, nav_genre FROM tracks").fetchall()
-                   if r["nav_genre"] != genres.get(r["id"])]
+        wanted = {track_id: (song.genre, song.id or None) for track_id, song in songs.items()}
+        changes = [(*wanted.get(r["id"], (None, None)), r["id"]) for r in conn.execute("SELECT id, nav_genre, nav_id FROM tracks").fetchall()
+                   if (r["nav_genre"], r["nav_id"]) != wanted.get(r["id"], (None, None))]
         for at in range(0, len(changes), BATCH):
             if self._stop.wait(PAUSE):
                 raise Changed()
             with db.transaction(conn):
                 self._check(conn, connection_id)
-                for genre, track_id in changes[at:at + BATCH]:
+                for genre, nav_id, track_id in changes[at:at + BATCH]:
                     old = conn.execute("SELECT genre FROM tracks WHERE id = ?", (track_id,)).fetchone()
-                    conn.execute("UPDATE tracks SET nav_genre = :g, genre = COALESCE(:g, file_genre) WHERE id = :id", {"g": genre, "id": track_id})
+                    conn.execute("UPDATE tracks SET nav_genre = :g, genre = COALESCE(:g, file_genre), nav_id = :n WHERE id = :id",
+                                 {"g": genre, "n": nav_id, "id": track_id})
+                    conn.execute("DELETE FROM sonic_similar WHERE track_id = ? AND ? IS NULL", (track_id, nav_id))
                     now = conn.execute("SELECT genre FROM tracks WHERE id = ?", (track_id,)).fetchone()
                     if old and now and old["genre"] != now["genre"]:
                         search.index_track(conn, track_id)

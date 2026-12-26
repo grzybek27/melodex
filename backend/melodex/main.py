@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, profile_api, search, social_api, stats_api, stems, stems_api, text)
+               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, profile_api, search, social_api, sonic, stats_api, stems, stems_api, text)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -54,6 +54,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     scanner = Scanner(settings)
     genres = navidrome.NavidromeService(settings.db_path)
     scanner.after_scan = genres.after_scan
+    similar = sonic.SonicService(settings.db_path)
     pitch_service = pitch.PitchService(settings.data_dir / "cache" / "pitch",
                                        int(os.environ.get("MELODEX_PITCH_CACHE_MB", "2048")))
 
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
         yield
         scanner.stop()
         genres.stop()
+        similar.stop()
         app.state.demo.stop()
         app.state.asr.stop()
         app.state.mail.stop()
@@ -77,6 +79,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     app.state.settings = settings
     app.state.scanner = scanner
     app.state.navidrome = genres
+    app.state.sonic = similar
     app.state.pitch = pitch_service
     app.state.stems = stems.StemsClient(settings.stems_socket)
     app.state.asr = asr.AsrService(settings.db_path, app.state.stems)
@@ -436,6 +439,19 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         # Najpierw ten sam wykonawca (wersje/remiksy), potem inne wykonania o tym samym tytule.
         items.sort(key=lambda t: (not t["same_artist"], -t["downloads"], -t["plays"], t["title"].lower(), t["id"]))
         return {"items": items[:24]}
+
+    @app.get("/api/tracks/{track_id}/similar")
+    def similar(track_id: int, limit: int = Query(12, ge=1, le=50), conn=Depends(get_conn)):
+        """Podobnie brzmiące według Navidrome z AudioMuse-AI. Pusto, gdy nie ma wtyczki albo Navidrome nie zna utworu."""
+        r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
+        if r is None:
+            raise HTTPException(404, "Nie znaleziono utworu")
+        try:
+            found = dict(app.state.sonic.similar(conn, r, limit))
+        except sonic.Unavailable:
+            raise HTTPException(503, "Navidrome chwilowo nie odpowiada")
+        rows = search.load_rows(conn, list(found))
+        return JSONResponse({"items": [{**t, "similarity": found[t["id"]]} for t in tracks_out(app, conn, rows)]})
 
     # --- transpozycja (zmiana tonacji) ---------------------------------------------
 

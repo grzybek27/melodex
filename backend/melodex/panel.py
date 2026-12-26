@@ -7,7 +7,7 @@ import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from . import categories, db
+from . import categories, db, sonic
 from .accounts import iso, utcnow
 from .metadata import UNKNOWN_ARTIST
 
@@ -18,6 +18,7 @@ NO_DURATION = 600            # utwór bez znanej długości: przyjmujemy 10 min
 MAX_FOLLOWS = 2000
 RECENT_DAYS = 14             # niedawno słuchanych nie polecamy
 PER_ARTIST = 3
+SEEDS, SEED_NEIGHBOURS = 10, 40   # z tylu najbardziej lubianych utworów bierzemy podobnie brzmiące
 ARTIST = "COALESCE(t.main_artist, t.artist)"  # tak samo grupuje GET /api/artists
 
 
@@ -179,12 +180,35 @@ UNION ALL SELECT track_id, MIN(SUM(kind = 'play'), 5) + 2 * MAX(kind = 'download
 """
 
 
-def recommended(conn: sqlite3.Connection, user_id: int, limit: int) -> list[tuple[int, str, str | None]]:
-    """(id utworu, "artist" | "genre" | "popular", nazwa). Bez losowości: ta sama historia daje te same polecane."""
+def _sounding_alike(conn: sqlite3.Connection, liked: dict[int, float]) -> tuple[dict[int, tuple[float, str]], list[int]]:
+    """({id utworu: (0-1, tytuł najbliższego z lubianych)}, lubiane bez świeżej odpowiedzi). Tylko z pamięci, bez czekania na Navidrome."""
+    top = sorted((i for i, w in liked.items() if w > 0), key=lambda i: (-liked[i], -i))
+    if not top or not sonic.available(conn):
+        return {}, []
+    rows = {r["id"]: r for r in conn.execute("SELECT * FROM tracks WHERE nav_id IS NOT NULL AND id IN (SELECT value FROM json_each(?))", (str(top),))}
+    seeds = [i for i in top if i in rows][:SEEDS]
+    known = sonic.cached(conn, seeds) if seeds else {}
+    total, closest = defaultdict(float), {}
+    for i in seeds:
+        for track_id, similarity in sonic.neighbours(conn, rows[i], known.get(i, ([], False))[0], SEED_NEIGHBOURS):
+            total[track_id] += similarity * math.sqrt(liked[i] / liked[top[0]])
+            if similarity > closest.get(track_id, (0, ""))[0]:
+                closest[track_id] = similarity, rows[i]["title"]
+    best = max(total.values(), default=0)
+    return ({i: (v / best, closest[i][1]) for i, v in total.items() if i in closest},
+            [i for i in seeds if not known.get(i, ([], False))[1]])
+
+
+def recommended(conn: sqlite3.Connection, user_id: int, limit: int) -> tuple[list[tuple[int, str, str | None]], list[int]]:
+    """([(id utworu, "similar" | "artist" | "genre" | "popular", nazwa)], utwory do dopytania w Navidrome).
+
+    Bez losowości: ta sama historia daje te same polecane.
+    """
     params = {"user": user_id, "recent": iso(time.time() - RECENT_DAYS * 86400)}
-    artists, genres = defaultdict(float), defaultdict(float)
-    for r in conn.execute(f"SELECT {ARTIST} AS artist, t.genre, SUM(s.weight) AS weight FROM ({_SIGNALS}) s "
+    artists, genres, liked = defaultdict(float), defaultdict(float), {}
+    for r in conn.execute(f"SELECT t.id, {ARTIST} AS artist, t.genre, SUM(s.weight) AS weight FROM ({_SIGNALS}) s "
                           "JOIN tracks t ON t.id = s.track_id GROUP BY t.id", params):
+        liked[r["id"]] = r["weight"]
         artists[r["artist"]] += r["weight"]
         if r["genre"] and categories.has_name(r["genre"]):
             genres[r["genre"]] += r["weight"]
@@ -204,12 +228,14 @@ def recommended(conn: sqlite3.Connection, user_id: int, limit: int) -> list[tupl
         "AND t.id NOT IN (SELECT track_id FROM history WHERE user_id = :user AND at >= :recent)", params).fetchall()
     top_uses = math.log1p(max((r["uses"] for r in rows), default=0)) or 1.0
 
+    alike, missing = _sounding_alike(conn, liked)
     scored = []
     for r in rows:
         a, g = by_artist.get(r["artist"], 0.0), by_genre.get(r["genre"], 0.0)
         popular = 0.3 * math.log1p(r["uses"]) / top_uses + 0.1 * ((r["rating_score"] or 3.5) - 3.5)
-        reason = ("artist", r["artist"]) if a > 0 else ("genre", r["genre"]) if g > 0 else ("popular", None)
-        scored.append((-(2 * a + g + popular), r["id"], r, reason))
+        s, liked_title = alike.get(r["id"], (0.0, None))
+        reason = ("similar", liked_title) if s > 0 and a >= 0 else ("artist", r["artist"]) if a > 0 else ("genre", r["genre"]) if g > 0 else ("popular", None)
+        scored.append((-(2.5 * s + 2 * a + g + popular), r["id"], r, reason))
     scored.sort(key=lambda s: s[:2])
 
     out, per_artist, songs = [], defaultdict(int), set()
@@ -222,4 +248,4 @@ def recommended(conn: sqlite3.Connection, user_id: int, limit: int) -> list[tupl
         out.append((track_id, *reason))
         if len(out) == limit:
             break
-    return out
+    return out, missing
