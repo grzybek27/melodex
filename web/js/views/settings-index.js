@@ -13,6 +13,7 @@ export const SETTINGS = [
   { cat: 'biblioteka', section: 'settings-library', target: 'add-folder', title: 'Foldery biblioteki', text: 'Skąd Melodex bierze muzykę.', words: 'katalog ścieżka dodaj usuń folder pliki utwory montowanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-interval', title: 'Automatyczne skanowanie', text: 'Jak często szukać nowych, zmienionych i usuniętych plików.', words: 'interwał harmonogram godzina minut odświeżanie wykrywanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-now', title: 'Skanuj teraz', text: 'Sprawdza foldery od razu i pokazuje wynik ostatniego skanowania.', words: 'skanowanie odśwież aktualizuj ręcznie postęp' },
+  { cat: 'biblioteka', section: 'settings-scan', target: 'lyrics-note', title: 'Teksty piosenek', text: 'Skąd biorą się słowa do wyszukiwania i ile utworów je ma.', words: 'lyrics lrc txt słowa napisy szukaj wyszukiwarka tekst' },
 
   { cat: 'dzwiek', section: 'settings-pitch', target: 'pitch-limit', title: 'Limit plików tonacji', text: 'Ile miejsca na dysku mogą zająć gotowe pliki zmienionych tonacji.', words: 'cache bufor pamięć rozmiar gb pitch transpozycja najdawniej używane' },
   { cat: 'dzwiek', section: 'settings-pitch', target: 'pitch-choose', title: 'Folder plików tonacji', text: 'Gdzie zapisywać gotowe pliki zmienionych tonacji.', words: 'katalog ścieżka lokalizacja dysk przenieś domyślny pitch transpozycja cache' },

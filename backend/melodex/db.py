@@ -7,7 +7,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 5
+from . import search
+
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -36,11 +38,6 @@ CREATE INDEX IF NOT EXISTS ix_tracks_artist ON tracks(artist);
 CREATE INDEX IF NOT EXISTS ix_tracks_genre ON tracks(genre);
 CREATE INDEX IF NOT EXISTS ix_tracks_added ON tracks(added_at);
 
--- Indeks pełnotekstowy na tekście już „złożonym” (fold): bez polskich znaków, małe litery.
-CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
-    title, artist, album, filename, tokenize = 'unicode61 remove_diacritics 2'
-);
-
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -54,6 +51,17 @@ CREATE TABLE IF NOT EXISTS stats_backup (
     downloads  INTEGER NOT NULL,
     at         TEXT NOT NULL
 );
+
+-- v6: teksty piosenek. Pusty tekst z source='asr' znaczy „rozpoznano, brak śpiewu”.
+CREATE TABLE IF NOT EXISTS lyrics (
+    track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    text       TEXT NOT NULL,
+    lines      TEXT,                      -- JSON [{start, end, text}] albo NULL
+    source     TEXT NOT NULL,             -- file | asr
+    model      TEXT,
+    language   TEXT,                      -- kod ISO, np. pl
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -63,10 +71,10 @@ def connect(db_path: Path) -> sqlite3.Connection:
     # Wykryte testem obciążeniowym (tests/e2e.sh): 55/66 żądań -> 500 ProgrammingError.
     conn = sqlite3.connect(db_path, timeout=10, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    # WAL ustawia init() (zapisuje się w pliku bazy), limit oczekiwania daje timeout.
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA busy_timeout=10000")
+    conn.execute("PRAGMA mmap_size=268435456")  # wiersze tysięcy trafień bez osobnych odczytów z dysku
     from .categories import register_functions  # regexp() dla reguł kategorii
     register_functions(conn)
     return conn
@@ -84,14 +92,24 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "song_key" not in cols:  # v4: rdzeń tytułu — „inne wersje tego utworu”
         conn.execute("ALTER TABLE tracks ADD COLUMN song_key TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_song_key ON tracks(song_key)")
+    if "has_lyrics" not in cols:  # v6: kopia informacji z tabeli lyrics, dla list i filtrów
+        conn.execute("ALTER TABLE tracks ADD COLUMN has_lyrics INTEGER NOT NULL DEFAULT 0")
+    if "lyrics_sig" not in cols:  # v6: stan plików .lrc/.txt przy ostatnim odczycie; NULL = jeszcze nie czytano
+        conn.execute("ALTER TABLE tracks ADD COLUMN lyrics_sig TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_has_lyrics ON tracks(has_lyrics) WHERE has_lyrics = 1")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_sort_title ON tracks(sort_title)")
 
 
 def init(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(db_path)) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
         _migrate(conn)
-        conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        with transaction(conn):  # usługa i melodex-cli mogą wystartować razem
+            if conn.execute("PRAGMA user_version").fetchone()[0] < 6:
+                search.rebuild(conn)  # nowy układ indeksu: gatunek, teksty, krótkie prefiksy
+            conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
 @contextmanager

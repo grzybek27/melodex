@@ -24,6 +24,7 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "size": 8137216,            // bajty
   "format": "mp3",
   "has_cover": true,
+  "has_lyrics": false,        // czy da się szukać po słowach piosenki; samego tekstu API nie podaje
   "added_at": "2026-12-24T10:00:00Z",
   "plays": 3,
   "downloads": 1,
@@ -41,7 +42,7 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/health` | `{"status":"ok","version":"1.0.0","tracks":621}` |
+| GET | `/api/health` | `{"status":"ok","version":"1.1.0","tracks":621,"with_lyrics":12}` |
 | GET | `/api/tracks` | lista z filtrami, patrz niżej |
 | GET | `/api/tracks/{id}` | jeden `Track` |
 | GET | `/api/tracks/{id}/stream` | audio, obsługuje `Range` (206) — do `<audio>` i przewijania |
@@ -53,7 +54,7 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
 | GET | `/api/artists` | `{"items":[{"name","track_count","total_duration","cover_track_id"}]}` — **grupowane po `main_artist`** (współprace „ft.” trafiają do głównego wykonawcy; „&”, „x”, „,” nie są dzielone), sort. po nazwie |
 | GET | `/api/genres` | `{"items":[{"name","track_count"}]}` |
 | GET | `/api/stats` | statystyki biblioteki do wizualizacji, patrz niżej |
-| GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0}` |
+| GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0,"with_lyrics":12}` |
 | POST | `/api/scan` | uruchamia ponowne skanowanie, `202`; `409` gdy już trwa |
 
 ### Administracja i ustawienia (wymagają zalogowania administratora)
@@ -81,15 +82,40 @@ przeglądarka wysyła je sama — UI nie musi przechowywać tokenu. Endpointy oz
 
 | Parametr | Domyślnie | Opis |
 |---|---|---|
-| `q` | — | wyszukiwanie pełnotekstowe (tytuł, wykonawca, album, nazwa pliku); prefiksowe, **bez względu na polskie znaki** (`zycie` znajdzie `Życie`) |
+| `q` | — | wyszukiwanie, do 500 znaków; składnia niżej. Prefiksowe i **bez względu na polskie znaki** (`zycie` znajdzie `Życie`) |
 | `artist` | — | dokładna nazwa: pasuje do `artist` **lub** `main_artist` — `artist=2Pac` zwróci też „2Pac ft. Ice Cube” |
 | `genre` | — | dokładny gatunek |
-| `sort` | `title` | `title` \| `artist` \| `added` \| `duration` \| `plays` \| `downloads` \| `random` |
+| `sort` | `title`, z `q`: `relevance` | `relevance` (trafność, wymaga `q`; `order` jej nie zmienia) \| `title` \| `artist` \| `added` \| `duration` \| `plays` \| `downloads` \| `random` |
 | `order` | `asc` | `asc` \| `desc` |
 | `limit` | `50` | 1–500 |
 | `offset` | `0` | paginacja |
 
 Odpowiedź: `{"total": 621, "limit": 50, "offset": 0, "items": [Track, …]}`
+
+#### Składnia `q`
+
+| Zapis | Znaczenie |
+|---|---|
+| `abba queen` | oba słowa, w dowolnych polach: tytuł, wykonawca, album, gatunek, nazwa pliku, tekst piosenki |
+| `"let it be"` | dokładna fraza |
+| `-remix`, `-"radio edit"`, `-wykonawca:abba` | bez tego |
+| `abba LUB queen` (`OR`) | jedno albo drugie; wielkie litery |
+| `tytuł:` `wykonawca:` `album:` `gatunek:` `plik:` `tekst:` | słowo w jednym polu, kilka słów w cudzysłowie (`title` `artist` `album` `genre` `file` `lyrics`) |
+| `rok:1999` `rok:1990-1999` `rok:>2005` | zakres; tak samo `czas:<4:00` (`3:30` albo minuty) i `bitrate:>=256` (`year` `time` `bitrate`) |
+| `format:flac` | rodzaj pliku, kilka po przecinku |
+| `ma:tekst` `ma:okładka` | (`has:lyrics` `has:cover`) |
+
+Każde zapytanie jest poprawne: niezrozumiały filtr jest pomijany z uwagą w `query.notes`, a słowa ponad limit 16 nie liczą się. `q` łączy się z pozostałymi parametrami.
+Przy `q` odpowiedź ma dodatkowo:
+
+```json
+{
+  "query": { "filters": [{ "field": "year", "label": "Rok", "text": "rok:>1990", "negated": false }], "notes": [] },
+  "items": [{ "…": "Track", "match": { "field": "lyrics", "snippet": [{ "t": "raz jeszcze ", "hit": false }, { "t": "srebrne", "hit": true }] } }]
+}
+```
+
+`match` jest tylko wtedy, gdy zapytanie trafiło w tekst piosenki; `snippet` ma najwyżej 12 słów i jest zwykłym tekstem, nie HTML-em.
 
 ### `GET /api/stats`
 
@@ -114,7 +140,7 @@ Odpowiedź: `{"total": 621, "limit": 50, "offset": 0, "items": [Track, …]}`
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/api/categories` | `{"items":[Category, …]}` — tylko niepuste, w kolejności: polecane → kolekcje → gatunki → dekady |
-| GET | `/api/tracks?category=<id>` | utwory kategorii; łączy się z `q`, `sort`, `order`, `limit`, `offset`. Bez `sort`/`order` używa domyślnego sortowania kategorii. `422` dla nieznanego id |
+| GET | `/api/tracks?category=<id>` | utwory kategorii; łączy się z `q`, `sort`, `order`, `limit`, `offset`. Bez `sort`/`order` używa domyślnego sortowania kategorii, a z `q` trafności. `422` dla nieznanego id |
 | GET | `/api/tracks/{id}` | jak wcześniej + pole `"collection": {"id":"folder:…","name":"Top 100 DJs Chart","track_count":100}` lub `null` (tylko w tym endpoincie — strona produktu „Z tej kolekcji”) |
 
 ```json
@@ -181,6 +207,27 @@ PitchJob = {
 - Renderowanie: jedno naraz, w tle; czas ≈ **5 s na minutę nagrania** (4 min → ~18 s, set 86 min → ~7,5 min na 2 rdzeniach).
   Pliki > 3 h → `422`. Wyniki zostają na dysku; po przekroczeniu limitu nowe zastępują najdawniej używane (odsłuch i pobranie odnawiają plik).
 - UI: po `202` odpytuj GET co 0,5–1 s aż do `ready`/`error`.
+
+### Tonacja utworu
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/key` | TrackKey. Zapisany wynik od razu; brakujący jest liczony w tle (`processing`, odpytuj co 1–2 s) |
+| PUT 🔒 | `/api/tracks/{id}/key` | body `{"key":{"tonic":9,"mode":"minor"}}`: poprawka administratora dla wszystkich; `{"key":null}` przywraca wynik automatyczny. Zwraca TrackKey; `422` zła tonacja |
+
+```json
+TrackKey = {
+  "status": "ready",              // ready | processing | error (ponowna próba najwcześniej po godzinie)
+  "key": {"tonic": 9, "mode": "minor", "name": "a-moll (Am)"},   // tonika 0–11 od C; mode: major | minor; null, gdy nie ready
+  "source": "auto",               // tag (z pliku) | auto (analiza dźwięku) | manual (poprawka administratora)
+  "confidence": 0.82,             // szacowana szansa trafienia; UI oznacza wynik poniżej 0,6 jako niepewny. Dla tag i manual zawsze 1
+  "alternative": {"tonic": 0, "mode": "major", "name": "C-dur (C)"}   // drugi kandydat, tylko dla auto
+}
+```
+
+- Nazwa po zmianie o `n` półtonów: tonika `(tonic + n) mod 12`, ten sam tryb. Polskie H = B, polskie B = B♭.
+- Z nagrań dłuższych niż 4 min analizowane są 4 minuty ze środka. Jedna analiza naraz, po renderach tonacji.
+- `MELODEX_KEY_BACKFILL=1` w `melodex.env` dolicza w tle całą bibliotekę (domyślnie wyłączone).
 
 ### Limit i folder plików
 

@@ -48,10 +48,12 @@
         </div>
         <form class="search-box" id="search-form" role="search">
           <span data-icon="search"></span>
-          <input id="search-input" type="search" name="q" placeholder="Szukaj utworów i wykonawców" autocomplete="off" spellcheck="false" aria-label="Szukaj utworów i wykonawców" data-testid="search-input">
+          <input id="search-input" type="search" name="q" placeholder="Utwór, wykonawca, słowa z tekstu" maxlength="500" autocomplete="off" spellcheck="false" aria-label="Szukaj utworów, wykonawców i słów z tekstu piosenek" data-testid="search-input">
           <kbd aria-hidden="true">/</kbd>
         </form>
+        <button class="btn filter-btn" id="search-filters" type="button" aria-expanded="false" data-testid="search-filters"><span data-icon="filter"></span><span class="filter-label">Filtry</span><span class="filter-count" aria-hidden="true"></span></button>
       </header>
+      <div class="search-chips" id="search-chips" role="group" aria-label="Aktywne filtry" data-testid="search-chips" hidden></div>
       <div class="view" id="view"></div>
     </main>
   </div>

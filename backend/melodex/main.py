@@ -16,11 +16,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, categories, db, media, pitch, pitch_api, stats_api, stems, stems_api, text
+from . import auth, categories, db, keys_api, media, pitch, pitch_api, search, stats_api, stems, stems_api, text
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
-from .text import fts_query
 from .zipstream import stream_zip, unique_names
 
 log = logging.getLogger("melodex")
@@ -33,6 +32,7 @@ SORTS = {
     "plays": "plays",
     "downloads": "downloads",
     "random": "RANDOM()",
+    "relevance": "",  # tylko z q; bez słów do wyszukania znaczy domyślną kolejność
 }
 ZIP_MAX = 200
 
@@ -70,6 +70,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     app.state.limiter = auth.LoginLimiter()
     _register(app)
     pitch_api.register(app)
+    keys_api.register(app)
     stems_api.register(app)
     stats_api.register(app)
 
@@ -133,6 +134,7 @@ def track_out(r: sqlite3.Row) -> dict:
         "size": r["size"],
         "format": r["format"],
         "has_cover": bool(r["has_cover"]),
+        "has_lyrics": bool(r["has_lyrics"]),
         "added_at": r["added_at"],
         "plays": r["plays"],
         "downloads": r["downloads"],
@@ -229,15 +231,18 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     S: Settings = app.state.settings
     scanner: Scanner = app.state.scanner
 
+    def with_lyrics(conn) -> int:
+        return conn.execute("SELECT COUNT(*) FROM tracks WHERE has_lyrics = 1").fetchone()[0]
+
     @app.get("/api/health")
     def health(conn=Depends(get_conn)):
         n = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
-        return {"status": "ok", "version": VERSION, "tracks": n}
+        return {"status": "ok", "version": VERSION, "tracks": n, "with_lyrics": with_lyrics(conn)}
 
     @app.get("/api/tracks")
     def list_tracks(
         conn=Depends(get_conn),
-        q: str | None = Query(None, max_length=200),
+        q: str | None = Query(None, max_length=500),
         artist: str | None = Query(None, max_length=500),
         genre: str | None = Query(None, max_length=200),
         category: str | None = Query(None, max_length=4096),
@@ -255,34 +260,37 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
                 raise HTTPException(422, f"Nieznana kategoria: {category}")
             where.append(f"({cat_where})")
             params += cat_params
-        # Bez jawnego sort/order: domyślne kategorii (np. „Najczęściej pobierane” -> downloads desc).
-        order = order or (default_order if sort is None else "asc")
-        sort = sort or default_sort
+        query = search.parse(q) if q and q.strip() else search.Query(incomplete=True)
+        out = {"total": 0, "limit": limit, "offset": offset, "items": []}
         if q and q.strip():
-            fq = fts_query(q)
-            if fq is None:  # same znaki interpunkcyjne -> nic nie pasuje
-                return {"total": 0, "limit": limit, "offset": offset, "items": []}
-            where.append("t.id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)")
-            params.append(fq)
+            out["query"] = query.out()
+        if query.matches_nothing:
+            return JSONResponse(out)
         if artist:
             where.append("(t.artist = ? OR t.main_artist = ?)")  # pełny string lub główny wykonawca
             params += [artist, artist]
         if genre:
             where.append("t.genre = ?")
             params.append(genre)
-        clause = ("WHERE " + " AND ".join(where)) if where else ""
-        total = conn.execute(f"SELECT COUNT(*) FROM tracks t {clause}", params).fetchone()[0]
-        direction = "DESC" if order == "desc" else "ASC"
-        if sort == "random":
-            order_by = "RANDOM()"
+        found = search.Search(query, where, params)
+        out["total"] = total = found.total(conn)
+        by_relevance = found.ranked and sort in (None, "relevance")
+        if sort == "relevance":
+            sort = order = None
+        # Bez jawnego sort/order: trafność, a gdy nie ma słów do wyszukania, domyślne kategorii (np. downloads desc).
+        order = order or (default_order if sort is None else "asc")
+        sort = sort or default_sort
+        if by_relevance:
+            ids = found.by_relevance(conn, total, limit, offset)
         else:
-            cols = ", ".join(f"{c} {direction}" for c in SORTS[sort].split(", "))
-            order_by = f"{cols}, t.id {direction}"  # stabilna paginacja przy remisach
-        rows = conn.execute(
-            f"SELECT t.* FROM tracks t {clause} ORDER BY {order_by} LIMIT ? OFFSET ?",
-            [*params, limit, offset],
-        ).fetchall()
-        return {"total": total, "limit": limit, "offset": offset, "items": [track_out(r) for r in rows]}
+            direction = "DESC" if order == "desc" else "ASC"
+            cols = ", ".join(f"t.{c} {direction}" for c in SORTS[sort].split(", "))
+            # t.id: stabilna paginacja przy remisach
+            ids = found.by_column(conn, "RANDOM()" if sort == "random" else f"{cols}, t.id {direction}", limit, offset)
+        rows = search.load_rows(conn, ids)
+        out["items"] = [track_out(r) for r in rows]
+        search.Snippets(query).add(conn, rows, out["items"])
+        return JSONResponse(out)  # gotowe dane: bez kopiowania przez jsonable_encoder
 
     @app.get("/api/categories")
     def list_categories(conn=Depends(get_conn)):
@@ -522,8 +530,8 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     # --- skan ---------------------------------------------------------------
 
     @app.get("/api/scan")
-    def scan_status():
-        return scanner.state.snapshot()
+    def scan_status(conn=Depends(get_conn)):
+        return {**scanner.state.snapshot(), "with_lyrics": with_lyrics(conn)}
 
     @app.post("/api/scan", status_code=202, dependencies=[Depends(require_admin)])
     def scan_start():

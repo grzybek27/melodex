@@ -1,12 +1,13 @@
 // Melodex — punkt wejścia UI (sklep z muzyką).
 import { api, initApi, MOCK } from './api.js';
-import { route, start, onRoute, onRendered, parseHash, navigate, replaceQuery, render } from './router.js';
+import { route, start, onRoute, onRendered, parseHash, navigate, render } from './router.js';
 import { h, debounce, nTracks, fmtNum, isTyping, artistHref } from './util.js';
 import { hydrateIcons, icon } from './components/icons.js';
 import { toast, toastError } from './components/toast.js';
 import { player } from './player.js';
 import { keyOf, syncPlayState, categoryHref } from './components/product.js';
 import { onScan, onScanDone, refreshScan } from './components/scan.js';
+import { initSearch } from './components/search.js';
 import { trackRoute, saveScroll, scrollTarget } from './scroll.js';
 import { browseView } from './views/browse.js';
 import { categoryView } from './views/category.js';
@@ -86,29 +87,6 @@ function initPlayback() {
       if (!visible) player.pause();
     }
     syncPlayState();
-  });
-}
-
-// ---------- Wyszukiwanie (debounce 250 ms) ----------
-function initSearch() {
-  const input = $('search-input');
-  const go = () => {
-    const q = input.value.trim();
-    const { path, query } = parseHash();
-    if (path === '/') {
-      if ((query.get('q') || '') === q) return;
-      replaceQuery(new URLSearchParams(q ? { q } : {}));
-      render();
-    } else if (q) navigate(`#/?q=${encodeURIComponent(q)}`);
-  };
-  const lazy = debounce(go, 250);
-  input.addEventListener('input', lazy);
-  $('search-form').addEventListener('submit', (e) => { e.preventDefault(); lazy.cancel(); go(); });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { input.value = ''; lazy.cancel(); go(); input.blur(); } });
-  onRoute((name, _p, query) => {
-    if (document.activeElement === input && name === 'browse') return; // nie nadpisujemy tego, co użytkownik właśnie pisze
-    lazy.cancel();
-    input.value = name === 'browse' ? query.get('q') || '' : '';
   });
 }
 

@@ -61,7 +61,7 @@ ask_password() {  # dwukrotne wpisanie + walidacja
   local p1 p2
   while true; do
     p1=$(whiptail --backtitle "$BT" --title "Hasło administratora" --passwordbox \
-      "Hasło do panelu Ustawienia w Melodex (min. 6 znaków).\nKatalog i pobieranie są dostępne bez hasła." 11 70 3>&1 1>&2 2>&3) || return 1
+      "Hasło administratora Melodexa (min. 6 znaków)." 11 70 3>&1 1>&2 2>&3) || return 1
     p2=$(whiptail --backtitle "$BT" --title "Hasło administratora" --passwordbox "Powtórz hasło" 9 70 3>&1 1>&2 2>&3) || return 1
     if [[ ${#p1} -lt 6 ]]; then whiptail --backtitle "$BT" --msgbox "Hasło jest za krótkie (min. 6 znaków)." 8 60 >&2  # >&2: funkcja jest w $(...) — inaczej okno rysuje się do zmiennej
     elif [[ "$p1" != "$p2" ]]; then whiptail --backtitle "$BT" --msgbox "Hasła się różnią." 8 60 >&2
@@ -385,14 +385,23 @@ do_add_pitch_folder() {
 
 do_reset_password() {
   pick_ct
-  local pw; pw=$(ask_password) || die "Anulowano"
-  printf '%s\n' "$pw" | pct exec "$CTID" -- /usr/local/bin/melodex-cli set-password
+  # Każdy administrator ma własne konto; pytamy, czyje hasło zmienić, tylko gdy jest ich kilku. Bez kont lista jest pusta.
+  local pw email="" emails items=() e
+  mapfile -t emails < <(pct exec "$CTID" -- /usr/local/bin/melodex-cli admins 2>/dev/null)
+  if (( ${#emails[@]} > 1 )); then
+    for e in "${emails[@]}"; do items+=("$e" ""); done
+    email=$(whiptail --backtitle "$BT" --title "Reset hasła" --notags --menu "Konto administratora" 18 70 8 "${items[@]}" 3>&1 1>&2 2>&3) || die "Anulowano"
+  fi
+  pw=$(ask_password) || die "Anulowano"
+  printf '%s\n' "$pw" | pct exec "$CTID" -- /usr/local/bin/melodex-cli set-password ${email:+"$email"}
   msg_ok "Hasło zmienione (stare sesje wylogowane)"
 }
 
 # --- start ------------------------------------------------------------------------
 main() {
   [[ $EUID -eq 0 ]] || die "Uruchom jako root na hoście Proxmox"
+  # W konsoli kontenera ten sam skrypt aktualizuje aplikację, jak w community-scripts.
+  if ! command -v pveversion >/dev/null && [[ -x /usr/bin/update && -d /opt/melodex ]]; then exec /usr/bin/update; fi
   command -v pveversion >/dev/null || die "To nie jest host Proxmox VE"
   [[ "$NI" == 1 ]] || command -v whiptail >/dev/null || die "Brak whiptail"
   header

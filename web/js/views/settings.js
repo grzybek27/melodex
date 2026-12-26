@@ -117,7 +117,7 @@ async function adminPanel(root, signal, cat) {
     else if (s.running) scanText.textContent = s.total ? `Skanowanie… ${fmtNum(s.processed)} z ${fmtNum(s.total)} plików (${pct}%)` : 'Skanowanie… liczenie plików';
     else scanText.textContent = s.last_scan ? `Ostatnie skanowanie: ${fmtDate(s.last_scan, true)} (${fmtAgo(s.last_scan)})` : 'Biblioteka nie była jeszcze skanowana.';
     scanSummary.replaceChildren(...(!s.running && s.last_scan ? [
-      stat('Dodane', s.added), stat('Zaktualizowane', s.updated), stat('Usunięte', s.removed), s.errors ? stat('Błędy', s.errors, true) : null,
+      stat('Z tekstem piosenki', s.with_lyrics), stat('Dodane', s.added), stat('Zaktualizowane', s.updated), stat('Usunięte', s.removed), s.errors ? stat('Błędy', s.errors, true) : null,
     ].filter(Boolean) : []));
     if (s.last_error && !s.running) scanSummary.append(h('p.field-error', { text: `Ostatni błąd: ${s.last_error}` }));
   });
@@ -166,7 +166,8 @@ async function adminPanel(root, signal, cat) {
     h('section.card-panel', { testid: 'settings-scan' },
       h('div.panel-head', h('div', h('h2', { text: 'Skanowanie' }), h('p.muted', { text: 'Melodex wykrywa nowe, zmienione i usunięte pliki.' })), scanBtn),
       h('label.label', { for: 'scan-interval', text: 'Automatyczne skanowanie' }), select, intErr,
-      h('div.scan-box', scanText, bar, scanSummary)),
+      h('div.scan-box', scanText, bar, scanSummary),
+      h('p.note', { testid: 'lyrics-note', tabindex: '-1' }, icon('info'), h('span', { text: 'Aby szukać po słowach piosenki, połóż obok utworu plik .lrc lub .txt o tej samej nazwie i uruchom skanowanie.' }))),
     saveBar,
   ];
   const shell = settingsShell({

@@ -130,6 +130,8 @@ export function shuffled(a) {
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** Link do wykonawcy: z nazwy albo z utworu (main_artist — bez ft./feat.; fallback na artist). */
 export const artistHref = (x) => `#/artist/${encodeURIComponent(typeof x === 'string' ? x : x.main_artist || x.artist)}`;
+/** Bez polskich znaków i wielkości liter, do porównań. */
+export const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase();
 export const trackLabel = (t) => `${t.artist} – ${t.title}`;
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const isTyping = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));

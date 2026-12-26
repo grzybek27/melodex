@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import db, metadata
+from . import db, lyrics, metadata, search
 from .config import AUDIO_EXTENSIONS, SKIP_DIRS, Settings
 from .text import fold, main_artist, song_key
 
@@ -41,7 +41,8 @@ class ScanState:
             return {f.name: getattr(self, f.name) for f in fields(self) if f.name != "_lock"}
 
 
-def iter_audio_files(dirs: list[Path]):
+def iter_audio_files(dirs: list[Path], sidecars: dict[str, list[Path]] | None = None):
+    """Pliki audio; do `sidecars` trafiają leżące obok pliki z tekstem (.lrc, .txt) o tej samej nazwie."""
     seen: set[str] = set()
     for root in dirs:
         if not root.is_dir():
@@ -49,12 +50,19 @@ def iter_audio_files(dirs: list[Path]):
             continue
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
+            texts: dict[str, list[Path]] = {}
+            for name in filenames:
+                stem, ext = os.path.splitext(name)
+                if ext.lower() in lyrics.SIDECARS and not name.startswith("."):
+                    texts.setdefault(stem, []).append(Path(dirpath, name))
             for name in sorted(filenames):
                 if name.startswith(".") or os.path.splitext(name)[1].lower() not in AUDIO_EXTENSIONS:
                     continue
                 full = os.path.join(dirpath, name)
                 if full not in seen:  # foldery mogą się zagnieżdżać
                     seen.add(full)
+                    if sidecars is not None and (found := texts.get(os.path.splitext(name)[0])):
+                        sidecars[full] = found
                     yield Path(full)
 
 
@@ -119,17 +127,19 @@ class Scanner:
         try:
             with db.closing(db.connect(self.settings.db_path)) as conn:
                 dirs = [Path(p) for p in db.get_setting(conn, "library_dirs", [])]
-                files = list(iter_audio_files(dirs))
+                sidecars: dict[str, list[Path]] = {}
+                files = list(iter_audio_files(dirs, sidecars))
                 with st._lock:
                     st.total = len(files)
 
-                known = {r["path"]: (r["id"], r["mtime"], r["size"])
-                         for r in conn.execute("SELECT id, path, mtime, size FROM tracks")}
+                known = {r["path"]: (r["id"], r["mtime"], r["size"], r["lyrics_sig"])
+                         for r in conn.execute("SELECT id, path, mtime, size, lyrics_sig FROM tracks")}
                 reparse = db.get_setting(conn, "parser_version") != metadata.PARSER_VERSION
                 if reparse:
                     log.info("Nowa wersja parsera (%s) — ponowny odczyt metadanych", metadata.PARSER_VERSION)
                 present: set[str] = set()
                 pending: list[tuple] = []
+                pending_lyrics: list[tuple] = []
 
                 for path in files:
                     key = str(path)
@@ -140,7 +150,13 @@ class Scanner:
                         self._bump("errors")
                         continue
                     prev = known.get(key)
+                    sig, texts = lyrics.signature(sidecars.get(key, []), dirs)
                     if not reparse and prev and prev[1] == stt.st_mtime and prev[2] == stt.st_size:
+                        if prev[3] != sig:  # nowy lub zmieniony .lrc/.txt albo pierwszy skan z obsługą tekstów
+                            found = lyrics.from_files(texts, lambda: metadata.embedded_lyrics(path))
+                            pending_lyrics.append((prev[0], sig, found))
+                            if len(pending_lyrics) >= BATCH:
+                                self._flush_lyrics(conn, pending_lyrics)
                         self._bump("processed")
                         continue
                     try:
@@ -152,11 +168,13 @@ class Scanner:
                             st.last_error = f"{path.name}: {exc}"
                         self._bump("processed")
                         continue
-                    pending.append((prev[0] if prev else None, path, stt, meta))
+                    found = lyrics.from_files(texts, lambda: meta.lyrics)
+                    pending.append((prev[0] if prev else None, path, stt, meta, sig, found))
                     if len(pending) >= BATCH:
                         self._flush(conn, pending)
                     self._bump("processed")
                 self._flush(conn, pending)
+                self._flush_lyrics(conn, pending_lyrics)
 
                 # Folder skonfigurowany, ale niedostępny (np. odmontowany udział): NIE kasujemy
                 # jego utworów, bo stracilibyśmy liczniki. Usunięty z ustawień -> kasujemy.
@@ -170,11 +188,12 @@ class Scanner:
                         return False
                     return not any(p.startswith(str(m).rstrip("/") + "/") for m in missing)
 
-                gone = [(tid,) for p, (tid, _, _) in known.items() if is_gone(p)]
+                gone = [(row[0],) for p, row in known.items() if is_gone(p)]
                 if gone:
                     with db.transaction(conn):
                         conn.executemany("DELETE FROM tracks WHERE id=?", gone)
-                        conn.executemany("DELETE FROM tracks_fts WHERE rowid=?", gone)
+                        for (track_id,) in gone:
+                            search.unindex(conn, track_id)
                     with st._lock:
                         st.removed = len(gone)
                 if reparse:
@@ -199,7 +218,7 @@ class Scanner:
         added = updated = 0
         now = utcnow()
         with db.transaction(conn):
-            for track_id, path, stt, m in pending:
+            for track_id, path, stt, m, sig, found in pending:
                 values = dict(
                     path=str(path), mtime=stt.st_mtime, size=stt.st_size, title=m.title,
                     artist=m.artist, album=m.album, genre=m.genre, year=m.year,
@@ -208,7 +227,7 @@ class Scanner:
                     has_cover=int(m.has_cover), sort_title=fold(m.title), sort_artist=fold(m.artist),
                     main_artist=main_artist(m.artist),
                     folder=str(path.parent),
-                    song_key=song_key(m.title),
+                    song_key=song_key(m.title), lyrics_sig=sig,
                 )
                 if track_id is None:
                     values["added_at"] = now
@@ -219,13 +238,25 @@ class Scanner:
                 else:
                     sets = ", ".join(f"{k}=:{k}" for k in values)
                     conn.execute(f"UPDATE tracks SET {sets} WHERE id=:id", {**values, "id": track_id})
-                    conn.execute("DELETE FROM tracks_fts WHERE rowid=?", (track_id,))
                     updated += 1
-                conn.execute(
-                    "INSERT INTO tracks_fts(rowid, title, artist, album, filename) VALUES(?,?,?,?,?)",
-                    (track_id, fold(m.title), fold(m.artist), fold(m.album), fold(path.stem)),
-                )
+                if not self._store_lyrics(conn, track_id, found):  # zapis tekstu sam odświeża indeks
+                    search.index_track(conn, track_id)
         with self.state._lock:
             self.state.added += added
             self.state.updated += updated
         pending.clear()
+
+    def _flush_lyrics(self, conn, pending: list[tuple]) -> None:
+        if not pending:
+            return
+        with db.transaction(conn):
+            for track_id, sig, found in pending:
+                self._store_lyrics(conn, track_id, found)
+                conn.execute("UPDATE tracks SET lyrics_sig = ? WHERE id = ?", (sig, track_id))
+        pending.clear()
+
+    @staticmethod
+    def _store_lyrics(conn, track_id: int, found: lyrics.Lyrics | None) -> bool:
+        if found:
+            return lyrics.save(conn, track_id, found[0], source="file", lines=found[1])
+        return lyrics.delete(conn, track_id, source="file")

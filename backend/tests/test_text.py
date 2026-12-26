@@ -1,6 +1,6 @@
 import pytest
 
-from melodex.text import (clean, clean_tag, fold, fts_query, main_artist, resolve_artist_title, song_key,
+from melodex.text import (clean, clean_tag, fold, main_artist, resolve_artist_title, song_key,
                           split_artist_title)
 
 
@@ -93,11 +93,6 @@ def test_resolve_artist_title(stem, tag_artist, tag_title, expected):
 def test_fold_polish():
     assert fold("Życie Nie Rozpieszcza – Słoń ĄĆĘŁŃÓŚŹŻ") == "zycie nie rozpieszcza – slon acelnoszz"
     assert fold(None) == ""
-
-
-def test_fts_query_is_safe():
-    assert fts_query('Słoń OR "x" NEAR(*)') == '"slon"* "or"* "x"* "near"*'
-    assert fts_query("  -- !!") is None
 
 
 def test_clean_keeps_meaningful_brackets():

@@ -8,6 +8,9 @@
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
 //   &setup=1           → świeża instalacja bez hasła administratora (ekran konfiguracji)
 
+import { tokenize } from './query.js';
+import { fold } from './util.js';
+
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
 const FAIL = (qs.get('fail') || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -123,6 +126,14 @@ const TRACKS = [];
   }
 }
 
+// Zmyślone teksty (na potrzeby testów wyszukiwania po słowach piosenki).
+const LYRICS = {
+  Melodia: 'Zielony parasol tańczy na dachu\na księżyc liczy srebrne guziki\n<b>zażółć</b> gęślą jaźń & śpiewaj dalej\nniech próbny refren wraca o świcie',
+  Granda: 'Latarnia mruga do pustej ulicy\nkot w kapeluszu gra na grzebieniu\nraz jeszcze srebrne guziki dzwonią',
+  Yellow: 'Paper lantern hums a borrowed tune\nseven quiet robots learn to dance\nand the test verse ends too soon',
+};
+for (const t of TRACKS) if (LYRICS[t.title]) t._lyrics = LYRICS[t.title];
+
 // ---------- mutable state ----------
 const FS = {
   '/music': ['Rock', 'Pop', 'Disco Polo', 'Elektronika'],
@@ -157,19 +168,90 @@ const inRoots = (p) => state.settings.allowed_roots.some((r) => p === r || p.sta
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Jak backend: main_artist = artist bez „ft./feat./featuring …” (&, x i przecinki nie są dzielone).
 const mainArtist = (a) => String(a).replace(/\s*[([]?\s*\b(?:ft|feat|featuring)\b\.?\s.*$/i, '').trim() || a;
-const pub = (t) => { const { _file, ...rest } = t; return { ...rest, main_artist: mainArtist(t.artist) }; };
+const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist) }; };
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 const err = (status, detail) => json({ detail }, status);
 const empty = (status = 204) => new Response(null, { status });
 
-function fold(s) {
-  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase();
+// Wyszukiwanie: uproszczony odpowiednik backend/melodex/search.py (ta sama składnia, prostsza trafność).
+const splitWords = (s) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const HINTS = { year: 'rok podaj jako 1999, 1990-1999 albo >2005', duration: 'czas podaj w minutach, np. <4:00 albo 3-5', bitrate: 'bitrate podaj w kb/s, np. >=256',
+  format: 'znane formaty to aac, flac, m4a, mp3, ogg, opus, wav', has: 'możliwe wartości to „tekst” i „okładka”' };
+const TEXTS = { title: (t) => t.title, artist: (t) => t.artist, album: (t) => t.album, filename: (t) => t._file, genre: (t) => t.genre, lyrics: (t) => t._lyrics };
+
+function hasPhrase(text, words, prefix) {
+  const have = splitWords(text || '');
+  return have.some((_, i) => words.every((w, k) => (prefix && k === words.length - 1 ? have[i + k]?.startsWith(w) : have[i + k] === w)));
 }
-function matches(t, q) {
-  const words = fold([t.title, t.artist, t.album, t._file].join(' ')).split(/[^a-z0-9]+/).filter(Boolean);
-  return fold(q).split(/\s+/).filter(Boolean).every((tok) => words.some((w) => w.startsWith(tok)));
+/** Człon -> {neg, words, where(t)} albo {note} albo null (pole bez wartości). */
+function compile(k) {
+  const v = fold(k.value).trim();
+  if (k.field in HINTS) {
+    if (!v) return null;
+    const note = { note: `Pominięto „${k.raw}”: ${HINTS[k.field]}` };
+    if (k.field === 'has') return { tekst: { where: (t) => !!t._lyrics }, okladka: { where: (t) => t.has_cover } }[v] || note;
+    if (k.field === 'format') {
+      const list = v.split(',');
+      return list.every((f) => ['aac', 'flac', 'm4a', 'mp3', 'ogg', 'opus', 'wav'].includes(f)) ? { where: (t) => list.includes(t.format) } : note;
+    }
+    const read = (x) => {
+      if (k.field !== 'duration') return /^\d{1,6}$/.test(x) ? [Number(x), Number(x) + 1] : null;
+      if (/^\d+(:\d{1,2}){1,2}$/.test(x)) { const s = x.split(':').reduce((a, b) => a * 60 + Number(b), 0); return [s, s + 1]; }
+      return /^\d+$/.test(x) ? [x * 60, x * 60 + 60] : null;
+    };
+    const cmp = (test) => ({ where: (t) => t[k.field] != null && test(t[k.field]) });
+    const [, op, rest] = /^(<=|>=|<|>|=)?\s*(.*)$/s.exec(v);
+    const r = !op && /^(.*?)\s*(?:\.\.|[-–—])\s*(.*)$/s.exec(rest);
+    if (r) {
+      const lo = r[1] ? read(r[1]) : [-Infinity], hi = r[2] ? read(r[2]) : [Infinity];
+      return lo && hi && (r[1] || r[2]) ? cmp((x) => x >= Math.min(lo[0], hi[0]) && x <= Math.max(lo[0], hi[0])) : note;
+    }
+    const p = read(rest);
+    if (!p) return note;
+    return cmp({ '<=': (x) => x <= p[0], '>=': (x) => x >= p[0], '<': (x) => x < p[0], '>': (x) => x > p[0] }[op] || ((x) => x >= p[0] && x < p[1]));
+  }
+  const words = splitWords(k.value);
+  if (!words.length) return null;
+  const prefix = !k.quoted || ['title', 'artist', 'album', 'filename'].includes(k.field);
+  const inside = (t, keys) => keys.some((f) => hasPhrase(TEXTS[f](t), words, prefix));
+  return { text: true, field: k.field, words, prefix, inside, where: (t) => inside(t, k.field ? [k.field] : Object.keys(TEXTS)) };
+}
+
+function parseQuery(q) {
+  const groups = [], filters = [], notes = [];
+  let either = false, touched = false;
+  for (const k of tokenize(q)) {
+    if (k.op) { either = groups.length > 0; continue; }
+    touched ||= !!k.field;
+    const c = compile(k);
+    if (c?.note) notes.push(c.note);
+    if (!c || c.note) continue;
+    c.neg = k.neg;
+    if (either) groups.at(-1).push(c); else groups.push([c]);
+    either = false;
+    if (k.field || k.neg) filters.push({ field: k.field, label: '', text: k.raw, negated: k.neg });
+  }
+  return { groups, filters, notes, nothing: !groups.length && !notes.length && !touched };
+}
+const META_TIERS = [['title'], ['title', 'artist'], ['title', 'artist', 'album', 'filename', 'genre']];
+/** 0 = tytuł … 3 = tylko tekst piosenki. */
+function tier(t, groups) {
+  const terms = groups.filter((g) => g.every((c) => c.text && !c.neg));
+  const i = META_TIERS.findIndex((keys) => terms.every((g) => g.some((c) => (c.field ? c.field !== 'lyrics' && c.where(t) : c.inside(t, keys)))));
+  return i < 0 ? META_TIERS.length : i;
+}
+function snippet(t, groups) {
+  const terms = groups.flat().filter((c) => c.text && !c.neg && (!c.field || c.field === 'lyrics'));
+  const list = t._lyrics.split(/\s+/);
+  const hit = (i) => terms.some((c) => c.words.some((w, k) => splitWords(list[i]).some((x) => (c.prefix && k === c.words.length - 1 ? x.startsWith(w) : x === w))));
+  const first = Math.max(0, list.findIndex((_, i) => hit(i)));
+  const from = Math.max(0, Math.min(first - 4, list.length - 12));
+  const parts = from ? [{ t: '… ', hit: false }] : [];
+  for (let i = from; i < Math.min(list.length, from + 12); i++) parts.push({ t: list[i], hit: hit(i) }, { t: ' ', hit: false });
+  if (from + 12 < list.length) parts.push({ t: '…', hit: false });
+  return parts;
 }
 
 function bucket(list, keyFn, names) {
@@ -209,8 +291,9 @@ function computeStats() {
 
 function listTracks(p) {
   let list = visibleTracks().slice();
-  const q = p.get('q');
-  if (q) list = list.filter((t) => matches(t, q));
+  const q = p.get('q')?.trim();
+  const query = q ? parseQuery(q) : null;
+  if (query) list = query.nothing ? [] : list.filter((t) => query.groups.every((g) => g.some((c) => !!c.where(t) !== c.neg)));
   if (p.get('artist')) list = list.filter((t) => t.artist === p.get('artist') || mainArtist(t.artist) === p.get('artist'));
   if (p.get('genre')) list = list.filter((t) => t.genre === p.get('genre'));
   let def = { sort: 'title', order: 'asc' };
@@ -220,7 +303,9 @@ function listTracks(p) {
     list = c.pick(list);
     def = c;
   }
-  const sort = p.get('sort') || def.sort;
+  const ranked = query?.groups.some((g) => g.every((c) => c.text && !c.neg));
+  const byRelevance = ranked && (p.get('sort') || 'relevance') === 'relevance';
+  const sort = byRelevance ? 'title' : (p.get('sort') || 'relevance') === 'relevance' ? def.sort : p.get('sort');
   const dir = (p.get('order') || (p.get('sort') ? 'asc' : def.order)) === 'desc' ? -1 : 1;
   const coll = new Intl.Collator('pl');
   const key = {
@@ -235,9 +320,16 @@ function listTracks(p) {
     for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
   } else if (key) list.sort((a, b) => dir * key(a, b));
   else return err(422, `Nieprawidłowa wartość sort: ${sort}`);
+  const rank = new Map(ranked ? list.map((t) => [t, tier(t, query.groups)]) : []);
+  if (byRelevance) {
+    const exact = (t) => (splitWords(t.title).join(' ') === splitWords(q).join(' ') ? -1 : rank.get(t));
+    list.sort((a, b) => exact(a) - exact(b));
+  }
   const limit = Math.min(500, Math.max(1, parseInt(p.get('limit') || '50', 10)));
   const offset = Math.max(0, parseInt(p.get('offset') || '0', 10));
-  return json({ total: list.length, limit, offset, items: list.slice(offset, offset + limit).map(pub) });
+  const items = list.slice(offset, offset + limit).map((t) => (rank.get(t) === META_TIERS.length && t._lyrics
+    ? { ...pub(t), match: { field: 'lyrics', snippet: snippet(t, query.groups) } } : pub(t)));
+  return json({ total: list.length, limit, offset, items, ...(query ? { query: { filters: query.filters, notes: query.notes } } : {}) });
 }
 
 function waveform(t) {
@@ -252,6 +344,7 @@ function waveform(t) {
   return { peaks, duration: t.duration };
 }
 
+const withLyrics = () => visibleTracks().filter((t) => t._lyrics).length;
 function scanStatus() {
   const s = state.scan;
   if (s.running) {
@@ -262,7 +355,7 @@ function scanStatus() {
     }
   }
   const { startedAt, ...out } = s;
-  return out;
+  return { ...out, with_lyrics: withLyrics() };
 }
 function startScanState() {
   Object.assign(state.scan, { running: true, processed: 0, total: visibleTracks().length || 0, startedAt: Date.now(), added: 0, removed: 0, updated: 0 });
@@ -358,6 +451,22 @@ function pitchJob(t, n) {
     stream_url: status === 'ready' ? `${base}/stream` : null, download_url: status === 'ready' ? `${base}/download` : null };
 }
 
+// Tonacje: utwór 3 bez wyniku, co czwarty niepewny, pierwsze zapytanie zawsze „w trakcie”.
+const mockKeys = new Map(); // id -> {asked, manual}
+function trackKey(t) {
+  const k = mockKeys.get(t.id) || {};
+  const seen = k.asked;
+  mockKeys.set(t.id, { ...k, asked: true });
+  const out = { status: 'ready', key: null, source: null, confidence: null, alternative: null };
+  if (k.manual) return { ...out, key: k.manual, source: 'manual', confidence: 1 };
+  if (!seen) return { ...out, status: 'processing' };
+  if (t.id === 3) return { ...out, status: 'error' };
+  const tonic = (t.id * 7 + 10) % 12;
+  const key = { tonic, mode: t.id % 2 ? 'minor' : 'major' };
+  return { ...out, key, source: 'auto', confidence: t.id % 4 ? 0.82 : 0.41,
+    alternative: key.mode === 'minor' ? { tonic: (tonic + 3) % 12, mode: 'major' } : { tonic: (tonic + 9) % 12, mode: 'minor' } };
+}
+
 // ---------- router ----------
 export async function mockFetch(input, init = {}) {
   const u = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -373,7 +482,7 @@ export async function mockFetch(input, init = {}) {
   let m;
   const needAuth = () => (state.auth ? null : err(401, 'Wymagane zalogowanie administratora.'));
 
-  if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length });
+  if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
   // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 5 s na utwór) ----
   if (path === '/api/stems') return json({ available: state.stems.enabled, can_order: state.stems.enabled && (state.auth || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
@@ -433,6 +542,15 @@ export async function mockFetch(input, init = {}) {
   }
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/categories') return json({ items: listCategories() });
+  if ((m = /^\/api\/tracks\/(\d+)\/key$/.exec(path))) {
+    const t = visibleTracks().find((x) => x.id === Number(m[1]));
+    if (!t) return err(404, 'Nie znaleziono utworu.');
+    if (method === 'PUT') {
+      const a = needAuth(); if (a) return a;
+      mockKeys.set(t.id, { asked: true, manual: body.key });
+    }
+    return json(trackKey(t));
+  }
   if ((m = /^\/api\/tracks\/(\d+)\/pitch(?:\/(-?\d+)(?:\/(stream|download))?)?$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu.');

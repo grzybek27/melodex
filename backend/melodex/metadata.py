@@ -4,14 +4,15 @@ from __future__ import annotations
 import base64
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import mutagen
-from mutagen.flac import FLAC, Picture
+from mutagen.flac import Picture
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 
+from . import lyrics
 from .text import clean_tag, resolve_artist_title
 
 log = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ class TrackMeta:
     bitrate: int | None
     sample_rate: int | None
     has_cover: bool
+    lyrics: lyrics.Lyrics | None = field(default=None, repr=False)  # tekst z tagów
 
 
 def _first(tags, key: str) -> str | None:
@@ -80,6 +82,7 @@ def read(path: Path) -> TrackMeta:
     artist = artist or UNKNOWN_ARTIST
     title = title or path.stem
 
+    raw = raw_tags(path)
     bitrate = getattr(info, "bitrate", None)
     return TrackMeta(
         title=title,
@@ -91,33 +94,48 @@ def read(path: Path) -> TrackMeta:
         duration=round(float(info.length), 3) if info and getattr(info, "length", None) else None,
         bitrate=int(bitrate) // 1000 if bitrate else None,
         sample_rate=getattr(info, "sample_rate", None) or None,
-        has_cover=cover_bytes(path) is not None,
+        has_cover=(_embedded_cover(path, raw) or _folder_cover(path)) is not None,
+        lyrics=lyrics.from_tags(raw),
     )
 
 
-def _embedded_cover(path: Path) -> bytes | None:
+def raw_tags(path: Path):
+    """Tagi w oryginalnym formacie pliku (okładka i tekst piosenki), None gdy ich nie ma."""
     ext = path.suffix.lower()
     try:
         if ext in (".mp3", ".wav", ".aac"):
-            try:
-                id3 = ID3(path)
-            except Exception:
-                return None
-            pics = id3.getall("APIC")
+            return ID3(path)
+        if ext == ".m4a":
+            return MP4(path).tags
+        return mutagen.File(path)  # FLAC, Ogg: okładka FLAC leży poza tagami
+    except Exception as exc:
+        log.debug("Tagi %s: %s", path, exc)
+        return None
+
+
+def embedded_lyrics(path: Path) -> lyrics.Lyrics | None:
+    return lyrics.from_tags(raw_tags(path))
+
+
+def _embedded_cover(path: Path, raw) -> bytes | None:
+    if raw is None:
+        return None
+    ext = path.suffix.lower()
+    try:
+        if ext in (".mp3", ".wav", ".aac"):
+            pics = raw.getall("APIC")
             # Preferuj okładkę przednią (type 3), potem cokolwiek.
             pics.sort(key=lambda p: 0 if p.type == 3 else 1)
             return pics[0].data if pics else None
         if ext == ".flac":
-            pics = FLAC(path).pictures
+            pics = raw.pictures
             return pics[0].data if pics else None
         if ext == ".m4a":
-            covr = (MP4(path).tags or {}).get("covr")
+            covr = raw.get("covr")
             return bytes(covr[0]) if covr else None
-        if ext in (".ogg", ".opus"):
-            f = mutagen.File(path)
-            blocks = (f.tags or {}).get("metadata_block_picture") if f else None
-            if blocks:
-                return Picture(base64.b64decode(blocks[0])).data
+        blocks = (raw.tags or {}).get("metadata_block_picture")
+        if blocks:
+            return Picture(base64.b64decode(blocks[0])).data
     except Exception as exc:
         log.debug("Okładka %s: %s", path, exc)
     return None
@@ -125,9 +143,10 @@ def _embedded_cover(path: Path) -> bytes | None:
 
 def cover_bytes(path: Path) -> bytes | None:
     """Okładka wbudowana, a gdy jej brak — cover.jpg/folder.jpg obok pliku."""
-    data = _embedded_cover(path)
-    if data:
-        return data
+    return _embedded_cover(path, raw_tags(path)) or _folder_cover(path)
+
+
+def _folder_cover(path: Path) -> bytes | None:
     for name in FOLDER_COVERS:
         candidate = path.parent / name
         if candidate.is_file():

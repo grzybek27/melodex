@@ -22,6 +22,8 @@ trap 'msg_error "Błąd w linii $LINENO: $BASH_COMMAND"' ERR
 
 [[ $EUID -eq 0 ]] || { msg_error "Uruchom jako root"; exit 1; }
 [[ -f "$SRC" ]] || { msg_error "Brak paczki źródeł: $SRC"; exit 1; }
+# Aktualizacja zachowuje port ustawiony przy instalacji.
+if [[ "$MODE" == "update" && -f "$APP/melodex.env" ]]; then PORT=$(sed -n 's/^MELODEX_PORT=\([0-9]\+\).*/\1/p' "$APP/melodex.env" | tail -1); PORT="${PORT:-8080}"; fi
 
 ADMIN_PASSWORD=""
 if [[ "$MODE" == "install" && ! -t 0 ]]; then
@@ -53,6 +55,7 @@ rm -rf "$APP/backend" "$APP/web"
 cp -a "$STAGE/backend" "$APP/backend"
 if [[ -d "$STAGE/web" ]]; then cp -a "$STAGE/web" "$APP/web"; else mkdir -p "$APP/web"; fi
 cp "$STAGE/VERSION" "$APP/VERSION" 2>/dev/null || true
+install -m 755 "$STAGE/install/update.sh" /usr/bin/update   # polecenie „update” w konsoli kontenera
 rm -rf "$STAGE"
 msg_ok "Aplikacja w $APP"
 

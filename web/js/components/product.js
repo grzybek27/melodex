@@ -103,12 +103,16 @@ export function productCard(t, { note = null } = {}) {
       h('a.pc-title', { href: productHref(t), text: t.title, title: t.title, testid: 'product-link' }),
       h('a.pc-artist', { href: artistHref(t), text: t.artist, title: t.artist }),
       note ? h('div.pc-note', { text: note }) : null,
+      t.match ? matchNote(t.match) : null,
       h('div.pc-foot',
         h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), qualityBadge(t)),
         ctaButton(t))));
   if (isCurrent(t)) { card.classList.add('is-current'); if (player.playing) card.classList.add('is-playing'); }
   return card;
 }
+
+/** „W tekście: …fragment…”: trafienie jest w tekście piosenki, tytuł sam by go nie wyjaśnił. */
+const matchNote = (m) => h('p.pc-match', { testid: 'card-match' }, h('b', { text: 'W tekście: ' }), m.snippet.map((p) => (p.hit ? h('mark', { text: p.t }) : p.t)));
 
 export const productGrid = (tracks, opts) => h('div.pgrid', tracks.map((t) => productCard(t, opts)));
 export const productShelf = (tracks, opts) => h('div.pshelf', tracks.map((t) => productCard(t, opts)));

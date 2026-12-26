@@ -56,9 +56,25 @@ function cached(key, fn, ttl = 60_000) {
 }
 const waveCache = new Map();
 
+// Ostatnie wyszukiwania: powrót do tego, co przed chwilą było na ekranie (skasowana litera, „Wstecz”), nie pyta serwera.
+const SEARCHES = 40, SEARCH_TTL = 60_000;
+const searches = new Map(); // adres zapytania -> {t, data}
+const recent = (url) => { const hit = searches.get(url); return hit && Date.now() - hit.t < SEARCH_TTL ? hit.data : null; };
+async function search(url, signal) {
+  const hit = recent(url);
+  if (hit) return hit;
+  const data = await req(url, { signal });
+  searches.delete(url);
+  searches.set(url, { t: Date.now(), data });
+  if (searches.size > SEARCHES) searches.delete(searches.keys().next().value);
+  return data;
+}
+
 export const api = {
   health: () => req('/api/health'),
-  tracks: (params = {}, signal) => req(`/api/tracks?${qs(params)}`, { signal }),
+  tracks: (params = {}, signal) => (params.q ? search(`/api/tracks?${qs(params)}`, signal) : req(`/api/tracks?${qs(params)}`, { signal })),
+  /** Czy wynik wyszukiwania jest w pamięci (można pokazać od razu). */
+  hasTracks: (params) => !!recent(`/api/tracks?${qs(params)}`),
   track: (id, signal) => req(`/api/tracks/${id}`, { signal }),
   categories: () => cached('categories', () => req('/api/categories')),
   versions: (id, signal) => req(`/api/tracks/${id}/versions`, { signal }),
@@ -66,6 +82,9 @@ export const api = {
   pitchStart: (id, semitones) => req(`/api/tracks/${id}/pitch`, json('POST', { semitones })),
   pitchStatus: (id, semitones, signal) => req(`/api/tracks/${id}/pitch/${semitones}`, { signal }),
   pitchList: (id, signal) => req(`/api/tracks/${id}/pitch`, { signal }),
+  /** Rozpoznana tonacja: processing = odpytuj dalej. Zapis (administrator) poprawia ją dla wszystkich, null przywraca automat. */
+  trackKey: (id, signal) => req(`/api/tracks/${id}/key`, { signal }),
+  saveTrackKey: (id, key) => req(`/api/tracks/${id}/key`, json('PUT', { key })),
   /** Separacja wokal/podkład (osobny kontener melodex-stems). Trwa minuty: odpytywać co kilka sekund. */
   stems: (signal) => req('/api/stems', { signal }),
   stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
@@ -118,7 +137,7 @@ export const api = {
   saveStemsSettings: (s) => req('/api/settings/stems', json('PUT', s)),
   stemsClearCache: () => req('/api/settings/stems/cache', { method: 'DELETE' }),
   fs: (path) => req(`/api/fs${path ? `?${qs({ path })}` : ''}`),
-  invalidate() { cache.clear(); },
+  invalidate() { cache.clear(); searches.clear(); },
 
   // --- media ---
   coverSrc(url, size) {

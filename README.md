@@ -2,12 +2,12 @@
 
 Sklep z muzyką w kontenerze LXC na Proxmox VE: kafle kategorii i utworów, odsłuch pojedynczego utworu i pobieranie
 na urządzenie (pojedynczo lub jako ZIP). Na stronie utworu są waveform, wizualizer na żywo, inne wersje
-tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobraniem wyniku. Gotowe tonacje czekają na liście; limit miejsca i folder zapisu ustawisz w Ustawieniach.
+tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobraniem wyniku. Melodex sam rozpoznaje tonację utworu, więc nową wybierasz po nazwie, np. „h-moll (Bm)”; pomyłkę można poprawić. Gotowe tonacje czekają na liście; limit miejsca i folder zapisu ustawisz w Ustawieniach.
 
 - Debian 13, unprivileged LXC, ~70 MB RAM, port **8080**
 - Formaty: MP3, FLAC, M4A/AAC, OGG/Opus, WAV
 - Folder z muzyką montowany **tylko do odczytu**: Melodex nigdy nie zmienia Twoich plików
-- Wyszukiwanie bez polskich znaków (`zycie` znajdzie „Życie”)
+- Wyszukiwanie bez polskich znaków (`zycie` znajdzie „Życie”), z filtrami i po słowach piosenki (z tagów albo z pliku `.lrc`/`.txt` obok utworu)
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
 
 ## Instalacja
@@ -40,7 +40,7 @@ Uruchom polecenie instalacji ponownie. Gdy istnieje kontener Melodex, pojawi si�
 
 | Opcja | Co robi |
 |---|---|
-| Aktualizuj aplikację | podmienia kod, zachowuje bazę, liczniki i ustawienia (bez pytań: polecenie instalacji z dopiskiem ` -- update <CTID>`) |
+| Aktualizuj aplikację | podmienia kod, zachowuje bazę, liczniki i ustawienia (bez pytań: polecenie instalacji z dopiskiem ` -- update <CTID>`; w konsoli kontenera: `update`, samo sprawdzenie: `update --check`) |
 | Zmień folder biblioteki | zmienia folder hosta zamontowany jako `/music` (krótki restart CT) |
 | Dodaj kolejny folder | montuje następny folder hosta jako `/mnt/<nazwa>`; potem dodaj go w UI: Ustawienia → Dodaj folder |
 | Dodaj folder na pliki tonacji | montuje folder hosta z zapisem jako `/mnt/<nazwa>` i tworzy w nim podfolder `melodex-tonacje` (praw Twojego folderu nie zmienia); potem wybierz go w UI: Ustawienia → Dźwięk → Pliki zmienionych tonacji |

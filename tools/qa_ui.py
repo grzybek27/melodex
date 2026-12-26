@@ -1,6 +1,6 @@
 """QA interfejsu Melodex (sklep) w headless Chromium (Playwright).
 
-  MELODEX_URL=http://192.168.1.50:8080 MELODEX_PW=... python qa_ui.py /root/shots [mock|desktop|product|settings|phone|account|stats-reset|settings-search|stems-mock|stems]
+  MELODEX_URL=http://192.168.1.50:8080 MELODEX_PW=... python qa_ui.py /root/shots [mock|keys|desktop|product|settings|phone|account|stats-reset|settings-search|search|stems-mock|stems]
 Bez drugiego argumentu wykonuje wszystkie części; można je też uruchomić równolegle, każdą osobno. Zrzuty ekranu trafiają do katalogu z argumentu.
 Kod wyjścia 0 = wszystko zaliczone. Części poza „mock” zwiększają liczniki odsłuchów i pobrań.
 """
@@ -445,6 +445,73 @@ def mock(browser):
     ctx.close()
 
 
+def keys(browser):
+    """Menu tonacji po nazwach, niepewny i nieudany wynik, poprawka gościa i administratora."""
+    for mobile in (False, True):
+        who = "telefon" if mobile else "komputer"
+        shot = lambda name: page.screenshot(path=OUT / f"{'m-' if mobile else ''}{name}.png")  # noqa: E731
+
+        def panel(track):
+            go(page, f"/?mock=1#/t/{track}", 600)
+            tid(page, "pitch-panel").scroll_into_view_if_needed()
+            return tid(page, "key-value")
+
+        def option(n):
+            return page.locator(f'[data-testid="pitch-select"] option[value="{n}"]').inner_text()
+
+        ctx = new_ctx(browser, mobile); page = ctx.new_page(); attach(page)
+        value = panel(5)  # mock: a-moll
+        expect(value).to_have_text("a-moll (Am)")
+        check(option(2) == "h-moll (Bm) · +2 półtony" and option(1) == "b-moll (B♭m) · +1 półton", f"{who}: utwór molowy → tonacje molowe po nazwie")
+        check(option(0) == "a-moll (Am) · oryginał" and option(-6) == "es-moll (E♭m) · −6 półtonów", f"{who}: oryginał oznaczony, zakres do −6")
+        names = {option(n).split(" · ")[0] for n in range(-6, 7)}
+        check(len(names) == 12 and all("moll" in x for x in names), f"{who}: wszystkie 12 tonacji molowych")
+        tid(page, "pitch-select").select_option("2"); tid(page, "pitch-apply").click()
+        expect(tid(page, "pitch-progress")).to_contain_text("h-moll (Bm) · +2 półtony")
+        expect(tid(page, "pitch-download")).to_be_visible()
+        check("h-moll (Bm) · +2 półtony" in tid(page, "pitch-row").inner_text() and "✓ gotowa" in option(2), f"{who}: gotowy wiersz z nazwą tonacji")
+        check(overflow(page) <= 1, f"{who}: bez poziomego przewijania"); shot("60-key-minor")
+
+        # Gość: poprawka tylko u niego, przeżywa przejście na inny utwór i powrót.
+        tid(page, "key-edit").click(); page.wait_for_timeout(300)
+        check(page.evaluate("document.activeElement.dataset.testid") == "key-mode" and not tid(page, "key-save").is_visible(), f"{who}: gość nie widzi zapisu dla wszystkich")
+        tid(page, "key-mode").select_option("major"); tid(page, "key-tonic").select_option("6")
+        check(overflow(page) <= 1, f"{who}: formularz mieści się na ekranie"); shot("61-key-form")
+        tid(page, "key-use").click()
+        check(value.inner_text() == "Fis-dur (F♯)" and option(5) == "H-dur (B) · +5 półtonów", f"{who}: poprawka gościa zmienia menu na durowe")
+        check("Gis" not in tid(page, "pitch-row").inner_text() and "As-dur (A♭) · +2 półtony" in tid(page, "pitch-row").inner_text(), f"{who}: gotowy wiersz ma nową nazwę")
+        check(page.evaluate("document.activeElement.dataset.testid") == "key-edit", f"{who}: fokus wraca na „Popraw”")
+        page.evaluate("location.hash = '#/t/6'"); page.wait_for_timeout(1000)
+        page.evaluate("location.hash = '#/t/5'"); expect(value).to_have_text("Fis-dur (F♯)")
+        tid(page, "key-edit").click(); tid(page, "key-reset").click()
+        expect(value).to_have_text("a-moll (Am)")
+        tid(page, "key-edit").click(); page.keyboard.press("Escape")
+        check(not tid(page, "key-form").is_visible(), f"{who}: Escape zamyka formularz")
+
+        value = panel(8)
+        expect(tid(page, "key-note")).to_contain_text("niepewna, może też")
+        check("-dur" in value.inner_text() and "-dur" in option(1), f"{who}: utwór durowy → tonacje durowe, niski wynik oznaczony"); shot("62-key-unsure")
+        value = panel(3)
+        expect(value).to_have_text("nieznana")
+        check(option(2) == "+2 półtony", f"{who}: nierozpoznana tonacja → menu w półtonach")
+        if mobile:
+            small = page.evaluate("""() => [...document.querySelectorAll('.pitch button, .pitch select')].filter(e => e.offsetParent)
+                .filter(e => e.getBoundingClientRect().height < 44).map(e => e.dataset.testid)""")
+            check(not small, f"{who}: cele dotyku ≥ 44 px: {small}")
+        ctx.close()
+
+        # Administrator: zapis dla wszystkich i powrót do automatu.
+        ctx = new_ctx(browser, mobile); ctx.add_init_script("sessionStorage.setItem('melodex-mock-auth', '1')")
+        page = ctx.new_page(); attach(page); value = panel(5); expect(value).to_have_text("a-moll (Am)")
+        tid(page, "key-edit").click(); expect(tid(page, "key-save")).to_be_visible()
+        tid(page, "key-tonic").select_option("4"); shot("63-key-admin"); tid(page, "key-save").click()
+        expect(value).to_have_text("e-moll (Em)")
+        tid(page, "key-edit").click(); tid(page, "key-reset").click()
+        expect(value).to_have_text("a-moll (Am)")
+        check(True, f"{who}: administrator zapisuje poprawkę i przywraca wynik automatyczny")
+        ctx.close()
+
+
 def stems_mock(browser):
     ctx = new_ctx(browser)
     page = ctx.new_page(); attach(page)
@@ -732,12 +799,180 @@ def settings_search(browser):
     ctx.close()
 
 
+# Odpowiedzi na krótsze zapytania przychodzą później: najgorszy przypadek przy szybkim pisaniu.
+SLOW_SEARCH = """(() => { const orig = window.fetch; window.__asked = [];
+  window.fetch = async (url, opts) => { const q = new URL(url, location.href).searchParams.get('q');
+    if (q == null || !String(url).includes('/api/tracks?')) return orig(url, opts);
+    window.__asked.push(q); const r = await orig(url, { ...opts, signal: undefined });
+    await new Promise((ok) => setTimeout(ok, Math.max(50, 1100 - 170 * q.length))); return r; }; })();"""
+WATCH = """() => { window.__low = 99; window.__spin = 0; const v = document.getElementById('view');
+  new MutationObserver(() => { window.__low = Math.min(window.__low, v.querySelectorAll('.product').length);
+    window.__spin += v.querySelectorAll('.spinner:not(.sm)').length; }).observe(v, { childList: true, subtree: true }); }"""
+
+
+def search(browser):
+    """Składnia, panel „Filtry” i etykiety (mock) oraz szybkie pisanie na prawdziwym serwerze (tylko odczyt)."""
+    ctx = new_ctx(browser)
+    page = ctx.new_page(); attach(page)
+    page.on("dialog", lambda d: (check(False, "HTML z tekstu piosenki wykonał skrypt"), d.dismiss()))
+    box = tid(page, "search-input")
+    active = "document.activeElement.dataset.testid"
+
+    def chips():
+        return tid(page, "search-chip").all_inner_texts()
+
+    def hash_q():
+        return page.evaluate("new URLSearchParams(location.hash.split('?')[1] || '').get('q')")
+
+    def settle(q):
+        for _ in range(2):  # hashchange przychodzi chwilę po zmianie adresu, więc sprawdzamy dwa razy
+            page.wait_for_function("q => (new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '') === q && !document.getElementById('view').hasAttribute('aria-busy')", arg=q)
+            page.wait_for_timeout(60)
+
+    go(page, "/?mock=1#/", 700)
+    btn = tid(page, "search-filters")
+    btn.click(); expect(tid(page, "filter-panel")).to_be_visible(); page.wait_for_timeout(500)
+    check(btn.get_attribute("aria-expanded") == "true" and page.evaluate(active) == "filter-artist", "„Filtry” otwiera panel, fokus w pierwszym polu")
+    note = tid(page, "filter-lyrics-note").inner_text()
+    check(re.search(r"Tekst ma \d+ z \d+ utworów", note), f"panel mówi, ile utworów ma tekst: {note!r}")
+    check(tid(page, "filter-genre").locator("option").count() > 3, "lista gatunków z biblioteki")
+    tid(page, "filter-artist").press_sequentially("bass", delay=30); settle("wykonawca:bass")
+    names = set(page.locator(".pc-artist").all_inner_texts())
+    check(box.input_value() == "wykonawca:bass" and names == {"Basshunter"}, f"pole panelu dopisuje składnię: {box.input_value()!r} → {names}")
+    tid(page, "filter-exclude").fill("extended edit"); settle("wykonawca:bass -extended -edit")
+    check(chips() == ["Wykonawca: bass", "Bez: extended", "Bez: edit"], f"etykiety pod polem: {chips()}")
+    tid(page, "filter-bitrate").select_option(">=256"); settle("wykonawca:bass -extended -edit bitrate:>=256")
+    check("Pokaż:" in tid(page, "filter-total").inner_text(), f"przycisk z liczbą: {tid(page, 'filter-total').inner_text()}")
+    check(btn.inner_text().split()[-1] == "4", "liczba aktywnych filtrów na przycisku")
+    check(not unnamed(page), f"kontrolki bez nazwy: {unnamed(page)[:3]}")
+    page.screenshot(path=OUT / "80-filters.png")
+    page.keyboard.press("Escape")
+    check(not tid(page, "filter-panel").is_visible() and page.evaluate(active) == "search-filters", "Esc zamyka panel, fokus wraca na przycisk")
+    page.screenshot(path=OUT / "81-chips.png")
+
+    # Usuwanie etykiet i „Wstecz”
+    tid(page, "search-chip").nth(1).click(); settle("wykonawca:bass -edit bitrate:>=256")
+    check(page.evaluate(active) == "search-chip", "po usunięciu filtra fokus zostaje przy etykietach")
+    page.go_back(); settle("wykonawca:bass -extended -edit bitrate:>=256")
+    check(box.input_value() == hash_q() and len(chips()) == 4, "„Wstecz” przywraca usunięty filtr")
+    box.focus(); page.go_forward(); settle("wykonawca:bass -edit bitrate:>=256")
+    check(box.input_value() == hash_q(), "historia zmienia pole także z fokusem")
+    tid(page, "search-clear").click(); page.wait_for_timeout(600)
+    check(box.input_value() == "" and tid(page, "category-tile").count() > 3 and not tid(page, "search-chips").is_visible(), "„Wyczyść wszystko” wraca do kategorii")
+
+    # Adres → panel
+    q = 'melodia "srebrne guziki" tytuł:"boten anna" rok:1990-2005 czas:<=4 tekst:srebrne tekst:"na dachu" -remix ma:tekst format:flac gatunek:Pop'
+    page.evaluate("q => { location.hash = '#/?' + new URLSearchParams({ q }); }", q); page.wait_for_timeout(600)
+    btn.click(); page.wait_for_timeout(500)
+    got = {k: tid(page, f"filter-{k}").input_value() for k in ("title", "year-from", "year-to", "duration-from", "duration-to", "lyrics", "exclude", "format", "genre")}
+    check(got == {"title": "boten anna", "year-from": "1990", "year-to": "2005", "duration-from": "", "duration-to": "4", "lyrics": 'srebrne "na dachu"',
+                  "exclude": "remix", "format": "flac", "genre": "Pop"} and tid(page, "filter-hasLyrics").is_checked(), f"panel odczytuje adres: {got}")
+    tid(page, "filter-year-to").fill(""); page.wait_for_timeout(600)
+    check(box.input_value() == q.replace("rok:1990-2005", "rok:>=1990"), f"zmiana jednego pola nie rusza reszty: {box.input_value()}")
+    tid(page, "filter-clear").click(); page.wait_for_timeout(500)
+    tid(page, "filter-help").locator("summary").click()
+    page.screenshot(path=OUT / "82-help.png")
+    for ex, want in (("rok:1990-1999", "rok:1990-1999"), ("-remix", "rok:1990-1999 -remix"), ("rok:1990-1999", "-remix rok:1990-1999")):
+        tid(page, "filter-example").filter(has_text=ex).click()
+        check(box.input_value() == want, f"przykład {ex} ze ściągi → {box.input_value()}")
+    page.mouse.click(1300, 850)
+    check(not tid(page, "filter-panel").is_visible(), "kliknięcie obok zamyka panel")
+
+    # Trafienie w tekście piosenki
+    go(page, "/?mock=1#/?q=srebrne+guziki", 900)
+    m = tid(page, "card-match")
+    check(m.count() == 2 and m.first.inner_text().startswith("W tekście:") and m.first.locator("mark").all_inner_texts() == ["srebrne", "guziki"], f"fragment tekstu: {m.first.inner_text()!r}")
+    page.screenshot(path=OUT / "83-lyrics.png")
+    box.fill("tekst:zazolc"); settle("tekst:zazolc")
+    check("<b>zażółć</b>" in m.first.inner_text() and m.locator("b b").count() == 0, "HTML w tekście piosenki pokazany jako tekst")
+    box.fill("melodia"); settle("melodia")
+    check(tid(page, "product-card").count() >= 1 and m.count() == 0, "trafienie w tytule: bez fragmentu")
+
+    # Uwagi i pusty wynik
+    box.fill("boten rok:abc"); settle("boten rok:abc")
+    check("rok podaj jako" in tid(page, "search-notes").inner_text() and tid(page, "product-card").count() >= 3, "zła wartość pominięta, z uwagą")
+    page.screenshot(path=OUT / "84-note.png")
+    box.fill("boten format:wav ma:tekst"); settle("boten format:wav ma:tekst"); page.wait_for_timeout(700)
+    check(tid(page, "empty-state").count() == 1 and tid(page, "empty-tip").count() == 0, "nic nie da się uratować jednym filtrem → link do kategorii")
+    box.fill("boten format:wav"); settle("boten format:wav")
+    expect(tid(page, "empty-tip")).to_have_count(1)
+    page.screenshot(path=OUT / "85-empty.png")
+    tid(page, "empty-tip").click(); settle("boten")
+    check(tid(page, "product-card").count() >= 3 and box.input_value() == "boten", "podpowiedź usuwa winny filtr")
+    page.evaluate("document.activeElement.blur()"); page.keyboard.press("/")
+    check(page.evaluate(active) == "search-input", "„/” ustawia fokus w polu")
+    # Mock celowo podaje okładki, których nie ma (test obrazka zastępczego).
+    console_errors[:] = [x for x in console_errors if "status of 404" not in x]
+    bad_responses[:] = [x for x in bad_responses if "/cover" not in x]
+    ctx.close()
+
+    # Ustawienia: ile utworów ma tekst
+    ctx = new_ctx(browser)
+    page = ctx.new_page(); attach(page); mock_login(page, "biblioteka")
+    check("Z tekstem piosenki" in tid(page, "settings-scan").inner_text() and ".lrc lub .txt" in tid(page, "lyrics-note").inner_text(), "Ustawienia: liczba utworów z tekstem i podpowiedź")
+    tid(page, "settings-scan").screenshot(path=OUT / "86-settings-lyrics.png")
+    tid(page, "settings-search").fill("lrc"); page.keyboard.press("Enter"); page.wait_for_timeout(500)
+    check(page.evaluate(active) == "lyrics-note", "„lrc” w wyszukiwarce ustawień prowadzi do podpowiedzi")
+    ctx.close()
+
+    # Prawdziwy serwer: zgodność składni, spóźnione odpowiedzi, brak migania, pamięć ostatnich zapytań
+    ctx = new_ctx(browser); ctx.add_init_script(SLOW_SEARCH)
+    page = ctx.new_page(); attach(page)
+    go(page, "/", 600)
+    word = page.evaluate("""async () => { const t = (await (await fetch('/api/tracks?limit=500')).json()).items; const n = {};
+        for (const x of t) for (const w of x.title.toLowerCase().split(/[^a-z]+/)) if (w.length >= 5) n[w] = (n[w] || 0) + 1;
+        return Object.entries(n).sort((a, b) => b[1] - a[1])[0][0]; }""")
+    same = page.evaluate("""async () => { const { chips } = await import('/js/query.js'); const bad = [];
+        for (const q of ['abba -remix rok:1990-1999', 'tytuł: "a b" LUB tekst:c', 'Re:Union co:x -"a b"', 'rok: tytuł:x "niedomknięty -y', 'czas:<4:00 ma:okładka „fraza” ARTIST:x', 'a--b --c -a:b']) {
+          const s = (await (await fetch('/api/tracks?limit=1&q=' + encodeURIComponent(q))).json()).query.filters.map((f) => f.text);
+          const u = chips(q).map((c) => c.raw); if (JSON.stringify(s) !== JSON.stringify(u)) bad.push([q, s, u]); } return bad; }""")
+    check(not same, f"UI i serwer dzielą zapytanie tak samo: {same}")
+    box = tid(page, "search-input")
+    box.click(); box.press_sequentially(word[0], delay=0)
+    expect(tid(page, "product-card").first).to_be_visible()
+    page.evaluate(WATCH)
+    box.press_sequentially(word[1:], delay=190)
+    page.wait_for_timeout(1800)
+    shown = [x.lower() for x in tid(page, "product-link").all_inner_texts()]
+    want = page.evaluate("q => fetch('/api/tracks?limit=60&q=' + q).then(r => r.json()).then(j => j.items.map(t => t.title.toLowerCase()))", word)
+    asked = page.evaluate("window.__asked.length")
+    check(shown == want and word in page.locator("h1").inner_text(), f"szybkie pisanie „{word}”: na ekranie wynik ostatniego zapytania ({len(shown)} kafli, {asked} zapytań)")
+    check(page.evaluate("window.__low > 0 && window.__spin === 0"), "lista nie znika podczas pisania")
+    page.evaluate("window.__kept = document.querySelector('.product')")
+    before = page.evaluate("window.__asked.length")
+    box.press("Backspace"); page.wait_for_timeout(1500); mid = page.evaluate("window.__asked.length")
+    box.press_sequentially(word[-1]); page.wait_for_timeout(120)
+    check(word in page.locator("h1").inner_text() and page.evaluate("window.__asked.length") == mid, f"właśnie widziane zapytanie od razu, bez serwera ({before}, {mid})")
+    ctx.close()
+
+    # Telefon
+    ctx = new_ctx(browser, mobile=True)
+    page = ctx.new_page(); attach(page)
+    go(page, "/?mock=1#/?q=srebrne+rok:%3E1980+-remix+wykonawca:%22bardzo+d%C5%82uga+nazwa+wykonawcy+kt%C3%B3ra+si%C4%99+nie+mie%C5%9Bci%22", 900)
+    check(overflow(page) <= 1, "telefon: etykiety bez poziomego przewijania")
+    page.screenshot(path=OUT / "m15-chips.png")
+    go(page, "/?mock=1#/?q=srebrne", 900)
+    page.screenshot(path=OUT / "m16-lyrics.png")
+    tid(page, "search-filters").tap(); page.wait_for_timeout(600)
+    check(overflow(page) <= 1, "telefon: panel bez poziomego przewijania")
+    page.screenshot(path=OUT / "m17-filters.png")
+    tid(page, "filter-help").locator("summary").tap(); page.wait_for_timeout(200)
+    small = page.evaluate("""() => [...document.querySelectorAll('.topbar button, .topbar summary, .filter-panel input:not([type=checkbox]), .filter-panel select, .filter-panel .check-line, .search-chips button')]
+        .filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 44; }).map(e => e.dataset.testid || e.className)""")
+    check(not small, f"telefon: cele dotyku ≥ 44 px: {small[:4]}")
+    b = tid(page, "filter-done").bounding_box(); nav = page.locator("#nav").bounding_box()
+    check(b["y"] + b["height"] <= nav["y"], "telefon: przycisk „Pokaż” nad dolną nawigacją")
+    tid(page, "filter-done").tap()
+    check(not tid(page, "filter-panel").is_visible(), "telefon: „Pokaż” zamyka panel")
+    ctx.close()
+
+
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/chromium", args=["--autoplay-policy=no-user-gesture-required", "--no-sandbox"])
-    for key, name, fn in (("mock", "Tryb mock", mock), ("desktop", "Desktop 1440×900", desktop), ("product", "Strona utworu", product),
+    for key, name, fn in (("mock", "Tryb mock", mock), ("keys", "Tonacje po nazwie (mock)", keys), ("desktop", "Desktop 1440×900", desktop), ("product", "Strona utworu", product),
                           ("settings", "Ustawienia", settings), ("phone", "Telefon 390×844", phone),
                           ("account", "Konto administratora (mock)", account), ("stats-reset", "Czyszczenie statystyk (mock)", stats_reset),
-                          ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
+                          ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
         if PART == key or (PART == "all" and (key != "stems" or os.environ.get("MELODEX_STEMS_TRACK"))):
             part(name, fn, b)
     b.close()

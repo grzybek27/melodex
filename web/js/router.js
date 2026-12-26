@@ -5,10 +5,12 @@ let outlet = null;
 let current = { ctrl: null, cleanup: null, token: 0 };
 let listeners = [];
 let renderedListeners = [];
+let softTurn = 0;
 
 /**
  * route('/artist/:name', view, 'artist')
- * Gdy zwrócona funkcja sprzątająca ma `update(params)`, zmiana adresu w obrębie tej samej nazwy trasy nie buduje widoku od nowa.
+ * Gdy zwrócona funkcja sprzątająca ma `update(params, query)`, zmiana adresu w obrębie tej samej nazwy trasy nie buduje widoku od nowa.
+ * `accepts(query)` = false wymusza jednak budowę; `update` może zwrócić obietnicę (dane w drodze).
  */
 export function route(pattern, view, name) {
   const keys = [];
@@ -66,10 +68,19 @@ export async function render({ soft = false } = {}) {
   }
   if (!match) match = routes.find((r) => r.name === 'notfound');
 
-  if (soft && current.cleanup?.update && match.name === current.name) {
+  if (soft && current.cleanup?.update && match.name === current.name && current.cleanup.accepts?.(query) !== false) {
+    const view = current, turn = ++softTurn;
+    const latest = () => view === current && turn === softTurn;
     listeners.forEach((fn) => fn(match.name, params, query));
-    current.cleanup.update(params);
-    renderedListeners.forEach((fn) => fn(match.name));
+    outlet.setAttribute('aria-busy', 'true');
+    try {
+      await view.cleanup.update(params, query);
+      if (latest()) renderedListeners.forEach((fn) => fn(match.name));
+    } catch (e) {
+      if (latest() && e.name !== 'AbortError') await render(); // pełny widok pokaże błąd i „Spróbuj ponownie”
+    } finally {
+      if (latest()) outlet.removeAttribute('aria-busy');
+    }
     return;
   }
 

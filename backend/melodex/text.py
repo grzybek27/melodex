@@ -5,19 +5,26 @@ import re
 import unicodedata
 
 # Znaki bez rozkładu kanonicznego w Unicode (NFKD ich nie „rozbierze”).
-_SPECIAL_FOLD = str.maketrans({
+_SPECIAL_FOLD = {
     "ł": "l", "Ł": "l", "ø": "o", "Ø": "o", "đ": "d", "Đ": "d",
     "ß": "ss", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe", "ı": "i",
-})
+}
+_LATIN_MARKS = re.compile("[\u0300-\u036f]+")
 
 
 def fold(text: str | None) -> str:
     """'Życie Nie Rozpieszcza – Słoń' -> 'zycie nie rozpieszcza – slon'."""
     if not text:
         return ""
-    text = text.translate(_SPECIAL_FOLD)
-    text = unicodedata.normalize("NFKD", text)
-    text = "".join(c for c in text if not unicodedata.combining(c))
+    if text.isascii():
+        return text.lower()
+    # replace() i regex zamiast pętli po znakach: fragmenty wyszukiwarki składają tak dziesiątki całych tekstów piosenek naraz.
+    for char, plain in _SPECIAL_FOLD.items():
+        if char in text:
+            text = text.replace(char, plain)
+    text = _LATIN_MARKS.sub("", unicodedata.normalize("NFKD", text))
+    if not text.isascii():
+        text = "".join(c for c in text if not unicodedata.combining(c))
     return text.casefold()
 
 
@@ -31,21 +38,6 @@ def ascii_translit(text: str) -> str:
     """Nazwa pliku dla starych klientów: 'Słoń (−2 półtony)' -> 'Slon (-2 poltony)' (wielkość liter zachowana)."""
     text = unicodedata.normalize("NFKD", text.translate(_TRANSLIT))
     return "".join(c for c in text if not unicodedata.combining(c))
-
-
-_WORD = re.compile(r"\w+", re.UNICODE)
-
-
-def fts_query(q: str) -> str | None:
-    """Zamienia wpis użytkownika na bezpieczne zapytanie FTS5 (AND + prefiks).
-
-    Każde słowo jest w cudzysłowie, więc operatory FTS5 (NEAR, OR, *, :) od
-    użytkownika nie mają znaczenia — nie da się „wstrzyknąć” składni.
-    """
-    words = _WORD.findall(fold(q))
-    if not words:
-        return None
-    return " ".join(f'"{w}"*' for w in words[:12])
 
 
 # --- czyszczenie tytułów zrzucanych z YouTube --------------------------------

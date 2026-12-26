@@ -1,6 +1,6 @@
 // Wykonawcy: siatka z indeksem liter i filtrem oraz strona wykonawcy z kaflami utworów.
 import { api } from '../api.js';
-import { h, nTracks, nArtists, fmtLong, artistHref, debounce } from '../util.js';
+import { h, nTracks, nArtists, fmtLong, artistHref, debounce, fold } from '../util.js';
 import { icon } from '../components/icons.js';
 import { artistCover, applyGradient } from '../components/cover.js';
 import { emptyState } from '../components/ui.js';
@@ -11,7 +11,7 @@ import { firstLimit } from '../scroll.js';
 import { PAGE, paged } from './browse.js';
 import { emptyLibrary } from './common.js';
 
-export const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase();
+export { fold };
 
 export function artistCard(a) {
   return h('a.card.round', { href: artistHref(a.name), testid: 'artist-card' },

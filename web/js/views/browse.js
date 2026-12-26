@@ -1,15 +1,16 @@
 // Strona główna sklepu: kafle kategorii („Przeglądaj wszystko”), a przy wpisanej frazie — wyniki wyszukiwania.
 import { api } from '../api.js';
-import { h, nTracks, artistHref } from '../util.js';
+import { h, nTracks, artistHref, fold } from '../util.js';
 import { icon } from '../components/icons.js';
 import { section, emptyState, infinite } from '../components/ui.js';
-import { categoryTile, productShelf, productGrid, appendProducts, categoryHref } from '../components/product.js';
+import { categoryTile, productShelf, productCard, appendProducts, categoryHref } from '../components/product.js';
 import { artistCover } from '../components/cover.js';
 import { emptyLibrary } from './common.js';
 import { firstLimit, saveCount } from '../scroll.js';
-import { fold } from './artists.js';
+import { SEARCH_PAGE, showTotal } from '../components/search.js';
+import { chips, plainWords, plainText } from '../query.js';
 
-export const PAGE = 60;
+export const PAGE = SEARCH_PAGE;
 const GROUPS = [
   ['featured', 'Polecane'],
   ['collection', 'Kolekcje'],
@@ -19,11 +20,12 @@ const GROUPS = [
 
 export async function browseView(root, ctx) {
   const q = (ctx.query.get('q') || '').trim();
-  return q ? searchResults(root, q, ctx) : browseAll(root, ctx);
+  return q ? searchResults(root, ctx) : browseAll(root, ctx);
 }
 
 async function browseAll(root, { signal }) {
   const [health, cats] = await Promise.all([api.health(), api.categories()]);
+  showTotal(health.tracks);
   if (!health.tracks) { root.append(emptyLibrary()); return; }
 
   root.append(h('div.page-head', h('div',
@@ -45,30 +47,87 @@ async function browseAll(root, { signal }) {
   }
 }
 
-async function searchResults(root, q, { signal }) {
-  const [res, artists] = await Promise.all([
-    api.tracks({ q, limit: firstLimit(PAGE) }, signal),
-    api.artists().catch(() => ({ items: [] })),
-  ]);
-  const fq = fold(q);
-  const who = artists.items.filter((a) => fold(a.name).includes(fq)).sort((a, b) => b.track_count - a.track_count).slice(0, 8);
+/** Wyniki wyszukiwania. Kolejne zapytania podmieniają treść dopiero, gdy przyjdzie odpowiedź: lista nie miga przy pisaniu. */
+async function searchResults(root, { query, signal }) {
+  const title = h('h1');
+  const count = h('div.sub', { testid: 'search-count', role: 'status' });
+  const notes = h('div', { testid: 'search-notes' });
+  const body = h('div');
+  root.append(h('div.page-head', h('div', title, count, notes)), body);
+  let turn = 0;
+  let ctrl = null;
+  let stopPaging = null;
+  let cards = new Map(); // id -> {t, el}; ten sam utwór zachowuje kafel, więc okładka nie wczytuje się od nowa
 
-  root.append(h('div.page-head', h('div',
-    h('h1', { text: `Wyniki dla „${q}”` }),
-    h('div.sub', { testid: 'search-count', text: nTracks(res.total) }))));
+  async function show(q) {
+    const my = ++turn;
+    ctrl?.abort();
+    ctrl = new AbortController();
+    const { signal: stop } = ctrl;
+    const [res, artists] = await Promise.all([
+      api.tracks({ q, limit: firstLimit(PAGE) }, stop),
+      api.artists().catch(() => ({ items: [] })),
+    ]);
+    // Spóźniona odpowiedź nie może zastąpić nowszej, nawet gdy przerwanie zapytania nie zdążyło zadziałać.
+    if (my !== turn || signal.aborted) throw new DOMException('Nieaktualne', 'AbortError');
+    stopPaging?.();
+    draw(q, res, artists.items, stop);
+  }
 
-  if (who.length) {
-    root.append(section('Wykonawcy', h('div.chips-artists', who.map((a) => h('a.artist-chip', { href: artistHref(a.name), testid: 'search-artist' },
-      artistCover(a, 64), h('span', { text: a.name }), h('small', { text: nTracks(a.track_count) })))), { testid: 'search-artists' }));
+  function draw(q, res, artists, stop) {
+    // Filtry widać już jako etykiety pod polem; nagłówek powtarza tylko słowa.
+    const words = chips(q).length ? plainText(q) : q;
+    title.textContent = words ? `Wyniki dla „${words}”` : 'Wyniki wyszukiwania';
+    count.textContent = nTracks(res.total);
+    showTotal(res.total);
+    notes.replaceChildren(...(res.query?.notes || []).map((text) => h('p.search-note', icon('info'), h('span', { text }))));
+    const fq = fold(plainWords(q));
+    const who = fq && !chips(q).length
+      ? artists.filter((a) => fold(a.name).includes(fq)).sort((a, b) => b.track_count - a.track_count).slice(0, 8) : [];
+    const parts = [];
+    if (who.length) {
+      parts.push(section('Wykonawcy', h('div.chips-artists', who.map((a) => h('a.artist-chip', { href: artistHref(a.name), testid: 'search-artist' },
+        artistCover(a, 64), h('span', { text: a.name }), h('small', { text: nTracks(a.track_count) })))), { testid: 'search-artists' }));
+    }
+    if (!res.items.length) {
+      cards = new Map();
+      if (!who.length) parts.push(nothing(q, stop));
+      body.replaceChildren(...parts);
+      stopPaging = null;
+      return;
+    }
+    const next = new Map();
+    const grid = h('div.pgrid', res.items.map((t) => {
+      const old = cards.get(t.id);
+      const same = old && JSON.stringify(old.t.match) === JSON.stringify(t.match);
+      next.set(t.id, same ? old : { t, el: productCard(t) });
+      return next.get(t.id).el;
+    }));
+    cards = next;
+    parts.push(section('Utwory', grid, { testid: 'search-results' }));
+    body.replaceChildren(...parts);
+    stopPaging = paged(body, grid, res, (offset) => api.tracks({ q, limit: PAGE, offset }, stop));
   }
-  if (!res.items.length) {
-    if (!who.length) root.append(emptyState('search', 'Nic nie znaleziono', `Brak utworów i wykonawców pasujących do „${q}”. Sprawdź pisownię albo wpisz mniej słów.`,
-      h('a.btn', { href: '#/' }, icon('home'), 'Przeglądaj kategorie')));
-    return;
-  }
-  const grid = productGrid(res.items);
-  root.append(section('Utwory', grid, { testid: 'search-results' }));
-  return paged(root, grid, res, (offset) => api.tracks({ q, limit: PAGE, offset }, signal));
+
+  await show((query.get('q') || '').trim());
+  return Object.assign(() => { ctrl.abort(); stopPaging?.(); }, {
+    accepts: (next) => !!(next.get('q') || '').trim(),
+    update: (_params, next) => show((next.get('q') || '').trim()),
+  });
+}
+
+/** Brak wyników: podpowiada, bez którego filtra coś by się znalazło. */
+function nothing(q, signal) {
+  const filters = chips(q).slice(0, 6);
+  const home = h('a.btn', { href: '#/' }, icon('home'), 'Przeglądaj kategorie');
+  if (!filters.length) return emptyState('search', 'Nic nie znaleziono', `Brak utworów i wykonawców pasujących do „${q}”. Sprawdź pisownię albo wpisz mniej słów.`, home);
+  const tips = h('div.empty-tips', { testid: 'empty-tips' }, home);
+  Promise.all(filters.map(async (f) => ({ ...f, n: f.rest ? (await api.tracks({ q: f.rest, limit: 1 }, signal)).total : 0 }))).then((all) => {
+    const found = all.filter((f) => f.n).sort((a, b) => b.n - a.n);
+    tips.replaceChildren(...(found.length ? found.map((f) => h('a.btn', { href: `#/?${new URLSearchParams({ q: f.rest })}`, testid: 'empty-tip' },
+      icon('close'), `Usuń „${f.text}”: ${nTracks(f.n)}`)) : [home]));
+  }).catch(() => {}); // sama podpowiedź: bez niej zostaje link do kategorii
+  return emptyState('search', 'Nic nie znaleziono', filters.length > 1 ? 'Żaden utwór nie spełnia wszystkich warunków naraz.' : 'Żaden utwór nie spełnia tego warunku.', tips);
 }
 
 /** Dokładanie kolejnych stron do siatki; zwraca funkcję sprzątającą. */
