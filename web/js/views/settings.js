@@ -32,7 +32,7 @@ const INTERVALS = [
 ];
 
 export async function settingsView(root, { signal, params }) {
-  root.append(h('div.page-head', h('div', h('h1', { text: 'Ustawienia' }), h('div.sub', { text: 'Biblioteka, dźwięk, statystyki i konto administratora.' }))));
+  root.append(h('div.page-head', h('div', h('h1', { text: 'Ustawienia' }), h('div.sub', { text: 'Biblioteka, dźwięk, statystyki, użytkownicy i konto administratora.' }))));
   if (session.setup === 'claim') { root.append(claimCard(render)); return; }
   if (!session.isAdmin) {
     root.append(emptyState('lock', 'Tylko dla administratora', session.user ? 'Twoje konto nie ma dostępu do ustawień.' : 'Zaloguj się kontem administratora.',
@@ -164,9 +164,9 @@ async function adminPanel(root, signal, cat) {
     dzwiek: [...processingSettings(signal, expired), demoSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), keysSettings(signal, expired), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
     statystyki: [statsSettings(signal, expired)],
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
+    uzytkownicy: usersSettings(signal, expired),
     system: [updateSettings(signal, expired)],
     konto: [
-      usersSettings(signal, expired),
       ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji
       ...(session.features.has('mail') ? [mailSettings(signal, expired)] : []),
       h('section.card-panel.row', { testid: 'settings-account' },

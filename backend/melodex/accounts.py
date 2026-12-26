@@ -23,12 +23,13 @@ _NOBODY = f"pbkdf2_sha256${auth._ITER}${'00' * 16}${'00' * 32}"
 
 
 class Client(NamedTuple):
-    """Skąd jest sesja; widzi to tylko jej właściciel na liście urządzeń."""
+    """Skąd jest sesja; widzą to na liście urządzeń jej właściciel i administrator."""
     user_agent: str | None
     ip: str | None
 
 
 NOWHERE = Client(None, None)
+LAST_ADMIN = "Musi zostać co najmniej jeden aktywny administrator"
 
 
 class LastAdmin(Exception):
@@ -98,7 +99,7 @@ def verify(password: str, user: sqlite3.Row | None) -> bool:
     return auth.verify_password(password, user["password_hash"] if user else _NOBODY) and user is not None
 
 
-def _insert(conn, email: str, name: str, password_hash: str, role: str) -> int:
+def insert(conn, email: str, name: str, password_hash: str, role: str) -> int:
     return conn.execute("INSERT INTO users(email, name, password_hash, role, created_at) VALUES(?, ?, ?, ?, ?)",
                         (email, name, password_hash, role, utcnow())).lastrowid
 
@@ -108,7 +109,7 @@ def create(conn: sqlite3.Connection, email: str, name: str, password: str) -> in
     hashed = auth.hash_password(password)  # wolne PBKDF2 przed blokadą bazy
     try:
         with db.transaction(conn):
-            return _insert(conn, email, name, hashed, "user")
+            return insert(conn, email, name, hashed, "user")
     except sqlite3.IntegrityError:
         return None
 
@@ -121,27 +122,16 @@ def create_admin(conn: sqlite3.Connection, email: str, name: str, password_hash:
     with db.transaction(conn):
         if has_admin(conn) or db.get_setting(conn, "admin_password") != (password_hash if claimed else None):
             return None
-        user_id = _insert(conn, email, name, password_hash, "admin")
+        user_id = insert(conn, email, name, password_hash, "admin")
         conn.execute("DELETE FROM settings WHERE key = 'admin_password'")
         db.set_setting(conn, "secret_key", secrets.token_hex(32))
         return user_id
 
 
-def _check_admins(conn: sqlite3.Connection) -> None:
-    if conn.execute("SELECT 1 FROM users WHERE role = 'admin' AND blocked = 0 LIMIT 1").fetchone() is None:
+def check_admins(conn: sqlite3.Connection) -> None:
+    """Po zmianie, w tej samej transakcji. Administrator, który nigdy się nie zalogował, się nie liczy: może nie mieć jeszcze hasła."""
+    if conn.execute("SELECT 1 FROM users WHERE role = 'admin' AND blocked = 0 AND last_active IS NOT NULL LIMIT 1").fetchone() is None:
         raise LastAdmin()
-
-
-def update(conn: sqlite3.Connection, user_id: int, changes: dict) -> sqlite3.Row | None:
-    """`changes`: podzbiór role, blocked, can_download. LastAdmin cofa całą zmianę."""
-    with db.transaction(conn):
-        for column in ("role", "blocked", "can_download"):
-            if column in changes:
-                conn.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (changes[column], user_id))
-        if changes.get("blocked"):
-            conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
-        _check_admins(conn)
-        return get(conn, user_id)
 
 
 def rename(conn: sqlite3.Connection, user_id: int, name: str) -> sqlite3.Row | None:
@@ -178,7 +168,7 @@ def delete(conn: sqlite3.Connection, user_id: int, *, verified: sqlite3.Row | No
         if verified is not None and not _current(conn, verified):
             return False
         found = conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount > 0
-        _check_admins(conn)
+        check_admins(conn)
         return found
 
 
@@ -219,6 +209,7 @@ def _open_session(conn, user_id: int, client: Client) -> str:
     conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
     conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at, last_seen, user_agent, ip) VALUES(?, ?, ?, ?, ?, ?, ?)",
                  (_digest(token), user_id, iso(now), now + SESSION_TTL, iso(now), *client))
+    conn.execute("UPDATE users SET last_active = ? WHERE id = ?", (iso(now), user_id))  # zostaje po wylogowaniu
     return token
 
 
@@ -253,6 +244,7 @@ def touch_session(conn: sqlite3.Connection, token: str, client: Client) -> None:
     conn.execute("PRAGMA busy_timeout=0")
     try:
         conn.execute("UPDATE sessions SET last_seen = ?, user_agent = ?, ip = ? WHERE token_hash = ?", (iso(now), *client, digest))
+        conn.execute("UPDATE users SET last_active = ? WHERE id = (SELECT user_id FROM sessions WHERE token_hash = ?)", (iso(now), digest))
     except sqlite3.OperationalError:
         pass  # zapisze następne żądanie
     finally:
@@ -271,8 +263,9 @@ def close_own_session(conn: sqlite3.Connection, user_id: int, session_id: int) -
     conn.execute("DELETE FROM sessions WHERE user_id = ? AND id = ?", (user_id, session_id))
 
 
-def close_other_sessions(conn: sqlite3.Connection, user_id: int, token: str | None) -> None:
-    conn.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", (user_id, _digest(token or "")))
+def close_other_sessions(conn: sqlite3.Connection, user_id: int, token: str | None) -> int:
+    """Wszystkie sesje konta poza `token`; zwraca, ile ich było."""
+    return conn.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", (user_id, _digest(token or ""))).rowcount
 
 
 # Kolejność ma znaczenie: Edge i Opera podają się też za Chrome, a Chrome za Safari.

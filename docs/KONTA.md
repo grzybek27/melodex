@@ -65,7 +65,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 | POST 🔒 | `/api/users/{id}/reset-link` | `{token, path: "#/reset/<token>", expires_at}`; adres strony dokleja UI z `location.origin`. Użycie linku wylogowuje wszystkie sesje konta |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true}` |
 
-`GET /api/users?q=&limit=&offset=` -> `{total, items: [User + blocked]}`
+`GET /api/users?q=&limit=&offset=` -> `{total, items: [User + blocked]}`; pełny opis panelu użytkowników: [API.md](API.md), „Zarządzanie kontami”
 
 `User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`
 `ListSummary = {id, name, description, visibility, role: "owner"|"editor"|"viewer", owner: {id, name}, track_count, total_duration, cover_track_ids: [do 4], updated_at}`

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import accounts, auth, db
-from .accounts_api import LAST_ADMIN, user_out
+from .accounts_api import user_out
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 AVATAR_BYTES, AVATAR_PIXELS, AVATAR_SIDE = 512 * 1024, 16_000_000, 256
@@ -79,7 +79,7 @@ def register(app: FastAPI) -> None:
             if not accounts.delete(conn, user["id"], verified=user):
                 raise HTTPException(401, CHANGED)
         except accounts.LastAdmin:
-            raise HTTPException(409, LAST_ADMIN)
+            raise HTTPException(409, accounts.LAST_ADMIN)
         resp = Response(status_code=204)
         resp.delete_cookie(accounts.COOKIE, path="/")
         return resp

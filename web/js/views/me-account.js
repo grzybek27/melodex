@@ -139,7 +139,7 @@ function devices(signal) {
   others.addEventListener('click', () => run(others, () => accounts.endOtherSessions(), 'Pozostałe urządzenia wylogowane'));
   document.addEventListener('melodex:sessions', load, { signal });
   load();
-  return h('section.card-panel', h('h2', { text: 'Zalogowane urządzenia' }), h('p.muted', { text: 'Nie poznajesz któregoś? Wyloguj je i zmień hasło.' }), list, others);
+  return h('section.card-panel', h('h2', { text: 'Zalogowane urządzenia' }), h('p.muted', { text: 'Nie poznajesz któregoś? Wyloguj je i zmień hasło. Tę listę widzisz Ty i administrator.' }), list, others);
 }
 
 // ---------- usunięcie konta ----------
