@@ -5,6 +5,7 @@ i stoją w cudzysłowie, a liczby i nazwy pól pochodzą z własnych tabel. Ten 
 """
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import sqlite3
@@ -509,3 +510,36 @@ def snippet(text: str, terms: list[_Finder]) -> list[dict] | None:
     if _WORD.search(folded, end):
         add(" …")
     return parts
+
+
+# --- „Czy chodziło Ci o…” ---------------------------------------------------------
+
+_WORD = re.compile(r"\w+")
+
+
+def suggest(conn: sqlite3.Connection, q: str) -> dict | None:
+    """Poprawka literówek w zapytaniu bez wyników: {q, total}. Słownikiem są słowa z tytułów i nazw wykonawców.
+    Gdy jakiegoś słowa nie da się poprawić, zostają same znane słowa, a bez nich nie zgadujemy."""
+    words = _WORD.findall(q)[:8]
+    if not words or any(t.field or t.neg or t.quoted for t in tokenize(q)):
+        return None
+    known: dict[str, str] = {}  # bez znaków diakrytycznych -> jak w katalogu
+    for row in conn.execute("SELECT DISTINCT artist FROM tracks UNION SELECT DISTINCT title FROM tracks"):
+        for word in _WORD.findall(row[0]):
+            known.setdefault(fold(word), word.lower())
+    fixed, sure = [], []
+    for word in words:
+        key = fold(word)
+        if key in known or any(k.startswith(key) for k in known):
+            fixed.append(word)
+            if len(key) > 2:
+                sure.append(word)
+            continue
+        near = difflib.get_close_matches(key, [k for k in known if abs(len(k) - len(key)) <= 2], n=1, cutoff=0.75) if len(key) > 3 else []
+        fixed.append(known[near[0]] if near else None)
+    out = fixed if None not in fixed else sure
+    if not out or out == words:
+        return None
+    text = " ".join(out)
+    total = Search(parse(text), [], []).total(conn)
+    return {"q": text, "total": total} if total else None

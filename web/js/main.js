@@ -1,7 +1,7 @@
 // Melodex — punkt wejścia UI (sklep z muzyką).
 import { api, initApi, MOCK } from './api.js';
 import { route, start, onRoute, onRendered, parseHash, navigate, render } from './router.js';
-import { h, debounce, nTracks, fmtNum, isTyping, artistHref } from './util.js';
+import { h, debounce, nTracks, fmtNum, isTyping, artistHref, plural } from './util.js';
 import { hydrateIcons, icon } from './components/icons.js';
 import { toast, toastError } from './components/toast.js';
 import { player } from './player.js';
@@ -76,6 +76,7 @@ async function boot() {
   initPlayback();
   initListened();
   initAccess();
+  initNews();
   start($('view'));
 }
 
@@ -133,6 +134,24 @@ function initAccess() {
   window.addEventListener('melodex:forbidden', check);
   player.addEventListener('error', check);
   setInterval(check, 60_000);
+}
+
+// ---------- Nowości przy „Moja muzyka” ----------
+function initNews() {
+  const link = document.querySelector('#nav a[data-route="me"]');
+  const badge = h('span.news-badge', { testid: 'nav-news', hidden: true });
+  link.append(badge);
+  const draw = () => {
+    const n = session.news.followed + session.news.requests;
+    badge.hidden = !n;
+    badge.replaceChildren(h('span', { 'aria-hidden': 'true', text: n > 99 ? '99+' : String(n) }), h('span.sr-only', { text: `, ${plural(n, 'nowość', 'nowości', 'nowości')}` }));
+  };
+  session.addEventListener('news', draw);
+  session.addEventListener('answered', () => {
+    if (parseHash().path === '/me/zgloszenia') return;
+    toast('Jest odpowiedź na Twoje zgłoszenie.', { type: 'ok', timeout: 10000, action: { label: 'Zobacz', run: () => navigate('#/me/zgloszenia') } });
+  });
+  draw();
 }
 
 function initTopbar() {

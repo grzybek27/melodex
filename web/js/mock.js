@@ -292,6 +292,13 @@ function computeStats() {
   };
 }
 
+/** Uproszczona wersja serwerowej podpowiedzi: jedna brakująca, zbędna albo zamieniona litera w nazwie wykonawcy. */
+function suggest(q) {
+  const near = (a, b) => { if (Math.abs(a.length - b.length) > 1) return false; const s = (x) => [...x].sort().join(''); if (a.length === b.length) return s(a) === s(b); const [l, k] = a.length > b.length ? [a, b] : [b, a]; return [...l].some((_, i) => l.slice(0, i) + l.slice(i + 1) === k); };
+  const name = [...new Set(visibleTracks().map((t) => mainArtist(t.artist)))].find((a) => near(a.toLowerCase(), q.trim().toLowerCase()));
+  return name ? { q: name.toLowerCase(), total: visibleTracks().filter((t) => mainArtist(t.artist) === name).length } : null;
+}
+
 function listTracks(p) {
   let list = visibleTracks().slice();
   const q = p.get('q')?.trim();
@@ -658,6 +665,7 @@ export async function mockFetch(input, init = {}) {
     return json({ removed });
   }
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
+  if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });
   if ((m = /^\/api\/tracks\/(\d+)\/demo(\/info)?$/.exec(path))) {
     const t = TRACKS.find((x) => x.id === Number(m[1]));

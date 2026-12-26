@@ -448,6 +448,10 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         search.Snippets(query).add(conn, rows, out["items"])
         return JSONResponse(out)  # gotowe dane: bez kopiowania przez jsonable_encoder
 
+    @app.get("/api/suggest")
+    def suggest(q: str = Query("", max_length=200), conn=Depends(get_conn)):
+        return {"suggestion": search.suggest(conn, q)}
+
     @app.get("/api/categories")
     def list_categories(conn=Depends(get_conn)):
         return {"items": categories.list_all(conn, db.get_setting(conn, "library_dirs", []))}

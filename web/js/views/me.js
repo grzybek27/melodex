@@ -16,6 +16,13 @@ import { history } from './me-history.js';
 import { requests } from './me-requests.js';
 import { account } from './me-account.js';
 
+/** Zakładka -> rodzaj nowości z session.news. */
+const NEWS = { 'dla-ciebie': 'followed', zgloszenia: 'requests' };
+function tabNews(id) {
+  const n = session.news[NEWS[id]];
+  return n ? h('b.news-badge', { testid: `news-${id}`, title: `Nowe: ${n}`, 'aria-label': `, nowe: ${n}`, text: n > 99 ? '99+' : String(n) }) : null;
+}
+
 /** [adres, nazwa, ikona, widok, wymagane funkcje serwera (wystarczy jedna)] */
 const TABS = [
   ['dla-ciebie', 'Dla Ciebie', 'star', forYou, ['recommend', 'follow']],
@@ -53,7 +60,7 @@ export async function meView(root, { params, signal }) {
   if (!session.user) return undefined;
   root.append(
     h('header.me-head', avatar(session.user, 'big'), h('div', h('h1', { text: session.user.name }), h('div.muted', { text: session.user.email }))),
-    h('nav.tabs', { 'aria-label': 'Moja muzyka' }, tabs.map(([id, label, ic]) => h('a.tab', { href: `#/me/${id}`, testid: `me-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label })))),
+    h('nav.tabs', { 'aria-label': 'Moja muzyka' }, tabs.map(([id, label, ic]) => h('a.tab', { href: `#/me/${id}`, testid: `me-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label }), tabNews(id)))),
     body);
   return cleanup || undefined;
 }

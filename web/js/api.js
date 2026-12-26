@@ -115,6 +115,8 @@ export const api = {
   stems: (signal) => req('/api/stems', { signal }),
   stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
   stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
+  /** Przy literówce: {suggestion: {q, total} | null}. */
+  suggest: (q, signal) => req(`/api/suggest?${qs({ q })}`, { signal }),
   artists: () => cached('artists', () => req('/api/artists')),
   genres: () => cached('genres', () => req('/api/genres')),
   stats: () => cached('stats', () => req('/api/stats'), 10_000),

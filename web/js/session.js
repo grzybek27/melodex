@@ -16,6 +16,8 @@ class Session extends EventTarget {
   /** Zapamiętana tonacja: id utworu -> półtony; własne oceny: id utworu -> 1–5. */
   keys = new Map();
   ratings = new Map();
+  /** Czego jeszcze nie widział: nowe utwory obserwowanych i odpowiedzi na zgłoszenia. */
+  news = { followed: 0, requests: 0 };
   favorites = new Set();
   lists = [];
   #pending = new Set();
@@ -35,6 +37,7 @@ class Session extends EventTarget {
     this.canDownload = me.access === 'full';
     this.features = new Set(me.features);
     this.mail = !!me.mail;
+    this.#setNews(me.news);
     if (this.user) await this.refreshLibrary();
     else this.#clear();
   }
@@ -43,6 +46,11 @@ class Session extends EventTarget {
   async refresh() {
     const me = await accounts.me();
     this.registration = me.registration;
+    if (me.user && me.user.id === this.user?.id) {
+      const answered = (me.news?.requests || 0) > this.news.requests;
+      this.#setNews(me.news);
+      if (answered) this.dispatchEvent(new Event('answered'));
+    }
     if (me.user?.id === this.user?.id && me.user?.role === this.user?.role && me.setup === this.setup && (me.access === 'full') === this.canDownload) return false;
     await this.load();
     return true;
@@ -58,6 +66,16 @@ class Session extends EventTarget {
     this.keys = byId(lib.keys);
     this.ratings = byId(lib.ratings);
     this.#changed();
+  }
+
+  /** Po obejrzeniu; `kind`: followed | requests. */
+  seenNews(kind) { this.#setNews({ ...this.news, [kind]: 0 }); }
+
+  #setNews(news) {
+    const next = { followed: news?.followed || 0, requests: news?.requests || 0 };
+    if (next.followed === this.news.followed && next.requests === this.news.requests) return;
+    this.news = next;
+    this.dispatchEvent(new Event('news'));
   }
 
   /** Nowa nazwa, e-mail albo avatar. */
@@ -94,6 +112,7 @@ class Session extends EventTarget {
   }
 
   #clear() {
+    this.#setNews(null);
     this.favorites = new Set();
     this.lists = [];
     this.following = new Set();

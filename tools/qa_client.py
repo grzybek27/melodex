@@ -42,7 +42,7 @@ def _select(page, q, name):
             const cross = els.some((a, i) => els.slice(i + 1).some((b) => { const x = box(a), y = box(b); return x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom; }));
             const bar = document.querySelector('.select-bar').getBoundingClientRect(), all = [...els, ...document.querySelectorAll('.topbar [data-testid=account-link]')];
             const out = bar.right > innerWidth || els.some((e) => e.getBoundingClientRect().right > bar.right) || all.some((e) => e.getBoundingClientRect().right > innerWidth);
-            const nav = [...document.querySelectorAll('#nav a > span:last-child')].map(box), over = nav.some((r, i) => i && r.left < nav[i - 1].right && r.top === nav[i - 1].top);
+            const nav = [...document.querySelectorAll('#nav a > span:nth-child(2)')].map(box), over = nav.some((r, i) => i && r.left < nav[i - 1].right && r.top === nav[i - 1].top);
             return [cross && 'nakładanie', out && 'poza ekranem', over && 'menu'].filter(Boolean).join(); }""")
         q.check(not hit and q.overflow(page) <= 1, f"{name}: {w}px: pasek, menu i konto mieszczą się i nie nachodzą {hit}")
         page.screenshot(path=q.OUT / f"cl-{name}-1-{w}.png")

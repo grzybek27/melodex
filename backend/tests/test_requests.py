@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from melodex import db, requests
+from melodex import db, requests, search
 from test_accounts import admin, make_user, me, other, query  # noqa: F401 — fixtures
 from test_api import client, library, tracks  # noqa: F401 — fixtures
 from test_lists import ids, ola  # noqa: F401 — fixtures
@@ -182,3 +182,62 @@ def test_migration_from_v10(admin, ola):
         assert conn.execute("SELECT * FROM users ORDER BY id").fetchall() == users
         assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert ask(ola)["votes"] == 1
+
+
+def test_news(admin, ola, ewa, ids):
+    news = lambda c: me(c)["news"]["requests"]  # noqa: E731
+    r = ask(ola, "Pierwszy")
+    ask(admin, "Pierwszy"), ask(ewa, "Drugi")
+    url = f"/api/requests/{r['id']}"
+    admin.patch(url, json={"title": "Pierwszy!"}), admin.patch(url, json={"status": "new"})
+    assert news(ola) == 0  # poprawka nazwy i zapis bez zmian to nie nowość
+    admin.patch(url, json={"status": "added", "track_id": ids[0]})
+    assert (news(ola), news(ewa), news(admin)) == (1, 0, 0)  # administrator wie, co sam wpisał
+    assert ola.get("/api/me/requests").json()["items"][0]["news"] is True and news(ola) == 1
+    assert ola.post("/api/me/requests/seen").status_code == 204 and news(ola) == 0
+    assert ola.get("/api/me/requests").json()["items"][0]["news"] is False
+    admin.patch(url, json={"reply": "Jest!"})
+    other_ = next(i for i in page(admin)["items"] if i["title"] == "Drugi")["id"]
+    admin.post(f"{url}/merge", json={"into": other_})
+    assert news(ola) == 1  # połączenie nie gubi nowości
+    assert "news" not in me(other(admin)) and other(admin).post("/api/me/requests/seen").status_code == 401
+
+
+def test_news_from_followed(admin, ola, ids):
+    artist = admin.get(f"/api/tracks/{ids[0]}").json()["main_artist"]
+    assert me(ola)["news"] == {"followed": 0, "requests": 0}
+    ola.put("/api/me/following", params={"artist": artist})
+    assert me(ola)["news"]["followed"] == 0
+    with db.closing(db.connect(admin.app_settings.db_path)) as conn:
+        conn.execute("UPDATE follows SET seen = '2000-01-01T00:00:00Z', since = '2000-01-01T00:00:00Z'")
+    expected = sum(a["new_count"] for a in ola.get("/api/me/following").json()["items"])
+    assert expected > 0 and me(ola)["news"]["followed"] == expected
+    ola.post("/api/me/following/seen")
+    assert me(ola)["news"]["followed"] == 0
+
+
+def test_migration_from_v11(admin, ola):
+    path = admin.app_settings.db_path
+    ask(ola, note="z albumu")
+    with db.closing(sqlite3.connect(path)) as conn:
+        conn.executescript("ALTER TABLE request_votes DROP COLUMN news; PRAGMA user_version = 11;")
+        before = conn.execute("SELECT request_id, user_id, note, created_at FROM request_votes").fetchall()
+        db.init(path)
+        db.init(path)
+        assert conn.execute("SELECT request_id, user_id, note, created_at FROM request_votes").fetchall() == before
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert me(ola)["news"]["requests"] == 0
+
+
+def test_suggest(admin):
+    with db.closing(db.connect(admin.app_settings.db_path)) as conn:
+        for i, (artist, title) in enumerate((("Dawid Podsiadło", "Małomiasteczkowy"), ("Coldplay", "Yellow"), ("Coldplay", "Clocks"))):
+            conn.execute("INSERT INTO tracks(id, path, mtime, size, title, artist, main_artist, format, sort_title, sort_artist, added_at) "
+                         "VALUES(?, ?, 0, 0, ?, ?, ?, 'mp3', ?, ?, '2026-01-01T00:00:00Z')", (9000 + i, f"/x/{i}.mp3", title, artist, artist, title, artist))
+        search.rebuild(conn)
+    get = lambda q: admin.get("/api/suggest", params={"q": q}).json()["suggestion"]  # noqa: E731
+    assert get("coldpaly") == {"q": "coldplay", "total": 2} and get("Cooldplay yelow") == {"q": "coldplay yellow", "total": 1}
+    assert get("dawid podsiadlo malomiasteczkwy")["total"] == 1
+    assert get("coldplay qqqqqq") == {"q": "coldplay", "total": 2}  # nieznane słowo odpada, znane zostaje
+    for q in ("", "qqqqqq", "coldplay", "xyz", "wykonawca:coldpaly", '"coldpaly"', "-coldpaly", "???"):
+        assert get(q) is None, q

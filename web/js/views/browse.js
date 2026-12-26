@@ -138,11 +138,22 @@ async function searchResults(root, { query, signal }) {
   });
 }
 
+/** Przy literówce: link do poprawionej frazy. Pojawia się, gdy serwer coś znajdzie. */
+function didYouMean(q, signal) {
+  const host = h('p.did-you-mean', { testid: 'suggest', role: 'status', hidden: true });
+  api.suggest(q, signal).then(({ suggestion: s }) => {
+    if (!s) return;
+    host.replaceChildren('Czy chodziło Ci o: ', h('a', { href: `#/?${new URLSearchParams({ q: s.q })}`, testid: 'suggest-link', text: s.q }), ` (${nTracks(s.total)})?`);
+    host.hidden = false;
+  }).catch(() => {}); // sama podpowiedź
+  return host;
+}
+
 /** Brak wyników: podpowiada, bez którego filtra coś by się znalazło. */
 function nothing(q, signal) {
   const filters = chips(q).slice(0, 6);
   const home = h('a.btn', { href: '#/' }, icon('home'), 'Przeglądaj kategorie');
-  if (!filters.length) return emptyState('search', 'Nic nie znaleziono', `Brak utworów i wykonawców pasujących do „${q}”. Sprawdź pisownię albo wpisz mniej słów.`, h('div.empty-tips', requestButton(q, 'btn primary'), home));
+  if (!filters.length) return emptyState('search', 'Nic nie znaleziono', `Brak utworów i wykonawców pasujących do „${q}”. Sprawdź pisownię albo wpisz mniej słów.`, [didYouMean(q, signal), h('div.empty-tips', requestButton(q, 'btn primary'), home)]);
   const tips = h('div.empty-tips', { testid: 'empty-tips' }, home);
   Promise.all(filters.map(async (f) => ({ ...f, n: f.rest ? (await api.tracks({ q: f.rest, limit: 1 }, signal)).total : 0 }))).then((all) => {
     const found = all.filter((f) => f.n).sort((a, b) => b.n - a.n);

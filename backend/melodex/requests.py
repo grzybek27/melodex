@@ -94,8 +94,16 @@ def matches(conn: sqlite3.Connection, viewer: int, title: str, artist: str, limi
 
 
 def mine(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
-    return conn.execute(f"SELECT x.*, m.note, m.created_at AS voted_at FROM ({_SELECT}) x JOIN request_votes m ON m.request_id = x.id AND m.user_id = :viewer "
+    return conn.execute(f"SELECT x.*, m.note, m.news, m.created_at AS voted_at FROM ({_SELECT}) x JOIN request_votes m ON m.request_id = x.id AND m.user_id = :viewer "
                         "ORDER BY m.created_at DESC, x.id DESC", {"viewer": user_id}).fetchall()
+
+
+def news_count(conn: sqlite3.Connection, user_id: int) -> int:
+    return conn.execute("SELECT COUNT(*) FROM request_votes WHERE user_id = ? AND news", (user_id,)).fetchone()[0]
+
+
+def mark_seen(conn: sqlite3.Connection, user_id: int) -> None:
+    conn.execute("UPDATE request_votes SET news = 0 WHERE user_id = ? AND news", (user_id,))
 
 
 # --- administrator ----------------------------------------------------------------
@@ -144,8 +152,9 @@ class Taken(Exception):
     """Takie zgłoszenie już jest; `args[0]` to jego id."""
 
 
-def update(conn: sqlite3.Connection, request_id: int, changes: dict) -> bool:
-    """`changes`: dowolne z title, artist, status, track_id, reply. Utwór ma tylko zgłoszenie „dodane”."""
+def update(conn: sqlite3.Connection, request_id: int, changes: dict, admin_id: int | None = None) -> bool:
+    """`changes`: dowolne z title, artist, status, track_id, reply. Utwór ma tylko zgłoszenie „dodane”.
+    Nowy status, utwór albo odpowiedź to nowość dla czekających (poza tym, kto ją wpisał); poprawka nazwy nie."""
     with db.transaction(conn):
         row = conn.execute("SELECT * FROM requests WHERE id = ?", (request_id,)).fetchone()
         if row is None:
@@ -158,6 +167,8 @@ def update(conn: sqlite3.Connection, request_id: int, changes: dict) -> bool:
             raise Taken(other["id"])
         conn.execute("UPDATE requests SET title = ?, artist = ?, status = ?, track_id = ?, reply = ?, key = ?, updated_at = ? WHERE id = ?",
                      (new["title"], new["artist"], new["status"], new["track_id"], new["reply"], key, accounts.utcnow(), request_id))
+        if any(new[k] != row[k] for k in ("status", "track_id", "reply")):
+            conn.execute("UPDATE request_votes SET news = 1 WHERE request_id = ? AND user_id IS NOT ?", (request_id, admin_id))
         return True
 
 
@@ -166,8 +177,8 @@ def merge(conn: sqlite3.Connection, source: int, target: int) -> bool:
     with db.transaction(conn):
         if source == target or conn.execute("SELECT COUNT(*) FROM requests WHERE id IN (?, ?)", (source, target)).fetchone()[0] != 2:
             return False
-        conn.execute("INSERT INTO request_votes(request_id, user_id, note, created_at) SELECT ?, user_id, note, created_at FROM request_votes WHERE request_id = ? "
-                     "ON CONFLICT(request_id, user_id) DO UPDATE SET note = COALESCE(note, excluded.note)", (target, source))
+        conn.execute("INSERT INTO request_votes(request_id, user_id, note, created_at, news) SELECT ?, user_id, note, created_at, news FROM request_votes WHERE request_id = ? "
+                     "ON CONFLICT(request_id, user_id) DO UPDATE SET note = COALESCE(note, excluded.note), news = MAX(news, excluded.news)", (target, source))
         conn.execute("DELETE FROM requests WHERE id = ?", (source,))
         conn.execute("UPDATE requests SET updated_at = ? WHERE id = ?", (accounts.utcnow(), target))
         return True

@@ -85,6 +85,7 @@ export const accounts = {
   matchingRequests: (title, artist, signal) => req(`/api/requests/matches?${new URLSearchParams({ title, artist })}`, { signal }),
   voteRequest: (id, on) => req(`/api/requests/${id}/vote`, { method: on ? 'PUT' : 'DELETE' }),
   myRequests: (signal) => req('/api/me/requests', { signal }),
+  requestsSeen: () => req('/api/me/requests/seen', { method: 'POST' }),
   requests: ({ q = '', status = '', sort = 'votes', limit = 20, offset = 0 } = {}, signal) => req(`/api/requests?${new URLSearchParams({ q, sort, limit, offset, ...(status ? { status } : {}) })}`, { signal }),
   wantedArtists: (signal) => req('/api/requests/artists', { signal }),
   updateRequest: (id, d) => req(`/api/requests/${id}`, json('PATCH', d)),

@@ -165,6 +165,12 @@ def followed_new(conn: sqlite3.Connection, user_id: int, limit: int, offset: int
         f"SELECT t.* {source} ORDER BY t.added_at DESC, t.id DESC LIMIT ? OFFSET ?", (user_id, limit, offset)).fetchall()
 
 
+def unseen_count(conn: sqlite3.Connection, user_id: int) -> int:
+    """Nowe utwory obserwowanych od ostatniego obejrzenia. Strona pyta co minutę, stąd warunek z MIN: zwykle nic go nie spełnia."""
+    return conn.execute(f"SELECT COUNT(*) FROM tracks t CROSS JOIN follows f ON f.user_id = ?1 AND f.artist = {ARTIST} "
+                        "WHERE t.added_at > (SELECT MIN(seen) FROM follows WHERE user_id = ?1) AND t.added_at > f.seen", (user_id,)).fetchone()[0]
+
+
 def mark_seen(conn: sqlite3.Connection, user_id: int) -> None:
     conn.execute("UPDATE follows SET seen = ? WHERE user_id = ?", (utcnow(), user_id))
 
