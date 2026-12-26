@@ -366,11 +366,24 @@ Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpi
 ```json
 NavidromeSettings = {
   "url": "http://nas:4533", "username": "melodex", "has_password": true,   // null, null, false bez połączenia
-  "state": {"syncing": false, "processed": 621, "total": 621, "genres": 24, "matched": 610, "tracks": 621, "last_sync": "2026-12-26T10:00:00Z", "error": null}
+  "state": {"syncing": false, "processed": 621, "total": 621, "genres": 24, "matched": 610, "tracks": 621, "similar": {"linked": 610}, "last_sync": "2026-12-26T10:00:00Z", "error": null}
 }
 ```
 
-Szczegóły dopasowania i przechowywania hasła: `KONTA.md`.
+Szczegóły dopasowania i przechowywania hasła: `KONTA.md`. `similar` jest `null`, gdy Navidrome nie ma wtyczki porównującej brzmienie;
+`linked` to liczba utworów rozpoznanych w Navidrome.
+
+### Podobnie brzmiące (AudioMuse-AI)
+
+Działa, gdy połączone Navidrome ma włączoną wtyczkę [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI-NV-plugin) i ogłasza rozszerzenie
+OpenSubsonic `sonicSimilarity` (Navidrome 0.62 lub nowsze, wtyczka 8 lub nowsza). Wtedy `features` zawiera `similar`. Po włączeniu wtyczki trzeba pobrać dane jeszcze raz
+(`POST /api/settings/navidrome/sync` albo następny skan). Melodex nie łączy się z AudioMuse-AI bezpośrednio.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/similar?limit=12` | `{"items": [Track + "similarity": 0.87]}`, `limit` 1–50, najbliższe pierwsze: tylko utwory z tej biblioteki, po jednej wersji. Pusta lista: brak wtyczki albo Navidrome nie zna utworu. `404` nieznany utwór, `503` Navidrome chwilowo nie odpowiada |
+
+`GET /api/me/recommended` podaje wtedy także powód `{"kind": "similar", "name": "<tytuł lubianego utworu>"}`. Odpowiedzi Navidrome są pamiętane przez 7 dni.
 
 ### Czyszczenie statystyk
 

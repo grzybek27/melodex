@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -188,6 +188,13 @@ CREATE TABLE IF NOT EXISTS comment_reports (
     PRIMARY KEY (comment_id, user_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_comment_reports_user ON comment_reports(user_id);
+
+-- v10: utwory o podobnym brzmieniu według Navidrome (sonic.py), zapamiętane odpowiedzi
+CREATE TABLE IF NOT EXISTS sonic_similar (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    matches  TEXT NOT NULL,               -- JSON [[id w Navidrome, podobieństwo 0-1]], najbliższe pierwsze
+    at       TEXT NOT NULL
+);
 """
 
 
@@ -254,12 +261,14 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
     for table, columns in {
         "users": {"avatar": "TEXT", "history_on": "INTEGER NOT NULL DEFAULT 1"},
         "sessions": {"user_agent": "TEXT", "ip": "TEXT", "last_seen": "TEXT"},
-        "tracks": {"rating_count": "INTEGER NOT NULL DEFAULT 0", "rating_avg": "REAL", "rating_score": "REAL"},  # liczą wyzwalacze
+        "tracks": {"rating_count": "INTEGER NOT NULL DEFAULT 0", "rating_avg": "REAL", "rating_score": "REAL",  # liczą wyzwalacze
+                   "nav_id": "TEXT"},  # v10: id tego utworu w Navidrome
     }.items():
         present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         for name, kind in columns.items():
             if name not in present:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_nav_id ON tracks(nav_id) WHERE nav_id IS NOT NULL")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_rated ON tracks(rating_count) WHERE rating_count > 0")
     # Usunięcie konta kasuje oceny kaskadą, a ta też uruchamia wyzwalacze. Utwór, który wrócił po skanie, odzyskuje swoje oceny.
     for name, event, track in (("insert", "INSERT ON ratings", "NEW.track_id"), ("update", "UPDATE ON ratings", "NEW.track_id"),

@@ -17,7 +17,7 @@ from test_api import by_title, client, library, sine, tracks  # noqa: F401 — f
 
 URL = "/api/settings/navidrome"
 SECRET = "Bardzo-Tajne-Ślimaki"
-STATE = {"syncing", "processed", "total", "genres", "matched", "tracks", "last_sync", "error"}
+STATE = {"syncing", "processed", "total", "genres", "matched", "tracks", "similar", "last_sync", "error"}
 
 
 class Fake:
@@ -25,6 +25,7 @@ class Fake:
 
     def __init__(self):
         self.songs, self.password, self.calls, self.lines, self.broken, self.page_limit = [], SECRET, [], [], None, 500
+        self.sonic = None  # {id: [(id, podobieństwo)]}: Navidrome z wtyczką AudioMuse-AI
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -64,6 +65,12 @@ class Fake:
         if endpoint == "search3":
             at = int(q["songOffset"])
             return {**ok, "searchResult3": {"song": self.songs[at:at + min(int(q["songCount"]), self.page_limit)]} if self.songs[at:] else {}}
+        if endpoint == "getOpenSubsonicExtensions":
+            return {**ok, "openSubsonicExtensions": [{"name": "formPost", "versions": [1]}] + [{"name": "sonicSimilarity", "versions": [1]}] * (self.sonic is not None)}
+        if endpoint == "getSonicSimilarTracks":
+            if q["id"] not in (self.sonic or {}):
+                return {**ok, "status": "failed", "error": {"code": 0, "message": "brak analizy"}}
+            return {**ok, "sonicMatch": [{"entry": {"id": i}, "similarity": s} for i, s in self.sonic[q["id"]]]}
         return ok
 
 
@@ -131,7 +138,7 @@ def test_connect_use_and_disconnect(admin, nav, linked):
     r = admin.delete(URL)
     assert r.status_code == 200 and (r.json()["url"], r.json()["username"], r.json()["has_password"]) == (None, None, False)
     assert {k: v for k, v in r.json()["state"].items() if k != "tracks"} == \
-        {"syncing": False, "processed": 0, "total": 0, "genres": 0, "matched": 0, "last_sync": None, "error": None}
+        {"syncing": False, "processed": 0, "total": 0, "genres": 0, "matched": 0, "similar": None, "last_sync": None, "error": None}
     assert genre(admin, "Życie Nie Rozpieszcza") == "Hip-Hop" and genre(admin, "Boten Anna") is None
     assert tracks(admin, q="gatunek:hip-hop")["total"] == 1 and tracks(admin, q="eurodance")["total"] == 0
     assert not query(admin, "SELECT 1 FROM settings WHERE key LIKE 'navidrome%'") and admin.post(URL + "/sync").status_code == 409

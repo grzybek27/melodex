@@ -108,7 +108,8 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/me/recommended")
     def recommended(limit: Annotated[int, Query(ge=1, le=100)] = 24, user=Depends(require_user), conn=Depends(get_conn)):
-        found = panel.recommended(conn, user["id"], limit)
+        found, missing = panel.recommended(conn, user["id"], limit)
+        app.state.sonic.warm(missing)  # następnym razem będą też na podstawie brzmienia
         tracks = by_id(conn, [i for i, _, _ in found])
         return JSONResponse({"items": [{"track": tracks[i], "reason": {"kind": kind, "name": name}} for i, kind, name in found if i in tracks]})
 
