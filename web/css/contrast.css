@@ -1,0 +1,190 @@
+/* Duży kontrast: osobny przełącznik, działa z ciemnym i jasnym motywem. Atrybut data-contrast ustawia js/theme-boot.js.
+   Plik ładuje się ostatni. Selektory z :where mają wagę samej klasy, więc nie psują stanów z pozostałych plików.
+   Policzone kontrasty: tekst co najmniej 7:1, obrysy, ikony i wykresy co najmniej 3:1. */
+
+/* ---------- Kolory: na czarnym ---------- */
+:root[data-contrast="high"] {
+  --accent: #d4c4ff;
+  --accent-soft: #d4c4ff;
+  --accent-2-soft: #7ff5e4;
+  --grad: linear-gradient(135deg, #d4c4ff 0%, #7ff5e4 100%);
+  --on-accent: #000000;
+  --bg: #000000;
+  --surface: #000000;
+  --surface-2: #000000;
+  --surface-3: #1c1c1c;
+  --surface-4: #262626;
+  --overlay: #000000;
+  --hover: rgba(255, 255, 255, .12);
+  --line: #8c8c8c;
+  --line-strong: #c8c8c8;
+  --line-control: #ffffff;
+  --line-hover: #ffffff;
+  --text: #ffffff;
+  --text-2: #ebebeb;
+  --text-3: #dcdcdc;
+  --danger: #ffc2c2;
+  --warn: #ffe066;
+  --series: #c4b5fd;
+  --shadow: 0 0 0 1px var(--line-strong);
+  --shadow-card: 0 0 0 1px var(--line-strong);
+  --shadow-pop: none;
+  --focus: 0 0 0 2px var(--bg), 0 0 0 6px var(--accent-2-soft);
+  --glow: var(--accent-2-soft);
+  --thumb: #b4b4b4;
+  --thumb-wk: #b4b4b4;
+  --thumb-hover: #ffffff;
+  --topbar-bg: #000000;
+  --round-bg: #000000;
+  --cancel-filter: invert(1);
+  --backdrop: rgba(0, 0, 0, .85);
+  --track: #6a6a6a;
+  --progress-bg: #6a6a6a;
+  --spinner-bg: #6a6a6a;
+  --note-bg: transparent;
+  --note-warn-bg: transparent;
+  --mark-bg: #0a3d37;
+  --hifi-line: var(--accent-2-soft);
+  --console-bg: #000000;
+  --fav: #ff9ecb;
+  --toast-bg: #ffffff; --toast-text: #000000;
+  --toast-spin-bg: #8a8a8a; --toast-spin: #3b0a91;
+  --tip-bg: #ffffff; --tip-text: #000000;
+  --hero-1: 0% 0%; --hero-2: 0% 0%;
+  --phero-1: 0% 0%; --phero-2: 0% 0%;
+  --on-hero: #ffffff;
+  --on-hero-2: #ffffff;
+  --hero-icon-bg: transparent;
+  --on-art: #ffffff;
+  --donut-bg: #333333;
+  --wave-1: #d4c4ff; --wave-2: #7ff5e4;
+  --wave-rest: #6a6a6a;
+  --wave-hover: #a8a8a8;
+  --wave-range: rgba(127, 245, 228, .1);
+}
+/* ---------- Kolory: na białym ---------- */
+:root[data-theme="light"][data-contrast="high"] {
+  --accent: #3b0a91;
+  --accent-soft: #3b0a91;
+  --accent-2-soft: #00433c;
+  --grad: linear-gradient(135deg, #3b0a91 0%, #00433c 100%);
+  --on-accent: #ffffff;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #ffffff;
+  --surface-3: #ededed;
+  --surface-4: #e2e2e2;
+  --overlay: #ffffff;
+  --hover: rgba(0, 0, 0, .08);
+  --line: #707070;
+  --line-strong: #404040;
+  --line-control: #000000;
+  --line-hover: #000000;
+  --text: #000000;
+  --text-2: #1f1f1f;
+  --text-3: #2e2e2e;
+  --danger: #7a0000;
+  --danger-bg: #5f0f0f;
+  --warn: #542900;
+  --series: #4c1d95;
+  --thumb: #5a5a5a;
+  --thumb-wk: #5a5a5a;
+  --thumb-hover: #000000;
+  --topbar-bg: #ffffff;
+  --round-bg: #ffffff;
+  --cancel-filter: none;
+  --backdrop: rgba(0, 0, 0, .7);
+  --track: #8a8a8a;
+  --progress-bg: #8a8a8a;
+  --spinner-bg: #8a8a8a;
+  --mark-bg: #d5f2ee;
+  --console-bg: #ffffff;
+  --fav: #7d0030;
+  --toast-bg: #000000; --toast-text: #ffffff; --toast-error: #ffffff;
+  --toast-spin-bg: #6a6a6a; --toast-spin: #d4c4ff;
+  --tip-bg: #000000; --tip-text: #ffffff;
+  --hero-1: 0% 100%; --hero-2: 0% 100%;
+  --phero-1: 0% 100%; --phero-2: 0% 100%;
+  --on-hero: #000000;
+  --on-hero-2: #000000;
+  --donut-bg: #dcdcdc;
+  --wave-1: #3b0a91; --wave-2: #00433c;
+  --wave-rest: #8a8a8a;
+  --wave-hover: #5a5a5a;
+  --wave-range: rgba(0, 67, 60, .06);
+  --viz-l: 30%;
+}
+
+/* ---------- Obrysy ---------- */
+:where([data-contrast="high"]) :is(.btn, .field, .search-box, .side-filter, .filter-input, .modal, .toast, .tooltip) { border: 2px solid var(--line-control); }
+:where([data-contrast="high"]) :is(.btn.primary, .btn.ghost, .btn.danger) { border: 2px solid var(--line-control); }
+:where([data-contrast="high"]) :is(.product, .card-panel, .kpi, .chart-card) { border-color: var(--line-strong); }
+:where([data-contrast="high"]) :is(.card, .badge, .demo-badge, .segmented, .sidebar-foot, .note, .hero-icon, .icon-btn.round, .asr-lines, .path-chosen) { border: 1px solid var(--line-strong); }
+:where([data-contrast="high"]) :is(.filter-panel, .searches, .look-menu) { border: 2px solid var(--line-control); }
+:where([data-contrast="high"]) .cat-tile { border: 2px solid var(--line-strong); }
+:where([data-contrast="high"]) .hero { border-bottom: 1px solid var(--line-strong); }
+:where([data-contrast="high"]) .field[aria-invalid="true"] { border: 4px double var(--danger); }
+@media (min-width: 768px) { :where([data-contrast="high"]) :is(.sidebar, .main) { border: 1px solid var(--line-strong); } }
+
+/* ---------- Bez przezroczystości ---------- */
+:where([data-contrast="high"]) .topbar.scrolled { backdrop-filter: none; box-shadow: 0 2px 0 var(--line-strong); }
+:where([data-contrast="high"]) .cta-detail { opacity: 1; }
+:where([data-contrast="high"]) .view.loading > .view-inner { opacity: 1; }
+:where([data-contrast="high"]) .btn.danger { background: #8f1414; color: #fff; }
+:where([data-contrast="high"]) .btn.danger:hover { background: #6b0f0f; }
+:where([data-contrast="high"]) .play-btn.big { box-shadow: none; }
+:where([data-contrast="high"]) ::selection { background: var(--text); color: var(--bg); }
+
+/* ---------- Na okładkach i kaflach: zawsze czarne pole z białym obrysem ---------- */
+:where([data-contrast="high"]) :is(.pc-play, .pc-check) { border: 2px solid #fff; background: #000; }
+:where([data-contrast="high"]) .pc-cover .track-actions .icon-btn { border: 2px solid #fff; background: #000; }
+:where([data-contrast="high"]) .pc-play:hover, :where([data-contrast="high"]) .product.is-current .pc-play { background: var(--grad); }
+:where([data-contrast="high"]) .is-picked .pc-check { background: var(--accent-2-soft); }
+:where([data-contrast="high"]) :is(.pc-eq, .pc-prog) { background: #000; }
+:where([data-contrast="high"]) .row-play { background: rgba(0, 0, 0, .75); }
+:where([data-contrast="high"]) .cover.ph { background: hsl(var(--h1) 40% 14%); color: #fff; }
+:where([data-contrast="high"]) .avatar { background: var(--text); color: var(--bg); }
+:where([data-contrast="high"]) .ct-text { width: fit-content; padding: 2px 6px; border-radius: var(--radius-sm); background: #000; }
+:where([data-contrast="high"]) .ct-count { color: #fff; }
+
+/* ---------- Fokus: obrys zamiast cienia, bo cień ucinają ramki ---------- */
+:where([data-contrast="high"]) :focus-visible { outline: 4px solid var(--accent-2-soft); outline-offset: 2px; }
+[data-contrast="high"] :is(.side-list a, .nav a, .fs-item, .list-pick, .searches li button):focus-visible { outline-offset: -4px; }
+[data-contrast="high"] .pc-select:focus-visible { outline: 4px solid var(--accent-2-soft); outline-offset: -4px; }
+[data-contrast="high"] :is(.search-box input, .pc-title):focus-visible { outline: none; }
+:where([data-contrast="high"]) :is(.search-box:focus-within, .product:has(.pc-title:focus-visible)) { outline: 4px solid var(--accent-2-soft); outline-offset: 2px; }
+
+/* ---------- Linki w tekście ---------- */
+:where([data-contrast="high"]) :is(:is(p, .muted, .t-sub, .hero-text, .form-foot, .request-known, .request-main, .asr-hint) a:not(.btn), .section-head > a, .side-all, .back-link, .ph-artist, .pc-artist, .crumb:not([aria-current]), .link-btn) { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Wybrane i włączone: nie samym kolorem ---------- */
+:where([data-contrast="high"]) :is(.nav a.active, .set-cat[aria-current], .side-list a.active, .track-row.is-current, .pitch-row.is-chosen, .pitch-row.is-current) { box-shadow: inset 5px 0 0 var(--text); }
+:where([data-contrast="high"]) :is(.track-row.is-current .t-title, .side-list a.active, .asr-lines p.now) { font-weight: 800; text-decoration: underline; }
+:where([data-contrast="high"]) .segmented button[aria-pressed="true"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+:where([data-contrast="high"]) .tab { border-bottom-width: 5px; }
+:where([data-contrast="high"]) :is(.btn, .chip)[aria-pressed="true"], :where([data-contrast="high"]) .filter-btn[aria-expanded="true"] { box-shadow: inset 0 0 0 3px currentColor; text-decoration: underline; }
+:where([data-contrast="high"]) .product:is(.is-current, .is-picked) { outline: 3px solid var(--accent-2-soft); }
+:where([data-contrast="high"]) .icon-btn[aria-pressed="true"]::after { width: 14px; margin-left: -7px; border-radius: 2px; }
+:where([data-contrast="high"]) .star:not(.on) .ico svg { fill: none; stroke: currentColor; stroke-width: 2; }
+:where([data-contrast="high"]) .pc-match mark { text-decoration: underline; }
+@media (max-width: 767px) {
+  :where([data-contrast="high"]) :is(.nav a.active, .set-cat[aria-current]) { box-shadow: inset 0 4px 0 var(--text); }
+}
+
+/* ---------- Kolory wymuszone przez system (Windows), niezależnie od przełącznika ----------
+   System usuwa cienie i tła, a na nich stoi fokus i zaznaczenie. */
+@media (forced-colors: active) {
+  :focus-visible, .search-box:focus-within, .product:has(.pc-title:focus-visible) { outline: 3px solid Highlight !important; outline-offset: 2px; }
+  :is(.search-box input, .pc-title):focus-visible { outline: none !important; }
+  .pc-select:focus-visible { outline-offset: -4px; }
+  :is(.nav a.active, .set-cat[aria-current], .side-list a.active, .tab[aria-current], .segmented button[aria-pressed="true"], :is(.btn, .chip)[aria-pressed="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is(.nav a.active, .set-cat[aria-current], .side-list a.active, .tab[aria-current], :is(.btn, .chip)[aria-pressed="true"]) * { background: transparent !important; color: HighlightText !important; }
+  .segmented { border: 1px solid ButtonBorder; }
+  .product:is(.is-current, .is-picked), .pitch-row:is(.is-chosen, .is-current) { outline: 3px solid Highlight; }
+  .track-row.is-current .t-title { text-decoration: underline; }
+  .is-picked .pc-check { forced-color-adjust: none; border-color: HighlightText; background: Highlight; color: HighlightText; }
+  .icon-btn[aria-pressed="true"]::after, .set-dot { forced-color-adjust: none; background: Highlight; }
+  .star:not(.on) .ico svg { fill: none; stroke: currentColor; stroke-width: 2; }
+  .progress { border: 1px solid CanvasText; }
+  .swatch, .wanted-bar i, .eq i { forced-color-adjust: none; }
+}

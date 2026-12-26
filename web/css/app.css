@@ -972,20 +972,32 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .console-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-2); }
 .console-foot .hint { margin: 0; flex: 1 1 240px; }
 
-/* ---------- Wybór motywu ---------- */
-.lib-tools { display: flex; flex: none; gap: 2px; }
-.lib-link:focus-visible { border-radius: 50%; }
-:is(.lib-link, .theme-foot button)[aria-pressed="true"] { color: var(--accent-soft); }
+/* ---------- Wygląd: ikona w górnym pasku i karta na koncie (kolory dużego kontrastu: contrast.css) ---------- */
+.look { position: relative; flex: none; margin-left: auto; }
+.look + .account-btn { margin-left: 0; }
+.look .icon-btn { width: 40px; height: 40px; }
+.look .icon-btn[aria-expanded="true"] { color: var(--text); }
+.look-menu { position: absolute; z-index: 31; top: calc(100% + 8px); right: 0; width: 320px; max-height: calc(100dvh - var(--topbar-h) - 32px); padding: var(--s-4); overflow-y: auto; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow); animation: pop .15s var(--ease); }
 .theme-pick { margin-top: var(--s-4); }
-.theme-foot { display: none; }
+.look-menu .theme-pick { margin-top: 0; }
+.look-menu .theme-pick.segmented { display: flex; }
+.look-menu .theme-pick.segmented button { flex: 1; padding: 6px var(--s-1); }
+.look-menu p { margin: 0; font-size: 13px; }
 /* Pola bez wyraźnego tła potrzebują na jasnym mocniejszego obrysu; :where nie przebija stanów :hover i :focus. */
 :where(:root[data-theme="light"]) :is(.search-box, .side-filter, .filter-input) { border-color: var(--line-control); }
 :where(:root[data-theme="light"]) .search-box:hover:not(:focus-within) { border-color: var(--line-hover); }
-@media (max-width: 767px) {
-  .theme-pick button { padding: 6px var(--s-3); }
-  /* Na telefonie nie ma paska bocznego, a górny pasek jest pełny: przełącznik stoi na końcu strony. */
-  .view { min-height: calc(100% - var(--topbar-h) - 60px); }
-  .theme-foot { display: flex; justify-content: center; padding-bottom: var(--s-4); }
-  .theme-foot button { display: inline-flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-4); border-radius: var(--pill); color: var(--text-2); font-size: 13px; font-weight: 600; }
-  .theme-foot button[aria-pressed="true"] { background: var(--hover); }
+@media (max-width: 1000px) { /* miejsce na pole wyszukiwania obok trzech przycisków */
+  .topbar { gap: var(--s-2); }
+  .topbar kbd, .filter-label { display: none; }
+  .filter-btn { position: relative; width: 48px; padding: 0; }
+  .filter-count { position: absolute; top: -4px; right: -4px; }
 }
+@media (max-width: 767px) {
+  .filter-btn { width: 44px; }
+  .look { position: static; } /* panel na całą szerokość, liczony od górnego paska */
+  .look .icon-btn { width: 44px; height: 44px; }
+  .look-menu { top: calc(100% - 4px); left: var(--s-2); right: var(--s-2); width: auto; max-height: calc(100dvh - var(--topbar-h) - 72px); }
+  .theme-pick.segmented { display: flex; }
+  .theme-pick.segmented button { flex: 1; min-height: 44px; padding: 6px var(--s-1); }
+}
+@media (max-width: 360px) { .search-box { gap: 6px; padding: 0 var(--s-3); } }
