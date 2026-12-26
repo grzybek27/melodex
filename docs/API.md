@@ -368,6 +368,7 @@ PitchSettings = {
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET 🔒 | `/api/settings/update` | `{enabled, melodex: Part, stems: Part}` |
+| GET 🔒 | `/api/settings/update/log` | `{"text": "…"}`: przebieg ostatnich aktualizacji Melodexa z konsoli i z panelu (koniec dziennika, do 64 KB, bez kolorów); puste, gdy żadnej jeszcze nie zapisano |
 | PUT 🔒 | `/api/settings/update` | `{enabled}`: automatyczna aktualizacja obu kontenerów w nocy (04:00–04:20 czasu kontenera), domyślnie wyłączona |
 | POST 🔒 | `/api/settings/update/run` | aktualizuje oba kontenery teraz; `409`, gdy w kontenerze nie ma jeszcze usługi aktualizacji |
 

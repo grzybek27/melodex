@@ -49,7 +49,7 @@ ROUTES = {
               f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo", "GET /api/settings/processing", "PUT /api/settings/processing",
               "POST /api/settings/processing/run", "DELETE /api/settings/processing/run", "GET /api/users", "PATCH /api/users/{user_id}",
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
-              "GET /api/settings/update", "PUT /api/settings/update", "POST /api/settings/update/run",
+              "GET /api/settings/update", "GET /api/settings/update/log", "PUT /api/settings/update", "POST /api/settings/update/run",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
               "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
@@ -101,7 +101,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999)
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, request_id=999)
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith("/pitch") else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 

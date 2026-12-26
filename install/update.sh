@@ -5,6 +5,7 @@
 #   update --check   tylko pokazuje nowe zmiany
 #   update --force   instaluje ponownie, nawet gdy nie ma zmian
 #   update --auto    dla systemd: aktualizacja z panelu Melodexa
+#   update --log     pokazuje przebieg ostatnich aktualizacji (to samo co w Ustawieniach → System)
 #   update --restore [plik]   przywraca bazę z kopii; każda aktualizacja robi kopię w <dane>/backups
 # UPDATE_REPO=właściciel/repo zmienia repozytorium, UPDATE_BRANCH gałąź, UPDATE_SRC=plik.tar.gz instaluje z pliku.
 set -Eeuo pipefail
@@ -174,6 +175,15 @@ os.replace(path + ".part", path)
 EOF
 }
 
+# Przebieg na ekran i do pliku, który pokazuje panel. Nieudany zapis niczego nie przerywa, a Ctrl+C i zamknięta konsola
+# nie zatrzymują zapisu, bo instalator cofa wtedy zmiany i jego komunikaty są najważniejsze.
+logged() {  # logged polecenie…; kod wyjścia polecenia zostaje
+  local log="$APP/update.log"
+  { { tail -n 2000 "$log" 2>/dev/null || true; printf '=== %s ===\n' "$(date '+%Y-%m-%d %H:%M:%S')"; } > "$log.part"
+    chmod 640 "$log.part"; chgrp "$NAME" "$log.part"; mv -f "$log.part" "$log"; } 2>/dev/null || true
+  "$@" 2>&1 | { trap '' HUP INT; tee -a "$log" 2>/dev/null || true; }
+}
+
 auto() {
   local data now skip="" manual=false out state=ok
   data=$(data_dir); now="$data/update-now"
@@ -190,15 +200,21 @@ auto() {
 }
 
 main() {
-  local mode="${1:-}" current latest pkg refs commit="" installed=""
+  local mode="${1:-}" current
   umask 022  # pliki z paczki czyta użytkownik usługi
-  case "$mode" in ""|--check|--force|--auto|--restore) ;; *) printf 'Użycie: update [--check|--force|--restore [plik]]\n'; [[ "$mode" == -h || "$mode" == --help ]]; exit ;; esac
+  case "$mode" in ""|--check|--force|--auto|--log|--restore) ;; *) printf 'Użycie: update [--check|--force|--log|--restore [plik]]\n'; [[ "$mode" == -h || "$mode" == --help ]]; exit ;; esac
   [[ $EUID -eq 0 ]] || die "Uruchom jako root"
   current=$(cat "$APP/VERSION" 2>/dev/null) || die "Nie znaleziono instalacji $APP_NAME w $APP"
   if [[ "$mode" == --auto ]]; then auto; return; fi
+  if [[ "$mode" == --log ]]; then cat "$APP/update.log" 2>/dev/null || printf ' Nie ma jeszcze zapisu żadnej aktualizacji\n'; return; fi
   exec 9>"/run/$NAME-update.lock"; flock -n 9 || die "Aktualizacja już trwa"
   WORK=$(mktemp -d); trap 'rm -rf "${WORK:?}"' EXIT
   if [[ "$mode" == --restore ]]; then restore "${2:-}"; return; fi
+  if [[ "$mode" == --check ]]; then install_changes; else logged install_changes; fi
+}
+
+install_changes() {  # korzysta ze zmiennych mode, current i WORK z main
+  local latest pkg refs commit="" installed=""
   pkg="$WORK/$NAME.tar.gz"
 
   if [[ -n "${UPDATE_SRC:-}" ]]; then

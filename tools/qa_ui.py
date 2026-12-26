@@ -674,6 +674,34 @@ def stats_reset(browser):
         ctx.close()
 
 
+def update_log(browser):
+    """Podgląd przebiegu aktualizacji (mock)."""
+    for mobile in (False, True):
+        where = "telefon" if mobile else "komputer"
+        ctx = new_ctx(browser, mobile)
+        page = ctx.new_page(); attach(page)
+        mock_login(page, "system")
+        log, toggle = tid(page, "update-log"), tid(page, "update-log-toggle")
+        check(not log.is_visible() and toggle.get_attribute("aria-expanded") == "false", f"{where}: podgląd domyślnie schowany")
+        toggle.click(); expect(log).to_contain_text("brak nowych zmian")
+        toggle.click(); check(not log.is_visible(), f"{where}: „Ukryj przebieg” chowa podgląd")
+        tid(page, "update-run").click(); expect(log).to_contain_text("Pobieranie Melodex")
+        check("Dane i ustawienia zachowane" not in log.inner_text(), f"{where}: „Aktualizuj teraz” otwiera podgląd w trakcie")
+        expect(log).to_contain_text("Dane i ustawienia zachowane", timeout=9000)
+        check(log.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight < 2"), f"{where}: podgląd dopisuje się na żywo i pokazuje koniec")
+        tid(page, "update-log-copy").click(); expect(tid(page, "update-log-copy")).not_to_have_text("Kopiuj")
+        # Serwer nie odpowiada w trakcie podmiany: tekst zostaje, a podgląd wraca sam.
+        page.evaluate("""async () => { const { api } = await import(new URL('api.js', document.querySelector('script[type=module]').src).href);
+            const real = api.updateLog; api.updateLog = async () => { throw Object.assign(new Error('x'), { status: 0 }); }; window.__back = () => { api.updateLog = real; }; }""")
+        expect(tid(page, "update-log-note")).to_contain_text("uruchamia się ponownie", timeout=5000)
+        check("Pobieranie" in log.inner_text(), f"{where}: przy przerwie w działaniu strony tekst zostaje")
+        page.evaluate("window.__back()"); expect(tid(page, "update-log-note")).to_contain_text("update --log", timeout=5000)
+        expect(tid(page, "update-log-note")).not_to_contain_text("ponownie", timeout=5000)
+        check(overflow(page) <= 1 and not unnamed(page), f"{where}: bez przewijania w bok i pustych przycisków")
+        tid(page, "settings-update").screenshot(path=OUT / f"75-przebieg-{where}.png")
+        ctx.close()
+
+
 def settings_search(browser):
     """Kategorie i wyszukiwarka ustawień (mock)."""
     ctx = new_ctx(browser)
@@ -970,7 +998,7 @@ with sync_playwright() as p:
     for key, name, fn in (("mock", "Tryb mock", mock), ("keys", "Tonacje po nazwie (mock)", keys), ("desktop", "Desktop 1440×900", desktop), ("product", "Strona utworu", product),
                           ("settings", "Ustawienia", settings), ("phone", "Telefon 390×844", phone),
                           ("account", "Konta i listy (mock)", lambda b: accounts(b, SimpleNamespace(**globals()))), ("stats-reset", "Czyszczenie statystyk (mock)", stats_reset),
-                          ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("client", "Zaznaczanie, półki i udostępnianie (mock)", lambda b: client(b, SimpleNamespace(**globals()))), ("client-phone", "To samo na telefonie (mock)", lambda b: client(b, SimpleNamespace(**globals()), mobile=True)), ("requests", "Zgłoszenia brakujących utworów (mock)", lambda b: requests(b, SimpleNamespace(**globals()))), ("requests-phone", "To samo na telefonie (mock)", lambda b: requests(b, SimpleNamespace(**globals()), mobile=True)), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
+                          ("update-log", "Przebieg aktualizacji (mock)", update_log), ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("client", "Zaznaczanie, półki i udostępnianie (mock)", lambda b: client(b, SimpleNamespace(**globals()))), ("client-phone", "To samo na telefonie (mock)", lambda b: client(b, SimpleNamespace(**globals()), mobile=True)), ("requests", "Zgłoszenia brakujących utworów (mock)", lambda b: requests(b, SimpleNamespace(**globals()))), ("requests-phone", "To samo na telefonie (mock)", lambda b: requests(b, SimpleNamespace(**globals()), mobile=True)), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
         if PART == key or (PART == "all" and (key != "stems" or os.environ.get("MELODEX_STEMS_TRACK"))):
             part(name, fn, b)
     b.close()

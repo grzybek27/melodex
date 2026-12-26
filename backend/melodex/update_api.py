@@ -6,6 +6,7 @@ Usługa nie ma praw roota i niczego sama nie instaluje: zapisuje znaczniki w kat
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from .config import VERSION
 APP = Path(__file__).resolve().parents[2]
 UNIT = Path("/etc/systemd/system/melodex-update.path")
 RUNNING_HOURS = 2  # po tym czasie „trwa” znaczy, że aktualizację coś przerwało, np. wyłączenie kontenera
+LOG_BYTES = 64 * 1024
+COLORS = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|[^\S\n]*\r(?=\n)|[\x00-\x08\x0b-\x1f\x7f]")
 NO_STORE = {"Cache-Control": "no-store"}
 
 
@@ -43,6 +46,20 @@ def last() -> dict | None:
         return {k: data[k] for k in ("state", "at", "message")}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def log_tail() -> str:
+    """Koniec dziennika z `update`, od pełnej linii i bez kolorów konsoli."""
+    try:
+        with open(APP / "update.log", "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(max(0, size - LOG_BYTES))
+            raw = f.read()
+    except OSError:
+        return ""
+    if size > LOG_BYTES:
+        raw = raw.partition(b"\n")[2]
+    return COLORS.sub("", raw.decode("utf-8", "replace"))
 
 
 def register(app: FastAPI) -> None:
@@ -72,6 +89,11 @@ def register(app: FastAPI) -> None:
     @app.get("/api/settings/update", dependencies=[Depends(require_admin)])
     def get_update():
         return out()
+
+    @app.get("/api/settings/update/log", dependencies=[Depends(require_admin)])
+    def get_log():
+        """Przebieg ostatnich aktualizacji Melodexa, także tych z konsoli."""
+        return JSONResponse({"text": log_tail()}, headers=NO_STORE)
 
     @app.put("/api/settings/update", dependencies=[Depends(require_admin)])
     def put_update(body: UpdateSettings):
