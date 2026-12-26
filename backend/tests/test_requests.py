@@ -97,7 +97,7 @@ def test_limits(admin, ola, monkeypatch):
     ask(ola, "Pierwszy")
     ola.delete(f"/api/requests/{a['id']}/vote")
     ask(ola, "Trzeci")
-    codes = [ola.post("/api/requests", json={"title": "Trzeci"}).status_code for _ in range(6)]
+    codes = [ola.post("/api/requests", json={**SONG, "title": "Trzeci"}).status_code for _ in range(6)]
     assert codes == [200] * 5 + [429]
 
 
