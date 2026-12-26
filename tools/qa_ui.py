@@ -55,8 +55,7 @@ def tid(root, name):
 def attach(page):
     # Mock celowo podaje okładki, których nie ma (test obrazka zastępczego).
     def no_cover(url):
-        # Tylko ta migawka: rozpoznawanie tekstu nie ma jeszcze tras na serwerze.
-        return ("/cover" in url and "mock=1" in page.url) or url.endswith("/lyrics")
+        return "/cover" in url and "mock=1" in page.url
 
     page.on("console", lambda m: console_errors.append(f"{m.type}: {m.text}")
             if m.type == "error" and "status of 401" not in m.text and not no_cover(m.location.get("url", "")) else None)
