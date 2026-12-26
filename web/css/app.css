@@ -582,11 +582,11 @@ select.field { cursor: pointer; }
   .sidebar { padding: var(--s-1) var(--s-1) calc(var(--s-1) + env(safe-area-inset-bottom)); border-radius: 0; background: var(--bg); border-top: 1px solid var(--line); gap: 0; }
   .brand, .side-artists, .sidebar-foot { display: none; }
   .nav { flex-direction: row; }
-  .nav a { flex: 1; flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 11px; min-width: 0; }
+  .nav a { flex: 1; flex-direction: column; gap: 2px; padding: 6px 0; font-size: 11px; min-width: 0; white-space: nowrap; }
   .topbar { padding: 0 var(--s-3); }
   .topbar-nav, kbd { display: none; }
-  .search-box { max-width: none; height: 44px; }
-  .search-box input { font-size: 16px; } /* iOS nie powiększa strony przy fokusie */
+  .search-box { max-width: none; min-width: 0; height: 44px; }
+  .search-box input { min-width: 0; font-size: 16px; } /* iOS nie powiększa strony przy fokusie */
   .view { padding: 0 var(--s-3) var(--s-6); }
   .hero { margin: calc(-1 * var(--topbar-h)) calc(-1 * var(--s-3)) 0; padding: 80px var(--s-3) var(--s-5); flex-direction: column; align-items: flex-start; min-height: 0; }
   .hero.hero-slim { min-height: 0; }
