@@ -1,6 +1,7 @@
 // Pasek przewijania jako waveform (<canvas>). Odtworzona część w kolorze akcentu, klik/przeciągnięcie przewija.
 // Gdy brak danych (ładowanie / błąd), rysuje zwykły cienki pasek postępu.
 import { fmtTime, clamp } from '../util.js';
+import { canvasColors } from '../theme.js';
 import { showTip, hideTip } from './toast.js';
 
 export class Waveform {
@@ -18,6 +19,7 @@ export class Waveform {
     this.onSeek = onSeek;
 
     new ResizeObserver(() => this._resize()).observe(host);
+    this.canvas.addEventListener('melodex:theme', () => this.draw());
     host.addEventListener('pointerdown', (e) => {
       if (!this.duration || e.button !== 0) return;
       this.dragging = true;
@@ -76,9 +78,10 @@ export class Waveform {
     const { ctx, w, h } = this;
     const a = clamp(this.range.start / this.duration, 0, 1) * w;
     const b = clamp((this.range.start + this.range.duration) / this.duration, 0, 1) * w;
-    ctx.fillStyle = 'rgba(45,212,191,0.16)';
+    const color = canvasColors();
+    ctx.fillStyle = color.range;
     ctx.fillRect(a, 0, b - a, h);
-    ctx.fillStyle = '#2dd4bf';
+    ctx.fillStyle = color.to;
     ctx.fillRect(a, 0, 2, h);
     ctx.fillRect(Math.max(a, b - 2), 0, 2, h);
   }
@@ -126,11 +129,10 @@ export class Waveform {
     this._drawRange();
     const prog = this.duration ? clamp(this.time / this.duration, 0, 1) : 0;
     const px = prog * w;
+    const { from, to, rest, hover } = canvasColors();
     const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0, '#a78bfa');
-    grad.addColorStop(1, '#2dd4bf');
-    const rest = 'rgba(255,255,255,0.24)';
-    const hover = 'rgba(255,255,255,0.45)';
+    grad.addColorStop(0, from);
+    grad.addColorStop(1, to);
 
     if (!this.peaks) {
       const y = h / 2 - 2;
