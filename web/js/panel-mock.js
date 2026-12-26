@@ -41,6 +41,12 @@ export function logTo(db, user, kind, track) {
   mine.unshift({ id: db.nextId++, kind, track_id: track.id, at: ago(0), seconds: 0 });
 }
 
+export function newsOf(db, u, allTracks) {
+  const p = db.panel, fol = p.following[u.id] || {};
+  const main = (t) => t.main_artist || t.artist;
+  return { requests: (p.requests?.news?.[u.id] || []).length, followed: allTracks().filter((t) => fol[main(t)] && t.added_at > (p.seen[u.id] || fol[main(t)])).length };
+}
+
 export const libraryExtras = (db, u) => ({
   following: Object.keys(db.panel.following[u.id] || {}), keys: db.panel.keys[u.id] || {},
   ratings: Object.fromEntries(Object.entries(db.panel.ratings).filter(([, r]) => r[u.id]).map(([id, r]) => [id, r[u.id]])),

@@ -5,10 +5,12 @@ import { h, debounce, fmtNum, nTracks } from '../util.js';
 import { icon } from './icons.js';
 import { onRoute, parseHash, navigate, replaceQuery, render } from '../router.js';
 import { chips, readField, writeField, addExample } from '../query.js';
+import { recentSearches } from './recent-searches.js';
 
 /** Wielkość strony wyników; wspólna, żeby pamięć podręczna w api.js trafiała. */
 export const SEARCH_PAGE = 60;
 const DELAY = 150;
+const OPENED = new Set(['product', 'artist']);
 const $ = (id) => document.getElementById(id);
 const totalLabel = h('span', { testid: 'filter-total', text: 'Pokaż wyniki' });
 /** Liczba wyników na przycisku zamykającym panel. */
@@ -41,16 +43,20 @@ export function initSearch() {
     if (api.hasTracks({ q: input.value.trim(), limit: SEARCH_PAGE })) go(); // właśnie widziane: bez czekania
     else lazy();
   });
-  $('search-form').addEventListener('submit', (e) => { e.preventDefault(); go(); panel?.close(); });
+  const past = recentSearches({ input, host: $('search-form'), blocked: () => !!panel?.isOpen(), pick: (q) => { set(q); input.blur(); } });
+  $('search-form').addEventListener('submit', (e) => { e.preventDefault(); go(); past.remember(input.value); panel?.close(); });
   input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
     e.preventDefault();
     if (panel?.isOpen()) panel.close({ focus: false });
     else { set(''); input.blur(); }
   });
   onRoute((name, _p, query) => {
     const q = name === 'browse' ? (query.get('q') || '').trim() : '';
-    if (name !== 'browse') panel?.close({ focus: false });
+    if (name !== 'browse') {
+      if (sent && OPENED.has(name)) past.remember(sent); // fraza, po której ktoś coś wybrał; same wpisane litery nic nie znaczą
+      panel?.close({ focus: false });
+    }
     // Nie nadpisujemy tego, co ktoś właśnie dopisuje; „Wstecz” i linki zmieniają pole zawsze.
     if (name === 'browse' && q === sent && (document.activeElement === input || panel?.isOpen())) return;
     lazy.cancel();
@@ -79,6 +85,7 @@ export function initSearch() {
 
   btn.addEventListener('click', () => {
     panel ||= filterPanel({ host: $('topbar'), btn, get: () => input.value, set });
+    past.hide();
     if (panel.isOpen()) panel.close(); else panel.open();
   });
   drawChips();
