@@ -690,6 +690,10 @@ def update_log(browser):
         expect(log).to_contain_text("Dane i ustawienia zachowane", timeout=9000)
         check(log.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight < 2"), f"{where}: podgląd dopisuje się na żywo i pokazuje koniec")
         tid(page, "update-log-copy").click(); expect(tid(page, "update-log-copy")).not_to_have_text("Kopiuj")
+        tid(page, "update-log-stems").click(); expect(log).to_contain_text("Pobieranie Melodex Stems")
+        check("Podmiana aplikacji" not in log.inner_text() and tid(page, "update-log-stems").get_attribute("aria-pressed") == "true", f"{where}: przełącznik pokazuje przebieg kontenera separacji")
+        tid(page, "settings-update").screenshot(path=OUT / f"75-przebieg-stems-{where}.png")
+        tid(page, "update-log-melodex").click(); expect(log).to_contain_text("Podmiana aplikacji")
         # Serwer nie odpowiada w trakcie podmiany: tekst zostaje, a podgląd wraca sam.
         page.evaluate("""async () => { const { api } = await import(new URL('api.js', document.querySelector('script[type=module]').src).href);
             const real = api.updateLog; api.updateLog = async () => { throw Object.assign(new Error('x'), { status: 0 }); }; window.__back = () => { api.updateLog = real; }; }""")

@@ -9,6 +9,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
@@ -79,6 +80,17 @@ def register(app: FastAPI) -> None:
         return {"state": "online", "version": s.get("version"), "commit": u.get("commit"), "supported": bool(u),
                 "pending": bool(u.get("pending")), "busy": bool(u.get("busy")), "last": u.get("last")}
 
+    def stems_log() -> str:
+        try:
+            text = (W.call("GET", "/update/log") or {}).get("text")
+        except stems.Offline:
+            raise HTTPException(503, "Kontener separacji nie odpowiada")
+        except stems.WorkerError as exc:
+            if exc.status == 404:
+                raise HTTPException(409, "Kontener separacji ma starszą wersję, która nie zapisuje przebiegu. Zaktualizuj go raz")
+            raise HTTPException(502, "Błąd usługi separacji")
+        return text if isinstance(text, str) else ""
+
     def out() -> JSONResponse:
         return JSONResponse({
             "enabled": enabled.exists(),
@@ -91,9 +103,10 @@ def register(app: FastAPI) -> None:
         return out()
 
     @app.get("/api/settings/update/log", dependencies=[Depends(require_admin)])
-    def get_log():
-        """Przebieg ostatnich aktualizacji Melodexa, także tych z konsoli."""
-        return JSONResponse({"text": log_tail()}, headers=NO_STORE)
+    def get_log(part: Literal["melodex", "stems"] = "melodex"):
+        """Przebieg ostatnich aktualizacji wybranego kontenera, także tych z konsoli."""
+        text = log_tail() if part == "melodex" else stems_log()
+        return JSONResponse({"text": text}, headers=NO_STORE)
 
     @app.put("/api/settings/update", dependencies=[Depends(require_admin)])
     def put_update(body: UpdateSettings):

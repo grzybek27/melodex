@@ -640,6 +640,7 @@ export async function mockFetch(input, init = {}) {
     if (path.endsWith('/run')) s.start = Date.now();
     if (path.endsWith('/log')) {
       const old = '=== 2026-12-26 04:07:12 ===\n ✔️  Melodex 1.3.0 (a1b2c3d): brak nowych zmian\n';
+      if (u.searchParams.get('part') === 'stems') return json({ text: `=== 2026-12-26 04:09:40 ===\n ✔️  Melodex Stems 1.2.2 (a1b2c3d): brak nowych zmian\n${s.start ? '=== 2026-12-26 12:00:00 ===\n ⏳ Pobieranie Melodex Stems (a1b2c3d)...\n' : ''}` });
       const steps = [' ⏳ Pobieranie Melodex (a1b2c3d)...', ' ⏳ Środowisko Python (venv + pip)...', ' ⏳ Podmiana aplikacji...', ' ✔️  Melodex: 1.3.0 → 1.3.0 (a1b2c3d). Dane i ustawienia zachowane.'];
       return json({ text: s.start ? `${old}=== 2026-12-26 12:00:00 ===\n${steps.slice(0, 1 + Math.floor((Date.now() - s.start) / 1000)).join('\n')}\n` : old });
     }
