@@ -1,46 +1,88 @@
-"""Ulubione i prywatne listy utworów. Kontrakt: docs/KONTA.md.
+"""Ulubione i listy utworów: własne, wspólne i udostępnione. Kontrakt: docs/KONTA.md.
 
 Pozycja trzyma tylko id utworu. Gdy plik zniknie, tytuł i wykonawcę podaje gone_tracks, a gdy wróci, pozycja znów działa sama.
 """
 from __future__ import annotations
 
+import secrets
 import sqlite3
 
 from . import db
 from .accounts import utcnow
+from .text import fold
 
 NAME_MAX, DESCRIPTION_MAX = 80, 300
 # Konto może założyć każdy, więc jego dane nie mogą rosnąć bez końca.
-MAX_LISTS, MAX_ITEMS = 200, 5000
+MAX_LISTS, MAX_ITEMS, MAX_MEMBERS = 200, 5000, 100
 
 
 class Full(Exception):
-    """Przekroczony limit liczby list lub pozycji."""
+    """Przekroczony limit liczby list, pozycji lub współtwórców."""
+
+
+class Changed(Exception):
+    """Lista zmieniła się od czasu, gdy ktoś ją czytał."""
+
+
+# --- dostęp ---------------------------------------------------------------------
+
+def role(conn: sqlite3.Connection, user_id: int, list_id: int) -> str | None:
+    """"owner", "editor" albo None. Jedyne miejsce, które decyduje o dostępie do listy po jej id.
+
+    Zablokowany właściciel nie odbiera współtwórcom ich pracy; zablokowany współtwórca nie ma sesji, więc nie dojdzie tutaj.
+    """
+    row = conn.execute("SELECT l.owner_id = :user AS owner, m.user_id IS NOT NULL AS member FROM lists l "
+                       "LEFT JOIN list_members m ON m.list_id = l.id AND m.user_id = :user WHERE l.id = :list",
+                       {"user": user_id, "list": list_id}).fetchone()
+    return None if row is None else "owner" if row["owner"] else "editor" if row["member"] else None
+
+
+def by_link(conn: sqlite3.Connection, kind: str, token: str) -> int | None:
+    """Id listy z linku. `kind`: share | invite. Listy zablokowanego konta są dla obcych niedostępne."""
+    where = "l.share_token = ? AND l.visibility != 'private'" if kind == "share" else "l.invite_token = ?"
+    row = conn.execute(f"SELECT l.id FROM lists l JOIN users o ON o.id = l.owner_id WHERE {where} AND o.blocked = 0", (token,)).fetchone()
+    return row and row["id"]
 
 
 # --- listy ----------------------------------------------------------------------
 
-def owned(conn: sqlite3.Connection, user_id: int, list_id: int) -> sqlite3.Row | None:
-    """Jedyne miejsce, które decyduje, czyja jest lista: wszystkie operacje na liście zaczynają się tutaj."""
-    return conn.execute("SELECT * FROM lists WHERE id = ? AND owner_id = ?", (list_id, user_id)).fetchone()
+def of_user(conn: sqlite3.Connection, user_id: int) -> list[int]:
+    """Własne i współtworzone."""
+    return [r[0] for r in conn.execute("SELECT id FROM lists WHERE owner_id = :user UNION "
+                                       "SELECT list_id FROM list_members WHERE user_id = :user", {"user": user_id})]
 
 
-def summaries(conn: sqlite3.Connection, user: sqlite3.Row, list_id: int | None = None) -> list[dict]:
-    """ListSummary wszystkich list konta (albo jednej), ostatnio zmienione pierwsze."""
-    one, params = ("AND l.id = :list", {"user": user["id"], "list": list_id}) if list_id else ("", {"user": user["id"]})
+def public(conn: sqlite3.Connection, q: str) -> list[int]:
+    """Ostatnio zmienione pierwsze; `q` jak w katalogu: bez polskich znaków i wielkości liter, w nazwie listy lub autora."""
+    rows = conn.execute("SELECT l.id, l.name, o.name AS owner FROM lists l JOIN users o ON o.id = l.owner_id "
+                        "WHERE l.visibility = 'public' AND o.blocked = 0 ORDER BY l.updated_at DESC, l.id DESC").fetchall()
+    words = fold(q).split()
+    return [r["id"] for r in rows if not words or all(w in fold(f"{r['name']} {r['owner']}") for w in words)]
+
+
+def share_tokens(conn: sqlite3.Connection, ids: list[int]) -> dict[int, str]:
+    """Tokeny list, które w tej chwili są publiczne."""
+    return dict(conn.execute(f"SELECT id, share_token FROM lists WHERE id IN ({', '.join(map(str, ids))}) AND visibility = 'public'").fetchall())
+
+
+def summaries(conn: sqlite3.Connection, viewer: int | None, ids: list[int], *, shared: bool = False) -> list[dict]:
+    """ListSummary, ostatnio zmienione pierwsze. `shared`: widok z linku, liczy tylko utwory, które są w sklepie."""
+    chosen = ", ".join(map(str, ids))
     rows = conn.execute(
-        "SELECT l.*, COUNT(i.id) AS track_count, COALESCE(SUM(t.duration), 0) AS total_duration FROM lists l "
+        "SELECT l.*, o.name AS owner_name, m.user_id IS NOT NULL AS member, COUNT(i.id) AS all_items, COUNT(t.id) AS present, "
+        "COALESCE(SUM(t.duration), 0) AS total_duration FROM lists l JOIN users o ON o.id = l.owner_id "
+        "LEFT JOIN list_members m ON m.list_id = l.id AND m.user_id = ? "
         "LEFT JOIN list_items i ON i.list_id = l.id LEFT JOIN tracks t ON t.id = i.track_id "
-        f"WHERE l.owner_id = :user {one} GROUP BY l.id ORDER BY l.updated_at DESC, l.id DESC", params).fetchall()
+        f"WHERE l.id IN ({chosen}) GROUP BY l.id ORDER BY l.updated_at DESC, l.id DESC", (viewer,)).fetchall()
     covers: dict[int, list[int]] = {}
     for r in conn.execute(
-            "SELECT list_id, track_id FROM (SELECT i.list_id, i.track_id, i.id, "
-            "ROW_NUMBER() OVER (PARTITION BY i.list_id ORDER BY i.id) AS n FROM list_items i "
-            f"JOIN lists l ON l.id = i.list_id JOIN tracks t ON t.id = i.track_id WHERE l.owner_id = :user {one} AND t.has_cover) "
-            "WHERE n <= 4 ORDER BY id", params):
+            "SELECT list_id, track_id FROM (SELECT i.list_id, i.track_id, "
+            "ROW_NUMBER() OVER (PARTITION BY i.list_id ORDER BY i.position, i.id) AS n FROM list_items i "
+            f"JOIN tracks t ON t.id = i.track_id WHERE i.list_id IN ({chosen}) AND t.has_cover) WHERE n <= 4 ORDER BY n"):
         covers.setdefault(r["list_id"], []).append(r["track_id"])
-    return [{"id": r["id"], "name": r["name"], "description": r["description"], "visibility": r["visibility"], "role": "owner",
-             "owner": {"id": user["id"], "name": user["name"]}, "track_count": r["track_count"],
+    return [{"id": r["id"], "name": r["name"], "description": r["description"], "visibility": r["visibility"],
+             "role": "owner" if r["owner_id"] == viewer else "editor" if r["member"] else "viewer",
+             "owner": {"id": r["owner_id"], "name": r["owner_name"]}, "track_count": r["present"] if shared else r["all_items"],
              "total_duration": round(r["total_duration"], 1), "cover_track_ids": covers.get(r["id"], []),
              "updated_at": r["updated_at"]} for r in rows]
 
@@ -74,7 +116,7 @@ def _touch(conn, list_id: int) -> None:
 # --- pozycje --------------------------------------------------------------------
 
 def items(conn: sqlite3.Connection, list_id: int) -> list[sqlite3.Row]:
-    return conn.execute(_items("list_items", "i.added_by", "i.list_id = ? ORDER BY i.id"), (list_id,)).fetchall()
+    return conn.execute(_items("list_items", "i.added_by", "i.list_id = ? ORDER BY i.position, i.id"), (list_id,)).fetchall()
 
 
 def favorites(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
@@ -89,13 +131,15 @@ def _items(table: str, author: str, where: str) -> str:
 
 
 def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: list[int]) -> int:
-    """Dopisuje istniejące utwory, których jeszcze nie ma na liście. Zwraca liczbę dodanych."""
-    now = utcnow()
+    """Dopisuje na końcu istniejące utwory, których jeszcze nie ma na liście. Zwraca liczbę dodanych."""
+    now, added = utcnow(), 0
     with db.transaction(conn):
-        added = sum(conn.execute(
-            "INSERT OR IGNORE INTO list_items(list_id, track_id, added_by, added_at) "
-            "SELECT l.id, t.id, ?, ? FROM lists l, tracks t WHERE l.id = ? AND t.id = ?",
-            (user_id, now, list_id, track_id)).rowcount for track_id in track_ids)
+        last = conn.execute("SELECT COALESCE(MAX(position), 0) FROM list_items WHERE list_id = ?", (list_id,)).fetchone()[0]
+        for track_id in track_ids:
+            added += conn.execute(
+                "INSERT OR IGNORE INTO list_items(list_id, track_id, added_by, added_at, position) "
+                "SELECT l.id, t.id, ?, ?, ? FROM lists l, tracks t WHERE l.id = ? AND t.id = ?",
+                (user_id, now, last + added + 1, list_id, track_id)).rowcount
         if conn.execute("SELECT COUNT(*) FROM list_items WHERE list_id = ?", (list_id,)).fetchone()[0] > MAX_ITEMS:
             raise Full(f"Lista może mieć najwyżej {MAX_ITEMS} utworów")
         if added:
@@ -103,11 +147,65 @@ def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: l
     return added
 
 
+def reorder(conn: sqlite3.Connection, list_id: int, item_ids: list[int]) -> None:
+    """Changed, gdy ktoś w tym czasie dodał lub usunął pozycję: inaczej jego zmiana trafiłaby w przypadkowe miejsce."""
+    with db.transaction(conn):
+        if sorted(item_ids) != [r[0] for r in conn.execute("SELECT id FROM list_items WHERE list_id = ? ORDER BY id", (list_id,))]:
+            raise Changed("Lista zmieniła się w międzyczasie. Odśwież ją i spróbuj ponownie.")
+        conn.executemany("UPDATE list_items SET position = ? WHERE id = ?", [(n, i) for n, i in enumerate(item_ids, 1)])
+        _touch(conn, list_id)
+
+
 def remove_items(conn: sqlite3.Connection, list_id: int, item_ids: list[int]) -> None:
     with db.transaction(conn):
         removed = sum(conn.execute("DELETE FROM list_items WHERE list_id = ? AND id = ?", (list_id, i)).rowcount for i in item_ids)
         if removed:
             _touch(conn, list_id)
+
+
+# --- udostępnianie ----------------------------------------------------------------
+
+def new_token() -> str:
+    return secrets.token_urlsafe(24)  # 192 bity: nie do odgadnięcia bez limitu prób
+
+
+def share(conn: sqlite3.Connection, list_id: int) -> dict | None:
+    """ListShare; None, gdy listę właśnie usunięto."""
+    row = conn.execute("SELECT visibility, share_token, invite_token FROM lists WHERE id = ?", (list_id,)).fetchone()
+    members = conn.execute("SELECT u.id, u.name FROM list_members m JOIN users u ON u.id = m.user_id "
+                           "WHERE m.list_id = ? ORDER BY m.joined_at, u.id", (list_id,))
+    return row and {**dict(row), "members": [dict(m) for m in members]}
+
+
+def set_visibility(conn: sqlite3.Connection, list_id: int, visibility: str) -> None:
+    conn.execute("UPDATE lists SET visibility = :v, share_token = CASE WHEN :v = 'private' THEN share_token "
+                 "ELSE COALESCE(share_token, :token) END WHERE id = :id", {"v": visibility, "token": new_token(), "id": list_id})
+
+
+def set_link(conn: sqlite3.Connection, list_id: int, kind: str, token: str | None) -> None:
+    """Nowy token (albo None) od razu unieważnia poprzedni. `kind`: share | invite."""
+    column = {"share": "share_token", "invite": "invite_token"}[kind]
+    conn.execute(f"UPDATE lists SET {column} = ? WHERE id = ?", (token, list_id))
+
+
+def join(conn: sqlite3.Connection, token: str, user_id: int) -> int | None:
+    """Dołącza jako współtwórca i zwraca id listy; None przy nieważnym zaproszeniu. Właściciela i obecnych współtwórców nie dopisuje."""
+    with db.transaction(conn):  # wyłączenie zaproszenia w tej samej chwili: wygrywa pierwsze
+        list_id = by_link(conn, "invite", token)
+        if list_id is None or role(conn, user_id, list_id):
+            return list_id
+        count = lambda column, value: conn.execute(f"SELECT COUNT(*) FROM list_members WHERE {column} = ?", (value,)).fetchone()[0]  # noqa: E731
+        if count("list_id", list_id) >= MAX_MEMBERS:
+            raise Full(f"Lista może mieć najwyżej {MAX_MEMBERS} współtwórców")
+        if count("user_id", user_id) >= MAX_LISTS:
+            raise Full(f"Możesz współtworzyć najwyżej {MAX_LISTS} list")
+        conn.execute("INSERT INTO list_members(list_id, user_id, joined_at) VALUES(?, ?, ?)", (list_id, user_id, utcnow()))
+        return list_id
+
+
+def remove_member(conn: sqlite3.Connection, list_id: int, user_id: int) -> None:
+    """Dodane przez niego utwory zostają na liście."""
+    conn.execute("DELETE FROM list_members WHERE list_id = ? AND user_id = ?", (list_id, user_id))
 
 
 # --- ulubione -------------------------------------------------------------------

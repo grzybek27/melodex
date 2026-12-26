@@ -9,7 +9,7 @@ from starlette.routing import Mount
 
 from melodex import access, demo
 from test_accounts import accounts, admin, make_user, me, other  # noqa: F401 — fixtures
-from test_api import by_title, client, library, tracks  # noqa: F401 — fixtures
+from test_api import PASSWORD, by_title, client, library, tracks  # noqa: F401 — fixtures
 
 # Nowa trasa zatrzyma test_every_route_is_classified. Zanim dopiszesz ją tutaj, sprawdź, czy może oddać dźwięk albo plik utworu:
 #   open  = dane bez dźwięku, dla każdego            demo = dźwięk, ale bez dostępu wyłącznie krótki fragment
@@ -20,15 +20,19 @@ ROUTES = {
     "open": ["GET /api/openapi.json", "GET /api/docs", "GET /docs/oauth2-redirect", "GET /api/health", "GET /api/tracks", "GET /api/categories",
              f"GET {T}", f"GET {T}/versions", f"GET {T}/pitch", f"GET {T}/pitch/{{semitones}}", f"GET {T}/cover", f"GET {T}/waveform",
              f"POST {T}/play", f"GET {T}/key", f"GET {T}/demo/info", f"GET {T}/stems", "GET /api/artists", "GET /api/genres", "GET /api/stats",
-             "GET /api/scan", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
+             "GET /api/shared", "GET /api/shared/{token}", "GET /api/invites/{token}", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
              f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
              "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",
-             "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items"],
-    "admin": ["PUT /api/admin/password", "POST /api/scan", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
+             "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items",
+             "PUT /api/lists/{list_id}/order", "DELETE /api/lists/{list_id}/membership", "POST /api/lists/match", "GET /api/lists/{list_id}/share",
+             "PATCH /api/lists/{list_id}/share", "POST /api/lists/{list_id}/share/link", "POST /api/lists/{list_id}/share/invite",
+             "DELETE /api/lists/{list_id}/share/invite", "DELETE /api/lists/{list_id}/share/members/{user_id}", "POST /api/invites/{token}"],
+    "admin": ["PUT /api/admin/password", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
+              "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
               "DELETE /api/settings/stems/cache", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
               f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo", "GET /api/users", "PATCH /api/users/{user_id}",
@@ -81,7 +85,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999)
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith("/pitch") else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 
@@ -214,3 +218,45 @@ def test_symlink_outside_library_stays_closed(shop):
     assert os.path.islink(shop.app_settings.default_music_dir / "zly-link.mp3")
     for c in (shop, other(shop)):
         assert c.get(f"/api/tracks/{link['id']}/stream").status_code == 404
+
+
+def test_scan_state_is_for_admin_once_there_is_one(client):
+    guest = other(client)
+    assert guest.get("/api/scan").status_code == 200  # przed kontem administratora nic się nie zmienia
+    admin_user = client.post("/api/auth/setup", json={"email": "szef@example.com", "name": "Szef", "password": PASSWORD})
+    assert admin_user.status_code == 201
+    assert guest.get("/api/scan").status_code == 401 and make_user(client).get("/api/scan").status_code == 403
+    assert client.get("/api/scan").json()["running"] is False
+
+
+def test_public_responses_have_no_paths_or_scan_state(shop):
+    """Kolekcja ma w bazie pełną ścieżkę folderu; na zewnątrz wychodzi tylko jej nazwa."""
+    root = shop.app_settings.default_music_dir
+    with accounts.db.closing(accounts.db.connect(shop.app_settings.db_path)) as conn:
+        conn.execute("UPDATE tracks SET folder = ?", (str(root / "Tajny folder" / "Składanka"),))
+    shop.app.state.scanner.state.last_error = f"Niedostępne foldery: {root}"
+    guest, tid = other(shop), shop.track["id"]
+    needles = {str(root), str(root).replace("\\", "\\\\"), root.name + "/", "Tajny", "Niedostępne", "last_scan"}
+    rules = {x: kind for kind, items in ROUTES.items() for x in items}
+    seen = 0
+    for method, path in all_routes(shop.app):
+        if rules[f"{method} {path}"] == "open" and method == "GET":
+            r = request(guest, method, path, tid)
+            seen += r.status_code == 200
+            if r.headers.get("content-type", "").startswith("application/json") and "openapi" not in path:
+                assert not [n for n in needles if n in r.text], path
+    assert seen > 10
+    cat = next(c for c in guest.get("/api/categories").json()["items"] if c["kind"] == "collection")
+    assert cat["name"] == "Składanka" and guest.get("/api/tracks", params={"category": cat["id"]}).json()["total"] == cat["track_count"]
+    assert guest.get(f"/api/tracks/{tid}").json()["collection"]["id"] == cat["id"]
+
+
+def test_shared_list_gives_no_more_than_the_shop(shop):
+    owner, guest = make_user(shop, can_download=True), other(shop)
+    lst = owner.post("/api/lists", json={"name": "Na zewnątrz"}).json()
+    owner.post(f"/api/lists/{lst['id']}/items", json={"track_ids": [shop.track["id"]]})
+    token = owner.patch(f"/api/lists/{lst['id']}/share", json={"visibility": "public"}).json()["share_token"]
+    track = guest.get(f"/api/shared/{token}").json()["items"][0]["track"]
+    assert track == guest.get("/api/tracks", params={"q": "boten"}).json()["items"][0]
+    assert guest.get(track["stream_url"]).content == DEMO and guest.get(track["download_url"]).status_code == 403
+    assert guest.post("/api/download/zip", json={"ids": [track["id"]]}).status_code == 403

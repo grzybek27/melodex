@@ -2,12 +2,13 @@
 
 Id kategorii (stabilne, do URL-i):
   new | popular | remix | extended | sets | hifi   — polecane (reguły)
-  folder:<ścieżka>                                  — kolekcja = podfolder biblioteki
+  folder:<skrót ścieżki>                            — kolekcja = podfolder biblioteki
   genre:<nazwa>                                     — tag gatunku
   decade:<rok>                                      — np. decade:2010
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import sqlite3
@@ -46,6 +47,16 @@ SMART = (
 SMART_BY_ID = {s.id: s for s in SMART}
 
 
+def has_name(genre: str) -> bool:
+    """False dla nazw bez treści („Other”), które nic nie mówią o utworze."""
+    return genre.strip().casefold() not in IGNORED_GENRES
+
+
+def folder_id(folder: str) -> str:
+    """Id kolekcji jest publiczne, więc zamiast ścieżki na serwerze ma jej skrót."""
+    return "folder:" + hashlib.sha256(folder.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
 def register_functions(conn: sqlite3.Connection) -> None:
     cache: dict[str, re.Pattern] = {}
 
@@ -62,7 +73,7 @@ class UnknownCategory(ValueError):
     pass
 
 
-def resolve(cat_id: str) -> tuple[str, list, str | None, str | None]:
+def resolve(conn: sqlite3.Connection, cat_id: str) -> tuple[str, list, str | None, str | None]:
     """Id kategorii -> (where SQL, parametry, domyślny sort, domyślny order)."""
     if cat_id in SMART_BY_ID:
         s = SMART_BY_ID[cat_id]
@@ -71,7 +82,9 @@ def resolve(cat_id: str) -> tuple[str, list, str | None, str | None]:
     if not value:
         raise UnknownCategory(cat_id)
     if kind == "folder":
-        return "t.folder = ?", [value], "title", "asc"
+        # Sama ścieżka działa nadal: takie linki mogły zostać zapisane przed wersją ze skrótami.
+        found = [f for (f,) in conn.execute("SELECT DISTINCT folder FROM tracks WHERE folder IS NOT NULL") if folder_id(f) == cat_id]
+        return "t.folder = ?", found or [value], "title", "asc"
     if kind == "genre":
         return "t.genre = ?", [value], "title", "asc"
     if kind == "decade" and value.isdigit():
@@ -105,13 +118,13 @@ def list_all(conn: sqlite3.Connection, library_dirs: list[str]) -> list[dict]:
             "HAVING c >= ? ORDER BY c DESC, folder", (MIN_TRACKS,)):
         if os.path.normpath(folder) in roots:
             continue  # pliki leżące bezpośrednio w folderze biblioteki to nie „kolekcja”
-        add(f"folder:{folder}", "collection", os.path.basename(folder), f"Kolekcja · {n} utworów",
+        add(folder_id(folder), "collection", os.path.basename(folder), f"Kolekcja · {n} utworów",
             "t.folder = ?", [folder], n)
 
     for genre, n in conn.execute(
             "SELECT genre, COUNT(*) c FROM tracks WHERE genre IS NOT NULL GROUP BY genre "
             "HAVING c >= ? ORDER BY c DESC, genre", (MIN_TRACKS,)):
-        if genre.strip().casefold() in IGNORED_GENRES:
+        if not has_name(genre):
             continue
         add(f"genre:{genre}", "genre", genre, f"Gatunek · {n} utworów", "t.genre = ?", [genre], n)
 

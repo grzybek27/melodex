@@ -74,7 +74,8 @@ def admin(client):
 # --- pierwsza konfiguracja i przejęcie -----------------------------------------------
 
 def test_new_installation(fresh):
-    assert me(fresh) == {"user": None, "setup": "new", "registration": False, "mail": False, "access": "full"}
+    assert me(fresh) == {"user": None, "setup": "new", "registration": False, "mail": False, "access": "full",
+                         "features": ["list-order", "list-share", "list-import", "navidrome"]}
     for bad in ({"email": "bez-malpy"}, {"email": "a b@c.pl"}, {"name": "  "}, {"name": "x" * 41}, {"name": "a\u202eb"},
                 {"password": "12345"}, {"password": "x" * 513}):
         r = fresh.post("/api/auth/setup", json={**ADMIN, **bad})
@@ -411,7 +412,8 @@ def test_migration_from_v6(client):
     t = by_title(client, "Boten Anna")
     client.post(f"/api/tracks/{t['id']}/play")
     with db.closing(sqlite3.connect(s.db_path)) as conn:
-        conn.executescript("DROP TRIGGER tr_tracks_gone; ALTER TABLE tracks DROP COLUMN fingerprint; DROP TABLE list_items; DROP TABLE lists; "
+        conn.executescript("DROP TRIGGER tr_tracks_gone; ALTER TABLE tracks DROP COLUMN fingerprint; ALTER TABLE tracks DROP COLUMN file_genre; "
+                           "ALTER TABLE tracks DROP COLUMN nav_genre; DROP TABLE list_members; DROP TABLE list_items; DROP TABLE lists; "
                            "DROP TABLE favorites; DROP TABLE password_resets; DROP TABLE sessions; DROP TABLE users; DROP TABLE gone_tracks; "
                            "PRAGMA user_version = 6;")
         before = conn.execute("SELECT id, path, plays, added_at FROM tracks ORDER BY id").fetchall()
@@ -423,7 +425,7 @@ def test_migration_from_v6(client):
         with db.closing(sqlite3.connect(s.db_path)) as conn:
             assert conn.execute("SELECT id, path, plays, added_at FROM tracks ORDER BY id").fetchall() == before
             assert conn.execute("SELECT * FROM settings ORDER BY key").fetchall() == settings
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert c.post("/api/auth/setup", json=ADMIN).status_code == 201
     db.init(s.db_path)
     assert len(query(client, "SELECT 1 FROM users")) == 1

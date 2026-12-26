@@ -13,6 +13,7 @@ from .text import fold
 
 NO_USER = "Nie znaleziono konta"
 LAST_ADMIN = "Musi zostać co najmniej jeden aktywny administrator"
+FEATURES = ["list-order", "list-share", "list-import", "navidrome"]  # UI pokazuje tylko to, co serwer tu zgłosi
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 
 
@@ -89,6 +90,7 @@ def register(app: FastAPI) -> None:
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             "registration": setup is None and accounts.registration(conn), "mail": False,
+            "features": FEATURES,
             "access": "full" if has_full_access(request, conn) else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")

@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 from . import db, lyrics, metadata, search
 from .config import AUDIO_EXTENSIONS, SKIP_DIRS, Settings
@@ -113,6 +114,7 @@ class Scanner:
         self._fill_lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
+        self.after_scan: Callable[[], None] = lambda: None  # pobranie gatunków z Navidrome
 
     # --- API publiczne -------------------------------------------------------
     def start_async(self) -> bool:
@@ -127,6 +129,7 @@ class Scanner:
     def scan_blocking(self) -> None:
         with self._run_lock:
             self._scan()
+        self.after_scan()
         self._fill_fingerprints(time.monotonic() + FILL_SECONDS)
 
     def start_scheduler(self) -> None:
@@ -145,6 +148,7 @@ class Scanner:
             self._scan()
         finally:
             self._run_lock.release()
+        self.after_scan()
         self._fill_fingerprints()  # już po skanie: niczego nie blokuje, a nowy skan je przerywa
 
     def _schedule_loop(self) -> None:
@@ -324,7 +328,7 @@ class Scanner:
             for track_id, path, stt, m, sig, found, mark in pending:
                 values = dict(
                     path=str(path), mtime=stt.st_mtime, size=stt.st_size, title=m.title,
-                    artist=m.artist, album=m.album, genre=m.genre, year=m.year,
+                    artist=m.artist, album=m.album, genre=m.genre, file_genre=m.genre, year=m.year,
                     track_no=m.track_no, duration=m.duration, bitrate=m.bitrate,
                     sample_rate=m.sample_rate, format=path.suffix.lower().lstrip("."),
                     has_cover=int(m.has_cover), sort_title=fold(m.title), sort_artist=fold(m.artist),
@@ -343,7 +347,7 @@ class Scanner:
                     conn.execute(f"INSERT INTO tracks({cols}) VALUES({marks})", values)
                     added += 1
                 else:
-                    sets = ", ".join(f"{k}=:{k}" for k in values)
+                    sets = ", ".join(f"{k}=:{k}" if k != "genre" else "genre=COALESCE(nav_genre, :genre)" for k in values)
                     conn.execute(f"UPDATE tracks SET {sets} WHERE id=:id", {**values, "id": track_id})
                     updated += 1
                 if not self._store_lyrics(conn, track_id, found):  # zapis tekstu sam odświeża indeks
