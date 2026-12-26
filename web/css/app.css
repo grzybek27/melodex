@@ -656,6 +656,13 @@ select.field { cursor: pointer; }
 
 /* ---------- separacja (panel utworu i ustawienia) ---------- */
 .stems-list { display: grid; gap: var(--s-4); }
+.queue-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; }
+.queue-row { display: flex; align-items: center; gap: var(--s-3); min-height: 56px; padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.queue-row > .ico { flex: none; color: var(--text-3); }
+.queue-row.failed > .ico { color: var(--warn); }
+.queue-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.queue-main > a, .queue-main > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.queue-main .muted { font-size: var(--fs-sm); }
 .set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s-3) var(--s-5); margin-top: var(--s-4); }
 .set-field .field { margin-top: var(--s-1); max-width: none; }
 .set-field p.muted { font-size: 13px; }

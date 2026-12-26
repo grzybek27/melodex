@@ -44,7 +44,8 @@ ROUTES = {
     "admin": ["PUT /api/admin/password", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
-              "DELETE /api/settings/stems/cache", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
+              "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
+              "POST /api/settings/stems/queue/{kind}/{key}/first", "DELETE /api/settings/stems/queue/{kind}/{key}", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
               f"GET {T}/lyrics", f"POST {T}/lyrics", f"PUT {T}/lyrics", f"DELETE {T}/lyrics", "GET /api/settings/lyrics", "PUT /api/settings/lyrics",
               f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo", "GET /api/settings/processing", "PUT /api/settings/processing",
               "POST /api/settings/processing/run", "DELETE /api/settings/processing/run", "GET /api/users", "PATCH /api/users/{user_id}",
@@ -101,7 +102,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, request_id=999)
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, request_id=999, kind="stems", key="1_1")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith("/pitch") else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 
