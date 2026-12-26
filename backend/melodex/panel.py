@@ -158,7 +158,8 @@ def following(conn: sqlite3.Connection, user_id: int) -> list[dict]:
 
 
 def followed_new(conn: sqlite3.Connection, user_id: int, limit: int, offset: int) -> tuple[int, list[sqlite3.Row]]:
-    source = f"FROM tracks t JOIN follows f ON f.user_id = ? AND f.artist = {ARTIST} WHERE t.added_at > f.since"
+    # CROSS JOIN ustala kolejność: jedno przejście po utworach zamiast przejścia dla każdego obserwowanego (50 tys. utworów: 6 s).
+    source = f"FROM tracks t CROSS JOIN follows f ON f.user_id = ? AND f.artist = {ARTIST} WHERE t.added_at > f.since"
     return conn.execute(f"SELECT COUNT(*) {source}", (user_id,)).fetchone()[0], conn.execute(
         f"SELECT t.* {source} ORDER BY t.added_at DESC, t.id DESC LIMIT ? OFFSET ?", (user_id, limit, offset)).fetchall()
 
