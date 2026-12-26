@@ -94,3 +94,7 @@ Budowanie paczki: `bash tools/package.sh` → `dist/melodex.tar.gz` + `dist/melo
 
 Nowe wydanie: podnieś `VERSION` w `backend/melodex/config.py`, potem `git tag vX.Y.Z && git push origin main vX.Y.Z`.
 Instalator zawsze pobiera najnowsze wydanie.
+
+## Licencja
+
+Kod: [MIT](LICENSE). Licencja nie obejmuje muzyki, którą dodasz do biblioteki.
