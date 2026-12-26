@@ -33,6 +33,33 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 
+STAGE=$(mktemp -d)
+BACKUP=""  # kopia bazy zrobiona przez backup_db
+OLD=""  # kopia poprzedniej wersji; niepuste = aktualizacja jest w toku i przerwanie ją cofa
+rollback() {
+  msg_error "Aktualizacja nie powiodła się. Przywracanie poprzedniej wersji"
+  systemctl stop melodex
+  local f
+  for f in backend web VERSION requirements.lock; do
+    if [[ -e "$OLD/$f" ]]; then rm -rf "${APP:?}/$f"; mv "$OLD/$f" "$APP/$f"; fi
+  done
+  if [[ -f "$OLD/melodex.service" ]]; then cp "$OLD/melodex.service" /etc/systemd/system/melodex.service; systemctl daemon-reload; fi
+  chown -R melodex:melodex "$APP/data"
+  if [[ -n "$BACKUP" ]]; then put_db "$BACKUP" || msg_error "Nie udało się przywrócić bazy. Jej kopia: $BACKUP"; fi
+  if [[ -f "$APP/requirements.lock" ]]; then "$APP/venv/bin/pip" install -q -r "$APP/requirements.lock"; fi
+  systemctl restart melodex
+  if wait_api; then rm -rf "$OLD"; msg_ok "Przywrócono wersję $(cat "$APP/VERSION") z danymi sprzed aktualizacji"
+  else msg_error "Poprzednia wersja też nie odpowiada. Sprawdź: journalctl -u melodex (pozostałe pliki kopii: $OLD)"; fi
+}
+finish() {
+  local rc=$?
+  trap - ERR EXIT; trap '' HUP INT TERM PIPE; set +e
+  if [[ -n "$OLD" ]]; then rollback; rc=$((rc ? rc : 1)); fi
+  rm -rf "$STAGE"
+  exit "$rc"
+}
+trap finish EXIT
+
 msg_info "Instalowanie zależności (python3, ffmpeg)"
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
@@ -45,26 +72,36 @@ if ! id melodex &>/dev/null; then
   msg_ok "Użytkownik 'melodex' utworzony"
 fi
 
-msg_info "Rozpakowywanie aplikacji"
-STAGE=$(mktemp -d)
 tar -xzf "$SRC" -C "$STAGE"
 [[ -d "$STAGE/backend/melodex" && -f "$STAGE/backend/requirements.txt" ]] || { msg_error "Uszkodzona paczka"; exit 1; }
-[[ "$MODE" == "update" ]] && systemctl stop melodex 2>/dev/null || true
+# shellcheck source=install/update.sh
+. "$STAGE/install/update.sh"   # backup_db, put_db, wait_api
+
+# Pobieranie bibliotek przed zatrzymaniem usługi: gdy się nie uda, dotychczasowa wersja działa dalej.
+msg_info "Środowisko Python (venv + pip)"
 mkdir -p "$APP/data"
+[[ -x "$APP/venv/bin/python" ]] || python3 -m venv "$APP/venv"
+"$APP/venv/bin/pip" install -q --upgrade pip
+"$APP/venv/bin/pip" install -q -r "$STAGE/backend/requirements.txt"
+msg_ok "Zainstalowano: $("$APP/venv/bin/pip" freeze | grep -iE '^(fastapi|uvicorn|mutagen|pillow|numpy)==' | tr '\n' ' ')"
+
+msg_info "Podmiana aplikacji"
+if [[ "$MODE" == "update" ]]; then
+  rm -rf "$APP/.old"; mkdir -m 700 "$APP/.old"; OLD="$APP/.old"
+  systemctl stop melodex 2>/dev/null || true
+  # Przed podmianą, bo start nowej wersji migruje bazę. Bez kopii nie aktualizujemy.
+  backup_db || { msg_error "Aktualizacja przerwana: bez kopii bazy nic nie zmieniam (sprawdź wolne miejsce: df -h)"; exit 1; }
+  if [[ -f /etc/systemd/system/melodex.service ]]; then cp /etc/systemd/system/melodex.service "$OLD/"; fi
+  for f in VERSION requirements.lock; do if [[ -f "$APP/$f" ]]; then cp "$APP/$f" "$OLD/"; fi; done
+  for f in backend web; do if [[ -d "$APP/$f" ]]; then mv "$APP/$f" "$OLD/"; fi; done
+fi
 rm -rf "$APP/backend" "$APP/web"
 cp -a "$STAGE/backend" "$APP/backend"
 if [[ -d "$STAGE/web" ]]; then cp -a "$STAGE/web" "$APP/web"; else mkdir -p "$APP/web"; fi
 cp "$STAGE/VERSION" "$APP/VERSION" 2>/dev/null || true
 install -m 755 "$STAGE/install/update.sh" /usr/bin/update   # polecenie „update” w konsoli kontenera
-rm -rf "$STAGE"
+"$APP/venv/bin/pip" freeze > "$APP/requirements.lock"   # dokładne wersje — do diagnozy i cofnięcia aktualizacji
 msg_ok "Aplikacja w $APP"
-
-msg_info "Środowisko Python (venv + pip)"
-[[ -x "$APP/venv/bin/python" ]] || python3 -m venv "$APP/venv"
-"$APP/venv/bin/pip" install -q --upgrade pip
-"$APP/venv/bin/pip" install -q -r "$APP/backend/requirements.txt"
-"$APP/venv/bin/pip" freeze > "$APP/requirements.lock"   # dokładne wersje — do diagnozy
-msg_ok "Zainstalowano: $(grep -iE '^(fastapi|uvicorn|mutagen|pillow)==' "$APP/requirements.lock" | tr '\n' ' ')"
 
 if [[ ! -f "$APP/melodex.env" ]]; then
   cat > "$APP/melodex.env" <<EOF
@@ -125,16 +162,13 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable -q --now melodex
+systemctl enable -q melodex   # bez --now: podwójny start przerywałby migrację bazy
 systemctl restart melodex
 msg_ok "Usługa melodex uruchomiona"
 
 msg_info "Sprawdzanie działania"
-for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then break; fi
-  sleep 1
-done
-curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null || { journalctl -u melodex -n 30 --no-pager; msg_error "API nie odpowiada"; exit 1; }
+wait_api || { journalctl -u melodex -n 30 --no-pager; msg_error "API nie odpowiada"; exit 1; }
+if [[ -n "$OLD" ]]; then rm -rf "$OLD"; OLD=""; fi
 msg_ok "API odpowiada: $(curl -fsS "http://127.0.0.1:$PORT/api/health")"
 
 if ! runuser -u melodex -- test -r "$MUSIC_DIR" -a -x "$MUSIC_DIR"; then
@@ -145,3 +179,4 @@ msg_info "Sprzątanie"
 apt-get -y -qq autoremove >/dev/null; apt-get -y -qq autoclean >/dev/null
 rm -f "$SRC"
 msg_ok "Gotowe"
+if [[ -n "$BACKUP" ]]; then printf ' Kopia bazy sprzed aktualizacji: %s\n Przywracanie w konsoli kontenera: update --restore\n' "$BACKUP"; fi

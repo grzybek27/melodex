@@ -24,14 +24,14 @@ Kreator zapyta o:
 3. **folder z muzyką na hoście**: przeglądarka folderów z licznikiem plików audio albo wpisanie ścieżki,
 4. montowanie tylko do odczytu (zalecane).
 
-Na końcu dostajesz adres, np. `http://192.168.1.50:8080`. Otwórz go od razu i w Ustawieniach ustaw **hasło administratora**:
+Na końcu dostajesz adres, np. `http://192.168.1.50:8080`. Otwórz go od razu i załóż **konto administratora** (e-mail, nazwa, hasło):
 do tego czasu może to zrobić każdy w Twojej sieci lokalnej.
 
 Instalacja bez pytań (automatyzacja):
 
 ```bash
 MELODEX_NONINTERACTIVE=1 MELODEX_HOST_MUSIC=/tank/muzyka bash -c "$(curl -fsSL https://raw.githubusercontent.com/grzybek27/melodex/main/ct/melodex.sh)"
-# opcjonalnie: MELODEX_ADMIN_PASSWORD='…' (bez niego hasło ustawia się na stronie) MELODEX_CTID MELODEX_STORAGE MELODEX_IP=192.168.1.50/24 MELODEX_GW=192.168.1.1 MELODEX_CORES MELODEX_RAM MELODEX_DISK
+# opcjonalnie: MELODEX_ADMIN_PASSWORD='…' (bez niego konto administratora zakłada się na stronie) MELODEX_CTID MELODEX_STORAGE MELODEX_IP=192.168.1.50/24 MELODEX_GW=192.168.1.1 MELODEX_CORES MELODEX_RAM MELODEX_DISK
 ```
 
 ## Utrzymanie
@@ -40,16 +40,23 @@ Uruchom polecenie instalacji ponownie. Gdy istnieje kontener Melodex, pojawi si�
 
 | Opcja | Co robi |
 |---|---|
-| Aktualizuj aplikację | podmienia kod, zachowuje bazę, liczniki i ustawienia (bez pytań: polecenie instalacji z dopiskiem ` -- update <CTID>`; w konsoli kontenera: `update`, samo sprawdzenie: `update --check`) |
+| Aktualizuj aplikację | podmienia kod, zachowuje bazę, liczniki i ustawienia (bez pytań: polecenie instalacji z dopiskiem ` -- update <CTID>`; w konsoli kontenera: `update`, samo sprawdzenie: `update --check`). Polecenie instalacji uruchomione w konsoli kontenera też aktualizuje Melodexa, również z wersji 1.0.0 |
 | Zmień folder biblioteki | zmienia folder hosta zamontowany jako `/music` (krótki restart CT) |
 | Dodaj kolejny folder | montuje następny folder hosta jako `/mnt/<nazwa>`; potem dodaj go w UI: Ustawienia → Dodaj folder |
 | Dodaj folder na pliki tonacji | montuje folder hosta z zapisem jako `/mnt/<nazwa>` i tworzy w nim podfolder `melodex-tonacje` (praw Twojego folderu nie zmienia); potem wybierz go w UI: Ustawienia → Dźwięk → Pliki zmienionych tonacji |
-| Zresetuj hasło administratora | ustawia nowe hasło i wylogowuje wszystkie sesje |
+| Zresetuj hasło administratora | ustawia nowe hasło konta administratora i wylogowuje jego sesje |
 
 W panelu **Ustawienia** (po zalogowaniu) wybierasz, które z zamontowanych folderów tworzą bibliotekę,
 ustawiasz automatyczne skanowanie (wyłączone / 15 min … 24 h) i uruchamiasz skan ręcznie.
 
-W kontenerze: `melodex-cli info | scan | set-password | set-library /music [/mnt/…]`, logi: `journalctl -u melodex`.
+W kontenerze: `melodex-cli info | scan | set-password [e-mail] | admins | set-library /music [/mnt/…]`, logi: `journalctl -u melodex`.
+
+### Kopie bazy
+
+Każda aktualizacja zapisuje przed zmianami kopię bazy (konta, listy, liczniki, ustawienia) w `/opt/melodex/data/backups`; zostaje 10 najnowszych.
+Gdy kopia się nie uda, aktualizacja się nie zacznie, a gdy nowa wersja nie wystartuje, wraca poprzednia razem z bazą.
+Ręcznie: `update --restore` w konsoli kontenera pokazuje listę kopii i przywraca wybraną, a obecny stan zapisuje jako kolejną kopię.
+Kopie leżą w kontenerze, więc przed jego utratą chroni dopiero kopia zapasowa Proxmoxa (Backup).
 
 ## Wokal i podkład (opcjonalnie)
 
@@ -58,9 +65,11 @@ a steruje się nim w Ustawieniach Melodexa. Bez niego Melodex działa jak dotąd
 
 ## Bezpieczeństwo
 
-- Katalog, odsłuch i pobieranie są dostępne **bez logowania**, tak jak sklep w sieci lokalnej.
-  Ustawienia, skanowanie i przeglądanie folderów wymagają hasła administratora.
+- Katalog jest dostępny bez logowania, ale goście i zwykłe konta słyszą tylko **demo z refrenem**. Pełne utwory i pobieranie ma administrator
+  oraz konta, którym na to pozwoli. Po aktualizacji z wersji 1.0 ograniczenie włącza się, gdy w Ustawieniach przejmiesz konto administratora (dotychczasowym hasłem).
+- Konto może założyć każdy; rejestrację wyłączysz w Ustawieniach. Ustawienia i zarządzanie kontami są tylko dla administratora.
 - Wystawiając Melodex do internetu, użyj reverse proxy z HTTPS (np. Nginx Proxy Manager) i rozważ ograniczenie dostępu.
+  Adres proxy wpisz w `/opt/melodex/melodex.env` jako `FORWARDED_ALLOW_IPS=192.168.1.10`: bez tego limit prób logowania jest wspólny dla wszystkich, a ciasteczko nie ma znacznika Secure.
 - Pliki są serwowane tylko z folderów biblioteki (symlinki poza bibliotekę są blokowane), a usługa działa jako
   nieuprzywilejowany użytkownik i zapisuje tylko w `/opt/melodex/data` oraz w folderze na pliki tonacji, jeśli go wybierzesz.
 

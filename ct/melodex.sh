@@ -5,6 +5,7 @@
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/grzybek27/melodex/main/ct/melodex.sh)"
 #   … -- update <CTID>              # to samo z dopiskiem: aktualizacja bez pytań
 #   bash melodex.sh [update <CTID>] # z pobranego pliku
+# W konsoli kontenera z Melodexem to samo polecenie aktualizuje aplikację do najnowszego wydania.
 #
 # Źródła aplikacji, w tej kolejności: MELODEX_SRC (ścieżka .tar.gz), melodex.tar.gz obok skryptu,
 # MELODEX_SRC_URL, a domyślnie najnowsze wydanie z GitHuba (MELODEX_REPO=właściciel/repo zmienia repozytorium).
@@ -255,7 +256,7 @@ create_ct() {
 run_installer() {  # run_installer CTID install|update [hasło]
   pct push "$1" "$SRC" /root/melodex.tar.gz
   pct push "$1" "$WORK/install/melodex-install.sh" /root/melodex-install.sh
-  printf '%s\n' "${3:-}" | pct exec "$1" -- env LC_ALL=C.UTF-8 LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin MELODEX_MUSIC_DIR=/music bash /root/melodex-install.sh "$2"
+  printf '%s\n' "${3:-}" | pct exec "$1" -- env LC_ALL=C.UTF-8 LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin MELODEX_MUSIC_DIR=/music MELODEX_SRC=/root/melodex.tar.gz bash /root/melodex-install.sh "$2"
   pct exec "$1" -- rm -f /root/melodex-install.sh
 }
 
@@ -303,6 +304,18 @@ do_update() {
   msg_info "Aktualizacja $CTID do wersji $VERSION"
   run_installer "$CTID" update
   msg_ok "Zaktualizowano ($VERSION). Baza, liczniki i ustawienia zachowane."
+}
+
+# W konsoli kontenera ten sam skrypt aktualizuje aplikację, jak w community-scripts (argumenty są zbędne).
+update_here() {
+  [[ -d /opt/melodex ]] || die "Tu nie ma Melodexa ani Proxmox VE. Instalacja: uruchom to polecenie w konsoli hosta Proxmox. Aktualizacja: na hoście albo w konsoli kontenera z Melodexem."
+  command -v curl >/dev/null || die "Brak programu curl. Zainstaluj go: apt-get update && apt-get install -y curl"
+  if [[ -x /usr/bin/update ]]; then UPDATE_REPO="$REPO" exec /usr/bin/update; fi
+  # Wersja 1.0.0 nie miała polecenia „update”: bierzemy je z najnowszej paczki, a instalator doda je na stałe.
+  header
+  resolve_source
+  tar -xzf "$SRC" -C "$WORK" install/update.sh 2>/dev/null || die "Paczka nie zawiera install/update.sh"
+  UPDATE_SRC="$SRC" bash "$WORK/install/update.sh" || exit 1
 }
 
 restart_with() {  # restart_with CTID opis -- pct set args...
@@ -390,7 +403,7 @@ do_reset_password() {
   mapfile -t emails < <(pct exec "$CTID" -- /usr/local/bin/melodex-cli admins 2>/dev/null)
   if (( ${#emails[@]} > 1 )); then
     for e in "${emails[@]}"; do items+=("$e" ""); done
-    email=$(whiptail --backtitle "$BT" --title "Reset hasła" --notags --menu "Konto administratora" 18 70 8 "${items[@]}" 3>&1 1>&2 2>&3) || die "Anulowano"
+    email=$(whiptail --backtitle "$BT" --title "Reset hasła" --menu "Konto administratora" 18 70 8 "${items[@]}" 3>&1 1>&2 2>&3) || die "Anulowano"
   fi
   pw=$(ask_password) || die "Anulowano"
   printf '%s\n' "$pw" | pct exec "$CTID" -- /usr/local/bin/melodex-cli set-password ${email:+"$email"}
@@ -399,10 +412,8 @@ do_reset_password() {
 
 # --- start ------------------------------------------------------------------------
 main() {
-  [[ $EUID -eq 0 ]] || die "Uruchom jako root na hoście Proxmox"
-  # W konsoli kontenera ten sam skrypt aktualizuje aplikację, jak w community-scripts.
-  if ! command -v pveversion >/dev/null && [[ -x /usr/bin/update && -d /opt/melodex ]]; then exec /usr/bin/update; fi
-  command -v pveversion >/dev/null || die "To nie jest host Proxmox VE"
+  [[ $EUID -eq 0 ]] || die "Uruchom jako root"
+  if ! command -v pveversion >/dev/null; then update_here; return; fi
   [[ "$NI" == 1 ]] || command -v whiptail >/dev/null || die "Brak whiptail"
   header
   resolve_source
