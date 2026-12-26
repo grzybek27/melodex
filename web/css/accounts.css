@@ -226,9 +226,11 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 .request-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-5); }
 [data-testid="request-hints"] h3 { margin: var(--s-2) 0; font-size: 14px; }
 [data-testid="request-hints"] .list-picks { margin-bottom: var(--s-3); }
-.request-same { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) 0; }
+.request-same { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2); }
 .request-same .t-text { flex: 1; min-width: 0; }
 .request-same .btn, .request-same .muted { flex: none; font-size: 13px; }
+.my-requests { max-width: 820px; }
+.my-requests .section-head { flex-wrap: wrap; }
 .requests { list-style: none; margin: 0; padding: 0; max-width: 820px; }
 .request { display: flex; gap: var(--s-3) var(--s-4); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
 .request-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -247,6 +249,8 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 .request details ul { margin: var(--s-2) 0; padding-left: var(--s-4); }
 .req-status[data-status="talks"] { color: var(--warn); }
 .req-status[data-status="added"] { background: var(--accent-2-soft); color: var(--on-accent); }
+.request-tools .field { max-width: none; }
+[data-testid="requests-count"] { margin: 0 0 var(--s-3); }
 .request-tools { display: grid; grid-template-columns: 1fr auto auto; gap: var(--s-2); margin: var(--s-4) 0 var(--s-3); }
 .wanted { list-style: none; margin: var(--s-2) 0 0; padding: 0; }
 .wanted li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-1) 0; }
@@ -259,7 +263,9 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
   .request:not(:has(.request-votes)) { flex-wrap: wrap; }
   .request:not(:has(.request-votes)) .request-main { flex-basis: 100%; }
   .request-actions .btn, .request-actions select.field, .request-known .btn, .request-hint .btn, .request-same .btn { min-height: 44px; }
+  .request-main .request-actions select.field { flex: 1 1 100%; }
   .request summary { padding: 11px 0; }
   .wanted li { grid-template-columns: minmax(0, 1fr) auto; }
   .wanted-bar { grid-column: 1 / -1; grid-row: 2; }
 }
+@media (max-width: 379px) { .tabs { display: grid; grid-template-columns: repeat(3, 1fr); } } /* sześć zakładek w dwóch rzędach */

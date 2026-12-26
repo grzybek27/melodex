@@ -67,7 +67,7 @@ def _user(page, q, name):
     tid("request-withdraw").first.click(); tid("confirm-yes").click()
     expect(rows).to_have_count(4)
     if name == "telefon":
-        for w in (390, 320):
+        for w in (390, 380, 360, 320):
             page.set_viewport_size({"width": w, "height": 844}); page.wait_for_timeout(150)
             hit = page.evaluate("() => { const r = [...document.querySelectorAll('.tab span:last-child')].map(e => { const x = document.createRange(); x.selectNodeContents(e); return x.getBoundingClientRect(); }); return r.some((b, i) => (i && b.left < r[i - 1].right) || b.right > innerWidth); }")
             q.check(not hit and q.overflow(page) <= 1, f"telefon: {w}px: zakładki mieszczą się i nie nachodzą")
@@ -99,7 +99,7 @@ def _admin(page, q, name):
     tid("request-state").select_option("added"); tid("pick-search").fill("a"); tid("pick-item").first.click()
     expect(tid("request-status")).to_have_text("Dodane")
     q.check("Utwór:" in rows.first.inner_text(), f"{name}: dodane wskazuje utwór z katalogu")
-    tid("requests-search").fill(""); tid("requests-filter").select_option("rejected"); expect(rows).to_have_count(1)
+    tid("requests-search").fill(""); tid("requests-filter").select_option("rejected"); expect(rows).to_have_count(1); expect(rows.first).to_contain_text("Orkiestra Miejska")
     tid("request-delete").click(); tid("confirm-yes").click(); expect(rows).to_have_count(0)
     box = tid("requests-enabled"); box.uncheck(); expect(box).to_be_enabled()
     q.go(page, NONE, 700)
