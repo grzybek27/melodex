@@ -25,6 +25,10 @@ const leave = (to) => { setTimeout(() => navigate(to, { replace: true })); };
 export async function loginView(root, { query }) {
   if (session.user) { leave(nextOf(query)); return; }
   document.title = 'Logowanie — Melodex';
+  if (session.setup === 'claim') {
+    root.append(emptyState('user', 'Nie ma jeszcze żadnego konta', 'Pierwsze tworzy administrator: w Ustawieniach, dotychczasowym hasłem.', h('a.btn', { href: '#/settings', text: 'Otwórz Ustawienia' })));
+    return;
+  }
   const email = emailField('login-email');
   const pass = currentPassword('login-password');
   const btn = h('button.btn.primary', { type: 'submit', testid: 'login-submit' }, icon('lock'), 'Zaloguj się');
@@ -133,7 +137,7 @@ export function claimCard(onDone) {
   const pass = currentPassword('claim-password', 'Obecne hasło administratora');
   const email = emailField('claim-email', { hint: 'Od teraz logujesz się tym adresem.' }), name = nameField('claim-name');
   const btn = h('button.btn.primary', { type: 'submit', testid: 'claim-submit' }, icon('check'), 'Utwórz konto administratora');
-  const form = card({ testid: 'claim-form', heading: 'h2', title: 'Melodex ma teraz konta', text: 'Potwierdź obecne hasło i podaj e-mail oraz nazwę. Hasło się nie zmieni.', fields: [pass, name, email], btn });
+  const form = card({ testid: 'claim-form', heading: 'h2', title: 'Melodex ma teraz konta', text: 'Potwierdź obecne hasło i podaj e-mail oraz nazwę. Hasło się nie zmieni. Potem goście i nowe konta będą słyszeć tylko demo, a pełny dostęp nadasz w Ustawieniach.', fields: [pass, name, email], btn });
   bindForm(form, btn, {
     check: () => [required(pass, 'Wpisz obecne hasło.'), required(name, 'Wpisz nazwę.'), validEmail(email)],
     send: async () => {

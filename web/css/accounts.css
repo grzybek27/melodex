@@ -82,6 +82,9 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
 .badge { flex: none; padding: 2px var(--s-2); border-radius: var(--pill); font-size: 12px; font-weight: 650; background: var(--surface-4); }
 .badge.warn { color: var(--warn); }
 .user-actions { display: grid; gap: var(--s-2); justify-items: start; padding-bottom: var(--s-5); }
+.user-actions .btn { max-width: 100%; height: auto; min-height: 40px; white-space: normal; text-align: left; }
+.card-panel.row > div { min-width: 0; }
+.card-panel.row .muted { overflow-wrap: anywhere; }
 .reset-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); width: 100%; }
 .reset-link .field { max-width: none; }
 .reset-link .hint { grid-column: 1 / -1; margin: 0; }

@@ -24,6 +24,15 @@ class Session extends EventTarget {
     else this.#clear();
   }
 
+  /** Administrator mógł w tym czasie zmienić dostęp albo zablokować konto. true = stan się zmienił. */
+  async refresh() {
+    const me = await accounts.me();
+    this.registration = me.registration;
+    if (me.user?.id === this.user?.id && me.user?.role === this.user?.role && me.setup === this.setup && (me.access === 'full') === this.canDownload) return false;
+    await this.load();
+    return true;
+  }
+
   /** Po zmianie list: liczby utworów i okładki liczy serwer. */
   async refreshLibrary() {
     const lib = await accounts.library();

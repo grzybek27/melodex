@@ -30,7 +30,7 @@ export const SETTINGS = [
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-clear', title: 'Wyczyść statystyki', text: 'Zeruje liczniki odsłuchów i pobrań.', words: 'reset resetuj zerowanie wyzeruj czyszczenie kasuj usuń ranking historia' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-undo', title: 'Cofnij czyszczenie statystyk', text: 'Przywraca liczniki sprzed ostatniego czyszczenia.', words: 'odzyskaj kopia' },
 
-  { cat: 'konto', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik administrator rola zablokuj usuń hasło reset link demo pobieranie' },
+  { cat: 'konto', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie' },
   { cat: 'konto', section: 'settings-account', target: 'logout', title: 'Wyloguj', text: 'Kończy sesję administratora w tej przeglądarce.', words: 'wylogowanie konto' },
   { cat: 'konto', section: 'settings-account', title: 'Wersja serwera', text: 'Numer zainstalowanej wersji Melodexa.', words: 'aktualizacja informacje program' },
 ];

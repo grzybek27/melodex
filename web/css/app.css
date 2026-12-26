@@ -310,7 +310,7 @@ body.is-playing .eq i { animation: eq 1s ease-in-out infinite; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(.97); } }
 
-.backdrop { position: fixed; inset: 0; z-index: 140; background: rgba(5,4,9,.7); display: grid; place-items: center; padding: var(--s-4); animation: fade .15s; }
+.backdrop { position: fixed; inset: 0; z-index: 140; background: rgba(5,4,9,.7); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: var(--s-4); animation: fade .15s; }
 .modal { width: min(480px, 100%); max-height: min(80vh, 720px); display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); animation: pop .15s var(--ease); }
 .modal.wide { width: min(640px, 100%); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) var(--s-4) var(--s-2) var(--s-5); }

@@ -29,6 +29,7 @@ export async function req(url, opts = {}) {
     if (e.name === 'AbortError') throw e;
     throw new ApiError(0, 'Brak połączenia z serwerem Melodex');
   }
+  if (r.status === 403) window.dispatchEvent(new Event('melodex:forbidden')); // dostęp mógł się zmienić, patrz main.js
   if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
   if (r.status === 204) return null;
   const ct = r.headers.get('content-type') || '';

@@ -64,6 +64,7 @@ async function boot() {
   initSidebar();
   initKeyboard();
   initPlayback();
+  initAccess();
   start($('view'));
 }
 
@@ -104,6 +105,23 @@ function initPlayback() {
     }
     syncPlayState();
   });
+}
+
+// ---------- Zmiana dostępu przy otwartej stronie ----------
+function initAccess() {
+  let busy = false;
+  const check = async () => {
+    // Nie w trakcie pisania ani przy otwartym oknie: odświeżenie widoku skasowałoby wpisane dane.
+    if (busy || document.hidden || isTyping(document.activeElement) || document.querySelector('.backdrop')) return;
+    busy = true;
+    try {
+      if (await session.refresh()) { player.stop(); render(); }
+    } catch { /* brak sieci: następna próba za chwilę */ } finally { busy = false; }
+  };
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('melodex:forbidden', check);
+  player.addEventListener('error', check);
+  setInterval(check, 60_000);
 }
 
 function initTopbar() {
