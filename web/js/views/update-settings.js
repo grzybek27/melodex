@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { h, fmtAgo } from '../util.js';
 import { icon } from '../components/icons.js';
+import { updateConsole } from '../components/update-console.js';
 import { toast, toastError } from '../components/toast.js';
 
 const POLL_MS = 3000;
@@ -12,6 +13,7 @@ export function updateSettings(signal, onUnauthorized) {
   const run = h('button.btn', { type: 'button', testid: 'update-run', disabled: true }, icon('refresh'), 'Aktualizuj teraz');
   const status = h('div.scan-box', { testid: 'update-status', 'aria-live': 'polite' });
   const reload = h('button.btn.primary', { type: 'button', testid: 'update-reload', hidden: true, text: 'Odśwież stronę', on: { click: () => location.reload() } });
+  const log = updateConsole(signal);
   let timer = 0, first = null;
   signal.addEventListener('abort', () => clearTimeout(timer));
   const failed = (e, msg) => { if (signal.aborted) return; if (e.status === 401) onUnauthorized(); else toastError(e, msg); };
@@ -64,12 +66,12 @@ export function updateSettings(signal, onUnauthorized) {
   });
   run.addEventListener('click', async () => {
     run.disabled = true;
-    try { const s = await api.runUpdate(); if (!signal.aborted) { draw(s); clearTimeout(timer); poll(); } } catch (e) { run.disabled = false; failed(e, 'Nie udało się uruchomić aktualizacji'); }
+    try { const s = await api.runUpdate(); if (!signal.aborted) { draw(s); clearTimeout(timer); poll(); log.open(); } } catch (e) { run.disabled = false; failed(e, 'Nie udało się uruchomić aktualizacji'); }
   });
 
   api.updates(signal).then((s) => { if (!signal.aborted) draw(s); }).catch((e) => failed(e, 'Nie udało się wczytać stanu aktualizacji'));
   return h('section.card-panel', { testid: 'settings-update' }, h('h2', { text: 'Aktualizacje' }),
     h('label.check-row', on, h('span', h('b', { text: 'Aktualizuj automatycznie' }),
       h('span.muted', { text: 'Codziennie około 4:00 w nocy Melodex i kontener separacji instalują nowe zmiany. Strona nie działa wtedy przez około minutę. Gdy coś pójdzie nie tak, wraca poprzednia wersja.' }))),
-    status, h('div.set-actions', run, reload));
+    status, h('div.set-actions', run, log.toggle, reload), log.el);
 }
