@@ -144,21 +144,21 @@ def _user(page, q):
 
 
 def _admin(page, q):
-    q.go(page, MOCK + "#/login?next=" + quote("#/settings/konto", safe=""))
+    q.go(page, MOCK + "#/login?next=" + quote("#/settings/uzytkownicy", safe=""))
     _login(page, q, "admin@example.com", "admin")
     rows = q.tid(page, "user-row")
     expect(rows).to_have_count(3)
     ola = rows.filter(has_text="ola@example.com")
     q.tid(ola, "user-manage").click()
     q.tid(page, "user-download").click()
+    expect(q.tid(page, "user-download")).to_have_text("Zabierz pełny dostęp")
     expect(ola).to_contain_text("Pełne utwory")
-    q.tid(ola, "user-manage").click()
     q.tid(page, "user-reset").click()
     url = q.tid(page, "reset-url").input_value()
     page.screenshot(path=q.OUT / "52-user.png")
     page.keyboard.press("Escape")
     rows.filter(has_text="admin@example.com").locator('[data-testid="user-manage"]').click()
-    expect(q.tid(page, "user-dialog")).to_be_visible()
+    expect(q.tid(page, "user-self")).to_be_visible()
     expect(q.tid(page, "user-delete")).to_have_count(0)  # własnego konta nie da się tu usunąć
     page.keyboard.press("Escape")
 
@@ -167,6 +167,7 @@ def _admin(page, q):
     registration.uncheck()
     expect(registration).to_be_enabled()
     expect(registration).not_to_be_checked()
+    q.tid(page, "settings-cat-konto").click()
     q.tid(page, "logout").click()
     expect(q.tid(page, "settings-login")).to_be_visible()  # zalogowanego #/register odsyła do #/me
     _route(page, "#/register")
@@ -199,7 +200,7 @@ def _phone(browser, q):
     q.go(page, MOCK + "#/login")
     _login(page, q, "admin@example.com", "admin")
     expect(q.tid(page, "me-dla-ciebie")).to_be_visible()  # przekierowanie po zalogowaniu
-    for route, ready in (("#/me/ulubione", "me-ulubione"), ("#/me/listy", "me-listy"), ("#/me/konto", "me-konto"), ("#/settings/konto", "user-row")):
+    for route, ready in (("#/me/ulubione", "me-ulubione"), ("#/me/listy", "me-listy"), ("#/me/konto", "me-konto"), ("#/settings/uzytkownicy", "user-row")):
         _route(page, route)
         expect(q.tid(page, ready).first).to_be_visible()
         q.check(q.overflow(page) <= 1, f"telefon: {route} bez poziomego przewijania")
