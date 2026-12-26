@@ -54,7 +54,7 @@ export function columns(items, { unit = 'utw.', height = 180 } = {}) {
   const max = Math.max(1, ...items.map((i) => i.count));
   const total = items.reduce((a, i) => a + i.count, 0);
   const labelVals = items.length <= 12;
-  const every = Math.ceil(items.length / 12);
+  const every = Math.ceil(items.length / (matchMedia('(max-width: 767px)').matches ? 6 : 12)); // na telefonie podpisy by się stykały
   const nice = niceMax(max);
   const wrap = h('div.cols-wrap');
   const plot = h('div.cols', { style: { height: `${height}px` }, role: 'list' });
@@ -64,7 +64,7 @@ export function columns(items, { unit = 'utw.', height = 180 } = {}) {
   for (const it of items) {
     const col = withTip(h('div.col', { tabindex: '0', role: 'listitem', 'aria-label': `${it.name}: ${fmtNum(it.count)}` },
       labelVals ? h('span.col-val', { text: fmtNum(it.count) }) : null,
-      h('div.col-bar', { style: { height: `${(it.count / nice) * 100}%` } })),
+      it.count ? h('div.col-bar', { style: { height: `${(it.count / nice) * 100}%` } }) : null),
     () => tipContent(it.name, it.count, total, unit));
     plot.append(col);
   }

@@ -5,6 +5,8 @@ export function initAccounts(send) { req = send; }
 
 const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+const commentsPath = (t) => (t.track ? `/api/tracks/${t.track}/comments` : `/api/shared/${encodeURIComponent(t.list)}/comments`);
+
 export const accounts = {
   me: () => req('/api/auth/me'),
   setup: (d) => req('/api/auth/setup', json('POST', d)),
@@ -41,6 +43,48 @@ export const accounts = {
   publicLists: ({ q = '', limit = 24, offset = 0 } = {}, signal) => req(`/api/shared?${new URLSearchParams({ q, limit, offset })}`, { signal }),
   invite: (token, signal) => req(`/api/invites/${encodeURIComponent(token)}`, { signal }),
   acceptInvite: (token) => req(`/api/invites/${encodeURIComponent(token)}`, { method: 'POST' }),
+
+  // ---------- etap 3: własny panel ----------
+  history: ({ kind = 'play', limit = 50, offset = 0 } = {}, signal) => req(`/api/me/history?${new URLSearchParams({ kind, limit, offset })}`, { signal }),
+  deleteHistoryItem: (id) => req(`/api/me/history/${id}`, { method: 'DELETE' }),
+  clearHistory: () => req('/api/me/history', { method: 'DELETE' }),
+  setHistoryEnabled: (enabled) => req('/api/me/history/settings', json('PUT', { enabled })),
+  /** keepalive: czas słuchania dociera też wtedy, gdy ktoś zamyka kartę. */
+  listened: (trackId, seconds) => req('/api/me/listened', { ...json('POST', { track_id: trackId, seconds }), keepalive: true }),
+  myStats: (days, signal) => req(`/api/me/stats?days=${days}`, { signal }),
+  rename: (name) => req('/api/me', json('PATCH', { name })),
+  /** 403 = złe hasło, 409 = adres zajęty. */
+  changeEmail: (email, password) => req('/api/me/email', json('PUT', { email, password })),
+  saveAvatar: (blob) => req('/api/me/avatar', { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob }),
+  deleteAvatar: () => req('/api/me/avatar', { method: 'DELETE' }),
+  sessions: (signal) => req('/api/me/sessions', { signal }),
+  endSession: (id) => req(`/api/me/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  endOtherSessions: () => req('/api/me/sessions', { method: 'DELETE' }),
+  /** 403 = złe hasło, 409 = ostatni administrator. */
+  deleteAccount: (password) => req('/api/me', json('DELETE', { password })),
+  following: (signal) => req('/api/me/following', { signal }),
+  setFollowing: (artist, on) => req(`/api/me/following?${new URLSearchParams({ artist })}`, { method: on ? 'PUT' : 'DELETE' }),
+  newFromFollowed: ({ limit = 12, offset = 0 } = {}, signal) => req(`/api/me/following/new?${new URLSearchParams({ limit, offset })}`, { signal }),
+  followingSeen: () => req('/api/me/following/seen', { method: 'POST' }),
+  recommended: (limit, signal) => req(`/api/me/recommended?limit=${limit}`, { signal }),
+  rememberKey: (id, semitones) => req(`/api/me/keys/${id}`, semitones ? json('PUT', { semitones }) : { method: 'DELETE' }),
+
+  // ---------- etap 4: oceny, komentarze, poczta ----------
+  /** value = null usuwa ocenę. Zwraca {average, count}. */
+  rate: (id, value) => req(`/api/tracks/${id}/rating`, value ? json('PUT', { value }) : { method: 'DELETE' }),
+  /** target: {track: id} albo {list: share_token} */
+  comments: (target, { limit = 20, offset = 0 } = {}, signal) => req(`${commentsPath(target)}?${new URLSearchParams({ limit, offset })}`, { signal }),
+  addComment: (target, text) => req(commentsPath(target), json('POST', { text })),
+  deleteComment: (id) => req(`/api/comments/${id}`, { method: 'DELETE' }),
+  reportComment: (id) => req(`/api/comments/${id}/report`, { method: 'POST' }),
+  reportedComments: ({ limit = 20, offset = 0 } = {}, signal) => req(`/api/comments/reported?${new URLSearchParams({ limit, offset })}`, { signal }),
+  dismissReports: (id) => req(`/api/comments/${id}/dismiss`, { method: 'POST' }),
+  /** Zawsze 202, żeby nie zdradzać, które adresy mają konto. */
+  forgot: (email) => req('/api/auth/forgot', json('POST', { email })),
+  mailSettings: (signal) => req('/api/settings/mail', { signal }),
+  saveMail: (d) => req('/api/settings/mail', json('PUT', d)),
+  disableMail: () => req('/api/settings/mail', { method: 'DELETE' }),
+  testMail: () => req('/api/settings/mail/test', { method: 'POST' }),
 
   users: ({ q = '', limit = 50, offset = 0 } = {}, signal) => req(`/api/users?${new URLSearchParams({ q, limit, offset })}`, { signal }),
   updateUser: (id, d) => req(`/api/users/${id}`, json('PATCH', d)),

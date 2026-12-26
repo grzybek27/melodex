@@ -16,6 +16,8 @@ import { navidromeSettings } from './navidrome-settings.js';
 import { statsSettings } from './stats-settings.js';
 import { claimCard } from './auth.js';
 import { usersSettings } from './users.js';
+import { commentsSettings } from './comments-settings.js';
+import { mailSettings } from './mail-settings.js';
 import { loginHref } from '../components/track-actions.js';
 import { session } from '../session.js';
 import { settingsShell } from './settings-shell.js';
@@ -159,6 +161,8 @@ async function adminPanel(root, signal, cat) {
     statystyki: [statsSettings(signal, expired)],
     konto: [
       usersSettings(signal, expired),
+      ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji
+      ...(session.features.has('mail') ? [mailSettings(signal, expired)] : []),
       h('section.card-panel.row', { testid: 'settings-account' },
         h('div', h('h2', { text: 'Administrator' }), h('p.muted', { text: `Zalogowano. Wersja serwera: ${health?.version || '—'}` })), logoutBtn),
     ],

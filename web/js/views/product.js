@@ -8,6 +8,8 @@ import {
 } from '../components/product.js';
 import { trackActions } from '../components/track-actions.js';
 import { trackCover, applyGradient } from '../components/cover.js';
+import { ratingPanel } from '../components/rating.js';
+import { commentsSection } from '../components/comments.js';
 import { demoPanel } from '../components/demo-panel.js';
 import { playsDemo } from '../demo.js';
 import { session } from '../session.js';
@@ -42,6 +44,7 @@ export async function productView(root, { params, signal }) {
   if (session.isAdmin) loadLyricsPanel(lyricsHost, t, signal, cleanups);
   const versionsHost = h('div'), artistHost = h('div'), collectionHost = h('div');
   page.append(versionsHost, artistHost, collectionHost);
+  if (session.features.has('comments')) page.append(commentsSection({ track: t.id }, signal));
   loadVersions(versionsHost, t, signal);
   loadArtist(artistHost, t, signal);
   loadCollection(collectionHost, t, signal);
@@ -58,6 +61,7 @@ function hero(t) {
       h('a.ph-artist', { href: artistHref(t), text: t.artist, testid: 'product-artist' }),
       facts ? h('div.ph-facts', { text: facts }) : null,
       h('div.ph-tech', qualityBadge(t), h('span', { text: techLine(t) })),
+      session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
         ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), trackActions(t)),

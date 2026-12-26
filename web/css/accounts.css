@@ -157,3 +157,61 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px rgba(167, 139, 250, .25); }
   .demo-panel .btn { min-height: 44px; }
   .demo-actions { padding-top: 0; }
 }
+
+/* ---------- Panel użytkownika: profil, historia, obserwowani ---------- */
+.avatar { position: relative; overflow: hidden; }
+.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.avatar.huge { width: 88px; height: 88px; font-size: 30px; }
+.avatar-edit { display: flex; align-items: center; gap: var(--s-4); margin: var(--s-4) 0; }
+.section-note { margin: calc(-1 * var(--s-2)) 0 var(--s-3); }
+.section .kpis + .charts { margin-top: var(--s-4); }
+.history-settings { margin-top: var(--s-5); }
+.follow-list { list-style: none; margin: 0; padding: 0; max-width: 820px; }
+.follow-row { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.follow-row:first-child { border-top: 0; }
+.follow-who { display: flex; align-items: center; gap: var(--s-3); flex: 1; min-width: 0; }
+.follow-who > :first-child { width: 48px; height: 48px; flex: none; border-radius: 50%; }
+.follow-who .t-sub { display: block; }
+.badge.new { background: var(--accent-2-soft); color: var(--on-accent); }
+
+/* ---------- Oceny ---------- */
+.rating { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin-top: var(--s-2); }
+.stars { display: flex; margin-left: calc(-1 * var(--s-1)); }
+.star { display: grid; place-items: center; width: 32px; height: 36px; color: var(--text-3); border-radius: var(--radius-sm); }
+.star .ico { width: 22px; height: 22px; }
+.star.on { color: var(--warn); }
+.star:focus-visible { box-shadow: var(--focus); }
+.rating-info { color: var(--text-2); font-size: 14px; }
+.rating-info b { color: var(--text); }
+.rating-badge { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--text-2); }
+.rating-badge .ico { width: 14px; height: 14px; color: var(--warn); }
+
+/* ---------- Komentarze ---------- */
+.comments-section { max-width: 820px; }
+.comment-form { display: grid; gap: var(--s-2); justify-items: start; margin-bottom: var(--s-4); }
+.comment-form .form-field { width: 100%; }
+.comment-form textarea.field, .comments + .btn { margin-top: var(--s-1); }
+.comments { list-style: none; margin: 0; padding: 0; }
+.comment { display: flex; gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.comment-body { flex: 1; min-width: 0; }
+.comment-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
+.comment-head b, .comment p { overflow-wrap: anywhere; }
+.comment-head time { font-size: 13px; }
+.comment p { margin: var(--s-1) 0; white-space: pre-wrap; }
+.comment-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); font-size: 13px; }
+.link-btn { padding: var(--s-1) 0; color: var(--text-2); font-weight: 650; border-radius: var(--radius-sm); }
+.link-btn:hover { color: var(--text); text-decoration: underline; }
+.link-btn:focus-visible { box-shadow: var(--focus); }
+.card-panel p[data-testid="reported-count"] { margin: var(--s-3) 0; }
+
+@media (max-width: 767px) {
+  .tabs { margin-inline: calc(-1 * var(--s-3)); }
+  .tab { min-width: 0; flex-direction: column; gap: 2px; padding: var(--s-2) 2px; font-size: 12px; text-align: center; }
+  .star { width: 44px; height: 44px; }
+  .star .ico { width: 26px; height: 26px; }
+  .link-btn { min-height: 40px; padding-right: var(--s-2); }
+  .segmented button { min-height: 40px; }
+  .section-head:has(.segmented) { flex-wrap: wrap; }
+  [data-testid="history"] .demo-badge { display: none; } /* miejsce na datę */
+}
+[data-testid="my-stats"] .kpi-value { font-size: 22px; white-space: normal; }

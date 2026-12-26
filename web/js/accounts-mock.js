@@ -2,7 +2,11 @@
 // Konta: admin@example.com / admin (administrator), ola@example.com / haslo-ola
 //   &setup=1 → świeża instalacja bez kont     &claim=1 → stara instalacja: samo hasło administratora „admin”
 
+//   &stage=1 → serwer bez etapów 2–4    &stage=2 → bez etapów 3 i 4
+import { seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FEATURES, PANEL_PATHS } from './panel-mock.js';
+
 const qs = new URLSearchParams(location.search);
+const STAGE = Number(qs.get('stage') || 4);
 const KEY = 'melodex-mock-accounts';
 const now = () => new Date().toISOString();
 const DAY = 86400e3;
@@ -10,7 +14,7 @@ const ago = (days) => new Date(Date.now() - days * DAY).toISOString();
 
 function seed() {
   const fresh = qs.get('setup') === '1', claim = qs.get('claim') === '1';
-  const db = { nextId: 100, me: null, registration: true, fails: [], users: [], favorites: {}, lists: [], tokens: {}, claimPassword: claim ? 'admin' : null };
+  const db = { nextId: 100, me: null, registration: true, fails: [], users: [], favorites: {}, lists: [], tokens: {}, claimPassword: claim ? 'admin' : null, panel: seedPanel() };
   if (fresh || claim) return db;
   db.users = [
     { id: 1, email: 'admin@example.com', name: 'Anna', role: 'admin', can_download: true, password: 'admin', blocked: false, created_at: ago(90) },
@@ -35,12 +39,16 @@ export const isAdmin = () => me()?.role === 'admin';
 export const adminPassword = () => (isAdmin() ? me().password : null);
 export const canDownload = () => isAdmin() || !!me()?.can_download;
 
-const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: u.role === 'admin' || u.can_download, avatar_url: null, created_at: u.created_at });
+export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
+export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : [])])]);
+
+const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: u.role === 'admin' || u.can_download, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
-export function accountsFetch(url, method, body, { json, err, empty, getTrack }) {
+export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts)(\/|$)/.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts)(\/|$)/.test(path) && !PANEL_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
@@ -63,7 +71,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), setup, registration: db.registration && !setup, mail: false, features: qs.get('stage') === '1' ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome'], access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {
@@ -104,6 +112,8 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
   }
 
   const u = me();
+  const forPanel = panelFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack, allTracks, pubUser, limited });
+  if (forPanel) return forPanel;
   const userRef = (id) => { const x = db.users.find((y) => y.id === id); return x ? { id: x.id, name: x.name } : null; };
   const roleIn = (l) => (l.owner === u?.id ? 'owner' : u && l.members?.includes(u.id) ? 'editor' : 'viewer');
   const outItem = (i) => {
@@ -151,7 +161,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
   const mine = () => db.lists.filter((l) => roleIn(l) !== 'viewer').sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const newItem = (track_id) => ({ item_id: db.nextId++, track_id, added_by: u.id, added_at: now() });
 
-  if (at('GET', '/api/me/library')) return json({ favorites: fav.filter((i) => getTrack(i.track_id)).map((i) => i.track_id), lists: mine().map(summary) });
+  if (at('GET', '/api/me/library')) return json({ favorites: fav.filter((i) => getTrack(i.track_id)).map((i) => i.track_id), lists: mine().map(summary), ...(STAGE < 4 ? {} : libraryExtras(db, u)) });
   if (at('GET', '/api/me/favorites')) return json({ items: fav.map(outItem) });
   if ((m = match('PUT', /^\/api\/me\/favorites\/(\d+)$/))) {
     if (!getTrack(+m[1])) return err(404, 'Nie znaleziono utworu');
@@ -202,7 +212,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
     if (!l) return err(404, 'Nie znaleziono listy');
     if (!m[2]) {
       if (method !== 'GET' && l.owner !== u.id) return err(403, 'Tylko właściciel może to zrobić');
-      if (method === 'GET') return json({ ...summary(l), items: l.items.map(outItem) });
+      if (method === 'GET') return json({ ...summary(l), share_token: l.visibility === 'public' ? l.share : null, items: l.items.map(outItem) });
       if (method === 'DELETE') { db.lists = db.lists.filter((x) => x !== l); return done(empty()); }
       if (method === 'PATCH') {
         const e = badList(body);
@@ -226,8 +236,12 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack })
   // ---------- administrator ----------
   if (u.role !== 'admin') return err(403, 'Tylko administrator');
   if (path === '/api/settings/accounts') {
-    if (method === 'PUT') { db.registration = !!body.registration; save(); }
-    return json({ registration: db.registration });
+    if (method === 'PUT') {
+      if ('registration' in body) db.registration = !!body.registration;
+      if ('comments' in body) db.panel.commentsOn = !!body.comments;
+      save();
+    }
+    return json({ registration: db.registration, comments: db.panel.commentsOn });
   }
   if (at('GET', '/api/users')) {
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();

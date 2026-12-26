@@ -21,7 +21,7 @@ export function field(id, label, { hint, multiline = false, ...attrs } = {}) {
 }
 
 export const emailField = (id, opts = {}) => field(id, 'E-mail', { type: 'email', inputmode: 'email', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', maxlength: 254, ...opts });
-export const nameField = (id, opts = {}) => field(id, 'Nazwa', { autocomplete: 'nickname', maxlength: 40, hint: 'Tak podpisane będą Twoje listy. E-mail widzi tylko administrator.', ...opts });
+export const nameField = (id, opts = {}) => field(id, 'Nazwa', { autocomplete: 'nickname', maxlength: 40, hint: 'Tak podpisane będą Twoje listy i komentarze. E-mail widzi tylko administrator.', ...opts });
 export const currentPassword = (id, label = 'Hasło') => field(id, label, { type: 'password', autocomplete: 'current-password' });
 export const newPassword = (id, label = 'Hasło') => field(id, label, { type: 'password', autocomplete: 'new-password', hint: `Co najmniej ${PASSWORD_MIN} znaków.` });
 

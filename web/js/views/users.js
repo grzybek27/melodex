@@ -79,7 +79,7 @@ export function usersSettings(signal, onExpired) {
           act('Usuń konto', 'user-delete', async () => {
             m.close();
             confirmDialog({
-              title: 'Usunąć konto?', text: `Konto „${u.name}” zniknie na stałe razem z ulubionymi i listami.`, label: 'Usuń konto',
+              title: 'Usunąć konto?', text: `Konto „${u.name}” zniknie na stałe razem z ulubionymi, listami i komentarzami.`, label: 'Usuń konto',
               run: async () => { await accounts.deleteUser(u.id); toast(`Usunięto konto „${u.name}”`, { type: 'ok' }); await load(); },
             });
           }, '.danger'),

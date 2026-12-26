@@ -18,6 +18,7 @@ const SORTS = {
   'artist:asc': 'Wykonawca A–Z',
   'added:desc': 'Najnowsze',
   'downloads:desc': 'Najczęściej pobierane',
+  'rating:desc': 'Najwyżej oceniane',
   'duration:asc': 'Najkrótsze',
   'duration:desc': 'Najdłuższe',
 };
@@ -60,7 +61,7 @@ export async function categoryView(root, { params, query, signal }) {
   applyGradient(hero, id);
 
   const select = h('select.field', { id: 'category-sort', testid: 'category-sort' },
-    Object.entries(SORTS).map(([v, label]) => h('option', { value: v, text: label, selected: v === sel })));
+    Object.entries(SORTS).filter(([v]) => v !== 'rating:desc' || session.features.has('ratings')).map(([v, label]) => h('option', { value: v, text: label, selected: v === sel })));
   select.value = sel;
   select.addEventListener('change', () => {
     const p = new URLSearchParams();

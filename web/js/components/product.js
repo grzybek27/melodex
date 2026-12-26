@@ -5,6 +5,7 @@ import { h, fmtTime, fmtSize, nTracks, artistHref } from '../util.js';
 import { icon, setIcon } from './icons.js';
 import { trackCover, cover, applyGradient } from './cover.js';
 import { onDownloadClick } from './actions.js';
+import { ratingBadge } from './rating.js';
 import { trackActions } from './track-actions.js';
 import { downloadLock, demoBadge } from './access.js';
 import { session } from '../session.js';
@@ -110,7 +111,7 @@ export function productCard(t, { note = null } = {}) {
       note ? h('div.pc-note', { text: note }) : null,
       t.match ? matchNote(t.match) : null,
       h('div.pc-foot',
-        h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), session.canDownload ? qualityBadge(t) : demoBadge()),
+        h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), session.canDownload ? qualityBadge(t) : demoBadge(), ratingBadge(t)),
         ctaButton(t))));
   if (isCurrent(t)) { card.classList.add('is-current'); if (player.playing) card.classList.add('is-playing'); }
   return card;

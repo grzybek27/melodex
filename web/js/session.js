@@ -8,8 +8,14 @@ class Session extends EventTarget {
   registration = false;
   /** Pełne utwory i pobieranie; false = tylko demo. Uprawnień pilnuje serwer. */
   canDownload = false;
-  /** Funkcje, które serwer już obsługuje: 'list-order', 'list-share', 'list-import', 'navidrome'. Starszy serwer nie zgłasza żadnej. */
+  /** Serwer wysyła pocztę, więc hasło można odzyskać samemu. */
+  mail = false;
+  /** Funkcje, które serwer już obsługuje (docs/KONTA.md). Starszy serwer nie zgłasza żadnej. */
   features = new Set();
+  following = new Set();
+  /** Zapamiętana tonacja: id utworu -> półtony; własne oceny: id utworu -> 1–5. */
+  keys = new Map();
+  ratings = new Map();
   favorites = new Set();
   lists = [];
   #pending = new Set();
@@ -25,6 +31,7 @@ class Session extends EventTarget {
     this.registration = me.registration;
     this.canDownload = me.access === 'full';
     this.features = new Set(me.features);
+    this.mail = !!me.mail;
     if (this.user) await this.refreshLibrary();
     else this.#clear();
   }
@@ -43,6 +50,16 @@ class Session extends EventTarget {
     const lib = await accounts.library();
     this.favorites = new Set(lib.favorites);
     this.lists = lib.lists;
+    this.following = new Set(lib.following);
+    const byId = (o) => new Map(Object.entries(o || {}).map(([id, v]) => [Number(id), v]));
+    this.keys = byId(lib.keys);
+    this.ratings = byId(lib.ratings);
+    this.#changed();
+  }
+
+  /** Nowa nazwa, e-mail albo avatar. */
+  setUser(user) {
+    this.user = user;
     this.#changed();
   }
 
@@ -58,25 +75,27 @@ class Session extends EventTarget {
     this.#clear();
   }
 
-  /** Zmienia od razu, a po błędzie wraca do poprzedniego stanu. Kliknięcia w trakcie zapisu są pomijane. */
-  async setFavorite(id, on) {
-    if (this.#pending.has(id)) return;
-    this.#pending.add(id);
-    this.#mark(id, on);
-    try { await accounts.setFavorite(id, on); } catch (e) {
-      this.#mark(id, !on);
-      throw e;
-    } finally { this.#pending.delete(id); }
-  }
+  setFavorite(id, on) { return this.#toggle(this.favorites, id, on, () => accounts.setFavorite(id, on)); }
+  setFollowing(artist, on) { return this.#toggle(this.following, artist, on, () => accounts.setFollowing(artist, on)); }
 
-  #mark(id, on) {
-    if (on) this.favorites.add(id); else this.favorites.delete(id);
-    this.#changed();
+  /** Zmienia od razu, a po błędzie wraca do poprzedniego stanu. Kliknięcia w trakcie zapisu są pomijane. */
+  async #toggle(set, key, on, send) {
+    if (this.#pending.has(key)) return;
+    const mark = (yes) => { if (yes) set.add(key); else set.delete(key); this.#changed(); };
+    this.#pending.add(key);
+    mark(on);
+    try { await send(); } catch (e) {
+      mark(!on);
+      throw e;
+    } finally { this.#pending.delete(key); }
   }
 
   #clear() {
     this.favorites = new Set();
     this.lists = [];
+    this.following = new Set();
+    this.keys = new Map();
+    this.ratings = new Map();
     this.#changed();
   }
 

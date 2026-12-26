@@ -10,7 +10,7 @@
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, isAdmin, canDownload, adminPassword } from './accounts-mock.js';
+import { accountsFetch, isAdmin, canDownload, adminPassword, trackRating, logUse } from './accounts-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -169,7 +169,7 @@ const inRoots = (p) => state.settings.allowed_roots.some((r) => p === r || p.sta
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Jak backend: main_artist = artist bez „ft./feat./featuring …” (&, x i przecinki nie są dzielone).
 const mainArtist = (a) => String(a).replace(/\s*[([]?\s*\b(?:ft|feat|featuring)\b\.?\s.*$/i, '').trim() || a;
-const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist) }; };
+const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id) }; };
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
@@ -316,6 +316,7 @@ function listTracks(p) {
     duration: (a, b) => a.duration - b.duration,
     plays: (a, b) => a.plays - b.plays,
     downloads: (a, b) => a.downloads - b.downloads,
+    rating: (a, b) => (trackRating(a.id)?.average || 0) - (trackRating(b.id)?.average || 0),
   }[sort];
   if (sort === 'random') {
     for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
@@ -495,13 +496,13 @@ export async function mockFetch(input, init = {}) {
   const u = new URL(typeof input === 'string' ? input : input.url, location.href);
   const path = u.pathname.slice(u.pathname.indexOf('/api/'));
   const method = (init.method || 'GET').toUpperCase();
-  const body = init.body ? JSON.parse(init.body) : null;
+  const body = init.body instanceof Blob ? { dataUrl: await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(init.body); }) } : init.body ? JSON.parse(init.body) : null;
 
   await sleep(SLOW ? 1200 : 90 + Math.random() * 160);
   if (init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
-  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; } });
+  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub) });
   if (forAccounts) return forAccounts;
   if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');
 
@@ -682,7 +683,7 @@ export async function mockFetch(input, init = {}) {
       return json({ items: items.slice(0, 24) });
     }
     if (sub === 'waveform') { await sleep(300); return json(waveform(t)); }
-    if (sub === 'play' && method === 'POST') { t.plays++; return empty(204); }
+    if (sub === 'play' && method === 'POST') { t.plays++; logUse('play', t); return empty(204); }
     if (sub === 'cover') return err(404, 'Brak okładki.');
     return err(404, 'Nie znaleziono.');
   }

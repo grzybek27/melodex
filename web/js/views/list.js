@@ -12,6 +12,7 @@ import { exportDialog, createWithTracks } from '../components/list-files.js';
 import { actionFailed, loginHref } from '../components/track-actions.js';
 import { navigate, render } from '../router.js';
 import { session } from '../session.js';
+import { commentsSection } from '../components/comments.js';
 import { guest, load, listActions } from './me.js';
 
 const missing = (text) => emptyState('queue', 'Nie ma takiej listy', text, h('a.btn', { href: session.user ? '#/me/listy' : '#/', text: session.user ? 'Moje listy' : 'Przeglądaj utwory' }));
@@ -20,7 +21,7 @@ export async function listView(root, { params, signal }) {
   if (!session.user) { guest(root); return undefined; }
   try {
     const list = await load(root, () => accounts.list(params.id, signal));
-    return list ? listPage(root, list) : undefined;
+    return list ? listPage(root, list, signal) : undefined;
   } catch (e) {
     if (e.status !== 404) throw e;
     root.append(missing('Mogła zostać usunięta albo należy do kogoś innego.'));
@@ -37,7 +38,7 @@ export async function sharedView(root, { params, signal }) {
     return undefined;
   }
   if (list.role !== 'viewer') { setTimeout(() => navigate(listHref(list), { replace: true })); return undefined; } // własna lub wspólna
-  return listPage(root, list);
+  return listPage(root, { ...list, share_token: params.token }, signal);
 }
 
 function kicker(list) {
@@ -45,7 +46,7 @@ function kicker(list) {
   return `Lista · ${list.visibility === 'link' ? 'dostępna z linku' : VISIBILITY[list.visibility][0].toLowerCase()}`;
 }
 
-function listPage(root, list) {
+function listPage(root, list, signal) {
   document.title = `${list.name} — Melodex`;
   const isOwner = list.role === 'owner', canEdit = isOwner || list.role === 'editor';
   const can = (feature) => session.features.has(feature);
@@ -125,6 +126,7 @@ function listPage(root, list) {
     list.items.length ? button('list-export', 'download', 'Eksportuj', () => exportDialog(list.name, rows.items), 'btn.ghost') : null,
     isOwner ? button('list-delete', 'trash', 'Usuń listę', del, 'btn.ghost') : null,
     list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), box);
+  if (list.visibility === 'public' && list.share_token && can('comments')) root.append(commentsSection({ list: list.share_token }, signal));
   return () => rows.destroy();
 }
 

@@ -7,6 +7,8 @@ import { session } from '../session.js';
 export function avatar(user, cls = '') {
   const el = h('span.avatar', { class: cls, 'aria-hidden': 'true', text: initials(user.name) });
   applyGradient(el, user.name);
+  // Obraz leży na inicjałach, więc gdy się nie wczyta, zostają one.
+  if (user.avatar_url) el.append(h('img', { src: user.avatar_url, alt: '', loading: 'lazy', on: { error: (e) => e.target.remove() } }));
   return el;
 }
 
