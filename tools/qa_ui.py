@@ -750,7 +750,7 @@ def settings_search(browser):
     def first(q):
         box.fill(q)
         return found.first.locator("b").inner_text() if found.count() else None
-    for q, title in (("hasl", "Użytkownicy"), ("HASŁO", "Użytkownicy"), ("rejestracja", "Użytkownicy"), ("bufor", "Limit plików tonacji"),
+    for q, title in (("hasl", "Użytkownicy"), ("HASŁO", "Użytkownicy"), ("rejestracja", "Użytkownicy"), ("bufor", "Limit miejsca na dema"),
                      ("tonacja dysk", "Limit plików tonacji"), ("uvr", "Separacja wokalu i podkładu"), ("karaoke", "Separacja wokalu i podkładu"),
                      ("wokal", "Separacja wokalu i podkładu"), ("reset", "Wyczyść statystyki"), ("zerowanie", "Wyczyść statystyki"), ("interwał", "Automatyczne skanowanie")):
         got = first(q)
@@ -825,7 +825,7 @@ def settings_search(browser):
     check(overflow(page) <= 1 and all(b["height"] >= 44 for b in (found_box.bounding_box() for found_box in tid(page, "settings-result").all())), "telefon: wyniki bez poziomego przewijania, ≥ 44 px")
     page.screenshot(path=OUT / "m13-search.png")
     tid(page, "settings-result").first.tap(); page.wait_for_timeout(900)
-    check(page.evaluate(active) in ("pitch-limit", "stems-cache", "stems-minutes"), "telefon: dotknięcie wyniku otwiera ustawienie")
+    check(page.evaluate(active) in ("demo-limit", "pitch-limit", "stems-cache", "stems-minutes"), "telefon: dotknięcie wyniku otwiera ustawienie")
     page.screenshot(path=OUT / "m14-search-target.png")
     ctx.close()
 
