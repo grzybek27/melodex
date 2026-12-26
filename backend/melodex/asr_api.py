@@ -61,7 +61,7 @@ def register(app: FastAPI) -> None:
         return out(conn, load_track(conn, track_id, S))
 
     @app.post("/api/tracks/{track_id}/lyrics", dependencies=admin)
-    def order(track_id: int, conn=Depends(get_conn)):
+    def order(track_id: int, model: str = asr.DEFAULT_MODEL, conn=Depends(get_conn)):
         track, cfg = load_track(conn, track_id, S), asr.config(conn)
         if not cfg["enabled"]:
             raise HTTPException(409, "Rozpoznawanie tekstu jest wyłączone")
@@ -71,9 +71,12 @@ def register(app: FastAPI) -> None:
         if row and row["source"] != "asr":
             raise HTTPException(409, "Ten utwór ma tekst z pliku, a on ma pierwszeństwo" if row["source"] == "file"
                                 else "Ten tekst jest poprawiony ręcznie. Usuń poprawkę, żeby rozpoznać utwór ponownie.")
-        if not service.ready():
+        models = {m["id"]: m for m in service.models()}
+        if models and model not in models:
+            raise HTTPException(422, "Kontener separacji nie zna tego modelu")
+        if not models.get(model, {}).get("ready"):
             raise HTTPException(503, "Kontener separacji jest niedostępny albo wymaga aktualizacji")
-        service.order(conn, track_id)
+        service.order(conn, track_id, model)
         return JSONResponse(out(conn, track), status_code=202)
 
     @app.put("/api/tracks/{track_id}/lyrics", dependencies=admin)
@@ -96,7 +99,9 @@ def register(app: FastAPI) -> None:
         return Response(status_code=204)
 
     def settings_out(conn) -> dict:
-        return {**asr.config(conn), "ready": service.ready(), **service.summary(conn)}
+        models = [{k: m.get(k) for k in ("id", "name", "ready", "languages")} for m in service.models()]
+        ready = any(m["id"] == asr.DEFAULT_MODEL and m["ready"] for m in models)
+        return {**asr.config(conn), "ready": ready, "models": models, **service.summary(conn)}
 
     @app.get("/api/settings/lyrics", dependencies=admin)
     def get_settings(conn=Depends(get_conn)):
