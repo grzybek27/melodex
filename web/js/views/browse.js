@@ -5,11 +5,15 @@ import { icon } from '../components/icons.js';
 import { section, emptyState, infinite } from '../components/ui.js';
 import { categoryTile, productShelf, productCard, appendProducts, categoryHref } from '../components/product.js';
 import { artistCover } from '../components/cover.js';
+import { selectButton } from '../components/select.js';
+import { recentShelf } from '../components/recent.js';
 import { emptyLibrary } from './common.js';
 import { firstLimit, saveCount } from '../scroll.js';
 import { SEARCH_PAGE, showTotal } from '../components/search.js';
 import { chips, plainWords, plainText } from '../query.js';
 import { session } from '../session.js';
+import { accounts } from '../accounts-api.js';
+import { WHY } from './me-foryou.js';
 
 export const PAGE = SEARCH_PAGE;
 const GROUPS = [
@@ -26,6 +30,8 @@ export async function browseView(root, ctx) {
 
 async function browseAll(root, { signal }) {
   const [health, cats] = await Promise.all([api.health(), api.categories()]);
+  const extra = [recentShelf(signal), forYouShelf(signal)].map((p) => p.catch((e) => { if (e.name === 'AbortError') throw e; return null; })); // dodatek: jego błąd nie psuje strony
+  extra.forEach((p) => p.catch(() => {}));
   showTotal(health.tracks);
   if (!health.tracks) { root.append(emptyLibrary()); return; }
 
@@ -45,7 +51,16 @@ async function browseAll(root, { signal }) {
         if (r.items.length) root.append(section('Nowości', productShelf(r.items), { href: categoryHref('new'), testid: 'browse-new' }));
       } catch (e) { if (e.name === 'AbortError') throw e; /* kategorie są ważniejsze niż półka */ }
     }
+    if (kind === 'featured') for (const shelf of await Promise.all(extra)) if (shelf) root.append(shelf);
   }
+}
+
+/** Kilka polecanych dla zalogowanego; null, dopóki nie wiadomo, co lubi (same popularne to nie polecenie). */
+async function forYouShelf(signal) {
+  if (!session.user || !session.features.has('recommend')) return null;
+  const items = (await accounts.recommended(12, signal)).items.filter((r) => r.reason.kind !== 'popular');
+  if (items.length < 3) return null;
+  return section('Dla Ciebie', h('div.pshelf', items.map((r) => productCard(r.track, { note: WHY[r.reason.kind]?.(r.reason.name) }))), { href: '#/me', testid: 'browse-foryou' });
 }
 
 /** Wyniki wyszukiwania. Kolejne zapytania podmieniają treść dopiero, gdy przyjdzie odpowiedź: lista nie miga przy pisaniu. */
@@ -105,7 +120,10 @@ async function searchResults(root, { query, signal }) {
       return next.get(t.id).el;
     }));
     cards = next;
-    parts.push(section('Utwory', grid, { testid: 'search-results' }));
+    const results = section('Utwory', grid, { testid: 'search-results' });
+    const pick = res.total > 1 && selectButton((max) => api.allTracks({ q }, max));
+    if (pick) { pick.classList.add('sm'); results.querySelector('.section-head').append(pick); }
+    parts.push(results);
     body.replaceChildren(...parts);
     stopPaging = paged(body, grid, res, (offset) => api.tracks({ q, limit: PAGE, offset }, stop));
   }

@@ -1,6 +1,6 @@
 """QA interfejsu Melodex (sklep) w headless Chromium (Playwright).
 
-  MELODEX_URL=http://192.168.1.50:8080 MELODEX_EMAIL=admin@... MELODEX_PW=... python qa_ui.py /root/shots [mock|keys|desktop|product|settings|phone|account|stats-reset|settings-search|search|stems-mock|stems]
+  MELODEX_URL=http://192.168.1.50:8080 MELODEX_EMAIL=admin@... MELODEX_PW=... python qa_ui.py /root/shots [mock|keys|desktop|product|settings|phone|account|stats-reset|settings-search|search|client|client-phone|stems-mock|stems]
 Bez drugiego argumentu wykonuje wszystkie części; można je też uruchomić równolegle, każdą osobno. Zrzuty ekranu trafiają do katalogu z argumentu.
 Kod wyjścia 0 = wszystko zaliczone. Części poza „mock” zwiększają liczniki odsłuchów i pobrań.
 MELODEX_EMAIL i MELODEX_PW to konto z rolą administratora. Bez MELODEX_EMAIL części „desktop”, „product” i „phone” działają bez logowania,
@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from playwright.sync_api import expect, sync_playwright
 
 from qa_accounts import accounts
+from qa_client import client
 
 URL = os.environ["MELODEX_URL"].rstrip("/")
 PW = os.environ.get("MELODEX_PW", "")
@@ -968,7 +969,7 @@ with sync_playwright() as p:
     for key, name, fn in (("mock", "Tryb mock", mock), ("keys", "Tonacje po nazwie (mock)", keys), ("desktop", "Desktop 1440×900", desktop), ("product", "Strona utworu", product),
                           ("settings", "Ustawienia", settings), ("phone", "Telefon 390×844", phone),
                           ("account", "Konta i listy (mock)", lambda b: accounts(b, SimpleNamespace(**globals()))), ("stats-reset", "Czyszczenie statystyk (mock)", stats_reset),
-                          ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
+                          ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("client", "Zaznaczanie, półki i udostępnianie (mock)", lambda b: client(b, SimpleNamespace(**globals()))), ("client-phone", "To samo na telefonie (mock)", lambda b: client(b, SimpleNamespace(**globals()), mobile=True)), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
         if PART == key or (PART == "all" and (key != "stems" or os.environ.get("MELODEX_STEMS_TRACK"))):
             part(name, fn, b)
     b.close()

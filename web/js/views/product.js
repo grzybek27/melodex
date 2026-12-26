@@ -8,6 +8,8 @@ import {
 } from '../components/product.js';
 import { trackActions } from '../components/track-actions.js';
 import { trackCover, applyGradient } from '../components/cover.js';
+import { shareTrackButton } from '../components/share-track.js';
+import { remember } from '../components/recent.js';
 import { ratingPanel } from '../components/rating.js';
 import { commentsSection } from '../components/comments.js';
 import { demoPanel } from '../components/demo-panel.js';
@@ -27,6 +29,7 @@ export async function productView(root, { params, signal }) {
     root.append(emptyState('note', 'Nie ma takiego utworu', 'Mógł zostać usunięty z biblioteki.', h('a.btn', { href: '#/', text: 'Przeglądaj' })));
     return;
   }
+  remember(t.id);
   document.title = `${t.title} · ${t.artist} — Melodex`;
 
   const cleanups = [];
@@ -42,11 +45,12 @@ export async function productView(root, { params, signal }) {
   page.append(stemsHost, lyricsHost);
   if (session.canDownload) loadStemsPanel(stemsHost, t, signal, cleanups);
   if (session.isAdmin) loadLyricsPanel(lyricsHost, t, signal, cleanups);
-  const versionsHost = h('div'), artistHost = h('div'), collectionHost = h('div');
-  page.append(versionsHost, artistHost, collectionHost);
+  const versionsHost = h('div'), artistHost = h('div'), similarHost = h('div'), collectionHost = h('div');
+  page.append(versionsHost, artistHost, similarHost, collectionHost);
   if (session.features.has('comments')) page.append(commentsSection({ track: t.id }, signal));
   loadVersions(versionsHost, t, signal);
   loadArtist(artistHost, t, signal);
+  loadSimilar(similarHost, t, signal);
   loadCollection(collectionHost, t, signal);
 
   return () => cleanups.forEach((fn) => fn());
@@ -54,6 +58,8 @@ export async function productView(root, { params, signal }) {
 
 function hero(t) {
   const facts = [t.album, t.year, t.genre].filter(Boolean).join(' · ');
+  const actions = trackActions(t);
+  actions.append(shareTrackButton(t));
   const el = h('header.product-hero',
     h('div.ph-cover', trackCover(t, 600, { eager: true })),
     h('div.ph-info',
@@ -64,7 +70,7 @@ function hero(t) {
       session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
-        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), trackActions(t)),
+        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions),
       h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' })));
   applyGradient(el, t.artist);
   return el;
@@ -154,6 +160,20 @@ const loadArtist = quiet(async (host, t, signal) => {
   const r = await api.tracks({ artist: name, limit: 13, sort: 'downloads', order: 'desc' }, signal);
   const list = r.items.filter((x) => x.id !== t.id).slice(0, 12);
   if (list.length) host.append(section(`Więcej od: ${name}`, productShelf(list), { href: artistHref(name), testid: 'more-artist' }));
+});
+
+/** Ten sam gatunek, inni wykonawcy, najwyżej dwa utwory od każdego; najbliższe rokiem wydania pierwsze. */
+const loadSimilar = quiet(async (host, t, signal) => {
+  if (!t.genre) return;
+  const r = await api.tracks({ genre: t.genre, limit: 200, sort: 'downloads', order: 'desc' }, signal);
+  const who = (x) => x.main_artist || x.artist, seen = new Map([[who(t), 2]]);
+  const far = (x) => (t.year && x.year ? Math.abs(t.year - x.year) : 100);
+  const list = r.items.slice().sort((a, b) => far(a) - far(b)).filter((x) => {
+    const n = seen.get(who(x)) || 0;
+    seen.set(who(x), n + 1);
+    return x.id !== t.id && n < 2;
+  }).slice(0, 12);
+  if (list.length > 1) host.append(section('Podobne utwory', productShelf(list), { href: categoryHref(`genre:${t.genre}`), testid: 'similar' }));
 });
 
 const loadCollection = quiet(async (host, t, signal) => {

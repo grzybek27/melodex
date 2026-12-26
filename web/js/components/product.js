@@ -7,6 +7,7 @@ import { trackCover, cover, applyGradient } from './cover.js';
 import { onDownloadClick } from './actions.js';
 import { ratingBadge } from './rating.js';
 import { trackActions } from './track-actions.js';
+import { selectable } from './select.js';
 import { downloadLock, demoBadge } from './access.js';
 import { session } from '../session.js';
 import { player } from '../player.js';
@@ -114,7 +115,7 @@ export function productCard(t, { note = null } = {}) {
         h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), session.canDownload ? qualityBadge(t) : demoBadge(), ratingBadge(t)),
         ctaButton(t))));
   if (isCurrent(t)) { card.classList.add('is-current'); if (player.playing) card.classList.add('is-playing'); }
-  return card;
+  return selectable(card, t);
 }
 
 /** „W tekście: …fragment…”: trafienie jest w tekście piosenki, tytuł sam by go nie wyjaśnił. */

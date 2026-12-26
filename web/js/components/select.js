@@ -1,0 +1,117 @@
+// Zaznaczanie wielu utworów na siatkach: przycisk „Zaznacz”, pola na kaflach i pasek akcji na dole.
+import { h, nTracks, trackLabel } from '../util.js';
+import { icon } from './icons.js';
+import { toast, toastError } from './toast.js';
+import { session } from '../session.js';
+import { onRoute } from '../router.js';
+import { addToListDialog } from './lists.js';
+import { downloadZip } from './actions.js';
+
+/** Tyle utworów przyjmuje jedno dodanie do listy. */
+const MAX = 500;
+const picked = new Map(); // id -> utwór
+const cards = new WeakMap(); // kafel -> utwór
+let bar = null; // istnieje tylko w trakcie zaznaczania
+let path = '';
+
+const canSelect = () => !!session.user || session.canDownload;
+
+/** Kafel zgłasza się przy budowie, więc doładowane w trakcie zaznaczania też mają pole wyboru. */
+export function selectable(card, t) {
+  cards.set(card, t);
+  if (bar) addBox(card);
+  return card;
+}
+
+/** Przycisk trybu zaznaczania; `loadAll(max)` zwraca utwory całej kategorii, także jeszcze niewczytane. null, gdy nie ma co z nimi zrobić. */
+export function selectButton(loadAll) {
+  if (!canSelect()) return null;
+  const b = h('button.btn.select-start', { type: 'button', testid: 'select-start' }, icon('check'), 'Zaznacz');
+  b.addEventListener('click', () => (bar ? stop() : begin(loadAll, b)));
+  return b;
+}
+
+function addBox(card) {
+  if (card.querySelector('.pc-select')) return;
+  const t = cards.get(card);
+  const box = h('button.pc-select', { type: 'button', role: 'checkbox', testid: 'select-box', 'aria-label': `Zaznacz: ${trackLabel(t)}` }, h('span.pc-check', icon('check')));
+  box.addEventListener('click', () => {
+    if (picked.has(t.id)) { picked.delete(t.id); bar.full = false; }
+    else if (picked.size >= MAX) { toast(`Naraz można zaznaczyć najwyżej ${nTracks(MAX)}.`); return; }
+    else picked.set(t.id, t);
+    paint();
+  });
+  card.append(box);
+  paintBox(card);
+}
+
+function paintBox(card) {
+  const on = picked.has(cards.get(card).id);
+  card.classList.toggle('is-picked', on);
+  card.querySelector('.pc-select').setAttribute('aria-checked', String(on));
+}
+
+const visible = () => [...document.querySelectorAll('#view [data-testid="product-card"]')].filter((c) => cards.has(c));
+
+function paint() {
+  visible().forEach((c) => c.querySelector('.pc-select') && paintBox(c));
+  bar.count.textContent = picked.size ? `Zaznaczono ${nTracks(picked.size)}` : 'Wybierz utwory';
+  bar.needPick.forEach((b) => { b.disabled = !picked.size; });
+  bar.all.hidden = bar.full; // jeden przycisk na zmianę: „Wszystkie” albo „Odznacz”
+  bar.none.hidden = !bar.full;
+}
+
+function begin(loadAll, opener) {
+  const count = h('span.sb-count', { role: 'status', testid: 'select-count' });
+  const btn = (cls, testid, ic, text, click) => h(`button.btn${cls}`, { type: 'button', testid, on: { click } }, ic && icon(ic), text);
+  const add = session.user && btn('.primary', 'select-add', 'listAdd', 'Dodaj do listy', () => addToListDialog([...picked.values()], { onAdded: stop }));
+  const zip = session.canDownload && btn(session.user ? '' : '.primary', 'select-zip', 'zip', 'Pobierz (ZIP)', async () => {
+    zip.disabled = true;
+    const ok = await downloadZip([...picked.values()]);
+    if (ok) stop(); else if (bar) paint();
+  });
+  const all = btn('.ghost', 'select-all', null, 'Wszystkie', async () => {
+    const mine = bar;
+    all.disabled = true;
+    try {
+      const tracks = await loadAll(MAX + 1);
+      if (bar !== mine) return; // w międzyczasie wyszedł z zaznaczania
+      for (const t of tracks) if (picked.size < MAX) picked.set(t.id, t);
+      if (tracks.some((t) => !picked.has(t.id))) toast(`Naraz można zaznaczyć najwyżej ${nTracks(MAX)}, wybrano pierwsze.`, { timeout: 6000 });
+      bar.full = true;
+      const focused = document.activeElement === all || document.activeElement === document.body;
+      paint();
+      if (focused) none.focus();
+    } catch (e) { toastError(e, 'Nie udało się wczytać utworów'); } finally { all.disabled = false; }
+  });
+  all.setAttribute('aria-label', 'Zaznacz wszystkie');
+  const none = btn('.ghost', 'select-none', null, 'Odznacz', () => { picked.clear(); bar.full = false; paint(); all.focus(); });
+  const close = h('button.icon-btn', { type: 'button', testid: 'select-cancel', title: 'Zakończ zaznaczanie', 'aria-label': 'Zakończ zaznaczanie', on: { click: stop } }, icon('close'));
+  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, zip));
+  bar = { el, count, all, none, full: false, opener, needPick: [add, zip].filter(Boolean) };
+  path = location.hash;
+  opener.setAttribute('aria-pressed', 'true');
+  document.body.classList.add('selecting');
+  document.body.append(el);
+  visible().forEach(addBox);
+  document.addEventListener('keydown', onKey);
+  paint();
+}
+
+function stop() {
+  if (!bar) return;
+  const { el, opener } = bar;
+  bar = null;
+  picked.clear();
+  document.removeEventListener('keydown', onKey);
+  document.body.classList.remove('selecting');
+  document.querySelectorAll('.pc-select').forEach((b) => b.remove());
+  document.querySelectorAll('.is-picked').forEach((c) => c.classList.remove('is-picked'));
+  opener.removeAttribute('aria-pressed');
+  el.remove();
+  if (opener.isConnected) opener.focus();
+}
+
+const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.backdrop')) stop(); };
+// Inna strona, fraza albo sortowanie: zaznaczenie dotyczyło poprzedniej listy.
+onRoute(() => { if (bar && (location.hash !== path || !canSelect())) stop(); });
