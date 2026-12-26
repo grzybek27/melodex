@@ -7,6 +7,7 @@
 #
 # Tryby: install (domyślnie) | update  (update zachowuje bazę, cache i ustawienia)
 set -Eeuo pipefail
+umask 022
 
 MODE="${1:-install}"
 APP=/opt/melodex

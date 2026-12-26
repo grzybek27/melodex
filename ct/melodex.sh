@@ -16,6 +16,7 @@
 #    MELODEX_GW MELODEX_CORES MELODEX_RAM MELODEX_DISK MELODEX_MUSIC_RO=1 MELODEX_ADMIN_PASSWORD=…]
 # Bez MELODEX_ADMIN_PASSWORD hasło administratora ustawia się na stronie przy pierwszym wejściu.
 set -Eeuo pipefail
+umask 022  # przy umask 077 na hoście kontener nie powstaje, a usługa nie czyta swoich plików
 
 APP="Melodex"
 TAG="melodex"
