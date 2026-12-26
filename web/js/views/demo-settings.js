@@ -1,4 +1,4 @@
-// Ustawienia → „Dema utworów”: długość i przygotowywanie w tle (docs/API.md, /api/settings/demo).
+// Ustawienia → „Dema utworów”: długość i stan plików (docs/API.md, /api/settings/demo).
 import { api } from '../api.js';
 import { h, fmtNum, fmtSize } from '../util.js';
 import { icon } from '../components/icons.js';
@@ -26,7 +26,7 @@ export function demoSettings(signal, onUnauthorized) {
     const remaining = eta(done);
     status.replaceChildren(
       tile('Gotowe', `${fmtNum(s.state.ready)} z ${fmtNum(s.state.total)}`),
-      tile('Czeka', fmtNum(left)),
+      tile('Do zrobienia', fmtNum(left)),
       tile('Zajęte miejsce', `${fmtSize(s.used_bytes)} z ${fmtSize(s.limit_mb * 1048576)}`),
       ...(s.state.failed ? [tile('Nieudane', fmtNum(s.state.failed), true)] : []),
       ...(s.state.running ? [tile(remaining ? 'do końca' : 'Stan', remaining.replace('zostało ', '') || 'Przygotowuję…')] : []));
@@ -39,14 +39,12 @@ export function demoSettings(signal, onUnauthorized) {
   function draw(s) {
     const length = field('demo-length', 'Długość dema (s)', { type: 'number', min: String(s.min_duration), max: String(s.max_duration), step: '1', value: String(s.duration),
       hint: `Od ${s.min_duration} do ${s.max_duration} sekund. Konkretne demo bywa o kilka sekund inne, żeby nie ucinać linijki tekstu.` });
-    const fill = h('input', { type: 'checkbox', id: 'demo-fill', testid: 'demo-fill', checked: s.fill });
     const save = h('button.btn.primary', { type: 'submit', testid: 'demo-settings-save' }, icon('check'), 'Zapisz');
-    const form = h('form.stack-form', { testid: 'demo-settings-form', novalidate: true }, length.el,
-      h('label.check-row', fill, h('span', h('b', { text: 'Przygotowuj dema całej biblioteki w tle' }), h('span.muted', { text: 'Bez tego demo powstaje przy pierwszym odsłuchu i trzeba na nie chwilę poczekać.' }))), save);
+    const form = h('form.stack-form', { testid: 'demo-settings-form', novalidate: true }, length.el, save);
     bindForm(form, save, {
       check: () => [[length, !length.input.checkValidity() || !length.value ? `Wpisz liczbę od ${s.min_duration} do ${s.max_duration}.` : '']],
       send: async () => {
-        const next = await api.saveDemoSettings({ duration: Number(length.value), fill: fill.checked });
+        const next = await api.saveDemoSettings({ duration: Number(length.value) });
         drawStatus(next);
         toast('Zapisano ustawienia dem', { type: 'ok' });
       },
@@ -64,5 +62,5 @@ export function demoSettings(signal, onUnauthorized) {
     }
   })();
   return h('section.card-panel', { testid: 'settings-demo' }, h('h2', { text: 'Dema utworów' }),
-    h('p.muted', { text: 'Demo to krótki fragment z refrenem. Słyszą go goście i konta bez dostępu do pełnych utworów.' }), body);
+    h('p.muted', { text: 'Demo to krótki fragment z refrenem. Słyszą go goście i konta bez dostępu do pełnych utworów. Powstaje przy pierwszym odsłuchu.' }), body);
 }

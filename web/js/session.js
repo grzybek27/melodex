@@ -20,6 +20,9 @@ class Session extends EventTarget {
   lists = [];
   #pending = new Set();
 
+  /** Czy administrator nie wyłączył funkcji; serwer bez listy funkcji jest starszy i ma wszystko włączone. */
+  offers(name) { return !this.features.size || this.features.has(name); }
+
   get isAdmin() { return this.user?.role === 'admin'; }
   /** Stan skanowania widzi administrator, a przed założeniem jego konta każdy, bo nie ma jeszcze ról. */
   get seesScan() { return this.isAdmin || this.setup === 'claim'; }

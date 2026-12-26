@@ -18,7 +18,8 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, profile_api, search, social_api, sonic, stats_api, stems, stems_api, text, update_api)
+               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, search, social_api, sonic, stats_api, stems, stems_api, text,
+               update_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -85,7 +86,6 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
 
     scanner = Scanner(settings)
     genres = navidrome.NavidromeService(settings.db_path)
-    scanner.after_scan = genres.after_scan
     similar = sonic.SonicService(settings.db_path)
     pitch_service = pitch.PitchService(settings.data_dir / "cache" / "pitch",
                                        int(os.environ.get("MELODEX_PITCH_CACHE_MB", "2048")))
@@ -95,13 +95,17 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
         if background:
             scanner.start_async()
             scanner.start_scheduler()
-            app.state.demo.start(lambda: scanner.state.running)  # dopełnianie dem, gdy skan nie trwa
+            app.state.demo.start(lambda: scanner.state.running)
             app.state.asr.start()
+            app.state.keys.start()
+            app.state.processing.start()
         yield
         scanner.stop()
         genres.stop()
+        app.state.processing.stop()
         similar.stop()
         app.state.demo.stop()
+        app.state.keys.stop()
         app.state.asr.stop()
         app.state.mail.stop()
 
@@ -125,6 +129,13 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     asr_api.register(app)
     stats_api.register(app)
     demo_api.register(app)
+    processing_api.register(app)
+
+    def after_scan() -> None:
+        genres.after_scan()
+        app.state.processing.after_scan()
+
+    scanner.after_scan = after_scan
     accounts_api.register(app)
     lists_api.register(app)
     navidrome_api.register(app)
@@ -520,9 +531,14 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             raise HTTPException(422, f"Transpozycja musi być w zakresie {pitch.MIN_SEMITONES}…+{pitch.MAX_SEMITONES} "
                                      "półtonów i różna od 0")
 
+    def pitch_enabled(conn) -> None:
+        if not processing.features(conn)["pitch"]:
+            raise HTTPException(404, "Zmiana tonacji jest wyłączona")
+
     @app.post("/api/tracks/{track_id}/pitch")
     def pitch_request(track_id: int, body: PitchRequest, conn=Depends(get_conn)):
         check_semitones(body.semitones)
+        pitch_enabled(conn)
         r = load_track(conn, track_id, S)
         if (r["duration"] or 0) > pitch.MAX_DURATION:
             raise HTTPException(422, "Utwór jest za długi do transpozycji")
@@ -549,6 +565,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
 
     def pitch_file(track_id: int, semitones: int, conn) -> tuple:
         check_semitones(semitones)
+        pitch_enabled(conn)
         r = load_track(conn, track_id, S)
         job = P.status(dict(r), semitones)
         if job is None or job.status != "ready":
@@ -613,6 +630,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         if cur.rowcount == 0:
             raise HTTPException(404, "Nie znaleziono utworu")
         panel.record(conn, current_user(request, conn), "play", [track_id])
+        app.state.processing.listened(conn, track_id, demo=not has_full_access(request, conn))
         return Response(status_code=204)
 
     @app.post("/api/download/zip")

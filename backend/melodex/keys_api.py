@@ -1,7 +1,6 @@
 """Tonacja utworu: GET /api/tracks/{id}/key oraz ręczna poprawka administratora. Decyzja D32."""
 from __future__ import annotations
 
-import os
 from typing import Literal
 
 from fastapi import Depends, FastAPI
@@ -26,8 +25,6 @@ def register(app: FastAPI) -> None:
 
     S: Settings = app.state.settings
     K = app.state.keys = keys.KeyService(S.db_path, busy=lambda: app.state.pitch._pending() > 0)
-    if os.environ.get("MELODEX_KEY_BACKFILL") == "1":
-        K.start_backfill()
 
     @app.get("/api/tracks/{track_id}/key")
     def get_key(track_id: int, conn=Depends(get_conn)):

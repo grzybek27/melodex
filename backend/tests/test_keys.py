@@ -11,6 +11,7 @@ from mutagen.flac import FLAC
 from mutagen.id3 import ID3, TKEY, TXXX
 
 from melodex import db, keys
+from melodex.processing import Scope
 from test_api import by_title, client, library, login, sine  # noqa: F401 — fixtures
 
 MAJOR, MINOR = "major", "minor"
@@ -186,11 +187,13 @@ def test_removed_track_drops_key(client):
 
 def test_backfill_covers_library(client):
     svc = client.app.state.keys
-    svc.start_backfill(delay=0)
-    for _ in range(200):
-        with db.closing(db.connect(client.app_settings.db_path)) as conn:
-            n = conn.execute("SELECT COUNT(*) FROM track_keys WHERE tonic IS NOT NULL").fetchone()[0]
-        if n >= 3:
-            return
-        time.sleep(0.1)
-    raise AssertionError(f"policzono tylko {n}")
+    with db.closing(db.connect(client.app_settings.db_path)) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+        assert svc.left(conn) == total and svc.step(conn) is False      # bez przebiegu nic nie liczy na zapas
+        svc.run = lambda conn: Scope("1", "9999")
+        assert svc.left(conn, "9999") == 0 and svc.step(conn) is False  # tylko nowe utwory
+        svc.run = lambda conn: Scope("2")
+        while svc.step(conn):
+            pass
+        assert svc.left(conn) == 0
+        assert conn.execute("SELECT COUNT(*) FROM track_keys WHERE tonic IS NOT NULL").fetchone()[0] >= 3

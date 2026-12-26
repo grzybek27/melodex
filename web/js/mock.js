@@ -10,7 +10,7 @@
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, isAdmin, canDownload, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { accountsFetch, switches, isAdmin, canDownload, adminPassword, trackRating, logUse } from './accounts-mock.js';
 import { noSimilar } from './panel-mock.js';
 
 const qs = new URLSearchParams(location.search);
@@ -147,8 +147,9 @@ const FS = {
 };
 const state = {
   stems: { enabled: true, access: 'admin', max_minutes: 15 },
-  asr: { enabled: true, library: false, max_minutes: 10 },
-  demo: { duration: 30, fill: true },
+  asr: { enabled: true, auto: 'demo', max_minutes: 10 },
+  demo: { duration: 30 },
+  processing: { schedule: { when: 'off', at: '01:00', day: 0, date: null, until: null, scope: 'new', tasks: ['lyrics', 'key', 'demo'] }, run: null, last: null },
   settings: { library_dirs: ['/music'], scan_interval: 60, allowed_roots: ['/music', '/mnt', '/media'] },
   loginFails: [],
   scan: { running: false, processed: TRACKS.length, total: TRACKS.length, last_scan: '2026-12-24T09:30:00Z', added: 0, removed: 0, updated: 0, startedAt: 0 },
@@ -557,12 +558,41 @@ export async function mockFetch(input, init = {}) {
     const matched = n.last ? total - 6 : Math.floor(p * (total - 6));
     return json({ url: n.url, username: n.username, has_password: !!n.password, state: { syncing: !!n.start, processed: Math.floor(p * total), total: n.start && p < 0.2 ? 0 : total, genres: n.last ? 6 : 0, matched, tracks: total, last_sync: n.last, error: null, similar: n.last && !noSimilar ? { linked: 48 } : null } });
   }
+  if (path.startsWith('/api/settings/processing')) {
+    const a = needAuth(); if (a) return a;
+    const p = state.processing, total = visibleTracks().length;
+    const end = (reason) => { p.last = { ...p.run.meta, finished: new Date().toISOString(), reason }; p.run = null; };
+    if (p.run && Date.now() - p.run.at > 20000) end('done'); // cała biblioteka atrapy trwa 20 s
+    if (method === 'POST') {
+      if (p.run) return err(409, 'Przygotowywanie już trwa');
+      p.run = { at: Date.now(), tasks: body.tasks, meta: { source: 'manual', started: new Date().toISOString() } };
+    } else if (method === 'DELETE') { if (p.run) end('stopped'); return new Response(null, { status: 204 }); }
+    if (body?.features) {
+      const { stems, lyrics, ...own } = body.features;
+      Object.assign(switches, own);
+      if (stems !== undefined) state.stems.enabled = stems;
+      if (lyrics !== undefined) state.asr.enabled = lyrics;
+    }
+    if (body?.schedule) {
+      if (body.schedule.when === 'once' && !(new Date(`${body.schedule.date}T${body.schedule.at}`) > new Date())) return err(422, 'Podaj termin w przyszłości');
+      p.schedule = { ...p.schedule, ...body.schedule };
+    }
+    const local = (d) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const next = new Date(); next.setDate(next.getDate() + 1); next.setHours(...p.schedule.at.split(':'), 0, 0);
+    const share = p.run ? 1 - (Date.now() - p.run.at) / 20000 : 0;
+    return json({
+      features: { ...switches, stems: state.stems.enabled, lyrics: state.asr.enabled }, schedule: p.schedule, now: local(new Date()),
+      next: ['daily', 'weekly'].includes(p.schedule.when) ? local(next) : p.schedule.when === 'once' ? `${p.schedule.date}T${p.schedule.at}` : null,
+      run: p.run && { source: 'manual', started: p.run.meta.started, until: null, scanning: false, scope: 'all', left: Object.fromEntries(p.run.tasks.map((t) => [t, Math.ceil(total * share)])) },
+      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, lyrics_seconds: 610000, lyrics_pace: 1.4 },
+    }, method === 'POST' ? 202 : 200);
+  }
   if (path === '/api/settings/demo') {
     const a = needAuth(); if (a) return a;
     if (body && 'duration' in body && !(body.duration >= 15 && body.duration <= 60)) return err(422, 'Długość dema musi być w zakresie 15–60 s');
     if (method === 'PUT') Object.assign(state.demo, body);
     const total = visibleTracks().length, ready = Math.min(total, 40 + Math.floor((Date.now() - (state.demoStart ||= Date.now())) / 3000));
-    return json({ ...state.demo, min_duration: 15, max_duration: 60, state: { running: state.demo.fill && ready < total, total, ready, to_analyze: total - ready, to_render: 0, failed: 0 }, files: ready, used_bytes: 29e6, limit_mb: 1024 });
+    return json({ ...state.demo, min_duration: 15, max_duration: 60, state: { running: !!state.processing.run && ready < total, total, ready, to_analyze: total - ready, to_render: 0, failed: 0 }, files: ready, used_bytes: 29e6, limit_mb: 1024 });
   }
   if (path === '/api/settings/lyrics') {
     const a = needAuth(); if (a) return a;

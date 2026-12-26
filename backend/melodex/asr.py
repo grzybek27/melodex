@@ -9,6 +9,7 @@ import json
 import logging
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -16,7 +17,9 @@ from . import db, lyrics, stems
 
 log = logging.getLogger(__name__)
 
-DEFAULTS = {"enabled": True, "library": False, "max_minutes": 15}
+DEFAULTS = {"enabled": True, "auto": "demo", "max_minutes": 15}
+AUTO = ("off", "demo", "listen")   # kiedy rozpoznawać bez udziału administratora: nigdy, przy demie, przy każdym odsłuchu
+DEMAND_LIMIT = 20                  # tyle utworów czeka po odsłuchach; kolejne zlecą się przy następnym
 DEFAULT_MODEL = "cohere"     # pracuje w tle i wtedy, gdy administrator nie wybrał innego
 BUSY_WAIT, IDLE_WAIT = 5.0, 60.0
 
@@ -27,7 +30,8 @@ CREATE TABLE IF NOT EXISTS asr_jobs (
     manual    INTEGER NOT NULL DEFAULT 0,
     state     TEXT NOT NULL,                 -- waiting | done | error
     result    TEXT,                          -- ostatnie rozpoznanie (JSON); wraca po usunięciu ręcznej poprawki
-    model     TEXT NOT NULL DEFAULT 'cohere' -- identyfikator modelu w kontenerze separacji
+    model     TEXT NOT NULL DEFAULT 'cohere', -- identyfikator modelu w kontenerze separacji
+    demand    INTEGER NOT NULL DEFAULT 0     -- zlecone odsłuchem: po zleceniach administratora, przed biblioteką
 );
 CREATE INDEX IF NOT EXISTS ix_asr_jobs_waiting ON asr_jobs(manual DESC) WHERE state = 'waiting';
 """
@@ -44,11 +48,17 @@ class AsrService:
         self.db_path, self.client = db_path, client
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread: threading.Thread | None = None
+        self._seen: dict[int, float] = {}                  # id -> od kiedy kontener liczy utwór (do pomiaru tempa)
+        self.run = lambda conn: None                       # processing.Scope, gdy trwa przygotowywanie całej biblioteki
+        self.on_text = lambda track_id: None               # tekst zlecony odsłuchem jest gotowy
 
     def init(self) -> None:
         with db.closing(db.connect(self.db_path)) as conn:
             conn.executescript(SCHEMA)
-            if "model" not in {r["name"] for r in conn.execute("PRAGMA table_info(asr_jobs)")}:   # tabela sprzed wyboru modelu
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(asr_jobs)")}
+            if "demand" not in columns:
+                conn.execute("ALTER TABLE asr_jobs ADD COLUMN demand INTEGER NOT NULL DEFAULT 0")
+            if "model" not in columns:   # tabela sprzed wyboru modelu
                 conn.execute(f"ALTER TABLE asr_jobs ADD COLUMN model TEXT NOT NULL DEFAULT '{DEFAULT_MODEL}'")
 
     def start(self) -> None:
@@ -86,13 +96,29 @@ class AsrService:
                      (model, track_id))
         self.wake()
 
+    def demand(self, conn: sqlite3.Connection, track_id: int) -> bool:
+        """Zlecenie po odsłuchu: tylko utwór bez tekstu i bez wcześniejszej próby. Kontrola jest tania, bo pyta o nią każdy odsłuch."""
+        cfg = config(conn)
+        if not cfg["enabled"] or not self.client.installed:
+            return False
+        if conn.execute(f"SELECT 1 {self._CANDIDATES} AND t.id = ?", (cfg["max_minutes"] * 60, "", track_id)).fetchone() is None:
+            # Czeka już jako utwór z biblioteki: tylko przeskakuje w kolejce.
+            if conn.execute("SELECT 1 FROM asr_jobs WHERE track_id=? AND state='waiting' AND manual=0 AND demand=0", (track_id,)).fetchone() is None:
+                return False
+        elif conn.execute("SELECT COUNT(*) FROM asr_jobs WHERE state='waiting' AND demand=1").fetchone()[0] >= DEMAND_LIMIT:
+            return False
+        conn.execute(f"INSERT INTO asr_jobs(track_id, mark, demand, state, model) SELECT t.id, {_MARK}, 1, 'waiting', '{DEFAULT_MODEL}' FROM tracks t "
+                     "WHERE t.id = ? ON CONFLICT(track_id) DO UPDATE SET mark=excluded.mark, demand=1, state='waiting', model=excluded.model", (track_id,))
+        self.wake()
+        return True
+
     def cancel(self, conn: sqlite3.Connection, track, only_job: bool = False) -> bool:
         """Trwające zadanie tylko przerywa (wcześniejszy tekst zostaje), a bez zadania usuwa rozpoznany tekst.
         `only_job`: nigdy nie usuwa tekstu (zadanie mogło się skończyć tuż przed kliknięciem „Anuluj”).
         Tło nie zleci tego nagrania ponownie: decyduje administrator."""
         if only_job and conn.execute("SELECT 1 FROM asr_jobs WHERE track_id=? AND state='waiting'", (track["id"],)).fetchone() is None:
             return False
-        changed = conn.execute("UPDATE asr_jobs SET state='done', manual=0 WHERE track_id=? AND state='waiting'", (track["id"],)).rowcount
+        changed = conn.execute("UPDATE asr_jobs SET state='done', manual=0, demand=0 WHERE track_id=? AND state='waiting'", (track["id"],)).rowcount
         try:
             self.client.call("DELETE", self._url(track))
         except (stems.Offline, stems.WorkerError):
@@ -135,16 +161,24 @@ class AsrService:
 
     def summary(self, conn: sqlite3.Connection) -> dict:
         n = dict(conn.execute("SELECT state, COUNT(*) FROM asr_jobs GROUP BY state").fetchall())
-        left = conn.execute(f"SELECT COUNT(*), COALESCE(SUM(t.duration), 0) {self._CANDIDATES}", (config(conn)["max_minutes"] * 60,)).fetchone()
+        left = conn.execute(f"SELECT COUNT(*), COALESCE(SUM(t.duration), 0) {self._CANDIDATES}", (config(conn)["max_minutes"] * 60, "")).fetchone()
         recognized = conn.execute("SELECT COUNT(*) FROM lyrics WHERE source='asr'").fetchone()[0]
         return {"waiting": n.get("waiting", 0), "errors": n.get("error", 0), "recognized": recognized,
-                "left": left[0], "left_seconds": round(left[1])}
+                "left": left[0], "left_seconds": round(left[1]), "pace": db.get_setting(conn, "asr_pace")}
+
+    def left(self, conn: sqlite3.Connection, since: str = "") -> int:
+        return len(self.pending(conn, since))
+
+    def pending(self, conn: sqlite3.Connection, since: str = "") -> set[int]:
+        """Utwory, które przygotowywanie biblioteki ma jeszcze przed sobą, razem z rozpoznawanymi teraz."""
+        found = {r[0] for r in conn.execute(f"SELECT t.id {self._CANDIDATES}", (config(conn)["max_minutes"] * 60, since))}
+        return found | {r[0] for r in conn.execute("SELECT track_id FROM asr_jobs WHERE state='waiting'")}
 
     # --- pętla ------------------------------------------------------------------------
 
     # Bez tekstu z pliku i bez wyniku dla tego samego nagrania.
     _CANDIDATES = (f"FROM tracks t LEFT JOIN asr_jobs j ON j.track_id = t.id LEFT JOIN lyrics l ON l.track_id = t.id "
-                   f"WHERE t.duration > 0 AND t.duration <= ? AND (l.source IS NULL OR l.source = 'asr') "
+                   f"WHERE t.duration > 0 AND t.duration <= ? AND t.added_at >= ? AND (l.source IS NULL OR l.source = 'asr') "
                    f"AND (j.track_id IS NULL OR (j.state != 'waiting' AND j.mark NOT IN (COALESCE(t.fingerprint, ''), 'size:' || t.size)))")
 
     def _loop(self) -> None:
@@ -168,26 +202,28 @@ class AsrService:
         cfg = config(conn)
         if not cfg["enabled"]:
             return False
-        if not cfg["library"] and conn.execute("SELECT 1 FROM asr_jobs WHERE state='waiting'").fetchone() is None:
+        scope = self.run(conn)
+        if scope is None and conn.execute("SELECT 1 FROM asr_jobs WHERE state='waiting'").fetchone() is None:
             return False
         if not self.ready():
             return False
-        rows = conn.execute("SELECT t.*, j.manual, j.model FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
+        rows = conn.execute("SELECT t.*, j.manual, j.demand, j.model FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
                             "WHERE j.state = 'waiting' ORDER BY j.manual DESC, j.rowid").fetchall()
-        background = [r for r in rows if not r["manual"]]
-        if not cfg["library"]:
+        wanted = [r for r in rows if r["demand"] and not r["manual"]][:1]   # po jednym, żeby nie zająć kolejki administratorowi
+        background = [r for r in rows if not r["manual"] and not r["demand"]]
+        if scope is None:
             for r in background:  # wyłączone w trakcie: utwór wraca do puli
                 self._drop(conn, r)
             background = []
         elif not background:
-            nxt = conn.execute(f"SELECT t.*, 0 AS manual, '{DEFAULT_MODEL}' AS model, {_MARK} AS mark {self._CANDIDATES} ORDER BY t.plays DESC, t.id LIMIT 1",
-                               (cfg["max_minutes"] * 60,)).fetchone()
+            nxt = conn.execute(f"SELECT t.*, 0 AS manual, 0 AS demand, '{DEFAULT_MODEL}' AS model, {_MARK} AS mark {self._CANDIDATES} ORDER BY t.plays DESC, t.id LIMIT 1",
+                               (cfg["max_minutes"] * 60, scope.since)).fetchone()
             if nxt:
                 conn.execute("INSERT INTO asr_jobs(track_id, mark, manual, state, model) VALUES(?,?,0,'waiting',?) "
                              "ON CONFLICT(track_id) DO UPDATE SET mark=excluded.mark, manual=0, state='waiting', model=excluded.model",
                              (nxt["id"], nxt["mark"], DEFAULT_MODEL))
                 background = [nxt]
-        todo = [r for r in rows if r["manual"]] + background
+        todo = [r for r in rows if r["manual"]] + wanted + background
         finished = [self._advance(conn, r) for r in todo]
         if any(finished):
             self.wake()  # od razu następny utwór
@@ -204,18 +240,31 @@ class AsrService:
             self._finish(conn, r, "error")
             return True
         if job["status"] != "ready":
+            if job["status"] == "processing":
+                self._seen.setdefault(r["id"], time.monotonic())
             return False
+        self._measure(conn, r)
         if conn.execute("SELECT 1 FROM asr_jobs WHERE track_id=? AND state='waiting' AND model=?", (r["id"], r["model"])).fetchone() is None:
             return True  # anulowane albo zlecone innym modelem w tej chwili
         res = job["result"]
         conn.execute("UPDATE asr_jobs SET result=? WHERE track_id=?", (json.dumps(res, ensure_ascii=False), r["id"]))
         self._save(conn, r["id"], res)
         self._finish(conn, r, "done")
+        if r["demand"] and res["text"]:
+            self.on_text(r["id"])
         return True
+
+    def _measure(self, conn: sqlite3.Connection, r) -> None:
+        """Tempo na tym komputerze (czas pracy / długość nagrania), do szacowania całej biblioteki."""
+        begun = self._seen.pop(r["id"], None)
+        if begun is None or r["model"] != DEFAULT_MODEL or r["duration"] < 60:
+            return
+        pace, old = (time.monotonic() - begun) / r["duration"], db.get_setting(conn, "asr_pace")
+        db.set_setting(conn, "asr_pace", round(pace if old is None else 0.8 * old + 0.2 * pace, 3))
 
     def _submit(self, conn: sqlite3.Connection, r) -> bool:
         path = Path(r["path"])
-        query = urlencode({"duration": r["duration"], "background": "false" if r["manual"] else "true", "model": r["model"]})
+        query = urlencode({"duration": r["duration"], "background": "false" if r["manual"] or r["demand"] else "true", "model": r["model"]})
         try:
             with path.open("rb") as f:
                 self.client.call("POST", f"{self._url(r)}?{query}", f, timeout=120,
@@ -231,14 +280,15 @@ class AsrService:
         return False
 
     def _finish(self, conn: sqlite3.Connection, r, state: str) -> None:
-        conn.execute("UPDATE asr_jobs SET state=?, manual=0 WHERE track_id=? AND state='waiting' AND model=?", (state, r["id"], r["model"]))
+        conn.execute("UPDATE asr_jobs SET state=?, manual=0, demand=0 WHERE track_id=? AND state='waiting' AND model=?", (state, r["id"], r["model"]))
         self._forget(r)
 
     def _drop(self, conn: sqlite3.Connection, r) -> None:
-        conn.execute("DELETE FROM asr_jobs WHERE track_id=? AND state='waiting' AND manual=0", (r["id"],))
+        conn.execute("DELETE FROM asr_jobs WHERE track_id=? AND state='waiting' AND manual=0 AND demand=0", (r["id"],))
         self._forget(r)
 
     def _forget(self, r) -> None:
+        self._seen.pop(r["id"], None)
         try:
             self.client.call("DELETE", self._url(r))
         except (stems.Offline, stems.WorkerError):

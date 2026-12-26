@@ -12,6 +12,7 @@ import pytest
 from melodex import db, demo, lyrics
 from melodex import main as melodex_main
 from melodex.main import create_app
+from melodex.processing import Scope
 from test_api import by_title, client, library, login, tracks  # noqa: F401 — fixtures
 
 np = pytest.importorskip("numpy")
@@ -364,6 +365,7 @@ def test_fill_after_scan_and_priority_for_listeners(admin, monkeypatch):
         return real(track_id, semitones, render)
 
     scanning = [True]
+    D.run = lambda conn: Scope("1")
     D.start(lambda: scanning[0])
     everything = tracks(admin, limit=500)["items"]
     playable = [t for t in everything if t["title"] != "zly-link"]
@@ -386,13 +388,13 @@ def test_fill_after_scan_and_priority_for_listeners(admin, monkeypatch):
 
 def test_settings(admin):
     s = admin.get(SETTINGS).json()
-    assert s["duration"] == 30 and s["fill"] is True and (s["min_duration"], s["max_duration"]) == (15, 60)
-    for bad in ({"duration": 14}, {"duration": 61}, {"duration": "30"}, {"fill": 1}):
+    assert s["duration"] == 30 and (s["min_duration"], s["max_duration"]) == (15, 60)
+    for bad in ({"duration": 14}, {"duration": 61}, {"duration": "30"}):
         r = admin.put(SETTINGS, json=bad)
         assert r.status_code == 422 and isinstance(r.json()["detail"], str)
     t = by_title(admin, "Piosenka")
     ready(admin, t)
-    assert admin.put(SETTINGS, json={"duration": 20, "fill": False}).json()["duration"] == 20
+    assert admin.put(SETTINGS, json={"duration": 20}).json()["duration"] == 20
     i = admin.get(url(t, "/info")).json()
     assert i["status"] == "none" and i["duration"] == 20  # nowa długość bez nowej analizy
     assert ready(admin, t).status_code == 200
