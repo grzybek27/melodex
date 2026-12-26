@@ -992,6 +992,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .filter-btn { position: relative; width: 48px; padding: 0; }
   .filter-count { position: absolute; top: -4px; right: -4px; }
 }
+@media (max-width: 900px) { .topbar-nav { display: none; } } /* wstecz i dalej ma przeglądarka */
 @media (max-width: 767px) {
   .filter-btn { width: 44px; }
   .look { position: static; } /* panel na całą szerokość, liczony od górnego paska */
