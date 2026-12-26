@@ -158,7 +158,7 @@ export const api = {
   saveStemsSettings: (s) => req('/api/settings/stems', json('PUT', s)),
   stemsClearCache: () => req('/api/settings/stems/cache', { method: 'DELETE' }),
   updates: (signal) => req('/api/settings/update', { signal }),
-  updateLog: (signal) => req('/api/settings/update/log', { signal }),
+  updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
   saveUpdates: (enabled) => req('/api/settings/update', json('PUT', { enabled })),
   runUpdate: () => req('/api/settings/update/run', { method: 'POST' }),
   fs: (path) => req(`/api/fs${path ? `?${qs({ path })}` : ''}`),

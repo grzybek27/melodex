@@ -32,7 +32,8 @@ FADE_IN, FADE_OUT = 0.25, 1.5
 MAX_PENDING = 8               # kolejka na żądanie; dopełnianie biblioteki do niej nie wchodzi
 ANALYZE_TIMEOUT, RENDER_TIMEOUT = 300, 120
 RETRY_AFTER = 600             # po błędzie nie próbujemy przy każdym kliknięciu
-FILL_SHARE = 0.8              # dopełnianie zostawia miejsce na inne tonacje, inaczej wypychałoby własne pliki
+FILL_SHARE = 0.8              # dopełnianie całej biblioteki zostawia miejsce na inne tonacje, inaczej wypychałoby własne pliki
+MIN_LIMIT_MB, MAX_LIMIT_MB = 100, 1024 * 1024
 MIN_FREE = 512 * 1024 * 1024
 FILE_RE = re.compile(r"(\d+)_\d+_\d+_\d+_[+-]\d{1,2}\.mp3")
 
@@ -564,6 +565,8 @@ class DemoService:
         self.filling = False
         self.run = lambda conn: None  # processing.Scope, gdy trwa przygotowywanie całej biblioteki
         self._skip: tuple[str, set[int]] = ("", set())   # przebieg i utwory, których plik był w nim niedostępny
+        self._made: set[int] = set()  # zrobione w tym przebiegu: przy małym limicie nie robimy ich w kółko
+        self._since = ""              # przebieg samych nowych utworów: ich dema zastępują najdawniej używane
         self._library: tuple[float, dict] | None = None
         self._seen: tuple[list, float] | None = None
         self._swept: tuple | None = None
@@ -741,9 +744,11 @@ class DemoService:
             return self.run(conn) is not None and not self.scanning()
 
     def _fill_one(self, track_id: int) -> None:
-        room = self.usage()["used_bytes"] < self.cache_limit * FILL_SHARE and shutil.disk_usage(self.cache_dir).free > MIN_FREE
+        room = (bool(self._since) or self.usage()["used_bytes"] < self.cache_limit * FILL_SHARE) and shutil.disk_usage(self.cache_dir).free > MIN_FREE
         try:
             self.prepare(track_id, 0, render=room)
+            if room:
+                self._made.add(track_id)
         except FileNotFoundError:
             self._skip[1].add(track_id)  # wróci w następnym przebiegu
         except Exception as exc:
@@ -763,7 +768,8 @@ class DemoService:
             if scope is None:
                 return []
             if self._skip[0] != scope.id:
-                self._skip = (scope.id, set())
+                self._skip, self._made = (scope.id, set()), set()
+            self._since = scope.since
             seen = [scope, tuple(conn.execute("SELECT COUNT(*), TOTAL(mtime), TOTAL(id) FROM tracks").fetchone()), ALGO_VERSION]
             try:
                 seen.append(tuple(conn.execute("SELECT COUNT(*), MAX(updated_at), TOTAL(LENGTH(text)) FROM lyrics").fetchone()))
@@ -790,11 +796,13 @@ class DemoService:
         self._swept = now
 
     def _waiting(self, conn: sqlite3.Connection, since: str = "") -> list[int]:
-        """Najpierw utwory bez analizy, potem bez pliku; przy pełnym dysku na dema same analizy."""
+        """Najpierw utwory bez analizy, potem bez pliku. Cała biblioteka po zapełnieniu miejsca już tylko się analizuje,
+        a nowe utwory (`since`) dostają pliki zawsze, w miejsce najdawniej używanych."""
         state = self._state()
         full = self.usage()["used_bytes"] >= self.cache_limit * FILL_SHARE
-        ids = state["to_analyze"] + ([] if full else state["to_render"])
+        ids = state["to_analyze"] + ([] if full and not since else state["to_render"])
         if since:
+            ids = [x for x in ids if x not in self._made or x in state["to_analyze"]]
             new = {r[0] for r in conn.execute("SELECT id FROM tracks WHERE added_at >= ?", (since,))}
             ids = [x for x in ids if x in new]
         return [x for x in ids if x not in self._skip[1]]
@@ -939,7 +947,12 @@ class DemoService:
         files = self._files()
         return {"files": len(files), "used_bytes": sum(st.st_size for _, st in files)}
 
-    def _cleanup(self, keep: Path) -> None:
+    def set_limit(self, mb: int) -> None:
+        self.cache_limit = mb * 1024 * 1024
+        self._cleanup()
+
+    def _cleanup(self, keep: Path | None = None) -> None:
+        """Po przekroczeniu limitu znikają pliki najdawniej używane; odsłuch odświeża datę pliku."""
         files = self._files()
         total = sum(st.st_size for _, st in files)
         for p, st in files:

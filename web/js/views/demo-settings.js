@@ -26,7 +26,7 @@ export function demoSettings(signal, onUnauthorized) {
     const remaining = eta(done);
     status.replaceChildren(
       tile('Gotowe', `${fmtNum(s.state.ready)} z ${fmtNum(s.state.total)}`),
-      tile('Do zrobienia', fmtNum(left)),
+      tile(s.state.running ? 'Do zrobienia' : 'Powstaną przy odsłuchu', fmtNum(left)),
       tile('Zajęte miejsce', `${fmtSize(s.used_bytes)} z ${fmtSize(s.limit_mb * 1048576)}`),
       ...(s.state.failed ? [tile('Nieudane', fmtNum(s.state.failed), true)] : []),
       ...(s.state.running ? [tile(remaining ? 'do końca' : 'Stan', remaining.replace('zostało ', '') || 'Przygotowuję…')] : []));
@@ -39,16 +39,20 @@ export function demoSettings(signal, onUnauthorized) {
   function draw(s) {
     const length = field('demo-length', 'Długość dema (s)', { type: 'number', min: String(s.min_duration), max: String(s.max_duration), step: '1', value: String(s.duration),
       hint: `Od ${s.min_duration} do ${s.max_duration} sekund. Konkretne demo bywa o kilka sekund inne, żeby nie ucinać linijki tekstu.` });
+    const limit = field('demo-limit', 'Limit miejsca (GB)', { type: 'number', min: '0.1', max: String(s.max_limit_mb / 1024), step: '0.1', value: String(Math.round((s.limit_mb / 1024) * 10) / 10),
+      hint: `Po zapełnieniu nowe dema zastępują te, których najdłużej nikt nie słuchał. Usunięte demo powstaje ponownie przy odsłuchu. Wolne na dysku: ${fmtSize(s.free_bytes)}.` });
     const save = h('button.btn.primary', { type: 'submit', testid: 'demo-settings-save' }, icon('check'), 'Zapisz');
-    const form = h('form.stack-form', { testid: 'demo-settings-form', novalidate: true }, length.el, save);
+    const form = h('form.stack-form', { testid: 'demo-settings-form', novalidate: true }, length.el, limit.el, save);
     bindForm(form, save, {
-      check: () => [[length, !length.input.checkValidity() || !length.value ? `Wpisz liczbę od ${s.min_duration} do ${s.max_duration}.` : '']],
+      check: () => [[length, !length.input.checkValidity() || !length.value ? `Wpisz liczbę od ${s.min_duration} do ${s.max_duration}.` : ''],
+        [limit, !limit.input.checkValidity() || !limit.value ? `Podaj limit od 0,1 do ${fmtNum(s.max_limit_mb / 1024)} GB.`
+          : Number(limit.value) * 1073741824 > s.free_bytes + s.used_bytes ? `Na dysku zmieści się najwyżej ${fmtSize(s.free_bytes + s.used_bytes)}.` : '']],
       send: async () => {
-        const next = await api.saveDemoSettings({ duration: Number(length.value) });
+        const next = await api.saveDemoSettings({ duration: Number(length.value), limit_mb: Math.max(s.min_limit_mb, Math.round(Number(limit.value) * 1024)) });
         drawStatus(next);
         toast('Zapisano ustawienia dem', { type: 'ok' });
       },
-      onError: (e) => { if (e.status === 401) onUnauthorized(); return e.status === 422 ? [length, e.message] : null; },
+      onError: (e) => { if (e.status === 401) onUnauthorized(); return e.status === 422 ? [/^Limit/.test(e.message) ? limit : length, e.message] : null; },
     });
     drawStatus(s);
     body.replaceChildren(status, form);

@@ -148,7 +148,7 @@ const FS = {
 const state = {
   stems: { enabled: true, access: 'admin', max_minutes: 15 },
   asr: { enabled: true, auto: 'demo', max_minutes: 10 },
-  demo: { duration: 30 },
+  demo: { duration: 30, limit_mb: 1024 },
   processing: { schedule: { when: 'off', at: '01:00', day: 0, date: null, until: null, scope: 'new', tasks: ['lyrics', 'key', 'demo'] }, run: null, last: null },
   settings: { library_dirs: ['/music'], scan_interval: 60, allowed_roots: ['/music', '/mnt', '/media'] },
   loginFails: [],
@@ -599,7 +599,7 @@ export async function mockFetch(input, init = {}) {
     if (body && 'duration' in body && !(body.duration >= 15 && body.duration <= 60)) return err(422, 'Długość dema musi być w zakresie 15–60 s');
     if (method === 'PUT') Object.assign(state.demo, body);
     const total = visibleTracks().length, ready = Math.min(total, 40 + Math.floor((Date.now() - (state.demoStart ||= Date.now())) / 3000));
-    return json({ ...state.demo, min_duration: 15, max_duration: 60, state: { running: !!state.processing.run && ready < total, total, ready, to_analyze: total - ready, to_render: 0, failed: 0 }, files: ready, used_bytes: 29e6, limit_mb: 1024 });
+    return json({ ...state.demo, min_duration: 15, max_duration: 60, state: { running: !!state.processing.run && ready < total, total, ready, to_analyze: total - ready, to_render: 0, failed: 0 }, files: ready, used_bytes: 29e6, min_limit_mb: 100, max_limit_mb: 1048576, free_bytes: 6.6e9 });
   }
   if (path === '/api/settings/lyrics') {
     const a = needAuth(); if (a) return a;
@@ -647,6 +647,7 @@ export async function mockFetch(input, init = {}) {
     if (path.endsWith('/run')) s.start = Date.now();
     if (path.endsWith('/log')) {
       const old = '=== 2026-12-26 04:07:12 ===\n ✔️  Melodex 1.3.0 (a1b2c3d): brak nowych zmian\n';
+      if (u.searchParams.get('part') === 'stems') return json({ text: `=== 2026-12-26 04:09:40 ===\n ✔️  Melodex Stems 1.2.2 (a1b2c3d): brak nowych zmian\n${s.start ? '=== 2026-12-26 12:00:00 ===\n ⏳ Pobieranie Melodex Stems (a1b2c3d)...\n' : ''}` });
       const steps = [' ⏳ Pobieranie Melodex (a1b2c3d)...', ' ⏳ Środowisko Python (venv + pip)...', ' ⏳ Podmiana aplikacji...', ' ✔️  Melodex: 1.3.0 → 1.3.0 (a1b2c3d). Dane i ustawienia zachowane.'];
       return json({ text: s.start ? `${old}=== 2026-12-26 12:00:00 ===\n${steps.slice(0, 1 + Math.floor((Date.now() - s.start) / 1000)).join('\n')}\n` : old });
     }

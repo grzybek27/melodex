@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 from typing import Any
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
@@ -24,8 +25,9 @@ def register(app: FastAPI) -> None:
     S: Settings = app.state.settings
     with db.closing(db.connect(S.db_path)) as conn:
         conn.executescript(demo.SCHEMA)
-    D = app.state.demo = demo.DemoService(S.data_dir / "cache" / "demo", lambda: db.connect(S.db_path),
-                                          int(os.environ.get("MELODEX_DEMO_CACHE_MB", "1024")))
+        saved = db.get_setting(conn, "demo", {})
+    default_mb = int(os.environ.get("MELODEX_DEMO_CACHE_MB", "1024"))
+    D = app.state.demo = demo.DemoService(S.data_dir / "cache" / "demo", lambda: db.connect(S.db_path), saved.get("limit_mb", default_mb))
 
     def check_semitones(n: int) -> None:
         if not pitch.MIN_SEMITONES <= n <= pitch.MAX_SEMITONES:
@@ -132,7 +134,8 @@ def register(app: FastAPI) -> None:
         cfg = D.settings(conn)
         state = D.progress()
         return {"duration": cfg["duration"], "min_duration": demo.MIN_SECONDS, "max_duration": demo.MAX_SECONDS,
-                "state": {"running": D.filling, **state}, "limit_mb": D.cache_limit // (1024 * 1024), **D.usage()}
+                "state": {"running": D.filling, **state}, "limit_mb": D.cache_limit // (1024 * 1024), "min_limit_mb": demo.MIN_LIMIT_MB, "max_limit_mb": demo.MAX_LIMIT_MB,
+                "free_bytes": shutil.disk_usage(D.cache_dir).free, **D.usage()}
 
     @app.get("/api/settings/demo", dependencies=[Depends(require_admin)])
     def get_demo_settings(conn=Depends(get_conn)):
@@ -146,6 +149,12 @@ def register(app: FastAPI) -> None:
             if not _number(body["duration"]) or not demo.MIN_SECONDS <= body["duration"] <= demo.MAX_SECONDS:
                 raise HTTPException(422, f"Długość dema musi być w zakresie {demo.MIN_SECONDS}–{demo.MAX_SECONDS} s")
             cfg["duration"] = body["duration"]
-        db.set_setting(conn, "demo", {"duration": cfg["duration"]})
+        if "limit_mb" in body:
+            if not isinstance(body["limit_mb"], int) or not _number(body["limit_mb"]) or not demo.MIN_LIMIT_MB <= body["limit_mb"] <= demo.MAX_LIMIT_MB:
+                raise HTTPException(422, f"Limit miejsca musi być w zakresie {demo.MIN_LIMIT_MB}–{demo.MAX_LIMIT_MB} MB")
+            cfg["limit_mb"] = body["limit_mb"]
+        db.set_setting(conn, "demo", {k: cfg[k] for k in ("duration", "limit_mb") if k in cfg})
+        if "limit_mb" in body:
+            D.set_limit(body["limit_mb"])
         D.poke()
         return settings_out(conn)

@@ -837,6 +837,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 
 /* Przebieg aktualizacji */
 .console { margin-top: var(--s-3); }
+.console .segmented { margin-bottom: var(--s-2); }
 .console pre { height: 320px; margin: 0; padding: var(--s-3); overflow: auto; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: #08070c; color: var(--text-2); font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .console pre:focus-visible { box-shadow: var(--focus); }
 .console-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-2); }

@@ -43,6 +43,7 @@ export function updateSettings(signal, onUnauthorized) {
     const busy = working(s.melodex) || working(s.stems);
     run.disabled = busy || !s.melodex.supported;
     status.replaceChildren(row('melodex', 'Melodex', s.melodex), row('stems', 'Melodex Stems', s.stems));
+    log.withStems(s.stems.state !== 'not_installed');
     if (busy) poll();
   }
   function poll() {

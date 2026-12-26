@@ -438,3 +438,59 @@ def test_leftovers_and_second_start(music):
     with db.closing(db.connect(music.app_settings.db_path)) as conn:
         track = again.state.demo.load(conn, t["id"])
         assert again.state.demo.ready(track, again.state.demo.plan(track, 30), 0)
+
+
+def test_full_space_new_demos_replace_the_least_recently_used(admin):
+    """Limit z ustawień: nowe demo zawsze się zapisuje, znika najdawniej słuchane, a usunięte powstaje znowu."""
+    D = admin.app.state.demo
+    a, b, c = (by_title(admin, x) for x in ("Piosenka", "Schodki", "Boten Anna"))
+    has = lambda t: any(p.name.startswith(f"{t['id']}_") for p in D.cache_dir.iterdir())  # noqa: E731
+    age = lambda t, at: [os.utime(p, (at, at)) for p in D.cache_dir.glob(f"{t['id']}_*")]  # noqa: E731
+    ready(admin, a), ready(admin, b)
+    age(a, 1000), age(b, 2000)
+    admin.get(url(a))                                               # ktoś słucha starszego: teraz najdawniej używane jest b
+    D.cache_limit = D.usage()["used_bytes"] + 1000
+    ready(admin, c)
+    assert has(a) and has(c) and not has(b)
+    assert ready(admin, b).status_code == 200 and has(b)
+
+
+def test_limit_setting(admin):
+    D, t = admin.app.state.demo, by_title(admin, "Piosenka")
+    ready(admin, t)
+    s = admin.get(SETTINGS).json()
+    assert s["limit_mb"] == 1024 and s["free_bytes"] > 0
+    for bad in (99, 0, "500", 200.5, True, 2 ** 31):
+        assert admin.put(SETTINGS, json={"limit_mb": bad}).status_code == 422, bad
+    s = admin.put(SETTINGS, json={"limit_mb": 300}).json()
+    assert s["limit_mb"] == 300 and s["duration"] == 30 and s["files"] == 1
+    assert admin.put(SETTINGS, json={"duration": 25}).json()["limit_mb"] == 300
+    again = create_app(admin.app_settings, background=False)         # po restarcie zostaje
+    assert again.state.demo.cache_limit == 300 * 1024 * 1024
+    D.set_limit(0)
+    assert D.usage()["files"] == 0                                   # mniejszy limit od razu zwalnia miejsce
+
+
+def test_scheduled_new_tracks_get_demos_even_when_full(admin):
+    D, t = admin.app.state.demo, by_title(admin, "Piosenka")
+    ready(admin, t)
+    D.cache_limit = D.usage()["used_bytes"] + 1000                   # miejsce na jedno demo
+    conn = db.connect(admin.app_settings.db_path)
+    new = [r[0] for r in conn.execute("SELECT id FROM tracks WHERE id != ? AND title != 'zly-link'", (t["id"],))]
+    conn.execute("UPDATE tracks SET added_at = '2020' WHERE id = ?", (t["id"],))
+    D.run = lambda conn: Scope("cala")
+    D._library = None
+    for x in D._missing():
+        D._fill_one(x)
+    D._library = None
+    assert D.usage()["files"] == 1 and D.left(conn) == 0              # cała biblioteka: sama analiza, bez wypychania
+    D.run = lambda conn: Scope("nowe", "2021")
+    todo, done = D._missing(), []
+    assert set(new) <= set(todo) and t["id"] not in todo
+    for x in todo:
+        D._fill_one(x)
+        done.append(D.usage()["files"])
+    D._library = D._seen = None
+    assert max(done) >= 1 and D.left(conn, "2021") == 0 and D._missing() == []   # każde raz, mimo że się nie mieszczą
+    assert not any(p.name.startswith(f"{t['id']}_") for p in D.cache_dir.iterdir())
+    conn.close()

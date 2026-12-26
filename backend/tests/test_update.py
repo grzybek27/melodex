@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from melodex import auth, db, update_api
+from melodex import auth, db, stems, update_api
 from melodex.config import Settings
 from melodex.main import WebFiles, create_app
 from test_api import PASSWORD, library, login  # noqa: F401 — fixture library
@@ -92,6 +92,28 @@ def test_log(client):
     log.write_text("".join(f"ż linia {i}\n" for i in range(9000)), "utf-8")
     text = get()
     assert text.endswith("ż linia 8999\n") and text.startswith("ż linia ") and len(text.encode()) <= update_api.LOG_BYTES
+
+
+def test_stems_log(client, monkeypatch):
+    login(client)
+    get = lambda: client.get("/api/settings/update/log", params={"part": "stems"})  # noqa: E731
+    answer = {}
+
+    def call(self, method, url, *a, **kw):
+        assert (method, url) == ("GET", "/update/log")
+        if isinstance(answer["is"], Exception):
+            raise answer["is"]
+        return answer["is"]
+    monkeypatch.setattr(stems.StemsClient, "call", call)
+    answer["is"] = {"text": "Żółw\n"}
+    assert get().json() == {"text": "Żółw\n"} and client.get("/api/settings/update/log").json() == {"text": ""}
+    for odd in ({"text": 5}, {}, None):
+        answer["is"] = odd
+        assert get().json() == {"text": ""}
+    for error, status in ((stems.Offline(), 503), (stems.WorkerError(404, "Not Found"), 409), (stems.WorkerError(500, "x"), 502)):
+        answer["is"] = error
+        assert get().status_code == status and isinstance(get().json()["detail"], str)
+    assert client.get("/api/settings/update/log", params={"part": "inne"}).status_code == 422
 
 
 @pytest.mark.parametrize("rc", [0, 3])

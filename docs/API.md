@@ -370,7 +370,7 @@ PitchSettings = {
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET 🔒 | `/api/settings/update` | `{enabled, melodex: Part, stems: Part}` |
-| GET 🔒 | `/api/settings/update/log` | `{"text": "…"}`: przebieg ostatnich aktualizacji Melodexa z konsoli i z panelu (koniec dziennika, do 64 KB, bez kolorów); puste, gdy żadnej jeszcze nie zapisano |
+| GET 🔒 | `/api/settings/update/log?part=melodex\|stems` | `{"text": "…"}`: przebieg ostatnich aktualizacji kontenera (domyślnie `melodex`) z konsoli i z panelu (koniec dziennika, do 64 KB, bez kolorów); puste, gdy żadnej jeszcze nie zapisano. Dla `stems`: `503` kontener nie odpowiada, `409` ma wersję bez dziennika |
 | PUT 🔒 | `/api/settings/update` | `{enabled}`: automatyczna aktualizacja obu kontenerów w nocy (04:00–04:20 czasu kontenera), domyślnie wyłączona |
 | POST 🔒 | `/api/settings/update/run` | aktualizuje oba kontenery teraz; `409`, gdy w kontenerze nie ma jeszcze usługi aktualizacji |
 
@@ -438,7 +438,7 @@ Fragment utworu z refrenem (domyślnie 30 s, MP3 192 kb/s). Osobny plik bez meta
 | PUT 🔒 | `/api/tracks/{id}/demo` | `{"start":62.4,"duration":30}` → DemoInfo. Poprawka wygrywa z automatem i zostaje po ponownym skanie. Bez `duration` obowiązuje długość z ustawień |
 | DELETE 🔒 | `/api/tracks/{id}/demo` | powrót do automatu → DemoInfo |
 | GET 🔒 | `/api/settings/demo` | DemoSettings |
-| PUT 🔒 | `/api/settings/demo` | `{"duration":30}` → DemoSettings |
+| PUT 🔒 | `/api/settings/demo` | dowolny podzbiór `{"duration":30,"limit_mb":2048}` → DemoSettings; mniejszy limit od razu usuwa nadmiar |
 
 ```json
 DemoInfo = {
@@ -450,13 +450,14 @@ DemoInfo = {
 DemoSettings = {
   "duration": 30, "min_duration": 15, "max_duration": 60,
   "state": {"running": true, "total": 621, "ready": 210, "to_analyze": 400, "to_render": 11, "failed": 0},
-  "files": 230, "used_bytes": 166000000, "limit_mb": 1024
+  "files": 230, "used_bytes": 166000000, "limit_mb": 1024, "min_limit_mb": 100, "max_limit_mb": 1048576, "free_bytes": 6600000000
 }
 ```
 
 Nowy lub zmieniony tekst utworu unieważnia wynik automatyczny. Odsłuch dema utworu bez tekstu zleca w tle rozpoznanie tekstu
 (ustawienie `auto` w `/api/settings/lyrics`): słuchacz od razu dostaje refren wykryty z dźwięku, a po rozpoznaniu demo samo powstaje od nowa.
-Wyłączona funkcja dem: `403`. `MELODEX_DEMO_CACHE_MB` (domyślnie 1024) ogranicza miejsce; najdawniej używane pliki znikają i powstają ponownie na żądanie.
+Wyłączona funkcja dem: `403`. `limit_mb` (bez zapisanego ustawienia: `MELODEX_DEMO_CACHE_MB`, domyślnie 1024) ogranicza miejsce; po zapełnieniu nowe dema
+zastępują najdawniej używane, a te powstają ponownie na żądanie. Przebieg całej biblioteki zapisuje pliki tylko do 80% limitu, przebieg nowych utworów zawsze.
 
 ## Separacja wokal / podkład — v1.2
 
