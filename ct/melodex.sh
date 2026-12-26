@@ -301,6 +301,11 @@ do_update() {
   [[ -n "${CTID:-}" ]] || pick_ct
   grep -q running <<<"$(pct status "$CTID")" || pct start "$CTID"
   wait_for_network
+  # GitHub jeszcze chwilę po wydaniu podaje poprzednie jako najnowsze; starszej wersji nie instalujemy.
+  local current; current=$(pct exec "$CTID" -- cat /opt/melodex/VERSION 2>/dev/null) || current="$VERSION"
+  if [[ "$current" != "$VERSION" && "$(printf '%s\n' "$VERSION" "$current" | sort -V | head -1)" == "$VERSION" ]]; then
+    die "Kontener ma wersję $current, a pobrana paczka $VERSION jest starsza. Nic nie zmieniam; spróbuj za kilka minut"
+  fi
   msg_info "Aktualizacja $CTID do wersji $VERSION"
   run_installer "$CTID" update
   msg_ok "Zaktualizowano ($VERSION). Baza, liczniki i ustawienia zachowane."

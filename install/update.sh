@@ -137,6 +137,8 @@ EOF
   if [[ -n "$BACKUP" ]]; then printf ' Poprzedni stan: %s\n' "$BACKUP"; fi
 }
 
+older() { [[ "$1" != "$2" && "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" == "$1" ]]; }  # older A B: czy A jest starsza od B
+
 latest_version() {  # wersja z adresu, na który przekierowuje „latest”: bez limitów API GitHuba
   local url
   url=$(curl -fsSLI --retry 2 --max-time 30 -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || return 1
@@ -168,6 +170,8 @@ main() {
   tar -xzf "$pkg" -C "$WORK" "install/$NAME-install.sh" VERSION 2>/dev/null || die "Uszkodzona paczka"
   latest=$(cat "$WORK/VERSION")
   if [[ "$mode" == --check ]]; then printf ' Wersja w pliku: %s, zainstalowana: %s\n' "$latest" "$current"; return; fi
+  # GitHub jeszcze chwilę po wydaniu podaje poprzednie jako najnowsze, a starszy kod nie zna nowszego schematu bazy.
+  if older "$latest" "$current"; then die "Paczka ma wersję $latest, starszą niż zainstalowana $current. Nic nie zmieniam; spróbuj za kilka minut"; fi
   env "$SRC_VAR=$pkg" bash "$WORK/install/$NAME-install.sh" update </dev/null || die "Aktualizacja nie powiodła się (komunikat wyżej)"
   msg_ok "$APP_NAME: $current → $latest. Dane i ustawienia zachowane."
 }
