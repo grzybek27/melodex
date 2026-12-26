@@ -121,7 +121,7 @@ def fill_login(page, email, password):
 def mock_as(page, who):
     """Sesja na atrapie: "admin" albo "full" (zwykłe konto z dostępem do pełnych utworów)."""
     go(page, "/?mock=1#/", 100)
-    page.evaluate("""async (who) => { const { mockFetch } = await import('/js/mock.js');
+    page.evaluate("""async (who) => { const { mockFetch } = await import(new URL('mock.js', document.querySelector('script[type=module]').src).href);
         const call = async (method, path, body) => { const r = await mockFetch(path, { method, body: JSON.stringify(body) }); if (!r.ok) throw new Error(`${path}: ${r.status}`); };
         await call('POST', '/api/auth/login', { email: 'admin@example.com', password: 'admin' });
         if (who === 'full') { await call('PATCH', '/api/users/2', { can_download: true }); await call('POST', '/api/auth/login', { email: 'ola@example.com', password: 'haslo-ola' }); } }""", who)
@@ -464,7 +464,7 @@ def mock(browser):
     check(True, "przygotowywana tonacja dokańcza się po powrocie na stronę")
 
     # Kolejka pełna (4 zadania) → 429
-    page.evaluate("""async () => { const m = await import('/js/mock.js'); for (let n = 1; n <= 4; n++)
+    page.evaluate("""async () => { const m = await import(new URL('mock.js', document.querySelector('script[type=module]').src).href); for (let n = 1; n <= 4; n++)
         await m.mockFetch('/api/tracks/9/pitch', {method: 'POST', body: JSON.stringify({semitones: n})}); }""")
     tid(page, "pitch-select").select_option("6"); tid(page, "pitch-apply").click()
     expect(tid(page, "pitch-error")).to_contain_text("serwer jest zajęty")
@@ -640,7 +640,7 @@ def stats_reset(browser):
         mock_login(page, "statystyki")
         expect(tid(page, "stats-clear")).to_be_enabled()
         before = tid(page, "stats-totals").inner_text()
-        popular = page.evaluate("import('/js/mock.js').then(m => m.mockFetch('/api/tracks?category=popular')).then(r => r.json()).then(j => j.total)")
+        popular = page.evaluate("import(new URL('mock.js', document.querySelector('script[type=module]').src).href).then(m => m.mockFetch('/api/tracks?category=popular')).then(r => r.json()).then(j => j.total)")
         tid(page, "stats-clear").click(); expect(tid(page, "stats-reset")).to_be_visible()
         submit = tid(page, "stats-reset-submit")
         check(submit.is_disabled(), f"{where}: bez hasła przycisk nieaktywny")
@@ -658,7 +658,7 @@ def stats_reset(browser):
         after = tid(page, "stats-totals").inner_text()
         check(after.split()[0] == before.split()[0] and re.search(r"\b0\s+Pobrania", after), f"{where}: wyczyszczone tylko pobrania ({before.split()} → {after.split()})")
         check(tid(page, "stats-reset").count() == 0 and page.evaluate("document.activeElement.dataset.testid") == "stats-undo", f"{where}: okno zamknięte, fokus na „Cofnij czyszczenie”")
-        left = page.evaluate("import('/js/mock.js').then(m => m.mockFetch('/api/tracks?category=popular')).then(r => r.json()).then(j => j.total)")
+        left = page.evaluate("import(new URL('mock.js', document.querySelector('script[type=module]').src).href).then(m => m.mockFetch('/api/tracks?category=popular')).then(r => r.json()).then(j => j.total)")
         check(popular > 0 and left == 0, f"{where}: „Najczęściej pobierane” puste po czyszczeniu ({popular} → {left})")
         page.wait_for_timeout(4500)  # powiadomienie znika
         tid(page, "settings-stats").screenshot(path=OUT / f"{shot}-stats-section.png")
@@ -919,7 +919,7 @@ def search(browser):
     word = page.evaluate("""async () => { const t = (await (await fetch('/api/tracks?limit=500')).json()).items; const n = {};
         for (const x of t) for (const w of x.title.toLowerCase().split(/[^a-z]+/)) if (w.length >= 5) n[w] = (n[w] || 0) + 1;
         return Object.entries(n).sort((a, b) => b[1] - a[1])[0][0]; }""")
-    same = page.evaluate("""async () => { const { chips } = await import('/js/query.js'); const bad = [];
+    same = page.evaluate("""async () => { const { chips } = await import(new URL('query.js', document.querySelector('script[type=module]').src).href); const bad = [];
         for (const q of ['abba -remix rok:1990-1999', 'tytuł: "a b" LUB tekst:c', 'Re:Union co:x -"a b"', 'rok: tytuł:x "niedomknięty -y', 'czas:<4:00 ma:okładka „fraza” ARTIST:x', 'a--b --c -a:b']) {
           const s = (await (await fetch('/api/tracks?limit=1&q=' + encodeURIComponent(q))).json()).query.filters.map((f) => f.text);
           const u = chips(q).map((c) => c.raw); if (JSON.stringify(s) !== JSON.stringify(u)) bad.push([q, s, u]); } return bad; }""")
