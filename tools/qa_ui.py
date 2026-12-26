@@ -399,7 +399,7 @@ def phone(browser):
         go(page, route, 900)
         check(overflow(page) <= 1, f"{route}: brak poziomego przewijania ({overflow(page)} px)")
         page.screenshot(path=OUT / f"{name}.png")
-    check(page.locator('[data-testid^="nav-"]:visible').count() == 4, "dolna nawigacja: 4 pozycje")
+    check(page.locator('[data-testid^="nav-"]:visible').count() == 5, "dolna nawigacja: 5 pozycji")
     go(page, f"/#/t/{some}", 1000)
     page.evaluate("document.querySelector('[data-testid=pitch-panel]').scrollIntoView({block: 'center'})"); page.wait_for_timeout(400)
     page.screenshot(path=OUT / "m8-pitch.png")
@@ -470,6 +470,8 @@ def mock(browser):
     check(True, "pełna kolejka → „Serwer jest zajęty”")
 
     go(page, "/?mock=1&empty=1#/", 900)
+    check(tid(page, "empty-state").count() == 1 and tid(page, "empty-go-settings").count() == 0, "pusta biblioteka: gość nie dostaje linku do ustawień")
+    mock_as(page, "admin"); go(page, "/?mock=1&empty=1#/", 900)
     check(tid(page, "empty-go-settings").count() == 1, "pusta biblioteka → wskazówka z linkiem do ustawień")
     go(page, "/?mock=1#/t/99999", 900)
     check("Nie ma takiego utworu" in page.locator("main").inner_text(), "nieistniejący utwór → komunikat")
@@ -575,7 +577,7 @@ def stems_mock(browser):
     check([tid(page, f"stems-{x}").input_value() for x in ("minutes", "access", "output")] == ["20", "everyone", "mp3_320"], "ustawienia zapisane")
     page.evaluate("location.hash = '#/t/5'")
     tid(page, "stems-order").click(); expect(tid(page, "stems-progress")).to_be_visible(timeout=12000)
-    expect(tid(page, "stem-download-instrumental")).to_be_visible(timeout=12000)
+    expect(tid(page, "stem-download-instrumental")).to_be_visible(timeout=20000)  # atrapa liczy 12 s
     check(tid(page, "stem-play-vocals").count() == 1, "zlecenie → postęp → wokal i podkład")
     page.evaluate("location.hash = '#/t/2'")
     tid(page, "stems-order").click(); expect(tid(page, "stems-error")).to_be_visible(timeout=12000)

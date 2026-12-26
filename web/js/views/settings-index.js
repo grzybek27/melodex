@@ -15,7 +15,7 @@ export const SETTINGS = [
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-interval', title: 'Automatyczne skanowanie', text: 'Jak często szukać nowych, zmienionych i usuniętych plików.', words: 'interwał harmonogram godzina minut odświeżanie wykrywanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-now', title: 'Skanuj teraz', text: 'Sprawdza foldery od razu i pokazuje wynik ostatniego skanowania.', words: 'skanowanie odśwież aktualizuj ręcznie postęp' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'lyrics-note', title: 'Teksty piosenek', text: 'Skąd biorą się słowa do wyszukiwania i ile utworów je ma.', words: 'lyrics lrc txt słowa napisy szukaj wyszukiwarka tekst' },
-  { cat: 'biblioteka', section: 'settings-navidrome', target: 'navidrome-url', needs: 'navidrome', title: 'Gatunki z Navidrome', text: 'Adres, konto i pobieranie gatunków z serwera Navidrome.', words: 'subsonic gatunek połączenie serwer hasło synchronizacja' },
+  { cat: 'biblioteka', section: 'settings-navidrome', target: 'navidrome-url', needs: 'navidrome', title: 'Gatunki z Navidrome', text: 'Adres, konto i pobieranie gatunków z serwera Navidrome.', words: 'subsonic gatunek połączenie serwer logowanie synchronizacja' },
 
   { cat: 'dzwiek', section: 'settings-demo', target: 'demo-length', title: 'Długość dema', text: 'Ile sekund utworu słyszą goście i konta bez pełnego dostępu.', words: 'refren fragment próbka odsłuch czas sekundy' },
   { cat: 'dzwiek', section: 'settings-demo', target: 'demo-fill', title: 'Przygotowywanie dem w tle', text: 'Demo każdego utworu jest gotowe przed pierwszym odsłuchem.', words: 'refren fragment cała biblioteka automatycznie' },
