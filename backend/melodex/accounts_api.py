@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from . import accounts, auth, db, mail, social, sonic
+from . import accounts, auth, db, mail, requests, social, sonic
 from .text import fold
 
 NO_USER = "Nie znaleziono konta"
@@ -51,6 +51,7 @@ class AccountSettings(BaseModel):
     """Pola pominięte zostają bez zmian."""
     registration: StrictBool = True
     comments: StrictBool = True
+    requests: StrictBool = True
 
 
 def user_out(u: sqlite3.Row) -> dict:
@@ -94,7 +95,7 @@ def register(app: FastAPI) -> None:
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
-            "features": FEATURES + (["comments"] if social.comments_on(conn) else []) + (["similar"] if sonic.available(conn) else []),
+            "features": FEATURES + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else []),
             "access": "full" if has_full_access(request, conn) else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")
@@ -211,7 +212,7 @@ def register(app: FastAPI) -> None:
                             headers={"Cache-Control": "no-store"})
 
     def account_settings(conn) -> dict:
-        return {"registration": accounts.registration(conn), "comments": social.comments_on(conn)}
+        return {"registration": accounts.registration(conn), "comments": social.comments_on(conn), "requests": requests.enabled(conn)}
 
     @app.get("/api/settings/accounts", dependencies=[Depends(require_admin)])
     def get_account_settings(conn=Depends(get_conn)):

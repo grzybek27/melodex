@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -190,6 +190,25 @@ CREATE TABLE IF NOT EXISTS comment_reports (
 CREATE INDEX IF NOT EXISTS ix_comment_reports_user ON comment_reports(user_id);
 
 -- v10: utwory o podobnym brzmieniu według Navidrome (sonic.py), zapamiętane odpowiedzi
+CREATE TABLE IF NOT EXISTS requests (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    title      TEXT NOT NULL,
+    artist     TEXT NOT NULL,
+    key        TEXT NOT NULL UNIQUE,
+    status     TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'talks', 'added', 'rejected')),
+    track_id   INTEGER,
+    reply      TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS request_votes (
+    request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    note       TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (request_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_request_votes_user ON request_votes(user_id);
 CREATE TABLE IF NOT EXISTS sonic_similar (
     track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
     matches  TEXT NOT NULL,               -- JSON [[id w Navidrome, podobieństwo 0-1]], najbliższe pierwsze

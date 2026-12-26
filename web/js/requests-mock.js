@@ -1,0 +1,99 @@
+// Atrapa zgłoszeń brakujących utworów. Woła ją panel-mock.js.
+import { fold } from './util.js';
+
+const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+const STATUSES = ['new', 'talks', 'added', 'rejected'];
+export const REQUEST_PATHS = /^\/api\/(me\/)?requests(\/|$)/;
+
+/** votes: {id konta: uwaga albo null} */
+export const seedRequests = () => ({
+  on: true,
+  items: [
+    { id: 801, title: 'Latarnie', artist: 'Północny Peron', status: 'new', track: null, reply: null, created_at: ago(200), updated_at: ago(200), votes: { 1: null, 2: 'Najlepiej wersja koncertowa.' } },
+    { id: 802, title: 'Ostatni tramwaj', artist: 'Północny Peron', status: 'talks', track: null, reply: 'Rozmawiamy z zespołem.', created_at: ago(150), updated_at: ago(20), votes: { 1: null } },
+    { id: 803, title: 'Szklane góry', artist: 'Kwartet Zimowy', status: 'added', track: 5, reply: null, created_at: ago(400), updated_at: ago(50), votes: { 2: null } },
+    { id: 804, title: 'Latarnie (na żywo)', artist: 'Północny Peron', status: 'new', track: null, reply: null, created_at: ago(30), updated_at: ago(30), votes: { 1: null } },
+    { id: 805, title: 'Bardzo długi tytuł utworu, którego nikt nie pamięta w całości, ale wszyscy nucą', artist: 'Orkiestra Miejska', status: 'rejected', track: null, reply: 'Nie udało się ustalić, kto ma prawa.', created_at: ago(600), updated_at: ago(300), votes: { 2: null } },
+  ],
+});
+
+const norm = (s) => fold(s).replace(/[^\p{L}\p{N}]/gu, '');
+const keyOf = (title, artist) => `${norm(title)}|${norm(artist)}`;
+
+export function requestsFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack, allTracks }) {
+  const s = db.panel.requests ||= seedRequests();
+  if (!u) return err(401, 'Zaloguj się');
+  const live = (id) => { const x = db.users.find((y) => y.id === +id); return x && !x.blocked ? x : null; };
+  const votes = (r) => Object.keys(r.votes).filter(live).length;
+  const visible = (r) => votes(r) || r.status !== 'new';
+  const track = (id) => { const t = id && getTrack(id); return t ? { id: t.id, title: t.title, artist: t.artist } : null; };
+  const out = (r) => ({ id: r.id, title: r.title, artist: r.artist, status: r.status, votes: votes(r), voted: u.id in r.votes, track: track(r.track), reply: r.reply, created_at: r.created_at, updated_at: r.updated_at });
+  const at = (m, x) => method === m && path === x;
+  const p = url.searchParams;
+  const same = (title, artist, but) => s.items.find((r) => r !== but && keyOf(r.title, r.artist) === keyOf(title, artist));
+  const off = () => err(403, 'Zgłaszanie utworów jest wyłączone');
+
+  if (at('GET', '/api/me/requests')) return json({ items: s.items.filter((r) => u.id in r.votes).sort((a, b) => b.id - a.id).map((r) => ({ ...out(r), note: r.votes[u.id], voted_at: r.created_at })) });
+  if (at('GET', '/api/requests/matches')) {
+    if (!s.on) return off();
+    const words = fold(p.get('title') || '').split(/\s+/).filter(Boolean);
+    const hit = (r) => words.length && words.filter((w) => fold(r.title).split(/\s+/).includes(w)).length / words.length >= 0.5;
+    return json({ items: s.items.filter((r) => visible(r) && r.status !== 'rejected' && hit(r)).slice(0, 5).map(out) });
+  }
+  if (at('POST', '/api/requests')) {
+    if (!s.on) return off();
+    const title = String(body.title || '').trim(), artist = String(body.artist || '').trim(), note = String(body.note || '').trim() || null;
+    if (!title || title.length > 200) return err(422, 'Tytuł musi mieć od 1 do 200 znaków, bez znaków sterujących');
+    let r = same(title, artist);
+    const created = !r;
+    if (r?.status === 'added' && track(r.track)) return err(409, 'Ten utwór jest już w katalogu');
+    if (!r) { r = { id: db.nextId++ + 1000, title, artist, status: 'new', track: null, reply: null, created_at: ago(0), updated_at: ago(0), votes: {} }; s.items.push(r); }
+    r.votes[u.id] = note || r.votes[u.id] || null;
+    return done(json({ ...out(r), created }, created ? 201 : 200));
+  }
+  const m = /^\/api\/requests\/(\d+)(?:\/(vote|merge))?$/.exec(path);
+  const r = m && s.items.find((x) => x.id === +m[1]);
+  if (m?.[2] === 'vote') {
+    if (method === 'DELETE') { if (r) delete r.votes[u.id]; return done(empty()); }
+    if (!s.on) return off();
+    if (!r) return err(404, 'Nie znaleziono zgłoszenia');
+    r.votes[u.id] ??= null;
+    return done(empty());
+  }
+
+  if (u.role !== 'admin') return err(403, 'Tylko administrator');
+  if (at('GET', '/api/requests')) {
+    const all = s.items.filter(visible), q = fold(p.get('q') || '').split(/\s+/).filter(Boolean), status = p.get('status');
+    const found = all.filter((x) => (!status || x.status === status) && q.every((w) => fold(`${x.title} ${x.artist}`).includes(w)))
+      .sort((a, b) => (p.get('sort') === 'newest' ? 0 : votes(b) - votes(a)) || b.id - a.id);
+    const o = +(p.get('offset') || 0);
+    return json({ total: found.length, counts: Object.fromEntries(STATUSES.map((x) => [x, all.filter((y) => y.status === x).length])),
+      items: found.slice(o, o + +(p.get('limit') || 30)).map((x) => ({ ...out(x),
+        candidate: x.status === 'added' ? null : track(allTracks().find((t) => norm(t.title) === norm(x.title))?.id),
+        voters: Object.entries(x.votes).filter(([id]) => live(id)).map(([id, note]) => ({ name: live(id).name, note, at: x.created_at })).sort((a, b) => !a.note - !b.note) })) });
+  }
+  if (at('GET', '/api/requests/artists')) {
+    const by = {};
+    for (const x of s.items) if (x.artist && ['new', 'talks'].includes(x.status) && votes(x)) { const a = by[norm(x.artist)] ||= { artist: x.artist, who: new Set(), requests: 0 }; a.requests++; Object.keys(x.votes).filter(live).forEach((id) => a.who.add(id)); }
+    return json({ items: Object.values(by).map((a) => ({ artist: a.artist, people: a.who.size, requests: a.requests })).sort((a, b) => b.people - a.people || b.requests - a.requests).slice(0, +(p.get('limit') || 10)) });
+  }
+  if (method === 'DELETE' && m) { s.items = s.items.filter((x) => x !== r); return done(empty()); }
+  if (!r) return err(404, 'Nie znaleziono zgłoszenia');
+  if (m[2] === 'merge') {
+    const to = s.items.find((x) => x.id === body.into && x !== r);
+    if (!to) return err(404, 'Nie znaleziono zgłoszenia');
+    for (const [id, note] of Object.entries(r.votes)) to.votes[id] = to.votes[id] || note;
+    s.items = s.items.filter((x) => x !== r);
+    return done(empty());
+  }
+  if (method === 'PATCH') {
+    if (same(body.title ?? r.title, body.artist ?? r.artist, r)) return err(409, 'Takie zgłoszenie już jest. Połącz oba zamiast zmieniać nazwę.');
+    const { track_id, ...rest } = body;
+    Object.assign(r, rest, { updated_at: ago(0) });
+    if (track_id !== undefined) r.track = track_id;
+    if (r.status !== 'added') r.track = null;
+    r.reply ||= null;
+    return done(empty());
+  }
+  return null;
+}

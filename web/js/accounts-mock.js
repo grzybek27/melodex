@@ -41,7 +41,7 @@ export const canDownload = () => isAdmin() || !!me()?.can_download;
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : [])])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: u.role === 'admin' || u.can_download, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
 
@@ -238,10 +238,11 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
   if (path === '/api/settings/accounts') {
     if (method === 'PUT') {
       if ('registration' in body) db.registration = !!body.registration;
+      if ('requests' in body) db.panel.requests.on = !!body.requests;
       if ('comments' in body) db.panel.commentsOn = !!body.comments;
       save();
     }
-    return json({ registration: db.registration, comments: db.panel.commentsOn });
+    return json({ registration: db.registration, comments: db.panel.commentsOn, requests: db.panel.requests.on });
   }
   if (at('GET', '/api/users')) {
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();

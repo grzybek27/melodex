@@ -1,4 +1,6 @@
 // Atrapa etapów 3 i 4 (docs/KONTA.md): historia, profil, obserwowani, polecane, tonacje, oceny, komentarze i poczta. Woła ją accounts-mock.js.
+import { requestsFetch, seedRequests, REQUEST_PATHS } from './requests-mock.js';
+
 const DAY = 86400e3;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
 
@@ -16,7 +18,7 @@ export function seedPanel() {
       { id: 504, target: 'list:12', user: 2, text: 'Świetny zestaw na sobotę!', at: ago(3 * DAY), reports: [] },
       ...Array.from({ length: 24 }, (_, i) => ({ id: 600 + i, target: 'track:12', user: 1 + (i % 2), text: `Komentarz numer ${i + 1}`, at: ago((30 - i) * 3600e3), reports: [] })),
     ],
-    commentsOn: true, mail: null,
+    commentsOn: true, mail: null, requests: seedRequests(),
     sessions: [{ id: 's2', device: 'Safari, iPhone', ip: '192.168.1.24', created_at: ago(12 * DAY), last_seen: ago(3 * 3600e3) }, { id: 's3', device: 'Firefox, Windows', ip: '10.0.0.8', created_at: ago(40 * DAY), last_seen: ago(9 * DAY) }],
   };
 }
@@ -24,7 +26,7 @@ export function seedPanel() {
 /** `&similar=0`: Navidrome bez analizy brzmienia. */
 export const noSimilar = new URLSearchParams(location.search).get('similar') === '0';
 export const PANEL_FEATURES = ['history', 'profile', 'follow', 'recommend', 'track-key', 'ratings', 'mail', ...(noSimilar ? [] : ['similar'])];
-export const PANEL_PATHS = /^\/api\/(tracks\/\d+\/(rating|comments)|comments|settings\/mail)(\/|$)/;
+export const PANEL_PATHS = /^\/api\/(tracks\/\d+\/(rating|comments)|comments|requests|settings\/mail)(\/|$)/;
 
 export function ratingOf(db, trackId) {
   const v = Object.values(db.panel.ratings[trackId] || {});
@@ -52,6 +54,7 @@ export function panelFetch({ path, method, body, url, u, db, done, json, err, em
   const page = (list, d = 50) => { const o = num('offset', 0); return list.slice(o, o + num('limit', d)); };
   let m;
 
+  if (REQUEST_PATHS.test(path)) return requestsFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack, allTracks });
   // ---------- także dla gościa ----------
   if (at('POST', '/api/auth/forgot')) return p.mail?.enabled ? json({}, 202) : err(409, 'Poczta jest wyłączona');
   const author = (id) => { const x = db.users.find((y) => y.id === id); return x && !x.blocked ? { id: x.id, name: x.name, avatar_url: p.avatars[x.id] || null } : null; };

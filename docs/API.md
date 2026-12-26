@@ -86,7 +86,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | PATCH 🔒 | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download}` -> User + `blocked`. Działa od razu, blokada kończy sesje. `409`, gdy nie zostałby żaden aktywny administrator |
 | DELETE 🔒 | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej |
 | POST 🔒 | `/api/users/{id}/reset-link` | `{token, path: "#/reset/<token>", expires_at}`; nowy link unieważnia poprzedni |
-| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true}`; w PUT wystarczy jedno pole |
+| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true}`; w PUT wystarczy jedno pole |
 
 `User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
@@ -126,6 +126,26 @@ Pełna lista endpointów jest w [KONTA.md](KONTA.md), sekcje „Etap 3” i „E
 - Obserwowanie wykonawcy, którego nie ma w bibliotece, daje `404`. Przestać obserwować można zawsze.
 - `last_seen` urządzenia ma dokładność 5 minut. Zakończenie nieistniejącej albo cudzej sesji daje `204` i nic nie robi.
 - Prośby o nowe hasło: 5 na 10 minut z jednego adresu IP (`429`). Na jedno konto wychodzą najwyżej 3 wiadomości na godzinę, o czym odpowiedź nie mówi.
+
+### Zgłoszenia brakujących utworów (wymagają konta)
+
+Jedno zgłoszenie na utwór; kolejne osoby dokładają głos. Ten sam utwór poznajemy bez wielkości liter, znaków diakrytycznych, interpunkcji i „feat.”.
+Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/accounts`). Po wyłączeniu podpowiedzi, zgłaszanie i głosowanie dają `403`, a reszta działa dalej.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/requests` | `{title, artist?, note?}` -> `Request` + `created`; `201` nowe, `200` głos na istniejące, `409` utwór jest już w katalogu, `422` złe dane albo ponad 200 zgłoszeń konta, `429` ponad 10 na minutę |
+| GET | `/api/requests/matches?title=&artist=` | `{"items": [Request]}`: do 5 podobnych, bez odrzuconych |
+| PUT, DELETE | `/api/requests/{id}/vote` | dołączenie do zgłoszenia i wycofanie głosu, `204` |
+| GET | `/api/me/requests` | `{"items": [Request + "note", "voted_at"]}` |
+| GET 🔒 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. `voters`: do 50 osób `{name, note, at}` |
+| GET 🔒 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
+| PATCH 🔒 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply}` -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
+| POST 🔒 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
+| DELETE 🔒 | `/api/requests/{id}` | `204` |
+
+`Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, reply, created_at, updated_at}`.
+Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko administrator. Głosy zablokowanych kont się nie liczą.
 
 ### Udostępnianie list
 

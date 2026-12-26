@@ -145,9 +145,9 @@ def test_reports(admin, ola, ewa, ids):
 def test_comments_switch(admin, ola, ids):
     url, settings = f"/api/tracks/{ids[0]}/comments", "/api/settings/accounts"
     c = say(ola, url)
-    assert admin.get(settings).json() == {"registration": True, "comments": True}
-    assert admin.put(settings, json={"comments": False}).json() == {"registration": True, "comments": False}
-    assert admin.put(settings, json={"registration": False}).json() == {"registration": False, "comments": False}
+    assert admin.get(settings).json() == {"registration": True, "comments": True, "requests": True}
+    assert admin.put(settings, json={"comments": False}).json() == {"registration": True, "comments": False, "requests": True}
+    assert admin.put(settings, json={"registration": False}).json() == {"registration": False, "comments": False, "requests": True}
     assert "comments" not in me(ola)["features"] and ola.get(url).status_code == ola.post(url, json={"text": "x"}).status_code == 403
     assert admin.delete(f"/api/comments/{c['id']}").status_code == 204  # sprzątać można nadal
     assert admin.put(settings, json={"comments": "nie"}).status_code == 422

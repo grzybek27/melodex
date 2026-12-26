@@ -79,6 +79,18 @@ export const accounts = {
   reportComment: (id) => req(`/api/comments/${id}/report`, { method: 'POST' }),
   reportedComments: ({ limit = 20, offset = 0 } = {}, signal) => req(`/api/comments/reported?${new URLSearchParams({ limit, offset })}`, { signal }),
   dismissReports: (id) => req(`/api/comments/${id}/dismiss`, { method: 'POST' }),
+  // ---------- zgłoszenia brakujących utworów ----------
+  /** 201 = nowe, 200 = głos na istniejące (created: false), 409 = utwór jest już w katalogu. */
+  requestTrack: (d) => req('/api/requests', json('POST', d)),
+  matchingRequests: (title, artist, signal) => req(`/api/requests/matches?${new URLSearchParams({ title, artist })}`, { signal }),
+  voteRequest: (id, on) => req(`/api/requests/${id}/vote`, { method: on ? 'PUT' : 'DELETE' }),
+  myRequests: (signal) => req('/api/me/requests', { signal }),
+  requests: ({ q = '', status = '', sort = 'votes', limit = 20, offset = 0 } = {}, signal) => req(`/api/requests?${new URLSearchParams({ q, sort, limit, offset, ...(status ? { status } : {}) })}`, { signal }),
+  wantedArtists: (signal) => req('/api/requests/artists', { signal }),
+  updateRequest: (id, d) => req(`/api/requests/${id}`, json('PATCH', d)),
+  mergeRequest: (id, into) => req(`/api/requests/${id}/merge`, json('POST', { into })),
+  deleteRequest: (id) => req(`/api/requests/${id}`, { method: 'DELETE' }),
+
   /** Zawsze 202, żeby nie zdradzać, które adresy mają konto. */
   forgot: (email) => req('/api/auth/forgot', json('POST', { email })),
   mailSettings: (signal) => req('/api/settings/mail', { signal }),

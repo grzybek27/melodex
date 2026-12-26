@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, profile_api, search, social_api, sonic, stats_api, stems, stems_api, text, update_api)
+               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, profile_api, search, requests_api, social_api, sonic, stats_api, stems, stems_api, text, update_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -110,6 +110,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     profile_api.register(app)
     panel_api.register(app)
     social_api.register(app)
+    requests_api.register(app)
     mail_api.register(app)
     update_api.register(app)
 

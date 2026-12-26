@@ -17,6 +17,7 @@ import { statsSettings } from './stats-settings.js';
 import { claimCard } from './auth.js';
 import { usersSettings } from './users.js';
 import { commentsSettings } from './comments-settings.js';
+import { requestsSettings } from './requests-settings.js';
 import { mailSettings } from './mail-settings.js';
 import { updateSettings } from './update-settings.js';
 import { loginHref } from '../components/track-actions.js';
@@ -160,6 +161,7 @@ async function adminPanel(root, signal, cat) {
     biblioteka: library,
     dzwiek: [demoSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
     statystyki: [statsSettings(signal, expired)],
+    zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
     system: [updateSettings(signal, expired)],
     konto: [
       usersSettings(signal, expired),

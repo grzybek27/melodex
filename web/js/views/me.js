@@ -13,6 +13,7 @@ import { navigate } from '../router.js';
 import { session } from '../session.js';
 import { forYou } from './me-foryou.js';
 import { history } from './me-history.js';
+import { requests } from './me-requests.js';
 import { account } from './me-account.js';
 
 /** [adres, nazwa, ikona, widok, wymagane funkcje serwera (wystarczy jedna)] */
@@ -21,6 +22,7 @@ const TABS = [
   ['ulubione', 'Ulubione', 'heart', favorites],
   ['listy', 'Listy', 'queue', lists],
   ['historia', 'Historia', 'clock', history, ['history']],
+  ['zgloszenia', 'Zgłoszenia', 'listAdd', requests, ['requests']],
   ['konto', 'Konto', 'user', account],
 ];
 

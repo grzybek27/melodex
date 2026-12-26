@@ -13,6 +13,7 @@ import { SEARCH_PAGE, showTotal } from '../components/search.js';
 import { chips, plainWords, plainText } from '../query.js';
 import { session } from '../session.js';
 import { accounts } from '../accounts-api.js';
+import { requestButton, requestHint } from '../components/request-track.js';
 import { WHY } from './me-foryou.js';
 
 export const PAGE = SEARCH_PAGE;
@@ -107,7 +108,7 @@ async function searchResults(root, { query, signal }) {
     }
     if (!res.items.length) {
       cards = new Map();
-      if (!who.length) parts.push(nothing(q, stop));
+      if (!who.length) parts.push(nothing(q, stop)); else { const hint = requestHint(q); if (hint) parts.push(hint); }
       body.replaceChildren(...parts);
       stopPaging = null;
       return;
@@ -125,6 +126,8 @@ async function searchResults(root, { query, signal }) {
     if (pick) { pick.classList.add('sm'); results.querySelector('.section-head').append(pick); }
     parts.push(results);
     body.replaceChildren(...parts);
+    const hint = words && requestHint(q);
+    if (hint) grid.after(hint);
     stopPaging = paged(body, grid, res, (offset) => api.tracks({ q, limit: PAGE, offset }, stop));
   }
 
@@ -139,7 +142,7 @@ async function searchResults(root, { query, signal }) {
 function nothing(q, signal) {
   const filters = chips(q).slice(0, 6);
   const home = h('a.btn', { href: '#/' }, icon('home'), 'Przeglądaj kategorie');
-  if (!filters.length) return emptyState('search', 'Nic nie znaleziono', `Brak utworów i wykonawców pasujących do „${q}”. Sprawdź pisownię albo wpisz mniej słów.`, home);
+  if (!filters.length) return emptyState('search', 'Nic nie znaleziono', `Brak utworów i wykonawców pasujących do „${q}”. Sprawdź pisownię albo wpisz mniej słów.`, h('div.empty-tips', requestButton(q, 'btn primary'), home));
   const tips = h('div.empty-tips', { testid: 'empty-tips' }, home);
   Promise.all(filters.map(async (f) => ({ ...f, n: f.rest ? (await api.tracks({ q: f.rest, limit: 1 }, signal)).total : 0 }))).then((all) => {
     const found = all.filter((f) => f.n).sort((a, b) => b.n - a.n);

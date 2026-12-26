@@ -76,7 +76,7 @@ def admin(client):
 def test_new_installation(fresh):
     assert me(fresh) == {"user": None, "setup": "new", "registration": False, "mail": False, "access": "full",
                          "features": ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend",
-                                      "track-key", "ratings", "mail", "comments"]}
+                                      "track-key", "ratings", "mail", "comments", "requests"]}
     for bad in ({"email": "bez-malpy"}, {"email": "a b@c.pl"}, {"name": "  "}, {"name": "x" * 41}, {"name": "a\u202eb"},
                 {"password": "12345"}, {"password": "x" * 513}):
         r = fresh.post("/api/auth/setup", json={**ADMIN, **bad})
@@ -211,9 +211,9 @@ def test_register_limit_is_separate(admin):
 
 
 def test_registration_can_be_disabled(admin):
-    assert admin.get("/api/settings/accounts").json() == {"registration": True, "comments": True}
+    assert admin.get("/api/settings/accounts").json() == {"registration": True, "comments": True, "requests": True}
     assert admin.put("/api/settings/accounts", json={"registration": "nie"}).status_code == 422
-    assert admin.put("/api/settings/accounts", json={"registration": False}).json() == {"registration": False, "comments": True}
+    assert admin.put("/api/settings/accounts", json={"registration": False}).json() == {"registration": False, "comments": True, "requests": True}
     guest = other(admin)
     assert me(guest)["registration"] is False and guest.post("/api/auth/register", json=OLA).status_code == 403
     assert guest.put("/api/settings/accounts", json={"registration": True}).status_code == 401
