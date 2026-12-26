@@ -569,6 +569,7 @@ class DemoService:
         self._made: set[int] = set()  # zrobione w tym przebiegu: przy małym limicie nie robimy ich w kółko
         self._since = ""              # przebieg samych nowych utworów: ich dema zastępują najdawniej używane
         self._library: tuple[float, dict] | None = None
+        self._handled: dict[int, float] = {}    # utwór z biblioteki → kiedy skończony (świeższe niż _library)
         self._seen: tuple[list, float] | None = None
         self._swept: tuple | None = None
 
@@ -751,6 +752,7 @@ class DemoService:
             self.prepare(track_id, 0, render=room)
             if room:
                 self._made.add(track_id)
+            self._handled[track_id] = time.monotonic()
             self.on_done({"duration": 0}, time.monotonic() - begun, True)
         except FileNotFoundError:
             self._skip[1].add(track_id)  # wróci w następnym przebiegu
@@ -759,6 +761,7 @@ class DemoService:
             with self._closing() as conn:
                 if track := self.load(conn, track_id):
                     self._fill_failed.add((track_id, track["mtime"]))
+            self._handled[track_id] = time.monotonic()
             self.on_done({"duration": 0}, None, False)
 
     def _missing(self) -> list[int]:
@@ -812,7 +815,10 @@ class DemoService:
         return [x for x in ids if x not in self._skip[1]]
 
     def left(self, conn: sqlite3.Connection, since: str = "") -> int:
-        return len(self._waiting(conn, since))
+        # Stan biblioteki bywa sprzed kilku sekund, a „zrobione” i „zostało” mają się zgadzać co do utworu.
+        waiting = self._waiting(conn, since)
+        read = self._library[0] if self._library else 0.0
+        return sum(1 for x in waiting if self._handled.get(x, -1.0) < read)
 
     def library(self) -> dict:
         """Stan całej biblioteki: czytamy po jednym utworze, żeby nie trzymać wszystkich tekstów w pamięci."""
