@@ -13,7 +13,7 @@ function seed() {
   const db = { nextId: 100, me: null, registration: true, fails: [], users: [], favorites: {}, lists: [], tokens: {}, claimPassword: claim ? 'admin' : null };
   if (fresh || claim) return db;
   db.users = [
-    { id: 1, email: 'admin@example.com', name: 'Bartek', role: 'admin', can_download: true, password: 'admin', blocked: false, created_at: ago(90) },
+    { id: 1, email: 'admin@example.com', name: 'Anna', role: 'admin', can_download: true, password: 'admin', blocked: false, created_at: ago(90) },
     { id: 2, email: 'ola@example.com', name: 'Ola', role: 'user', can_download: false, password: 'haslo-ola', blocked: false, created_at: ago(20) },
     { id: 3, email: 'marek@example.com', name: 'Marek Zieliński', role: 'user', can_download: true, password: 'haslo-marek', blocked: true, created_at: ago(5) },
   ];
