@@ -4,10 +4,13 @@ Sklep z muzyką w kontenerze LXC na Proxmox VE: kafle kategorii i utworów, ods�
 na urządzenie (pojedynczo lub jako ZIP). Na stronie utworu są waveform, wizualizer na żywo, inne wersje
 tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobraniem wyniku. Melodex sam rozpoznaje tonację utworu, więc nową wybierasz po nazwie, np. „h-moll (Bm)”; pomyłkę można poprawić. Gotowe tonacje czekają na liście; limit miejsca i folder zapisu ustawisz w Ustawieniach.
 
-- Debian 13, unprivileged LXC, ~70 MB RAM, port **8080**
+- Debian 13, unprivileged LXC, ~100 MB RAM, port **8080**
 - Formaty: MP3, FLAC, M4A/AAC, OGG/Opus, WAV
 - Folder z muzyką montowany **tylko do odczytu**: Melodex nigdy nie zmienia Twoich plików
 - Wyszukiwanie bez polskich znaków (`zycie` znajdzie „Życie”), z filtrami i po słowach piosenki (z tagów albo z pliku `.lrc`/`.txt` obok utworu)
+- Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport), role i zgoda na pełne utwory
+- Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment
+- Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
 
 ## Instalacja
@@ -62,11 +65,12 @@ Kopie leżą w kontenerze, więc przed jego utratą chroni dopiero kopia zapasow
 
 Osobny dodatek [Melodex Stems](https://github.com/grzybek27/melodex-stems) rozdziela utwory na wokal i podkład. Ma własny kontener i skrypt instalacyjny,
 a steruje się nim w Ustawieniach Melodexa. Bez niego Melodex działa jak dotąd.
+Od wersji 1.1.0 dodatku Melodex może też rozpoznawać **tekst piosenki** ze śpiewu; administrator poprawia go na stronie utworu, a słowa trafiają do wyszukiwarki.
 
 ## Bezpieczeństwo
 
 - Katalog jest dostępny bez logowania, ale goście i zwykłe konta słyszą tylko **demo z refrenem**. Pełne utwory i pobieranie ma administrator
-  oraz konta, którym na to pozwoli. Po aktualizacji z wersji 1.0 ograniczenie włącza się, gdy w Ustawieniach przejmiesz konto administratora (dotychczasowym hasłem).
+  oraz konta, którym na to pozwoli. Po aktualizacji z wersji 1.0 lub 1.1 ograniczenie włącza się, gdy w Ustawieniach przejmiesz konto administratora (dotychczasowym hasłem).
 - Konto może założyć każdy; rejestrację wyłączysz w Ustawieniach. Ustawienia i zarządzanie kontami są tylko dla administratora.
 - Wystawiając Melodex do internetu, użyj reverse proxy z HTTPS (np. Nginx Proxy Manager) i rozważ ograniczenie dostępu.
   Adres proxy wpisz w `/opt/melodex/melodex.env` jako `FORWARDED_ALLOW_IPS=192.168.1.10`: bez tego limit prób logowania jest wspólny dla wszystkich, a ciasteczko nie ma znacznika Secure.
