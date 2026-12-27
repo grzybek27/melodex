@@ -3,13 +3,14 @@ import { h, fmtTime, reducedMotion } from '../util.js';
 import { icon } from './icons.js';
 import { openModal } from './modal.js';
 import { partSlider } from './mixer.js';
-import { playButton, keyOf } from './product.js';
+import { playButton, keyOf, syncPlayState } from './product.js';
 import { player } from '../player.js';
 
 const EARLY = 0.2;      // linijka zapala się chwilę przed śpiewem
 const LONG_BREAK = 5;   // w dłuższej przerwie pokazujemy odliczanie
 
-export function openKaraoke(t, variant, lines) {
+/** `backing(on)` tworzy przełącznik podkładu (mixer.js) albo null; po zmianie dostajemy nową wersję utworu. */
+export function openKaraoke(t, variant, lines, backing = null) {
   const before = { ...player.levels };
   const rows = lines.map((x) => {
     const b = h('button.kar-line', { type: 'button', text: x.text, tabindex: '-1' });
@@ -26,6 +27,21 @@ export function openKaraoke(t, variant, lines) {
   let dragging = false;
   seek.addEventListener('input', () => { dragging = true; time.textContent = fmtTime(Number(seek.value) * player.duration); });
   seek.addEventListener('change', () => { dragging = false; player.seek(Number(seek.value) * player.duration); });
+
+  const playOf = (v) => playButton(v, { cls: 'play-btn', testid: 'karaoke-play' });
+  let play = playOf(variant);
+  const status = h('span.kar-status.muted', { role: 'status', testid: 'karaoke-status' });
+  const choice = backing?.({
+    say: (text) => { status.textContent = text.startsWith('Gotowe') ? '' : text; },
+    changed: (v) => {
+      variant = v;
+      const next = playOf(v), focused = document.activeElement === play;
+      play.replaceWith(next);
+      play = next;
+      if (focused) next.focus();
+      syncPlayState();
+    },
+  });
 
   let now = -2, lock = null;
   const draw = () => {
@@ -53,10 +69,11 @@ export function openKaraoke(t, variant, lines) {
   const modal = openModal({
     title: `${t.artist} – ${t.title}`, testid: 'karaoke',
     body: [wait, box],
-    footer: [playButton(variant, { cls: 'play-btn', testid: 'karaoke-play' }), seek, time, vocals.el, full],
+    footer: [play, seek, time, vocals.el, choice?.el, status, full].filter(Boolean),
     onClose() {
       clearInterval(timer);
       vocals.destroy();
+      choice?.destroy();
       lock?.release().catch(() => {});
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (player.current && keyOf(player.current) === keyOf(variant)) player.pause();

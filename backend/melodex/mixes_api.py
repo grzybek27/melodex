@@ -3,17 +3,18 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, StrictInt
+from pydantic import BaseModel, StrictBool, StrictInt
 
 from . import access, db, edits, mixes, pitch, processing, stems, tagcopy
 from .config import MIME_TYPES, Settings
 
 
 class MixRequest(BaseModel):
-    """Bez głośności: plik dla odtwarzacza (dwa tory). Z obiema: gotowy miks do pobrania."""
+    """Bez głośności: plik dla odtwarzacza (dwa tory). Z obiema: gotowy miks do pobrania. `levelled`: z wyrównanym podkładem."""
     semitones: StrictInt = 0
     vocals: StrictInt | None = None
     instrumental: StrictInt | None = None
+    levelled: StrictBool = False
 
 
 def register(app: FastAPI) -> None:
@@ -44,10 +45,12 @@ def register(app: FastAPI) -> None:
     def item(track_id: int, spec: mixes.Spec) -> str:
         return f"mix:{track_id}:{spec.name}"
 
-    def ready_stems(track: dict) -> dict:
-        job = W.job(track)
-        if job is None or job["status"] != "ready" or not W.status().get("mix"):
+    def ready_stems(track: dict, spec: mixes.Spec) -> dict:
+        job, worker = W.job(track), W.status()
+        if job is None or job["status"] != "ready" or not worker.get("mix"):
             raise HTTPException(409, "Najpierw rozdziel utwór na wokal i podkład")
+        if spec.levelled and not (spec.backing in job["files"] and worker.get("mix_level")):
+            raise HTTPException(409, "Ten utwór nie ma wyrównanego podkładu. Rozdziel go ponownie")
         return job
 
     def out(track: dict, spec: mixes.Spec, job: pitch.Job | None) -> dict:
@@ -63,13 +66,13 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, "Podaj głośność wokalu i podkładu")
         if min(body.vocals or 0, body.instrumental or 0) < 0:
             raise HTTPException(422, "Głośność nie może być ujemna")
-        spec = checked(mixes.Spec(body.semitones, None if body.vocals is None else (body.vocals, body.instrumental)))
+        spec = checked(mixes.Spec(body.semitones, None if body.vocals is None else (body.vocals, body.instrumental), body.levelled))
         allowed(request, conn, spec)
         r = dict(load_track(conn, track_id, S))
         if spec.levels:
             access.charge(request, conn, [item(track_id, spec)], check=True)   # nie licz pliku, którego konto i tak nie pobierze
         try:
-            job = mixes.request(P, W, edits.in_file(conn, r), spec, ready_stems(r))
+            job = mixes.request(P, W, edits.in_file(conn, r), spec, ready_stems(r, spec))
         except pitch.TooBusy:
             raise HTTPException(429, "Serwer przetwarza już inne utwory. Spróbuj za chwilę.")
         return JSONResponse(out(r, spec, job), status_code=200 if job.status == "ready" else 202)
@@ -78,7 +81,7 @@ def register(app: FastAPI) -> None:
         spec = checked(name)
         allowed(request, conn, spec)
         r = dict(load_track(conn, track_id, S))
-        return r, spec, mixes.status(P, r, spec, ready_stems(r))
+        return r, spec, mixes.status(P, r, spec, ready_stems(r, spec))
 
     @app.get("/api/tracks/{track_id}/mixes/{name}")
     def status(track_id: int, request: Request, name: str = Path(max_length=12), conn=Depends(get_conn)):
