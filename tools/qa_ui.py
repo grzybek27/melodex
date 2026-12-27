@@ -87,6 +87,16 @@ def audio(page):
         return a ? {t: a.currentTime, d: a.duration, paused: a.paused, err: a.error && a.error.code, src: a.currentSrc} : null }""")
 
 
+def playing(page, other_than="", timeout=40):
+    """Czeka, aż dźwięk naprawdę ruszy; pierwsze demo utworu powstaje dopiero teraz."""
+    for _ in range(timeout * 5):
+        a = audio(page)
+        if a and not a["paused"] and a["t"] > 1 and a["src"] != other_than:
+            break
+        page.wait_for_timeout(200)
+    return a
+
+
 def overflow(page):
     return page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
 
@@ -182,16 +192,15 @@ def desktop(browser):
 
     # Odsłuch z kafla
     before = len(play_posts)
-    tid(page, "card-play").nth(0).click(); page.wait_for_timeout(3000)
-    a = audio(page)
-    check(a and a["t"] > 1 and not a["paused"], f"odsłuch z kafla gra: t={a and round(a['t'], 1)}")
+    tid(page, "card-play").nth(0).click(); a = playing(page)
+    check(a and a["t"] > 1 and not a["paused"] and re.search(r"/demo\?", a["src"]), f"kafel puszcza demo także z pełnym dostępem: t={a and round(a['t'], 1)}")
     check(len(play_posts) - before == 1, f"POST /play dokładnie raz ({len(play_posts) - before})")
     check(page.locator(".product.is-playing").count() == 1, "gra dokładnie jeden kafel")
     prog = page.evaluate("getComputedStyle(document.querySelector('.product.is-current .pc-prog')).getPropertyValue('--prog')")
     check(float(prog.strip().rstrip('%') or 0) > 0, f"pasek postępu na kaflu: {prog.strip()}")
     page.screenshot(path=OUT / "04-card-playing.png")
     src1 = a["src"]
-    tid(page, "card-play").nth(1).click(); page.wait_for_timeout(1800)
+    tid(page, "card-play").nth(1).click(); playing(page, src1)
     a = audio(page)
     check(a["src"] != src1 and page.locator(".product.is-playing").count() == 1 and page.evaluate("window.__qaAll.size") == 1,
           "start drugiego utworu zatrzymuje pierwszy")
@@ -200,6 +209,12 @@ def desktop(browser):
     tid(page, "card-play").nth(1).click(); page.wait_for_timeout(600)
     page.evaluate("location.hash = '#/artists'"); page.wait_for_timeout(1500)
     check(audio(page)["paused"], "wyjście na stronę bez tego utworu zatrzymuje dźwięk")
+    page.go_back(); expect(tid(page, "card-play").first).to_be_visible()
+    tid(page, "card-play").nth(0).click(); a = playing(page)
+    tid(page, "product-link").nth(0).click(); expect(tid(page, "product-play")).to_be_visible(); page.wait_for_timeout(500)
+    check(audio(page)["paused"] and tid(page, "product-play").get_attribute("aria-pressed") == "false", "wejście na stronę utworu zatrzymuje demo z kafla")
+    tid(page, "product-play").click(); b = playing(page, a["src"])
+    check("/stream" in b["src"] and b["t"] < 5 and b["d"] > a["d"], f"na stronie utworu gra cały plik od początku (t={b['t']:.1f}, {a['d']:.0f} s → {b['d']:.0f} s)")
 
     # Kafel → strona utworu; pobranie z kafla
     go(page, "/#/c/hifi")
@@ -390,9 +405,9 @@ def settings(browser):
         console_errors[:] = [x for x in console_errors if "status of 422" not in x]
     page.screenshot(path=OUT / "20-settings.png")
     check(not unnamed(page), f"kontrolki bez nazwy: {unnamed(page)[:3]}")
-    cat(page, "statystyki"); tid(page, "open-stats").click(); expect(tid(page, "kpis")).to_be_visible()
-    check(True, "statystyki dostępne z ustawień")
-    page.go_back(); cat(page, "konto"); tid(page, "logout").click(); page.wait_for_timeout(600)
+    cat(page, "statystyki"); expect(tid(page, "settings-overview").locator('[data-testid="kpis"]')).to_be_visible()
+    check(tid(page, "chart-top-artists").is_visible() and tid(page, "open-stats").count() == 0, "statystyki: wykresy od razu w Ustawieniach, bez dodatkowego przycisku")
+    cat(page, "konto"); tid(page, "logout").click(); page.wait_for_timeout(600)
     check(tid(page, "settings-login").count() == 1 and tid(page, "settings-search").count() == 0, "wylogowanie")
     ctx.close()
 
@@ -415,8 +430,8 @@ def phone(browser):
         .filter(e => { const r = e.getBoundingClientRect(); return r.height < 36 || r.width < 36; }).map(e => e.dataset.testid || e.className)""")
     check(not small, f"cele dotykowe ≥ 36 px: {small[:4]}")
     go(page, "/#/c/hifi")
-    tid(page, "card-play").first.tap(); page.wait_for_timeout(2000)
-    check(audio(page) and not audio(page)["paused"], "odsłuch z kafla na telefonie")
+    tid(page, "card-play").first.tap(); a = playing(page)
+    check(a and not a["paused"], "odsłuch z kafla na telefonie")
     with page.expect_download(timeout=30000) as dl:
         tid(page, "card-cta").first.tap()
     check(bool(dl.value.suggested_filename), f"pobieranie na telefonie: {dl.value.suggested_filename}")
@@ -668,6 +683,9 @@ def stats_reset(browser):
         expect(tid(page, "stats-clear")).to_be_enabled()
         before = tid(page, "stats-totals").inner_text()
         popular = page.evaluate("import(new URL('mock.js', document.querySelector('script[type=module]').src).href).then(m => m.mockFetch('/api/tracks?category=popular')).then(r => r.json()).then(j => j.total)")
+        expect(tid(page, "rank-downloaded")).to_be_visible()
+        check(overflow(page) <= 1 and not unnamed(page), f"{where}: przegląd od razu widoczny, mieści się na ekranie")
+        page.screenshot(path=OUT / f"{shot}-stats-panel.png", full_page=True)
         tid(page, "stats-clear").click(); expect(tid(page, "stats-reset")).to_be_visible()
         submit = tid(page, "stats-reset-submit")
         check(submit.is_disabled(), f"{where}: bez hasła przycisk nieaktywny")
@@ -683,6 +701,7 @@ def stats_reset(browser):
         tid(page, "stats-password").fill("admin"); page.keyboard.press("Enter")
         expect(tid(page, "stats-cleared")).to_contain_text("Wyczyszczono")
         after = tid(page, "stats-totals").inner_text()
+        expect(tid(page, "rank-downloaded")).to_have_count(0); expect(tid(page, "rank-played")).to_be_visible()  # przegląd odświeżył się sam
         check(after.split()[0] == before.split()[0] and re.search(r"\b0\s+Pobrania", after), f"{where}: wyczyszczone tylko pobrania ({before.split()} → {after.split()})")
         check(tid(page, "stats-reset").count() == 0 and page.evaluate("document.activeElement.dataset.testid") == "stats-undo", f"{where}: okno zamknięte, fokus na „Cofnij czyszczenie”")
         left = page.evaluate("import(new URL('mock.js', document.querySelector('script[type=module]').src).href).then(m => m.mockFetch('/api/tracks?category=popular')).then(r => r.json()).then(j => j.total)")
@@ -826,7 +845,7 @@ def settings_search(browser):
     tid(page, "settings-login").click(); fill_login(page, "admin@example.com", "admin")
     expect(tid(page, "settings-users")).to_be_visible()
     cards = {"biblioteka": ["settings-library", "settings-scan"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-keys", "settings-stems", "settings-lyrics"],
-             "statystyki": ["settings-stats"], "zgloszenia": ["settings-requests", "settings-requests-list"],
+             "statystyki": ["settings-overview", "settings-stats"], "zgloszenia": ["settings-requests", "settings-requests-list"],
              "uzytkownicy": ["settings-users-summary", "settings-users", "settings-users-log"], "system": ["settings-update"], "konto": ["settings-account"]}
     every = [c for group in cards.values() for c in group]
 

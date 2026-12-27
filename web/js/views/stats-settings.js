@@ -1,4 +1,4 @@
-// Ustawienia → „Statystyki”: sumy odsłuchów i pobrań, czyszczenie z hasłem i cofnięcie (docs/API.md, /api/settings/stats).
+// Ustawienia → „Statystyki”: przegląd biblioteki (stats.js) oraz sumy odsłuchów i pobrań, czyszczenie z hasłem i cofnięcie (docs/API.md, /api/settings/stats).
 import { api } from '../api.js';
 import { h, fmtNum, fmtDate } from '../util.js';
 import { icon } from '../components/icons.js';
@@ -7,12 +7,14 @@ import { openModal } from '../components/modal.js';
 import { spinner } from '../components/ui.js';
 import { currentPassword } from '../components/form.js';
 import { session } from '../session.js';
+import { statsOverview } from './stats.js';
 
+/** Karty kategorii: przegląd i liczniki. */
 export function statsSettings(signal, onUnauthorized) {
+  const overview = statsOverview(signal, onUnauthorized);
   const body = h('div', spinner('Wczytywanie…'));
   const root = h('section.card-panel', { testid: 'settings-stats' },
-    h('div.panel-head', h('div', h('h2', { text: 'Statystyki' }), h('p.muted', { text: 'Rozmiar biblioteki, jakość plików, najczęściej pobierane utwory.' })),
-      h('a.btn', { href: '#/stats', testid: 'open-stats' }, icon('chart'), 'Zobacz statystyki')),
+    h('div.panel-head', h('div', h('h2', { text: 'Liczniki' }), h('p.muted', { text: 'Suma odsłuchów i pobrań. Z nich powstają rankingi utworów.' }))),
     body);
 
   function draw(s) {
@@ -20,6 +22,7 @@ export function statsSettings(signal, onUnauthorized) {
     const clear = h('button.btn', { type: 'button', testid: 'stats-clear', disabled: !s.plays && !s.downloads }, icon('trash'), 'Wyczyść statystyki');
     clear.addEventListener('click', () => resetDialog(s, signal, onUnauthorized, (next) => {
       draw(next);
+      overview.reload();
       body.querySelector('[data-testid="stats-undo"]')?.focus();
     }));
     body.replaceChildren(...[
@@ -39,6 +42,7 @@ export function statsSettings(signal, onUnauthorized) {
         toast('Przywrócono wyczyszczone statystyki', { type: 'ok' });
         if (signal.aborted) return;
         draw(next);
+        overview.reload();
         body.querySelector('[data-testid="stats-clear"]').focus();
       } catch (e) {
         if (signal.aborted) return;
@@ -54,7 +58,7 @@ export function statsSettings(signal, onUnauthorized) {
     if (signal.aborted) return;
     if (e.status === 401) onUnauthorized(); else body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
   });
-  return root;
+  return [overview.el, root];
 }
 
 function resetDialog(s, signal, onUnauthorized, onDone) {

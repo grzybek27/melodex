@@ -1,14 +1,42 @@
-// Statystyki biblioteki: kafle KPI, top wykonawców, rozkłady bitrate/długości/lat, donut formatów, rankingi.
+// Ustawienia → „Statystyki”, przegląd biblioteki: kafle KPI, top wykonawców, rozkłady bitrate/długości/lat, donut formatów, rankingi.
 import { api } from '../api.js';
 import { h, fmtNum, fmtLong, fmtSize, fmtTime, artistHref, plural } from '../util.js';
 import { kpi, chartCard, hbars, columns, donut, dataTable } from '../charts.js';
 import { trackCover } from '../components/cover.js';
 import { productHref, categoryHref } from '../components/product.js';
+import { spinner } from '../components/ui.js';
 import { emptyLibrary } from './common.js';
 
-export async function statsView(root) {
-  const st = await api.stats();
-  if (!st.tracks) { root.append(emptyLibrary()); return; }
+/** Dane pobiera dopiero po pokazaniu kategorii. Zwraca {el, reload()}. */
+export function statsOverview(signal, onUnauthorized) {
+  const body = h('div', spinner('Wczytywanie…'));
+  const el = h('section.stats-overview', { testid: 'settings-overview' }, h('h2', { text: 'Przegląd biblioteki' }), body);
+  let seq = 0;
+  async function reload() {
+    const my = ++seq;
+    let next;
+    try {
+      next = content(await api.stats());
+    } catch (e) {
+      if (signal.aborted || my !== seq) return;
+      if (e.status === 401) { onUnauthorized(); return; }
+      next = [h('p.field-error', { role: 'alert', text: e.message }), h('button.btn', { type: 'button', testid: 'stats-retry', text: 'Spróbuj ponownie', on: { click: reload } })];
+    }
+    if (!signal.aborted && my === seq) body.replaceChildren(...next);
+  }
+  const seen = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    seen.disconnect();
+    reload();
+  });
+  seen.observe(el);
+  signal.addEventListener('abort', () => seen.disconnect(), { once: true });
+  return { el, reload };
+}
+
+function content(st) {
+  if (!st.tracks) return [emptyLibrary()];
+  const out = [];
 
   const avgDur = st.total_duration / st.tracks;
   const brKnown = (st.bitrates || []).filter((b) => /^\d+$/.test(b.name));
@@ -18,8 +46,7 @@ export async function statsView(root) {
     : brCount && brCount === (st.bitrates || []).reduce((a, b) => a + b.count, 0) ? Math.round(brKnown.reduce((a, b) => a + Number(b.name) * b.count, 0) / brCount) : null;
   const hiShare = pctOf(st.bitrates, (b) => (parseInt(b.name, 10) || 0) >= 256, st.tracks);
 
-  root.append(h('div.page-head', h('div', h('a.back-link', { href: '#/settings/statystyki', text: '← Ustawienia' }), h('h1', { text: 'Statystyki' }), h('div.sub', { text: 'Przegląd biblioteki na podstawie metadanych plików.' }))));
-  root.append(h('div.kpis', { testid: 'kpis' },
+  out.push(h('div.kpis', { testid: 'kpis' },
     kpi('Utwory', fmtNum(st.tracks), `${fmtNum(st.albums)} albumów · ${fmtNum(st.genres)} gatunków`),
     kpi('Wykonawcy', fmtNum(st.artists), `śr. ${(st.tracks / Math.max(1, st.artists)).toLocaleString('pl-PL', { maximumFractionDigits: 1 })} utworu na wykonawcę`),
     kpi('Łączny czas', fmtLong(st.total_duration), `śr. ${fmtTime(avgDur)} na utwór`),
@@ -29,7 +56,7 @@ export async function statsView(root) {
       : kpi('Wysoka jakość', hiShare, 'plików z bitrate ≥ 256 kb/s')) : null));
 
   const charts = h('div.charts');
-  root.append(charts);
+  out.push(charts);
 
   if (st.top_artists?.length) {
     const items = st.top_artists.map((a) => ({ ...a, href: artistHref(a.name) }));
@@ -64,7 +91,8 @@ export async function statsView(root) {
   const ranks = h('div.charts');
   if (st.most_played?.length) ranks.append(chartCard('Najczęściej odtwarzane', null, rankList(st.most_played, 'plays', 'odtw.'), { testid: 'rank-played' }));
   if (st.most_downloaded?.length) ranks.append(chartCard('Najczęściej pobierane', null, rankList(st.most_downloaded, 'downloads', 'pobr.'), { testid: 'rank-downloaded' }));
-  if (ranks.children.length) root.append(ranks);
+  if (ranks.children.length) out.push(ranks);
+  return out;
 }
 
 function pctOf(list, pred, total) {

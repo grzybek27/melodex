@@ -14,7 +14,6 @@ import { categoryView } from './views/category.js';
 import { productView } from './views/product.js';
 import { artistsView, artistView, fold } from './views/artists.js';
 import { genresView } from './views/genres.js';
-import { statsView } from './views/stats.js';
 import { settingsView } from './views/settings.js';
 import { setupScreen, loginView, registerView, forgotView, resetView } from './views/auth.js';
 import { meView } from './views/me.js';
@@ -51,7 +50,7 @@ async function boot() {
   route('/genres', genresView, 'genres');
   route('/settings', settingsView, 'settings');
   route('/settings/:cat', settingsView, 'settings');
-  route('/stats', statsView, 'stats');
+  route('/stats', redirect(() => '#/settings/statystyki'), 'settings');
   route('/library', redirect(() => '#/'), 'browse');
   route('/search', redirect(({ query }) => (query.get('q') ? `#/?q=${encodeURIComponent(query.get('q'))}` : '#/')), 'browse');
   route('/genre/:name', redirect(({ params }) => categoryHref(`genre:${params.name}`)), 'browse');
@@ -82,7 +81,7 @@ async function boot() {
 }
 
 // ---------- Nawigacja ----------
-const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', stats: 'settings', me: 'me', login: 'me' };
+const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', me: 'me', login: 'me' };
 
 function initNav() {
   const main = $('main');

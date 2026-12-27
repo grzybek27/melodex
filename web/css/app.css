@@ -506,11 +506,16 @@ select.field { cursor: pointer; }
 @keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
 /* ================= Statystyki ================= */
+.stats-overview { margin-bottom: var(--s-5); }
+.stats-overview > h2 { margin: 0 0 var(--s-3); font-size: var(--fs-lg); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s-3); }
 .kpi { background: var(--surface-2); border-radius: var(--radius); padding: var(--s-4) 18px; border: 1px solid var(--line); }
 .kpi-label { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; }
 .kpi-value { font-size: clamp(20px, 1.9vw, 28px); white-space: nowrap; font-weight: 800; letter-spacing: -.03em; margin-top: var(--s-1); line-height: 1.1; }
 .kpi-sub { font-size: 12px; color: var(--text-3); margin-top: var(--s-1); }
+.stats-overview .kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.stats-overview .kpi { padding: var(--s-4) 14px; }
+.stats-overview .kpi-value { font-size: 20px; white-space: normal; } /* „1234 godz. 56 min” się łamie, zamiast wychodzić z kafla */
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: var(--s-4); margin-top: var(--s-4); }
 .chart-card { background: var(--surface-2); border-radius: var(--radius); padding: 18px; border: 1px solid var(--line); min-width: 0; }
 .chart-card.wide { grid-column: 1 / -1; }

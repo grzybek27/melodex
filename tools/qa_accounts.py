@@ -217,8 +217,10 @@ def _phone(browser, q):
 
 # Najdłuższe tytuły i nazwy, po czym lista tego, co wystaje z ramki w bok.
 STICKS_OUT = """() => { document.querySelectorAll('#view .t-title, #view .t-sub a, #view .hb-label').forEach((a) => { a.textContent = 'Bardzo długi tytuł utworu bez żadnego skracania '.repeat(4); });
-    return [...document.querySelectorAll('#view .chart-card, #view [data-testid=history]')].flatMap((box) => { const b = box.getBoundingClientRect(); const slack = box.matches('.chart-card') ? 0 : 9;
-        return [...box.querySelectorAll('ol, li, .t-text, .icon-btn, .rank-v, .hb-row > *, .segmented')].filter((x) => { const r = x.getBoundingClientRect(); return r.width && (r.right > b.right + slack || r.left < b.left - slack); }).map((x) => `${box.dataset.testid}: ${x.className || x.tagName}`); }); }"""
+    document.querySelectorAll('.stats-overview .kpi-value').forEach((v) => { v.textContent = '12 345 godz. 57 min'; });
+    const wide = [...document.querySelectorAll('.stats-overview .kpi')].filter((k) => k.scrollWidth > k.clientWidth).map(() => 'kpi');
+    return wide.concat([...document.querySelectorAll('#view .chart-card, #view [data-testid=history]')].flatMap((box) => { const b = box.getBoundingClientRect(); const slack = box.matches('.chart-card') ? 0 : 9;
+        return [...box.querySelectorAll('ol, li, .t-text, .icon-btn, .rank-v, .hb-row > *, .segmented')].filter((x) => { const r = x.getBoundingClientRect(); return r.width && (r.right > b.right + slack || r.left < b.left - slack); }).map((x) => `${box.dataset.testid}: ${x.className || x.tagName}`); })); }"""
 
 
 def _frames(browser, q, mobile):

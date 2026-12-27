@@ -1,7 +1,7 @@
 /* Ustawienia → Użytkownicy. Kolory tylko ze zmiennych (app.css). */
 
-@media (min-width: 1001px) { /* tabela potrzebuje więcej miejsca niż inne ustawienia */
-  .set-layout:has(> .set-panels > [data-testid="settings-panel-uzytkownicy"]:not([hidden])) { grid-template-columns: 190px minmax(0, 1080px); }
+@media (min-width: 1001px) { /* tabela kont i wykresy potrzebują więcej miejsca niż inne ustawienia */
+  .set-layout:has(> .set-panels > :is([data-testid="settings-panel-uzytkownicy"], [data-testid="settings-panel-statystyki"]):not([hidden])) { grid-template-columns: 190px minmax(0, 1080px); }
 }
 [data-testid="settings-panel-uzytkownicy"] .card-panel { max-width: none; }
 

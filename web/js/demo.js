@@ -8,13 +8,18 @@ const GIVE_UP_MS = 90_000;
 let preferred = null; // id utworu, dla którego osoba z pełnym dostępem wybrała „Demo” na jego stronie
 export function preferDemo(id) { preferred = id; }
 
+const previewKey = (t) => `${t.id}~demo`;
+/** Odsłuch z kafelka: zawsze demo, także z pełnym dostępem; cały utwór gra dopiero na swojej stronie. Własny klucz, bo to dwa różne odsłuchy. */
+export const previewOf = (t) => (session.canDownload && session.offers('demo') ? { ...t, _key: previewKey(t), demoOnly: true } : t);
+export const isPreview = (t) => t?._key === previewKey(t);
+
 /** Wersja z klucza odtwarzania („12@-3~instrumental” → {n: -3, variant: 'instrumental'}). Ścieżki separacji („12#vocals”) nie mają dema: null. */
 function versionOf(t) {
   const m = /^\d+(?:@(-?\d+))?(?:~(\w+))?$/.exec(t._key || String(t.id));
-  return m && { n: Number(m[1] || 0), variant: m[2] || '' };
+  return m && { n: Number(m[1] || 0), variant: m[2] && m[2] !== 'demo' ? m[2] : '' };
 }
 export function playsDemo(t) {
-  if (t.demoOnly) return true; // z panelu „Inne wersje dema”
+  if (t.demoOnly) return true; // z kafelka albo z panelu „Inne wersje dema”
   const v = versionOf(t);
   if (!v || !session.canDownload) return !!v;
   return preferred === t.id && (!v.n || !session.user || session.features.has('demo-keys')); // bez zgody na demo w tonacji gra cały plik
