@@ -847,8 +847,8 @@ def settings_search(browser):
     check(tid(page, "settings-search").count() == 0 and tid(page, "settings-login").count() == 1, "niezalogowany widzi tylko zachętę do logowania")
     tid(page, "settings-login").click(); fill_login(page, "admin@example.com", "admin")
     expect(tid(page, "settings-users")).to_be_visible()
-    cards = {"biblioteka": ["settings-library", "settings-scan", "settings-edits", "settings-quality"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-keys", "settings-stems", "settings-lyrics"],
-             "statystyki": ["settings-overview", "settings-stats"], "zgloszenia": ["settings-requests", "settings-requests-list"],
+    cards = {"biblioteka": ["settings-library", "settings-scan", "settings-edits", "settings-quality"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-stems", "settings-lyrics"],
+             "tonacje": ["settings-keys"], "statystyki": ["settings-overview", "settings-stats"], "zgloszenia": ["settings-requests", "settings-requests-list"],
              "uzytkownicy": ["settings-users-summary", "settings-users", "settings-users-log"], "system": ["settings-status", "settings-update"], "konto": ["settings-account"]}
     every = [c for group in cards.values() for c in group]
 
@@ -884,7 +884,7 @@ def settings_search(browser):
         box.fill(q)
         return found.first.locator("b").inner_text() if found.count() else None
     for q, title in (("hasl", "Użytkownicy"), ("HASŁO", "Użytkownicy"), ("rejestracja", "Użytkownicy"), ("bufor", "Limit miejsca na dema"),
-                     ("tonacja dysk", "Limit plików tonacji"), ("uvr", "Separacja wokalu i podkładu"), ("karaoke", "Separacja wokalu i podkładu"),
+                     ("tonacja dysk", "Limit plików tonacji"), ("uvr", "Separacja wokalu i podkładu"), ("karaoke", "Karaoke dla użytkowników"),
                      ("wokal", "Separacja wokalu i podkładu"), ("reset", "Wyczyść statystyki"), ("zakładanie", "Zakładanie kont"), ("excel", "Eksport kont do CSV"), ("zerowanie", "Wyczyść statystyki"), ("interwał", "Automatyczne skanowanie"), ("backup", "Stan serwera")):
         got = first(q)
         check(got == title, f"„{q}” → {got}")

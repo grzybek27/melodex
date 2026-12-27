@@ -1,4 +1,4 @@
-// Ustawienia → Dźwięk: utwory z niepewną tonacją. Akord do porównania i zatwierdzenie jednym kliknięciem.
+// Ustawienia → „Niepewne tonacje”: utwory z niepewną tonacją. Akord do porównania i zatwierdzenie jednym kliknięciem.
 import { api } from '../api.js';
 import { h, fmtNum } from '../util.js';
 import { icon } from '../components/icons.js';

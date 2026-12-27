@@ -868,9 +868,8 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .card-panel.set-hit { outline-offset: 0; border-radius: var(--radius-lg); }
 @media (max-width: 1000px) {
   .set-layout { grid-template-columns: minmax(0, 1fr); }
-  .set-nav { position: static; grid-template-columns: repeat(12, minmax(0, 1fr)); padding: var(--s-1); border-radius: var(--radius); background: var(--surface-2); }
-  .set-cat { grid-column: span 3; position: relative; justify-content: center; gap: var(--s-2); padding: 0 var(--s-1); }
-  .set-cat:nth-child(n + 5) { grid-column: span 4; } /* siedem kategorii: cztery i trzy, bez pustego miejsca */
+  .set-nav { position: static; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--s-1); border-radius: var(--radius); background: var(--surface-2); }
+  .set-cat { position: relative; justify-content: center; text-align: center; gap: var(--s-2); padding: 0 var(--s-1); }
   .set-dot { position: absolute; top: 6px; right: 6px; }
   .nav .set-dot { position: relative; top: auto; right: auto; }
 }
