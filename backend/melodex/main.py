@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, edits_api, groups_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, notices_api,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, digest_api, edits_api, groups_api, home_api, inbox_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, notices_api,
                navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text, trends, trends_api,
                update_api, users_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -132,6 +132,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             app.state.keys.start()
             app.state.processing.start()
             app.state.notices.start()
+            app.state.digest.start()
             app.state.backup.start()
             app.state.trends.start()
         yield
@@ -148,6 +149,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.asr.stop()
         app.state.mail.stop()
         app.state.notices.stop()
+        app.state.digest.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
@@ -202,6 +204,8 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     dashboard_api.register(app)
     status_api.register(app)
     notices_api.register(app)
+    inbox_api.register(app)
+    digest_api.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", WebFiles(settings.web_dir, lambda: brand.read(settings)), name="web")

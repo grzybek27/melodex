@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 24
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -183,6 +183,28 @@ CREATE TABLE IF NOT EXISTS user_prefs (
     tiles      TEXT NOT NULL DEFAULT 'normal' CHECK (tiles IN ('small', 'normal', 'large')),
     start      TEXT NOT NULL DEFAULT 'home',
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS inbox (           -- v24: powiadomienia pod dzwonkiem (inbox.py)
+    id      INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind    TEXT NOT NULL,
+    key     TEXT,                         -- to samo zdarzenie tylko raz; NULL = bez pilnowania
+    data    TEXT NOT NULL,                -- JSON
+    at      TEXT NOT NULL,
+    read    INTEGER NOT NULL DEFAULT 0,
+    gone    INTEGER NOT NULL DEFAULT 0,   -- usunięte przez odbiorcę; zostaje ślad z kluczem
+    UNIQUE (user_id, key)
+);
+CREATE TABLE IF NOT EXISTS inbox_prefs (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    off     TEXT NOT NULL                 -- JSON [rodzaj], których ta osoba nie chce
+);
+CREATE TABLE IF NOT EXISTS digest_subs (     -- v24: e-mail z nowościami (digest.py)
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    every   TEXT CHECK (every IN ('week', 'month')),  -- NULL = wypisany; wiersz zostaje, żeby stare linki działały
+    token   TEXT NOT NULL UNIQUE,         -- pozwala wyłącznie się wypisać
+    slot    TEXT NOT NULL,                -- termin ostatniej wysyłki, którą ta osoba ma za sobą (czas serwera)
+    since   TEXT NOT NULL                 -- utwory dodane później są dla tej osoby nowe
 );
 CREATE TABLE IF NOT EXISTS follows (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

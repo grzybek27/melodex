@@ -102,6 +102,11 @@ def news_count(conn: sqlite3.Connection, user_id: int) -> int:
     return conn.execute("SELECT COUNT(*) FROM request_votes WHERE user_id = ? AND news", (user_id,)).fetchone()[0]
 
 
+def news(conn: sqlite3.Connection, user_id: int, since: str, limit: int) -> list[sqlite3.Row]:
+    return conn.execute("SELECT r.id, r.title, r.artist, r.status, r.reply, r.updated_at FROM request_votes v JOIN requests r ON r.id = v.request_id "
+                        "WHERE v.user_id = ? AND v.news AND r.updated_at >= ? ORDER BY r.updated_at DESC, r.id DESC LIMIT ?", (user_id, since, limit)).fetchall()
+
+
 def mark_seen(conn: sqlite3.Connection, user_id: int) -> None:
     conn.execute("UPDATE request_votes SET news = 0 WHERE user_id = ? AND news", (user_id,))
 

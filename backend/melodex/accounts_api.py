@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, db, demo_variants, groups, mail, panel, prefs, processing, requests, social, sonic
+from . import access, accounts, auth, db, demo_variants, digest, groups, inbox, mail, panel, prefs, processing, requests, social, sonic
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -106,10 +106,11 @@ def register(app: FastAPI) -> None:
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
+            **({"inbox": bell} if (bell := inbox.badge(conn, user) if user else None) else {}),
             **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user)} if user else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
-            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
+            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
             + [f for f in ("demo", "pitch") if switches[f]] + [f for f in processing.LISTENER if full and (switches[f] or is_admin(request, conn))] + versions,
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 

@@ -171,6 +171,13 @@ def unseen_count(conn: sqlite3.Connection, user_id: int) -> int:
                         "WHERE t.added_at > (SELECT MIN(seen) FROM follows WHERE user_id = ?1) AND t.added_at > f.seen", (user_id,)).fetchone()[0]
 
 
+def unseen_artists(conn: sqlite3.Connection, user_id: int, since: str, limit: int) -> list[sqlite3.Row]:
+    """To samo w podziale na wykonawców (artist, n, newest), bez dodanych przed `since`; najświeższe pierwsze."""
+    return conn.execute(f"SELECT f.artist, COUNT(*) AS n, MAX(t.added_at) AS newest FROM tracks t CROSS JOIN follows f ON f.user_id = ?1 AND f.artist = {ARTIST} "
+                        "WHERE t.added_at > (SELECT MIN(seen) FROM follows WHERE user_id = ?1) AND t.added_at > f.seen AND t.added_at >= ?2 "
+                        "GROUP BY f.artist ORDER BY newest DESC, f.artist LIMIT ?3", (user_id, since, limit)).fetchall()
+
+
 def mark_seen(conn: sqlite3.Connection, user_id: int) -> None:
     conn.execute("UPDATE follows SET seen = ? WHERE user_id = ?", (utcnow(), user_id))
 

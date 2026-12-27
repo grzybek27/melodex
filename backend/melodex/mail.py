@@ -27,7 +27,12 @@ MAX_WAITING = 50
 
 
 class MailError(Exception):
-    """Opis po polsku, do pokazania administratorowi."""
+    """Opis po polsku, do pokazania administratorowi. `unsure`: połączenie padło w trakcie oddawania wiadomości, więc mogła dojść.
+    `person`: odrzucono tę jedną wiadomość albo adres, a sama poczta działa."""
+
+    def __init__(self, text: str, unsure: bool = False, person: bool = False):
+        super().__init__(text)
+        self.unsure, self.person = unsure, person
 
 
 def config(conn: sqlite3.Connection) -> dict:
@@ -42,16 +47,22 @@ def shop_name(conn: sqlite3.Connection) -> str:
     return (db.get_setting(conn, brand.SETTING) or brand.DEFAULTS)["name"]
 
 
-def send(cfg: dict, to: str, subject: str, text: str, sender: str = brand.DEFAULTS["name"]) -> None:
+def send(cfg: dict, to: str, subject: str, text: str, sender: str = brand.DEFAULTS["name"],
+         html: str | None = None, headers: dict[str, str] | None = None) -> None:
+    handed = False
     try:
         domain = cfg["from_address"].rsplit("@", 1)[1]
         msg = EmailMessage()
         msg["Subject"], msg["Date"], msg["Message-ID"] = subject, formatdate(), make_msgid(domain=domain)
         # Address() przyjmuje dokładnie jeden adres, więc przecinek w adresie konta nie dopisze drugiego odbiorcy.
         msg["From"], msg["To"] = Address(_plain(sender), addr_spec=cfg["from_address"]), Address(addr_spec=to)
+        for name, value in (headers or {}).items():
+            msg[name] = value
         msg.set_content(text)
+        if html is not None:
+            msg.add_alternative(html, subtype="html")
     except (ValueError, IndexError, MessageError) as exc:
-        raise MailError("Nieprawidłowy adres nadawcy albo odbiorcy") from exc
+        raise MailError("Nieprawidłowy adres nadawcy albo odbiorcy", person=True) from exc
     context = ssl.create_default_context()
     try:
         # local_hostname: bez niego serwer poczty dostałby nazwę kontenera.
@@ -64,15 +75,16 @@ def send(cfg: dict, to: str, subject: str, text: str, sender: str = brand.DEFAUL
                 smtp.starttls(context=context)
             if cfg["username"]:
                 smtp.login(cfg["username"], cfg["password"])
+            handed = True
             smtp.send_message(msg, cfg["from_address"], [to])
     except smtplib.SMTPAuthenticationError as exc:
         raise MailError("Serwer poczty odrzucił nazwę użytkownika lub hasło") from exc
     except smtplib.SMTPRecipientsRefused as exc:
-        raise MailError(f"Serwer poczty odrzucił adres odbiorcy{_reply(*next(iter(exc.recipients.values()), (0, b'')))}") from exc
+        raise MailError(f"Serwer poczty odrzucił adres odbiorcy{_reply(*next(iter(exc.recipients.values()), (0, b'')))}", person=True) from exc
     except smtplib.SMTPSenderRefused as exc:
         raise MailError(f"Serwer poczty odrzucił adres nadawcy{_reply(exc.smtp_code, exc.smtp_error)}") from exc
     except smtplib.SMTPResponseException as exc:
-        raise MailError(f"Serwer poczty zgłosił błąd{_reply(exc.smtp_code, exc.smtp_error)}") from exc
+        raise MailError(f"Serwer poczty zgłosił błąd{_reply(exc.smtp_code, exc.smtp_error)}", person=handed) from exc
     except smtplib.SMTPNotSupportedError as exc:
         raise MailError("Serwer poczty nie obsługuje wybranego szyfrowania albo logowania") from exc
     except ssl.SSLCertVerificationError as exc:
@@ -80,11 +92,11 @@ def send(cfg: dict, to: str, subject: str, text: str, sender: str = brand.DEFAUL
     except ssl.SSLError as exc:
         raise MailError("Nie udało się nawiązać szyfrowanego połączenia. Sprawdź port i rodzaj szyfrowania.") from exc
     except TimeoutError as exc:
-        raise MailError("Serwer poczty nie odpowiada. Sprawdź adres, port i rodzaj szyfrowania.") from exc
+        raise MailError("Serwer poczty nie odpowiada. Sprawdź adres, port i rodzaj szyfrowania.", handed) from exc
     except smtplib.SMTPServerDisconnected as exc:
-        raise MailError("Serwer poczty zerwał połączenie. Sprawdź port i rodzaj szyfrowania.") from exc
+        raise MailError("Serwer poczty zerwał połączenie. Sprawdź port i rodzaj szyfrowania.", handed) from exc
     except (OSError, smtplib.SMTPException, ValueError) as exc:
-        raise MailError("Nie udało się połączyć z serwerem poczty. Sprawdź adres i port.") from exc
+        raise MailError("Nie udało się połączyć z serwerem poczty. Sprawdź adres i port.", handed) from exc
 
 
 def _plain(name: str) -> str:
