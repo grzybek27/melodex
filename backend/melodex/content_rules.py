@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from .text import fold
 
-RULES_VERSION = 1        # podbij przy zmianie słownika albo zasad: wszystkie teksty sprawdzą się jeszcze raz
+RULES_VERSION = 2        # podbij przy zmianie słownika albo zasad: wszystkie teksty sprawdzą się jeszcze raz
 WEAK_NEEDED = 3
 MIN_WORDS = 20           # w krótszym tekście język to zgadywanie
 
@@ -103,8 +103,8 @@ STRONG = {
         (skocz*|skoczyc|skacze|rzuc* sie|rzucic sie) _ (z mostu|z okna|z dachu|pod pociag|z wiezowca|pod metro|z balkonu), (sznur*|petl*|stryczek) _ (szyj*|strych*|galez*|sufit*), (szyj*|gardl*) _ (petl*|sznur*), powies(ic|il|ila|ze) sie, powiesze sie, wiesza* sie,
         (nie chce|nie chcialem|nie chcialam|nie chce mi sie) (|juz |wiecej |dluzej )zyc ! (bez|w|z|jak|na), nie mam (sily|po co) zyc ! bez, (nie|sie) _ nie obudzic, (garsc|polkn*|lykn*|nalyk*|opakowanie) _ (tablet*|prosz*|lekow|pigul*), list* pozegnaln*, skoncz(yc|e) ze (soba|zyciem), (mysl*|marze|snie) o _ (smierci|samoboj*), (kulke|kula|pistolet|lufe) _ sobie _ (leb|glowe|skron|ust*),
         suicid*, cut myself ! (some|a|off|loose|free|in), standing on the ledge, (kill|killing|killed|hang|hanging|hung|hanged|shoot|shot|drown|drowned|cutting|harm|harming|starve|starving) (myself|yourself|himself|herself|themselves) ! (some|loose|free|off|a), (cut*|slit*|slic*|slash*|razor*|blade*|scars) _ (my|her|his|your) (wrist*|veins),
-        (end|ending|ended) it all, (end|ending|ended|take|took|taking) (my life|my own life|her own life|his own life|her life|his life), (jump*|leap*) off (the|a|this|that) (bridge|roof|building|ledge|balcony), (noose|rope) _ (neck|ceiling|rafters),
-        (don t|dont|do not|didn t|no longer|never) (want to|wanna|wanted to|want) (live|be alive|wake up|be here) (anymore|any more|no more), (don t|dont) (want to|wanna) (live|be alive) ! (without|in|with|like|here|a|this), no reason to live, i (wish i was|want to be|d rather be) dead, better off dead,
+        (end|ending|ended) it all, (end|ending|ended) (my life|her life|his life), (end|ending|ended|take|took|taking) (my|her|his|your) own life, took (her|his) life, (jump*|leap*) off (the|a|this|that) (bridge|roof|building|ledge|balcony), (noose|rope) _ (neck|ceiling|rafters),
+        (don t|dont|do not|didn t|no longer|never) (want to|wanna|wanted to|want) (live|be alive|wake up|be here) (anymore|any more|no more), (don t|dont) (want to|wanna) (live|be alive) ! (without|in|with|like|here|a|this|alone|my|your|that|for|on|by|there|forever|another|one), no reason to live, i (wish i was|want to be|d rather be) dead, better off dead,
         (gun|pistol|barrel) _ my own (mouth|head), (gun|pistol|barrel) (in|to) my (mouth|head|temple), swallow* _ pills, never wake up, self harm, tired of (living|being alive)
     """,
 }

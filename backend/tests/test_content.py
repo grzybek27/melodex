@@ -27,6 +27,8 @@ def found(text):
     ("o k***a, znowu pada", {"vulgar"}), ("what the f**k", {"vulgar"}), ("kuuurwa", {"vulgar"}), ("S.H.I.T", set()), ("KURWĄ", {"vulgar"}),
     ("k0kaina na stole", {"drugs"}), ("polej wódki", {"alcohol"}), ("nic dwa razy się nie zdarza", set()), ("", set()), ("***", set()), ("5*5*5", set()),
     ("to moja sprawa ** i twoja", set()), ("nie chcę żyć bez ciebie", set()), ("Scunthorpe i dukaty", set()),
+    ("here is my heart, take my life", set()), ("i don't want to live alone", set()), ("i don't want to live on my own", set()),   # wyznania miłości
+    ("i don't want to live", {"selfharm"}), ("i don't want to live anymore", {"selfharm"}), ("she took her own life", {"selfharm"}), ("i want to end my life", {"selfharm"}),
 ])
 def test_dictionary(text, expected):
     assert found(text) == expected
