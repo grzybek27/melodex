@@ -44,7 +44,7 @@ def _hint(page, q, name):
     _look(page, q, name, "zacheta", False)
     _touch(page, q, name, ".prefs-hint :is(a, button)")
     tid("prefs-hint-open").click(); expect(tid("prefs-form")).to_be_visible()
-    q.check(page.url.endswith("#/me/personalizacja") and tid("me-tab-konto").get_attribute("aria-current") == "page" and page.locator(".tabs .tab").count() == 6, f"{name}: zachęta prowadzi do personalizacji w zakładce „Konto”")
+    q.check(page.url.endswith("#/me/personalizacja") and tid("me-tab-konto").get_attribute("aria-current") == "page" and tid("me-tab-personalizacja").count() == 0, f"{name}: zachęta prowadzi do personalizacji w zakładce „Konto”")
     q.go(page, "/?mock=1#/", 900)
     tid("prefs-hint-close").click()
     q.check(tid("prefs-hint").count() == 0 and page.evaluate("document.activeElement.id") == "main", f"{name}: zachętę można zamknąć, fokus przechodzi na treść")
