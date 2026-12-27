@@ -493,6 +493,11 @@ Separacja trwa **minuty**, nie sekundy (na 4 rdzeniach ok. 3,5 × długość utw
 | GET 🔒 | `/api/settings/stems` | StemsSettings |
 | PUT 🔒 | `/api/settings/stems` | dowolny podzbiór: `{"enabled":true,"access":"admin","max_minutes":15,"worker":{"threads":0,"output":"flac","cache_mb":8192,"max_queue":4}}` → StemsSettings. `422`, `503` (tylko gdy wysłano `worker`) |
 | DELETE 🔒 | `/api/settings/stems/cache` | usuwa wszystkie gotowe ścieżki, `{"removed":3}` |
+| GET 🔒 | `/api/settings/stems/queue` | StemsQueue; `503` kontener nie odpowiada, `409` kontener wymaga aktualizacji (oba dotyczą też poniższych) |
+| PUT 🔒 | `/api/settings/stems/queue` | `{"paused":true}` → StemsQueue. Bieżący utwór zostaje dokończony; wstrzymanie przetrwa restart |
+| POST 🔒 | `/api/settings/stems/queue/{kind}/{key}/first` | zadanie staje się następne → StemsQueue; `409` już nie czeka albo kolejka kontenera pełna |
+| DELETE 🔒 | `/api/settings/stems/queue/{kind}/{key}` | usuwa albo przerywa zadanie → StemsQueue. Gotowe ścieżki i teksty zostają |
+| DELETE 🔒 | `/api/settings/stems/queue` | usuwa wszystko, co czeka lub się nie udało → StemsQueue |
 
 ```json
 StemsSettings = {
@@ -508,6 +513,16 @@ StemsSettings = {
     "system": {"cpus":4,"memory":{"total":8589934592,"available":8000000000},"disk":{"total":21474836480,"free":18000000000}},
     "jobs": {"active":null,"queued":0,"cache_bytes":0,"cache_items":0}
   }
+}
+```
+```json
+StemsQueue = {
+  "paused": false, "total": 2,               // items: najwyżej 200, w kolejności wykonania, nieudane na końcu
+  "items": [{"kind":"stems","key":"17_123456",  // kind: stems | lyrics
+    "track_id":17,"title":"…","artist":"…",  // track_id null: utworu nie ma już w bibliotece
+    "part":false,                            // true: fragment (demo), nie cały utwór
+    "status":"processing","progress":0.4,     // queued | processing | error
+    "error":null,"background":false,"duration":212.4}]   // background: przygotowywanie na zapas, ustępuje pozostałym
 }
 ```
 Liczbę rdzeni, RAM i dysk samego kontenera zmienia skrypt hosta (`bash melodex-stems.sh`): kontener celowo nie ma władzy nad hostem.
