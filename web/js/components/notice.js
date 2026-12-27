@@ -19,7 +19,7 @@ export function initNotice() {
   const host = h('div', { hidden: true }), main = document.getElementById('main');
   document.getElementById('view').before(host);
   let at = 0, shown = null;
-  const refresh = () => { at = Date.now(); loadHome().catch(() => {}); }; // ogłoszenie to dodatek
+  const refresh = (fresh) => { at = Date.now(); loadHome(fresh).catch(() => {}); }; // ogłoszenie to dodatek
   document.addEventListener('melodex:home', ({ detail: { notice } }) => {
     at = Date.now();
     const next = notice && store.get(CLOSED, null) !== notice.id ? notice : null;
@@ -36,5 +36,5 @@ export function initNotice() {
     host.hidden = name === 'settings';
     if (Date.now() - at > EVERY) refresh();
   });
-  session.addEventListener('change', refresh); // inna treść dla gościa, a inna dla zalogowanego
+  session.addEventListener('change', () => refresh(true)); // inna treść dla gościa, a inna dla zalogowanego
 }

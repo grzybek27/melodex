@@ -15,9 +15,15 @@ export const HOME_SECTIONS = {
   decade: ['Dekady', 'Kafle dekad'],
 };
 
-let pending = null;
-/** Pasek ogłoszenia i strona główna pytają w tej samej chwili, więc dostają jedną odpowiedź. */
-export function loadHome() {
-  pending ??= api.home().then((s) => { document.dispatchEvent(new CustomEvent('melodex:home', { detail: s })); return s; }).finally(() => { pending = null; });
-  return pending;
+let pending = null, turn = 0;
+/** Pasek ogłoszenia i strona główna pytają w tej samej chwili, więc dostają jedną odpowiedź. `fresh`: po zapisie albo zmianie konta trwające zapytanie jest już nieaktualne. */
+export function loadHome(fresh = false) {
+  if (pending && !fresh) return pending;
+  const my = ++turn;
+  const mine = api.home().then((s) => {
+    if (my === turn) document.dispatchEvent(new CustomEvent('melodex:home', { detail: s }));
+    return s;
+  }).finally(() => { if (pending === mine) pending = null; });
+  pending = mine;
+  return mine;
 }

@@ -21,7 +21,7 @@ const select = (id, label, options, value) => {
 export function homeSettings(signal, onUnauthorized) {
   const layoutBody = h('div', spinner('Wczytywanie…')), noticeBody = h('div', spinner('Wczytywanie…'));
   const stop = (e) => { if (e.status === 401) onUnauthorized(); };
-  const saved = (msg) => { toast(msg, { type: 'ok' }); loadHome().catch(() => {}); };
+  const saved = (msg) => { toast(msg, { type: 'ok' }); loadHome(true).catch(() => {}); };
   let order = null;
   signal.addEventListener('abort', () => order?.destroy());
 
