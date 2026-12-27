@@ -15,7 +15,7 @@ const given = (g) => [g.access_until ? `do ${dayName(g.access_until)} włącznie
 
 export async function fullAccessView(root, { params }) {
   setTitle('Pełny dostęp');
-  const code = params.code || '';
+  let code = params.code || '';
   if (!session.user) {
     root.append(emptyState('lock', code ? 'Masz kod dostępu' : 'Pełny dostęp', `${code ? 'Kod wykorzystasz po zalogowaniu.' : 'Bez konta słuchasz fragmentów demo.'} Zaloguj się${session.registration ? ' albo załóż konto' : ''}, a wrócisz na tę stronę.`,
       h('div.empty-actions', h('a.btn.primary', { href: loginHref(), testid: 'access-login', text: 'Zaloguj się' }),
@@ -25,7 +25,8 @@ export async function fullAccessView(root, { params }) {
   const head = h('div.page-head', h('div', h('h1', { text: 'Pełny dostęp' }), h('div.sub', { testid: 'access-state', role: 'status' })));
   const body = h('div.access-page');
   root.append(head, body);
-  const draw = () => {
+  const draw = (used = false) => {
+    if (used) code = '';
     const until = session.user.access_until;
     head.querySelector('.sub').textContent = session.canDownload ? `Słuchasz całych utworów i możesz je pobierać${until ? ` do ${dayName(until)} włącznie` : ''}.`
       : `${until ? `Pełny dostęp skończył się po ${dayName(until)}. ` : ''}Teraz słuchasz fragmentów demo.`;
@@ -76,7 +77,7 @@ function codeCard(value, redraw) {
       const g = await accounts.accessCode(code.value, false);
       history.replaceState(history.state, '', '#/dostep'); // odświeżenie strony nie pokaże zużytego kodu
       if (!await session.refresh()) await session.load();
-      redraw();
+      redraw(true);
       toast(`Masz pełny dostęp: ${given(g)}`, { type: 'ok' });
     } catch (e) { reset(); if (e.status === 401) actionFailed(e); else { code.setError(e.message); code.input.focus(); } } finally { use.disabled = false; }
   });

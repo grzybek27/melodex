@@ -44,7 +44,7 @@ def _ask(page, q, name):
     q.check(EVIL in tid("access-request").inner_text(), f"{name}: wysłana prośba pokazuje treść jako tekst")
     tid("request-withdraw").click(); expect(tid("request-form")).to_be_visible()
     tid("request-note").fill(EVIL); tid("request-send").click(); expect(tid("request-state")).to_be_visible()
-    q.go(page, "/?mock=1#/track/1", 600)
+    q.go(page, "/?mock=1#/t/5", 600)
     note = tid("access-note").first; expect(note).to_have_text("Prośba o dostęp wysłana")
     q.check(note.get_attribute("href") == "#/dostep", f"{name}: przy utworze jest droga do pełnego dostępu")
 
