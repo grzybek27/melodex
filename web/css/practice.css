@@ -40,9 +40,11 @@
 .karaoke .modal-foot { align-items: center; justify-content: flex-start; gap: var(--s-3) var(--s-4); }
 .karaoke .modal-foot > .range { flex: 1; min-width: 80px; }
 .karaoke .modal-foot .mix-part { width: 240px; }
+.karaoke .modal-foot .field { width: auto; max-width: 100%; }
+.kar-status:empty { display: none; }
 @media (max-width: 767px) {
   .practice .range { flex: 1; min-width: 120px; height: 44px; }
-  .practice .btn, .mix-tools .btn, .mix-tools .field { min-height: 44px; }
+  .practice .btn, .mix-tools .btn, .mix-tools .field, .karaoke .modal-foot .field { min-height: 44px; }
   .practice-group { width: 100%; }
   .mix-part .range, .karaoke .range { height: 44px; }
   .karaoke .modal-foot .icon-btn, .karaoke .modal-foot .play-btn { width: 44px; height: 44px; }

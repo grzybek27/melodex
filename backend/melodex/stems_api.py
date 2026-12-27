@@ -52,19 +52,21 @@ def register(app: FastAPI) -> None:
         on = processing.features(conn)
         return is_admin(request, conn) or any(on[n] for n in names)
 
-    def mixes() -> bool:
-        """Kontener separacji sprzed miksera nie zna pliku z dwoma torami."""
+    def mixes() -> dict:
+        """Kontener separacji sprzed miksera nie zna pliku z dwoma torami, a trochę nowszy: miksera z wyrównanym podkładem."""
         try:
-            return bool(W.status().get("mix"))
+            return W.status()
         except (stems.Offline, stems.WorkerError):
-            return False
+            return {}
 
     def job_out(r, job: dict) -> dict:
         base = f"/api/tracks/{r['id']}/stems"
         files = job["files"] or {}
+        can = mixes() if files else {}
         return {"status": job["status"], "progress": job["progress"], "error": job["error"],
                 "queue_position": job["queue_position"],
-                "mix_url": f"{base}/mix/stream" if files and mixes() else None,
+                "mix_url": f"{base}/mix/stream" if can.get("mix") else None,
+                "mix_level_url": f"{base}/mix_level/stream" if can.get("mix_level") and "instrumental_level" in files else None,
                 "stems": [{"id": s, "label": label.capitalize(), "size": files[s]["size"], "format": files[s]["ext"],
                            "stream_url": f"{base}/{s}/stream", "download_url": f"{base}/{s}/download"}
                           for s, label in stems.STEMS.items() if s in files]}
@@ -101,7 +103,7 @@ def register(app: FastAPI) -> None:
         r = track(track_id, conn)
         job = W.job(r)
         if job is None:  # normalny stan strony produktu, nie błąd
-            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "mix_url": None, "stems": []}
+            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "mix_url": None, "mix_level_url": None, "stems": []}
         return job_out(r, job)
 
     @app.delete("/api/tracks/{track_id}/stems", status_code=204, dependencies=[Depends(require_admin)])
@@ -131,11 +133,12 @@ def register(app: FastAPI) -> None:
         return send_download(request, conn, response, item, track_id) if attachment else response
 
     @app.api_route("/api/tracks/{track_id}/stems/mix/stream", methods=["GET", "HEAD"])
+    @app.api_route("/api/tracks/{track_id}/stems/mix_level/stream", methods=["GET", "HEAD"])
     def mix_stream(track_id: int, request: Request, conn=Depends(get_conn)):
-        """Wokal i podkład w jednym pliku FLAC z 4 kanałami: przeglądarka sama ustawia ich głośność."""
+        """Wokal i podkład (oryginalny albo wyrównany) w jednym pliku FLAC z 4 kanałami: przeglądarka sama ustawia ich głośność."""
         if not offered(request, conn, "mixer", "karaoke"):
             raise HTTPException(403, "Mikser jest wyłączony")
-        code, headers, chunks = W.open_file(track(track_id, conn), "mix", request.method, request.headers)
+        code, headers, chunks = W.open_file(track(track_id, conn), request.url.path.split("/")[-2], request.method, request.headers)
         headers["Cache-Control"] = "no-cache"
         return StreamingResponse(chunks, status_code=code, headers=headers)
 

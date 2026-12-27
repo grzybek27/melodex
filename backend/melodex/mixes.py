@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import pitch, stems
 
-NAME = re.compile(r"(0|-?[1-9]\d?)(?:v(\d{1,3})i(\d{1,3}))?")
+NAME = re.compile(r"(0|-?[1-9]\d?)(?:v(\d{1,3})i(\d{1,3}))?(w)?")
 STEP = 5   # procent; drobniejsze kroki tylko mnożyłyby prawie takie same pliki
 
 
@@ -21,10 +21,15 @@ class Spec:
     """`levels` None = plik miksera (4 kanały) dla odtwarzacza, inaczej stereo do pobrania: (wokal, podkład) w procentach."""
     semitones: int
     levels: tuple[int, int] | None = None
+    levelled: bool = False      # podkład wyrównany (instrumental_level) zamiast oryginalnego
 
     @property
     def name(self) -> str:
-        return f"{self.semitones}" + ("v%di%d" % self.levels if self.levels else "")
+        return f"{self.semitones}" + ("v%di%d" % self.levels if self.levels else "") + "w" * self.levelled
+
+    @property
+    def backing(self) -> str:
+        return "instrumental_level" if self.levelled else "instrumental"
 
     @property
     def problem(self) -> str | None:
@@ -36,7 +41,8 @@ class Spec:
             return f"Głośność musi być od 0 do 100, co {STEP}"
         if not any(self.levels):
             return "Ustaw głośność wokalu albo podkładu"
-        return "To jest cały oryginalny utwór. Zmień głośność albo tonację" if not self.semitones and self.levels == (100, 100) else None
+        whole = not self.semitones and self.levels == (100, 100) and not self.levelled
+        return "To jest cały oryginalny utwór. Zmień głośność albo tonację" if whole else None
 
     @property
     def label(self) -> str:
@@ -44,6 +50,8 @@ class Spec:
         if self.levels:
             v, i = self.levels
             parts.append("bez wokalu" if not v and i == 100 else "sam wokal" if not i and v == 100 else f"wokal {v}%, podkład {i}%")
+            if self.levelled and i:
+                parts.append("podkład wyrównany")
         if self.semitones:
             parts.append(pitch.label(self.semitones))
         return ", ".join(parts)
@@ -51,13 +59,13 @@ class Spec:
 
 def parse(name: str) -> Spec | None:
     m = NAME.fullmatch(name)
-    return Spec(int(m[1]), (int(m[2]), int(m[3])) if m[2] else None) if m else None
+    return Spec(int(m[1]), (int(m[2]), int(m[3])) if m[2] else None, bool(m[4])) if m else None
 
 
 def suffix(spec: Spec, job: dict) -> str:
     """Końcówka nazwy pliku. Ponownie rozdzielony utwór ma inne ścieżki, więc i inną końcówkę."""
-    sizes = ",".join(str(job["files"][s]["size"]) for s in stems.PARTS)
-    kind = "v%di%d" % spec.levels if spec.levels else "mix"
+    sizes = ",".join(str(job["files"][s]["size"]) for s in ("vocals", spec.backing))
+    kind = ("v%di%d" % spec.levels if spec.levels else "mix") + "w" * spec.levelled
     return f"_{kind}-{zlib.crc32(sizes.encode()):08x}"
 
 
@@ -92,7 +100,7 @@ def request(service: pitch.PitchService, worker: stems.StemsClient, track: dict,
     def render(pending: pitch.Job, tmp: Path) -> None:
         source = tmp.with_name(tmp.name.removesuffix(".part") + ".move")   # po przerwaniu sprząta go PitchService
         try:
-            worker.save(key, "mix", source)
+            worker.save(key, "mix_level" if spec.levelled else "mix", source)
             service.run_ffmpeg(pending, track, command(spec, track, source, tmp, service.rubberband))
         finally:
             source.unlink(missing_ok=True)
