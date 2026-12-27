@@ -10,7 +10,8 @@
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, switches, isAdmin, canDownload, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { versionsFetch, stemsState } from './demo-mock.js';
 import { noSimilar } from './panel-mock.js';
 
 const qs = new URLSearchParams(location.search);
@@ -135,6 +136,10 @@ const LYRICS = {
   Yellow: 'Paper lantern hums a borrowed tune\nseven quiet robots learn to dance\nand the test verse ends too soon',
 };
 for (const t of TRACKS) if (LYRICS[t.title]) t._lyrics = LYRICS[t.title];
+
+// Albumy jednego wykonawcy: dwa prawdziwe (w tym różny zapis nazwy), tag bez treści i utwory bez albumu.
+const ALBUMS = { 'Radio Hello': ['Kwadrat', 1], 'My Life Is A Party': ['KWADRAT', 2], 'Summer Air': ['Kwadrat', 3], Pulse: ['Trójkąt & „Koło”', 1], Ekstaza: ['Trójkąt & „Koło”', 2], 'Neon Rain': ['Unknown Album', 1], 'Zimowa fala': ['Unknown Album', 2] };
+for (const t of TRACKS) if (t.artist === 'ItaloBrothers') [t.album, t.track_no] = ALBUMS[t.title] || [null, null];
 
 // ---------- mutable state ----------
 const FS = {
@@ -303,7 +308,6 @@ function listTracks(p) {
   let list = visibleTracks().slice();
   const q = p.get('q')?.trim();
   const query = q ? parseQuery(q) : null;
-  if (query) list = query.nothing ? [] : list.filter((t) => query.groups.every((g) => g.some((c) => !!c.where(t) !== c.neg)));
   if (p.get('artist')) list = list.filter((t) => t.artist === p.get('artist') || mainArtist(t.artist) === p.get('artist'));
   if (p.get('genre')) list = list.filter((t) => t.genre === p.get('genre'));
   let def = { sort: 'title', order: 'asc' };
@@ -313,6 +317,7 @@ function listTracks(p) {
     list = c.pick(list);
     def = c;
   }
+  if (query) list = query.nothing ? [] : list.filter((t) => query.groups.every((g) => g.some((c) => !!c.where(t) !== c.neg)));
   const ranked = query?.groups.some((g) => g.every((c) => c.text && !c.neg));
   const byRelevance = ranked && (p.get('sort') || 'relevance') === 'relevance';
   const sort = byRelevance ? 'title' : (p.get('sort') || 'relevance') === 'relevance' ? def.sort : p.get('sort');
@@ -581,7 +586,7 @@ export async function mockFetch(input, init = {}) {
     if (body?.features) {
       const { stems, lyrics, ...own } = body.features;
       Object.assign(switches, own);
-      if (stems !== undefined) state.stems.enabled = stems;
+      if (stems !== undefined) state.stems.enabled = stemsState.enabled = stems;
       if (lyrics !== undefined) state.asr.enabled = lyrics;
     }
     if (body?.schedule) {
@@ -696,6 +701,8 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });
+  const versions = versionsFetch(u, path, method, body, { json, err, track: (id) => visibleTracks().find((x) => x.id === id), on: switches, who: { admin: isAdmin(), full: canDownload(), signedIn: signedIn() } });
+  if (versions) return versions;
   if ((m = /^\/api\/tracks\/(\d+)\/demo(\/info)?$/.exec(path))) {
     const t = TRACKS.find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu');

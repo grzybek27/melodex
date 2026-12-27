@@ -13,10 +13,10 @@ const MAX_BYTES = 5 * 1024 * 1024;
 
 // ---------- eksport ----------
 /** Komórka zaczynająca się od =, +, -, @ byłaby w arkuszu formułą, stąd apostrof; import go zdejmuje. */
-const cell = (v) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
+export const csvCell = (v) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
 
 const FORMATS = {
-  csv: (items) => ['\ufeffWykonawca;Tytuł;Album;Czas', ...items.map(({ track: t, artist, title }) => [t?.artist ?? artist, t?.title ?? title, t?.album, t ? fmtTime(t.duration) : ''].map(cell).join(';'))].join('\r\n'),
+  csv: (items) => ['\ufeffWykonawca;Tytuł;Album;Czas', ...items.map(({ track: t, artist, title }) => [t?.artist ?? artist, t?.title ?? title, t?.album, t ? fmtTime(t.duration) : ''].map(csvCell).join(';'))].join('\r\n'),
   m3u8: (items) => ['#EXTM3U', ...items.flatMap(({ track: t, artist, title }) => {
     const label = `${t?.artist ?? artist} - ${t?.title ?? title}`.replace(/[\r\n]+/g, ' ');
     return [`#EXTINF:${Math.round(t?.duration || -1)},${label}`, `${label.replace(/[\\/:*?"<>|]/g, '_')}.${t?.format || 'mp3'}`];

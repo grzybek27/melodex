@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -214,6 +214,15 @@ CREATE TABLE IF NOT EXISTS sonic_similar (
     matches  TEXT NOT NULL,               -- JSON [[id w Navidrome, podobieństwo 0-1]], najbliższe pierwsze
     at       TEXT NOT NULL
 );
+
+-- v13: co administratorzy zrobili z kontami (users.py). Nazwy jako tekst, żeby wpis przeżył usunięcie konta; bez adresów e-mail i IP.
+CREATE TABLE IF NOT EXISTS account_log (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    at     TEXT NOT NULL,
+    actor  TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL
+);
 """
 
 
@@ -269,6 +278,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE list_items ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE list_items SET position = id")
     _migrate_v9(conn)
+    if "last_active" not in {r["name"] for r in conn.execute("PRAGMA table_info(users)")}:  # v13: NULL = nikt się jeszcze nie zalogował
+        conn.execute("ALTER TABLE users ADD COLUMN last_active TEXT")
+        # Dotąd każde konto zaczynało się od zalogowania, więc bez żywej sesji ostatnia pewna data to założenie konta.
+        conn.execute("UPDATE users SET last_active = COALESCE((SELECT MAX(COALESCE(s.last_seen, s.created_at)) FROM sessions s "
+                     "WHERE s.user_id = users.id), created_at)")
 
 
 # Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.

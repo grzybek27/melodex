@@ -145,6 +145,18 @@ def test_filters_combine_with_query(shop):
     assert titles(shop, "cisza", category="hifi") == []
 
 
+def test_quick_filters_keep_category_order(shop):
+    """Zapytania z web/js/components/quick-filters.js: same pola, więc zostaje domyślna kolejność („Nowości”: od ostatnio dodanych)."""
+    assert titles(shop, "rok:1990-2019", category="new") == ["Życie", "Re:Union", "Cisza", "Queen"]
+    good = "bitrate:>=256 LUB format:flac,wav"
+    assert titles(shop, good, category="new") == ["Życie", "Re:Union", "Noc", "Dancing Queen"]
+    assert titles(shop, "format:flac,wav", category="new") == ["Noc"]
+    assert titles(shop, f"rok:1990-2019 {good} ma:tekst", category="new") == ["Re:Union"]
+    assert titles(shop, f"rok:1990-2019 {good}", category="new", sort="title", order="asc") == ["Re:Union", "Życie"]
+    page = tracks(shop, q="rok:1990-2019", category="new", limit=2, offset=2)
+    assert page["total"] == 4 and [t["title"] for t in page["items"]] == ["Cisza", "Queen"]
+
+
 # --- fragment tekstu ------------------------------------------------------------------
 
 def test_snippet_only_for_lyrics_hits(shop):

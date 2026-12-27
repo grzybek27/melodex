@@ -9,7 +9,8 @@ import { trackRows } from '../components/track-rows.js';
 import { addToListDialog } from '../components/lists.js';
 import { navigate } from '../router.js';
 import { session } from '../session.js';
-import { guest, listActions } from './me.js';
+import { listActions } from '../components/list-tools.js';
+import { guest } from './me.js';
 
 const COUNTS = [10, 25, 50];
 const FOUND = 6;
@@ -114,7 +115,7 @@ export async function pathView(root, { query, signal }) {
       const missing = total - items.length;
       const text = [`${nTracks(items.length)}. Grają po kolei, dopóki jesteś na tej stronie.`,
         missing > 0 ? `Pominięto ${nTracks(missing)}, bo nie ma ich w tej bibliotece albo są inną wersją utworu z listy.` : ''].filter(Boolean).join(' ');
-      out.replaceChildren(h('div.actions', listActions(rows, () => list).nodes, save), h('p.muted', { testid: 'path-count', role: 'status', text }), rows.el);
+      out.replaceChildren(h('div.actions', listActions(rows).nodes, save), h('p.muted', { testid: 'path-count', role: 'status', text }), rows.el);
     } catch (e) {
       if (e.name === 'AbortError') return;
       if (e.status === 401) { session.expire(); root.replaceChildren(); guest(root); return; }

@@ -7,6 +7,7 @@ export const CATEGORIES = [
   { id: 'dzwiek', name: 'Dźwięk', icon: 'wave' },
   { id: 'statystyki', name: 'Statystyki', icon: 'chart' },
   { id: 'zgloszenia', name: 'Zgłoszenia', icon: 'listAdd' },
+  { id: 'uzytkownicy', name: 'Użytkownicy', icon: 'user' },
   { id: 'system', name: 'System', icon: 'refresh' },
   { id: 'konto', name: 'Konto', icon: 'lock' },
 ];
@@ -31,6 +32,11 @@ export const SETTINGS = [
   { cat: 'dzwiek', section: 'settings-pitch', target: 'pitch-limit', title: 'Limit plików tonacji', text: 'Ile miejsca na dysku mogą zająć gotowe pliki zmienionych tonacji.', words: 'cache bufor pamięć rozmiar gb pitch transpozycja najdawniej używane' },
   { cat: 'dzwiek', section: 'settings-pitch', target: 'pitch-choose', title: 'Folder plików tonacji', text: 'Gdzie zapisywać gotowe pliki zmienionych tonacji.', words: 'katalog ścieżka lokalizacja dysk przenieś domyślny pitch transpozycja cache' },
   { cat: 'dzwiek', section: 'settings-keys', target: 'keys-list', title: 'Niepewne tonacje', text: 'Utwory, których tonację warto sprawdzić na ucho.', words: 'tonacja akord sprawdź popraw dur moll pewność rozpoznawanie lista' },
+  { cat: 'dzwiek', section: 'settings-demo-versions', target: 'demo-keys-access', title: 'Demo w innej tonacji', text: 'Które konta mogą posłuchać dema wyżej lub niżej.', words: 'pitch transpozycja półtony użytkownicy uprawnienia dostęp przetwarzanie' },
+  { cat: 'dzwiek', section: 'settings-demo-versions', target: 'demo-instrumental-access', title: 'Demo bez wokalu', text: 'Które konta mogą zamówić instrumental fragmentu demo.', words: 'instrumental karaoke podkład separacja użytkownicy uprawnienia dostęp przetwarzanie' },
+  { cat: 'dzwiek', section: 'settings-demo-versions', target: 'demo-vocals', title: 'Sam wokal w demie', text: 'Pozwala posłuchać fragmentu demo bez muzyki.', words: 'śpiew głos acapella separacja' },
+  { cat: 'dzwiek', section: 'settings-demo-versions', target: 'demo-instrumental-daily', title: 'Dzienny limit instrumentali', text: 'Ile nowych instrumentali jedno konto przygotuje dziennie.', words: 'ograniczenie obciążenie użytkownicy demo' },
+  { cat: 'dzwiek', section: 'settings-demo-versions', target: 'demo-keys-daily', title: 'Dzienny limit nowych tonacji', text: 'Ile nowych tonacji dema jedno konto przygotuje dziennie.', words: 'ograniczenie obciążenie użytkownicy pitch' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-access', title: 'Kto może zlecać separację', text: 'Tylko administrator albo każdy użytkownik.', words: 'dostęp uprawnienia goście' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-minutes', title: 'Najdłuższy utwór do separacji', text: 'Limit długości w minutach.', words: 'czas maksymalny' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-threads', title: 'Rdzenie procesora', text: 'Ile rdzeni kontenera może zająć separacja.', words: 'cpu wątki wydajność obciążenie' },
@@ -48,11 +54,16 @@ export const SETTINGS = [
   { cat: 'zgloszenia', section: 'settings-requests', target: 'requests-enabled', needs: 'ratings', title: 'Zgłaszanie brakujących utworów', text: 'Czy użytkownicy mogą zgłaszać utwory, których nie znaleźli.', words: 'prośby życzenia zamówienia propozycje wyłącz' },
   { cat: 'zgloszenia', section: 'settings-requests-list', target: 'requests-search', needs: 'ratings', title: 'Zgłoszone utwory', text: 'Na co i na jakich wykonawców czeka najwięcej osób.', words: 'brakujące głosy popyt status odrzuć połącz duplikaty rozmowy' },
 
+  { cat: 'uzytkownicy', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie urządzenia wyloguj' },
+  { cat: 'uzytkownicy', section: 'settings-users-summary', target: 'accounts-registration', title: 'Zakładanie kont', text: 'Czy każdy może sam założyć konto.', words: 'rejestracja nowe konto użytkownik włącz wyłącz ile kont liczba aktywne' },
+  { cat: 'uzytkownicy', section: 'settings-users', target: 'user-create', title: 'Dodaj konto', text: 'Zakłada konto komuś innemu; hasło ustawia on sam linkiem.', words: 'nowy użytkownik utwórz zaproś zaproszenie' },
+  { cat: 'uzytkownicy', section: 'settings-users', target: 'users-export', title: 'Eksport kont do CSV', text: 'Lista kont jako plik do arkusza.', words: 'excel pobierz użytkownicy kopia' },
+  { cat: 'uzytkownicy', section: 'settings-users-log', title: 'Zmiany na kontach', text: 'Kto komu zmienił rolę, dostęp albo zablokował konto.', words: 'dziennik historia log administrator zdarzenia użytkownicy' },
+
   { cat: 'system', section: 'settings-update', target: 'update-enabled', title: 'Automatyczne aktualizacje', text: 'Melodex i kontener separacji same instalują nowe zmiany w nocy.', words: 'aktualizacja aktualizuj automatycznie wersja update stems kontener włącz wyłącz' },
   { cat: 'system', section: 'settings-update', target: 'update-run', title: 'Aktualizuj teraz', text: 'Od razu instaluje nowe zmiany w obu kontenerach.', words: 'aktualizacja wersja update nowa ręcznie sprawdź' },
   { cat: 'system', section: 'settings-update', target: 'update-log-toggle', title: 'Przebieg aktualizacji', text: 'Podgląd tego, co robi aktualizacja, i komunikaty błędów.', words: 'konsola dziennik log logi błąd update aktualizacja podgląd' },
 
-  { cat: 'konto', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie' },
   { cat: 'konto', section: 'settings-comments', target: 'comments-enabled', needs: 'ratings', title: 'Komentarze', text: 'Włączanie komentarzy i przegląd zgłoszonych.', words: 'zgłoszenia moderacja opinie usuń spam wyłącz' },
   { cat: 'konto', section: 'settings-mail', target: 'mail-host', needs: 'mail', title: 'Poczta (SMTP)', text: 'Serwer poczty do odzyskiwania haseł.', words: 'email e-mail smtp wiadomości reset hasło nadawca serwer próbna' },
   { cat: 'konto', section: 'settings-account', target: 'logout', title: 'Wyloguj', text: 'Kończy sesję administratora w tej przeglądarce.', words: 'wylogowanie konto' },
