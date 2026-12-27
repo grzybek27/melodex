@@ -49,9 +49,9 @@ def register(app: FastAPI) -> None:
         found = [{"id": s["id"], "name": s["name"], "count": s["track_count"]} for s in mine]
         chosen = saved["list_id"]
         if chosen is not None and chosen not in {s["id"] for s in found}:   # lista innego administratora albo już usunięta
-            row = conn.execute("SELECT l.name, COUNT(i.id) FROM lists l LEFT JOIN list_items i ON i.list_id = l.id WHERE l.id = ? GROUP BY l.id", (chosen,)).fetchone()
-            if row:
-                found.insert(0, {"id": chosen, "name": row[0], "count": row[1]})
+            other = lists.summaries(conn, None, [chosen])
+            if other:
+                found.insert(0, {"id": chosen, "name": other[0]["name"], "count": other[0]["track_count"]})
             else:
                 saved["list_id"] = None
         return {**saved, "lists": found, "notice_active": home.active(saved["notice"])}

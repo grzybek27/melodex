@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, db, demo_variants, groups, mail, panel, prefs, processing, requests, social, sonic
+from . import access, accounts, auth, db, demo_variants, groups, joining, live_lists, mail, panel, prefs, processing, requests, social, sonic
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -107,11 +107,11 @@ def register(app: FastAPI) -> None:
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
-            **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user)} if user else {}),
+            **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user), "access_request": joining.mine(conn, user)} if user else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
-            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
-            + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in processing.LISTENER if (f in processing.EVERYONE or (user if f in processing.ANY_ACCOUNT else full)) and (switches[f] or is_admin(request, conn))] + versions,
+            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["live-lists"] if live_lists.settings(conn)["on"] else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
+            + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in processing.LISTENER if (f in processing.EVERYONE or (user if f in processing.ANY_ACCOUNT else full)) and (switches[f] or is_admin(request, conn))] + versions + joining.features(conn, user),
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")

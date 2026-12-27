@@ -95,6 +95,20 @@ export function chips(q) {
   return tokens.filter((t) => (t.field || t.neg) && t.value.trim())
     .map((t) => ({ text: describe(t), raw: t.raw, rest: join(without(tokens, t)) }));
 }
+/** Warunki do przeczytania: człony złączone „LUB” w jednym, zwykłe słowa razem. */
+export function conditions(q) {
+  const groups = [], words = [];
+  let either = false;
+  for (const t of tokenize(q)) {
+    if (t.op) { either = groups.length > 0; continue; }
+    if (!t.value.trim()) continue;
+    if (either) groups.at(-1).push(t); else groups.push([t]);
+    either = false;
+  }
+  const say = (t) => (t.field || t.neg ? describe(t) : `„${t.value}”`);
+  const out = groups.filter((g) => g.length > 1 || g[0].field || g[0].neg || g[0].quoted || !words.push(g[0].value)).map((g) => g.map(say).join(' lub '));
+  return words.length ? [`„${words.join(' ')}”`, ...out] : out;
+}
 /** Zapytanie bez filtrów: same słowa i frazy. */
 export const plainWords = (q) => tokenize(q).filter((t) => !t.field && !t.neg && !t.op).map((t) => t.value).join(' ');
 

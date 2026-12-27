@@ -142,6 +142,27 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 - `days`: liczba dni po dniu przypisania. Ponowne przypisanie do tej samej grupy liczy je od nowa.
 - `new_access.group_id`: grupa, w której zaczynają nowe konta; pozostałe pola `new_access` się wtedy nie liczą.
 
+### Prośby i kody
+
+Administrator włącza osobno prośby i kody. Zwykłe konto widzi wtedy w `features` `access-request` i `access-codes`, a w `GET /api/auth/me` pole
+`access_request: {status: "open"|"declined", note, created_at, answer, again_at}|null`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/me/access-request` | `{note}` (do 500 znaków) -> `access_request`. `409`: prośby wyłączone, konto ma już pełny dostęp, prośba już czeka albo od odmowy nie minęło 7 dni |
+| DELETE | `/api/me/access-request` | wycofuje czekającą prośbę, `204` |
+| POST | `/api/me/code` | `{code, check}` -> `{access_until, download_limit, group}`. `check: true` tylko mówi, co daje kod. `404`: nie ma takiego kodu; `409`: kod nie działa, jest już użyty albo dałby mniej niż obecny dostęp (wtedy zostaje do wykorzystania); `429`: za dużo złych kodów |
+| GET, PUT 🔒 | `/api/settings/joining` | `{requests, codes, waiting}`; PUT przyjmuje podzbiór `{requests, codes}` |
+| GET 🔒 | `/api/settings/joining/requests` | `{total, items: [{user: {id, name, email, created_at, access_until}, note, created_at}]}`, najstarsze pierwsze |
+| POST 🔒 | `/api/settings/joining/requests/{user_id}` | `{decision: "grant"\|"decline", answer?}` i przy zgodzie `group_id` albo `can_download, access_until?, download_limit?` -> jak GET. `404`: prośba już nie czeka |
+| GET 🔒 | `/api/settings/joining/codes?limit&offset` | `{total, items: [Code]}`, najnowsze pierwsze |
+| POST 🔒 | `/api/settings/joining/codes` | `{note?, count?: 1–200, code?, group_id? \| days?, download_limit?, max_uses?, valid_until?}` -> `201` `{items: [Code]}`. `max_uses`: domyślnie 1, `null` = bez ograniczeń; `days: null` = bez końca |
+| PATCH, DELETE 🔒 | `/api/settings/joining/codes/{id}` | `{active}` albo usunięcie, `204`. Przyznany już dostęp zostaje |
+| GET 🔒 | `/api/settings/joining/codes/{id}/uses` | `{items: [{id, name, at}]}` |
+
+`Code = {id, code, note, state: "active"|"off"|"expired"|"used", group: {id, name}|null, days, download_limit, max_uses, used, valid_until, active, created_at}`.
+Wielkość liter, spacje i myślniki w kodzie nie mają znaczenia. Jedno konto używa danego kodu raz.
+
 ### Ulubione i listy (wymagają konta)
 
 | Metoda | Ścieżka | Opis |
@@ -172,6 +193,26 @@ Stage = {"id": 10, "name": "Koncert", "text": true, "items": [{"item_id": 11, "t
          "bpm": {"value": 124.0, "sure": true, "source": "auto"},   // jak w Track
          "text": "…"}]}   // text tylko, gdy "text": true, czyli dla administratora i kont z pełnym dostępem przy włączonym stage_text
 ```
+
+#### Listy, które same się uzupełniają
+
+Zamiast pozycji taka lista ma warunki (`rule`), a utwory wylicza przy każdym otwarciu ta sama wyszukiwarka co w `/api/tracks`. Działa, gdy serwer zgłosi `"live-lists"` w `features`. Opis zachowania: [KONTA.md](KONTA.md).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/live-lists` | `{name, description, rule}` -> `201` ListSummary; `422` przy niezrozumiałych warunkach albo po przekroczeniu limitu na konto |
+| PUT | `/api/live-lists/{id}` | jak wyżej, zmienia całość. Tylko właściciel; `409` dla zwykłej listy |
+| POST | `/api/live-lists/preview` | `{rule, list_id?}` -> `{total, track_count, total_duration, items: [do 5 Track], notes, rule}`; niczego nie zapisuje. `total` to wszystkie pasujące, `track_count` tyle, ile wejdzie na listę |
+| POST | `/api/live-lists/{id}/freeze` | zamiana na zwykłą listę z obecnymi utworami -> ListSummary; działa także po wyłączeniu funkcji |
+| GET, PUT 🔒 | `/api/settings/live-lists` | `{"on": true, "limit": 20}`: włącznik i liczba takich list na konto (1–200). `PUT` przyjmuje dowolny podzbiór i zwraca całość |
+
+```json
+Rule = {"q": "remix rok:2010-2020", "category": "genre:Dance", "sort": "new", "limit": 100}
+```
+
+- `q`: składnia wyszukiwarki, może być puste. `category`: id z `/api/categories` albo `null`. `sort`: `new`, `title`, `artist` albo `popular` (pobrania, potem odsłuchy). `limit`: 1–500.
+- ListSummary takiej listy ma dodatkowo `"live": true`, a u właściciela także `rule` z polem `category_name` (`null`, gdy kategorii już nie ma). W ListItem `item_id` jest równe id utworu, `added_by` to `null`, a `added_at` to data dodania do katalogu.
+- `POST` i `DELETE` pozycji, zmiana kolejności i nowe zaproszenie dają `409`. Po wyłączeniu funkcji `409` dają też tworzenie, zmiana warunków i podgląd.
 
 ### Panel użytkownika, oceny, komentarze i poczta
 

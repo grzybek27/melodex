@@ -30,3 +30,20 @@
   .groups-list li { align-items: stretch; flex-direction: column; gap: var(--s-2); }
   [data-testid="settings-groups"] .btn { min-height: 44px; }
 }
+
+/* Pełny dostęp: prośby i kody */
+.access-page { display: grid; gap: var(--s-4); max-width: 640px; }
+.access-page .card-panel { margin: 0; }
+.access-page .actions-inline, .access-page form > .btn { margin-top: var(--s-3); }
+.access-page [data-testid="access-code"], .code-text { font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.access-quote { margin: var(--s-2) 0 0; padding: var(--s-1) 0 var(--s-1) var(--s-3); border-left: 3px solid var(--line-strong); color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
+a.access-note { text-decoration: underline; text-underline-offset: 3px; }
+a.access-note:hover { color: var(--text); }
+.groups-list + .btn { margin-top: var(--s-3); }
+.codes-made { list-style: none; margin: var(--s-3) 0; padding: var(--s-3); max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); font-weight: 600; }
+
+@media (max-width: 767px) {
+  .access-page .btn, .access-page .field, [data-testid="settings-access-requests"] .btn, [data-testid="settings-codes"] .btn, a.access-note { min-height: 44px; }
+  [data-testid="settings-codes"] .actions-inline { flex-wrap: wrap; }
+  [data-testid="settings-codes"] .badge { align-self: flex-start; }
+}

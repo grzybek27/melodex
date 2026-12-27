@@ -6,11 +6,13 @@ import { emptyState } from '../components/ui.js';
 import { productGrid, kindLabel, categoryIcon } from '../components/product.js';
 import { applyGradient } from '../components/cover.js';
 import { selectButton } from '../components/select.js';
+import { saveLiveButton } from '../components/live-list.js';
+import { listHref } from '../components/lists.js';
 import { sortControl } from '../components/sort-control.js';
 import { quickFilters, readFilters, filterQuery, filterFacts } from '../components/quick-filters.js';
 import { downloadZip } from '../components/actions.js';
 import { toastError } from '../components/toast.js';
-import { parseHash } from '../router.js';
+import { parseHash, navigate } from '../router.js';
 import { firstLimit } from '../scroll.js';
 import { PAGE, paged } from './browse.js';
 import { session } from '../session.js';
@@ -64,7 +66,7 @@ export async function categoryView(root, { params, query, signal }) {
   });
 
   const bar = quickFilters(facts);
-  const actions = h('div.toolbar-actions', selectButton((max) => api.allTracks(filter, max)), session.canDownload ? zip : null);
+  const actions = h('div.toolbar-actions', selectButton((max) => api.allTracks(filter, max)), saveLiveButton(() => ({ q: filter.q, category: id, sort: filter.sort, name }), (l) => navigate(listHref(l))), session.canDownload ? zip : null);
   const body = h('div');
   root.append(hero, h('div.toolbar', sort.el, actions), bar.el, body);
 
