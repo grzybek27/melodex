@@ -395,6 +395,7 @@ class CleanService:
 
     def _advance(self, conn: sqlite3.Connection, row) -> bool:
         track, spec, key = conn.execute("SELECT * FROM tracks WHERE id = ?", (row["track_id"],)).fetchone(), mixes.parse(row["name"]), (row["track_id"], row["name"])
+        words = self.lyrics.state(conn, track)      # przed analizą: rozpoznanie skończone pomiędzy wyglądałoby na nieudane
         a = self.analysis(conn, track)
         if not self.settings(conn)["enabled"]:
             raise Problem("Separacja jest wyłączona.")
@@ -411,10 +412,9 @@ class CleanService:
         spans = a.spans(spec.clean, track["duration"])
         if not a.timed and (not a.checked or a.found(spec.clean)):
             why = None if row["asked_words"] else self._words_problem(conn, track)
-            job = self.lyrics.state(conn, track)
-            if job["status"] in ("queued", "processing") and asr.config(conn)["enabled"]:
+            if words["status"] in ("queued", "processing") and asr.config(conn)["enabled"]:
                 conn.execute("UPDATE asr_jobs SET manual = MAX(manual, 1) WHERE track_id = ? AND state = 'waiting'", (track["id"],))   # nie czeka za biblioteką
-                return show("words", job)
+                return show("words", words)
             if row["asked_words"]:
                 why = "Nie udało się rozpoznać czasów słów."
             if why is None:
