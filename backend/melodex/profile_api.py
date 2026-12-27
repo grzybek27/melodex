@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from PIL import Image, ImageOps
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 
 from . import accounts, auth, db
@@ -18,8 +18,10 @@ AVATAR_BYTES, AVATAR_PIXELS, AVATAR_SIDE = 512 * 1024, 16_000_000, 256
 CHANGED = "Konto właśnie się zmieniło. Zaloguj się ponownie."
 
 
-class NameUpdate(BaseModel):
-    name: str = Field("", max_length=1000)
+class MeUpdate(BaseModel):
+    """Pola pominięte zostają bez zmian. `clean`: odtwarzaj bez wulgaryzmów."""
+    name: str | None = Field(None, max_length=1000)
+    clean: StrictBool | None = None
 
 
 class EmailUpdate(BaseModel):
@@ -50,10 +52,12 @@ def register(app: FastAPI) -> None:
     from .main import confirm_own_password, get_conn, require_user  # main importuje ten moduł
 
     @app.patch("/api/me")
-    def rename(body: NameUpdate, user=Depends(require_user), conn=Depends(get_conn)):
-        name = accounts.clean(body.name) or ""
+    def update_me(body: MeUpdate, user=Depends(require_user), conn=Depends(get_conn)):
+        name = user["name"] if body.name is None and body.clean is not None else accounts.clean(body.name or "") or ""
         if error := accounts.profile_error(user["email"], name):
             raise HTTPException(422, error)
+        if body.clean is not None:
+            conn.execute("UPDATE users SET clean = ? WHERE id = ?", (body.clean, user["id"]))
         return saved(accounts.rename(conn, user["id"], name))
 
     def saved(user: sqlite3.Row | None) -> dict:

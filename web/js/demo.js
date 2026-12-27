@@ -1,5 +1,6 @@
 // Kiedy gra demo zamiast całego utworu i przygotowanie dema na serwerze (docs/API.md, „Demo z refrenem”).
 import { api, ApiError } from './api.js';
+import { Refused } from './clean.js';
 import { session } from './session.js';
 
 const POLL_MS = 700;
@@ -25,18 +26,19 @@ export function playsDemo(t) {
   return preferred === t.id && (!v.n || !session.user || session.features.has('demo-keys')); // bez zgody na demo w tonacji gra cały plik
 }
 
-/** Czeka, aż serwer przygotuje demo, i zwraca {info, src}; null, gdy w międzyczasie przestało być potrzebne. */
-export async function prepareDemo(t, cancelled) {
+/** Czeka, aż serwer przygotuje demo, i zwraca {info, src}; null, gdy w międzyczasie przestało być potrzebne. `clean`: bez wulgaryzmów. */
+export async function prepareDemo(t, cancelled, clean = false) {
   const { n, variant } = versionOf(t);
   const until = Date.now() + GIVE_UP_MS;
   let ordered = false;
   while (Date.now() < until) {
-    const info = await api.demoInfo(t.id, n, variant);
+    const info = await api.demoInfo(t.id, n, variant, clean);
     if (cancelled()) return null;
-    if (info.status === 'ready') return { info, src: api.demoSrc(t, n, info, variant) };
+    if (info.status === 'refused') throw new Refused(info.message);
+    if (info.status === 'ready') return { info, src: api.demoSrc(t, n, info, variant, clean) };
     if (variant) throw new ApiError(409, 'tę wersję trzeba przygotować ponownie'); // separacji nie zleca samo kliknięcie ▶
     if (info.status === 'error' && ordered) break;
-    if (info.status !== 'processing') { await api.orderDemo(t.id, n); ordered = true; }
+    if (info.status !== 'processing') { await api.orderDemo(t.id, n, clean); ordered = true; }
     await new Promise((r) => setTimeout(r, POLL_MS));
     if (cancelled()) return null;
   }

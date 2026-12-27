@@ -11,7 +11,7 @@ import { session } from '../session.js';
 const SOURCE = { manual: 'ustawiony ręcznie', lyrics: 'refren z tekstu', audio: 'refren wykryty z dźwięku' };
 
 /** „1:02,5” albo „62.5” → sekundy; NaN, gdy to nie czas. */
-function parseTime(s) {
+export function parseTime(s) {
   const m = /^(?:(\d+):)?(\d+(?:[.,]\d+)?)$/.exec(s.trim());
   return m ? Number(m[1] || 0) * 60 + Number(m[2].replace(',', '.')) : NaN;
 }

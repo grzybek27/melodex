@@ -124,12 +124,18 @@ function initNav() {
 // ---------- Odsłuch ----------
 function initPlayback() {
   player.addEventListener('error', (e) => toast(e.detail.message, { type: 'error' }));
+  let refused = null;
+  player.addEventListener('refused', ({ detail }) => {
+    refused?.close();
+    refused = toast(detail.message, { timeout: 12000, action: { label: 'Odtwórz mimo to', run: detail.again } });
+  });
   let wait = 0, note = null; // demo zwykle jest gotowe od razu; komunikat tylko, gdy trzeba poczekać
   player.addEventListener('track', () => {
     clearTimeout(wait);
     note?.close();
     note = null;
-    if (player.preparing) wait = setTimeout(() => { note = toast('Przygotowuję demo…', { spinner: true, timeout: 0 }); }, 1500);
+    if (player.current) { refused?.close(); refused = null; }
+    if (player.preparing) wait = setTimeout(() => { note = toast(player.demo ? 'Przygotowuję demo…' : 'Przygotowuję wersję bez wulgaryzmów…', { spinner: true, timeout: 0 }); }, 1500);
   });
   onRendered(() => {
     // Nie ma globalnego odtwarzacza: dźwięk nie może grać bez widocznego przycisku pauzy.

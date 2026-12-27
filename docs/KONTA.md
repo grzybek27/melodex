@@ -67,7 +67,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 
 `GET /api/users?q=&limit=&offset=` -> `{total, items: [User + blocked]}`; pełny opis panelu użytkowników: [API.md](API.md), „Zarządzanie kontami”
 
-`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at}`
+`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean}`
 `ListSummary = {id, name, description, visibility, role: "owner"|"editor"|"viewer", owner: {id, name}, track_count, total_duration, cover_track_ids: [do 4], updated_at}`
 
 ### Demo i pełny dostęp
@@ -174,7 +174,7 @@ Wszystko pod `/api/me` wymaga sesji (`401` dla gościa) i dotyczy wyłącznie w�
 | | DELETE `/api/me/history/{id}`, DELETE `/api/me/history` | jedna pozycja albo cała historia, `204` |
 | | PUT `/api/me/history/settings` | `{enabled}` -> `{enabled}`; wyłączenie nie kasuje dotychczasowej |
 | | GET `/api/me/stats?days=30\|365\|0` | `MyStats`; `0` = od początku |
-| profile | PATCH `/api/me` | `{name}` -> `User` |
+| profile | PATCH `/api/me` | `{name}` albo `{clean}` (odtwarzaj bez wulgaryzmów) -> `User`; pominięte pole zostaje bez zmian |
 | | PUT `/api/me/email` | `{email, password}` -> `User`; `403` złe hasło, `409` zajęty |
 | | PUT, DELETE `/api/me/avatar` | treść to plik JPEG, PNG albo WebP (do 512 KB; UI wysyła kwadrat 256 px) -> `User`; `422` dla innego pliku |
 | | GET `/api/users/{id}/avatar?v=` | obraz, także dla gościa; `404` bez avatara. `avatar_url` zawiera `v`, więc wolno długo buforować |

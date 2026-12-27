@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, bpm, bpm_api, brand, brand_api, categories, content, content_api, dashboard_api, db, digest_api,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, bpm, bpm_api, brand, brand_api, categories, clean, clean_api, content, content_api, dashboard_api, db, digest_api,
                demo_api, edits, edits_api,
                groups_api, home_api, inbox_api, joining_api, keys_api, lists_api, live_lists_api, mail, mail_api, media, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, panel,
                panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
@@ -133,6 +133,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             scanner.start_scheduler()
             app.state.demo.start(lambda: scanner.state.running)
             app.state.asr.start()
+            app.state.clean.start()
             app.state.keys.start()
             app.state.content.start()
             app.state.bpm.start()
@@ -153,6 +154,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.demo.stop()
         app.state.keys.stop()
         app.state.content.stop()
+        app.state.clean.stop()
         app.state.bpm.stop()
         app.state.asr.stop()
         app.state.mail.stop()
@@ -178,7 +180,9 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     pitch_api.register(app)
     keys_api.register(app)
     stems_api.register(app)
+    app.state.clean = clean.CleanService(settings.db_path, app.state.stems, app.state.asr, pitch_service)
     mixes_api.register(app)
+    clean_api.register(app)
     asr_api.register(app)
     stats_api.register(app)
     trends_api.register(app)

@@ -1,0 +1,23 @@
+/* „Bez wybranych treści” na stronie utworu i lista wyciszanych miejsc administratora */
+.clean-panel { max-width: none; margin-top: var(--s-4); }
+.clean-panel .check-row { margin: var(--s-3) 0 0; }
+.clean-panel .btn { min-height: 44px; }
+.clean-state { margin: var(--s-2) 0 var(--s-4); }
+.clean-state p.muted:empty { display: none; }
+.clean-state .progress { height: 6px; margin-top: var(--s-2); }
+.clean-state .btn { margin-top: var(--s-3); }
+.clean-places summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
+.clean-places summary::before { content: "▸"; width: 1.2em; }
+.clean-places[open] > summary::before { content: "▾"; }
+.clean-places h3 { margin: var(--s-4) 0 0; font-size: 15px; }
+.clean-list { margin: var(--s-2) 0; padding: 0; list-style: none; }
+.clean-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
+.clean-row .icon-btn { min-width: 44px; min-height: 44px; }
+.clean-what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.clean-form { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-3); padding: var(--s-2) 0; }
+.clean-form .form-field { flex: 0 1 180px; min-width: 130px; }
+.clean-form .field { min-height: 44px; }
+.clean-form .actions-inline { flex: 1 0 100%; }
+.clean-form .field-error { flex: 1 0 100%; }
+.clean-foot { margin-top: var(--s-3); }
+@media (max-width: 767px) { .clean-form .form-field { flex: 1 1 130px; } .clean-form .field { font-size: 16px; } }

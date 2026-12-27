@@ -29,6 +29,7 @@ import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
+import { cleanFetch, cleanDemo, cleanMix } from './clean-mock.js';
 import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { qualityFetch } from './quality-mock.js';
 
@@ -583,13 +584,14 @@ export async function mockFetch(input, init = {}) {
     return json({ lines: Number(m[1]) === 3 ? [] : ASR_LINES.map((text, i) => ({ start: 2 + i * 2 + (i > 1 ? 8 : 0), end: 4 + i * 2 + (i > 1 ? 8 : 0), text })) });
   }
   // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
-  if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dviw-]+))?$/.exec(path))) {
+  if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvicw-]+))?$/.exec(path))) {
     if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
+    if (body?.remove?.length && !cleanMix(m[1], body.remove)) return err(409, 'Najpierw przygotuj wersję z wyciszeniami na stronie utworu');
     const levels = body && body.vocals != null ? [body.vocals, body.instrumental] : null;
-    const name = m[2] || `${body.semitones}${levels ? `v${levels[0]}i${levels[1]}` : ''}${body.levelled ? 'w' : ''}`;
+    const name = m[2] || `${body.semitones}${levels ? `v${levels[0]}i${levels[1]}` : ''}${body.levelled ? 'w' : ''}${body.remove?.length ? 'c1' : ''}`;
     const n = parseInt(name, 10), v = /v(\d+)i(\d+)/.exec(name), id = `${m[1]}:${name}`;
     if (body && !mixJobs.has(id)) mixJobs.set(id, Date.now());
-    const label = [v && (v[1] === '0' && v[2] === '100' ? 'bez wokalu' : v[2] === '0' && v[1] === '100' ? 'sam wokal' : `wokal ${v[1]}%, podkład ${v[2]}%`), v && v[2] !== '0' && name.endsWith('w') && 'podkład wyrównany', n && pitchLabel(n)].filter(Boolean).join(', ');
+    const label = [v && (v[1] === '0' && v[2] === '100' ? 'bez wokalu' : v[2] === '0' && v[1] === '100' ? 'sam wokal' : `wokal ${v[1]}%, podkład ${v[2]}%`), v && v[2] !== '0' && name.includes('w') && 'podkład wyrównany', n && pitchLabel(n), /c\d/.test(name) && 'wyciszone: wulgaryzmy'].filter(Boolean).join(', ');
     const p = mixJobs.has(id) ? Math.min(1, (Date.now() - mixJobs.get(id)) / PITCH_MS) : 0;
     const status = !mixJobs.has(id) ? 'none' : m[1] === '7' && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
     if (status === 'error') mixJobs.delete(id);
@@ -673,6 +675,11 @@ export async function mockFetch(input, init = {}) {
   if (path.startsWith('/api/settings/quality')) {
     const a = needAuth(); if (a) return a;
     return qualityFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
+  }
+  if ((m = /^\/api\/tracks\/(\d+)\/clean(\/places)?$/.exec(path))) {
+    const a = m[2] && needAuth(); if (a) return a;
+    const t = visibleTracks().find((x) => x.id === Number(m[1]));
+    return t ? cleanFetch({ t, places: !!m[2], method, body, params: u.searchParams, offered, admin: isAdmin(), full: canDownload(), stemJobs, everyone: state.stems.access === 'everyone', json, err }) : err(404, 'Nie znaleziono utworu');
   }
   if (/^\/api\/(settings|tracks\/\d+)\/bpm$/.test(path)) {
     return switches.bpm || path.startsWith('/api/settings') ? bpmFetch({ path, method, body, tracks: visibleTracks(), admin: isAdmin(), json, err }) : err(404, 'Tempo utworów jest wyłączone');
@@ -778,9 +785,10 @@ export async function mockFetch(input, init = {}) {
     } else if (method === 'DELETE') demos.set(t.id, { readyAt: Date.now() + 700 });
     else if (!m[2] && !d.readyAt) { demos.set(t.id, { ...d, readyAt: Date.now() + 700 }); return json({ status: 'processing' }, 202); }
     const now = demos.get(t.id) || {};
+    if (m[2] && u.searchParams.get('clean') === 'true') { const no = cleanDemo(t, stemJobs); if (no) return json({ status: 'refused', start: null, duration: null, source: null, confidence: null, ...no }); }
     const status = !now.readyAt ? 'none' : now.readyAt > Date.now() ? 'processing' : 'ready';
     const range = now.manual || (status === 'none' ? { start: null, duration: null } : { start: Math.round(t.duration * 0.35), duration: 30 });
-    return json({ status, ...range, source: now.manual ? 'manual' : range.start == null ? null : 'audio', confidence: now.manual ? 1 : 0.7 });
+    return json({ status, ...range, source: now.manual ? 'manual' : range.start == null ? null : 'audio', confidence: now.manual ? 1 : 0.7, ...(u.searchParams.get('clean') === 'true' ? { muted: 0, unplaced: 0, message: null } : {}) });
   }
   if ((m = /^\/api\/tracks\/(\d+)\/key$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));

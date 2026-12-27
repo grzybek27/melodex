@@ -403,6 +403,29 @@ CREATE TABLE IF NOT EXISTS bpm_manual (
     value    REAL NOT NULL,
     at       TEXT NOT NULL
 );
+-- v29: wersja z wyciszonymi słowami (clean.py). Czasy słów leżą osobno, bo tekst z pliku ma pierwszeństwo i nic go nie zmienia.
+-- mark jak w asr_jobs: czasy i poprawki dotyczą tylko tego nagrania, z którego powstały.
+CREATE TABLE IF NOT EXISTS track_words (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    mark     TEXT NOT NULL,
+    lines    TEXT NOT NULL,               -- JSON [[[początek, koniec, słowo], …], …]: linijki, a w nich słowa
+    at       TEXT NOT NULL
+);
+-- Miejsca poprawione przez administratora. Bez klucza obcego z tego samego powodu co track_edits.
+CREATE TABLE IF NOT EXISTS clean_edits (
+    track_id INTEGER PRIMARY KEY,
+    mark     TEXT NOT NULL,
+    places   TEXT NOT NULL,               -- JSON {add, skip: [[początek, koniec, rodzaj]], done: [[rodzaj, linijka]]}
+    at       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS clean_jobs (
+    track_id    INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,            -- nazwa miksu (mixes.Spec.name)
+    asked_words INTEGER NOT NULL DEFAULT 0,
+    asked_stems INTEGER NOT NULL DEFAULT 0,
+    error       TEXT,
+    PRIMARY KEY (track_id, name)
+) WITHOUT ROWID;
 """
 
 
@@ -485,6 +508,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca
                                  "dl_limit": "INTEGER",       # ile plików wolno pobrać w okresie, NULL = bez limitu
                                  "dl_period": "TEXT"})        # day | month
+    _add_columns(conn, "users", {"clean": "INTEGER NOT NULL DEFAULT 0"})   # v29: „Odtwarzaj bez wulgaryzmów”
     _add_columns(conn, "account_log", {"detail": "TEXT"})     # v16: np. „do 31.12.2026”
     _add_columns(conn, "users", {"group_id": "INTEGER REFERENCES account_groups(id) ON DELETE SET NULL",  # v20
                                  "group_since": "TEXT"})      # dzień przypisania do grupy
