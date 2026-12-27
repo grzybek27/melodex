@@ -1,6 +1,7 @@
 """Gatunki i identyfikatory utworów z Navidrome: klient API Subsonic i pobieranie w tle. Kontrakt: docs/KONTA.md.
 
 W tabeli tracks `nav_genre` trzyma gatunek z Navidrome, `file_genre` z pliku, a `genre` ten obowiązujący (pierwszy, który jest).
+Ponad nimi stoi gatunek poprawiony przez administratora (edits.py). Dopasowanie idzie po tytułach z plików, bo Navidrome zna tylko je.
 Zapis następuje dopiero po pobraniu i dopasowaniu całości, więc nieudane pobranie niczego nie zmienia.
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
-from . import accounts, categories, db, matching, search
+from . import accounts, categories, db, edits, matching, search
 from .text import clean_tag
 
 log = logging.getLogger(__name__)
@@ -299,7 +300,7 @@ class NavidromeService:
                     server = Server(cfg["url"], cfg["username"], cfg["salt"], cfg["token"])
                     songs = self._fetch(server)
                     sonic = self._has_sonic(server)
-                    self._apply(conn, cfg["id"], match_songs(matching.Library(conn), songs))
+                    self._apply(conn, cfg["id"], match_songs(matching.Library(conn, corrected=False), songs))
                 except NavidromeError as exc:
                     error = str(exc)
                     log.warning("Gatunki z Navidrome: %s", error)
@@ -378,6 +379,7 @@ class NavidromeService:
                     conn.execute("UPDATE tracks SET nav_genre = :g, genre = COALESCE(:g, file_genre), nav_id = :n WHERE id = :id",
                                  {"g": genre, "n": nav_id, "id": track_id})
                     conn.execute("DELETE FROM sonic_similar WHERE track_id = ? AND ? IS NULL", (track_id, nav_id))
+                    edits.overlay(conn, track_id)  # gatunek poprawiony przez administratora zostaje
                     now = conn.execute("SELECT genre FROM tracks WHERE id = ?", (track_id,)).fetchone()
                     if old and now and old["genre"] != now["genre"]:
                         search.index_track(conn, track_id)

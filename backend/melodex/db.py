@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -214,6 +214,17 @@ CREATE TABLE IF NOT EXISTS sonic_similar (
     matches  TEXT NOT NULL,               -- JSON [[id w Navidrome, podobieństwo 0-1]], najbliższe pierwsze
     at       TEXT NOT NULL
 );
+
+-- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
+-- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
+CREATE TABLE IF NOT EXISTS track_edits (
+    track_id   INTEGER NOT NULL,
+    field      TEXT NOT NULL,             -- title | artist | album | year | genre | cover
+    value,                                -- NULL = celowo puste; dla cover nazwa pliku w katalogu covers
+    file_value,                           -- wartość z pliku; dla cover 0/1, dla genre NULL (jest w nav_genre i file_genre)
+    at         TEXT NOT NULL,
+    PRIMARY KEY (track_id, field)
+) WITHOUT ROWID;
 """
 
 
@@ -269,6 +280,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE list_items ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE list_items SET position = id")
     _migrate_v9(conn)
+    if "cover_edit" not in cols:  # v14: nazwa okładki przesłanej przez administratora, kopia z track_edits
+        conn.execute("ALTER TABLE tracks ADD COLUMN cover_edit TEXT")
 
 
 # Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.

@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, edits_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
                navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, requests_api, search, social_api, sonic, stats_api, stems, stems_api, stems_queue_api, text,
                update_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -131,10 +131,12 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     demo_api.register(app)
     processing_api.register(app)
     stems_queue_api.register(app)
+    edits_api.register(app)
 
     def after_scan() -> None:
         genres.after_scan()
         app.state.processing.after_scan()
+        app.state.sweep_covers()
 
     scanner.after_scan = after_scan
     accounts_api.register(app)
@@ -293,7 +295,7 @@ def track_out(r: sqlite3.Row) -> dict:
         "plays": r["plays"],
         "downloads": r["downloads"],
         "rating": {"average": round(r["rating_avg"], 2), "count": r["rating_count"]} if r["rating_count"] else None,
-        "cover_url": f"/api/tracks/{tid}/cover" if r["has_cover"] else None,
+        "cover_url": f"/api/tracks/{tid}/cover?v={media.cover_version(r)}" if r["has_cover"] else None,
         "stream_url": f"/api/tracks/{tid}/stream",
         "download_url": f"/api/tracks/{tid}/download",
     }
@@ -614,15 +616,20 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         return file_response(request, r, attachment=True)
 
     @app.get("/api/tracks/{track_id}/cover")
-    def cover(track_id: int, conn=Depends(get_conn), size: int = Query(300, ge=64, le=1000)):
+    def cover(track_id: int, request: Request, conn=Depends(get_conn), size: int = Query(300, ge=64, le=1000), v: str = Query("", max_length=80)):
         r = conn.execute("SELECT * FROM tracks WHERE id=?", (track_id,)).fetchone()
         if r is None or not r["has_cover"]:
             raise HTTPException(404, "Brak okładki")
-        data = media.cover_jpeg(dict(r), size, S.cover_cache)
+        version = media.cover_version(r)
+        # Bez wersji w adresie (kafle, wykonawcy i listy znają tylko id): po chwili przeglądarka pyta, czy okładka się zmieniła.
+        cache = "public, max-age=86400" if v == version else "no-cache" if v else "public, max-age=300"
+        headers = {"Cache-Control": cache, "ETag": f'"{version}-{media.snap_size(size)}"'}
+        if headers["ETag"] in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=headers)
+        data = media.cover_jpeg(dict(r), size, S.cover_cache, S.cover_edits)
         if data is None:
             raise HTTPException(404, "Brak okładki")
-        return Response(data, media_type="image/jpeg",
-                        headers={"Cache-Control": "public, max-age=86400"})
+        return Response(data, media_type="image/jpeg", headers=headers)
 
     @app.get("/api/tracks/{track_id}/waveform")
     def get_waveform(track_id: int, conn=Depends(get_conn)):
