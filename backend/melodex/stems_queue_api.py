@@ -67,11 +67,18 @@ def register(app: FastAPI) -> None:
                                    "background": not (r["manual"] or r["demand"]), "duration": r["duration"]}, r))
         rank = {"processing": 0, "queued": 1, "error": 3}
         items = sorted(items + extra, key=lambda x: (rank[x["status"]], x["status"] == "queued" and x["background"]))
-        return {"paused": q["paused"], "total": len(items), "items": items[:LIMIT]}
+        return {"state": "online", "paused": q["paused"], "total": len(items), "items": items[:LIMIT]}
 
     @app.get("/api/settings/stems/queue", dependencies=ADMIN)
     def get_queue(conn=Depends(get_conn)):
-        return queue_out(conn)
+        """Brak kontenera to zwykły stan karty w Ustawieniach, nie błąd. Zmiany kolejki zwracają wtedy 503 albo 409."""
+        try:
+            return queue_out(conn)
+        except stems.Offline:
+            state = "offline" if W.installed else "not_installed"
+        except HTTPException:
+            state = "outdated"
+        return {"state": state, "paused": False, "total": 0, "items": []}
 
     @app.put("/api/settings/stems/queue", dependencies=ADMIN)
     def put_queue(body: QueueUpdate, conn=Depends(get_conn)):

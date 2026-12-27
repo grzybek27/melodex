@@ -7,6 +7,11 @@ import { spinner } from '../components/ui.js';
 
 const BUSY_MS = 3000, IDLE_MS = 10000;
 const SHOWN = 10; // reszta po kliknięciu „Pokaż wszystkie”
+const UNAVAILABLE = {
+  offline: 'Kontener separacji nie odpowiada.',
+  not_installed: 'Kontener separacji nie jest zainstalowany. Instrukcja jest niżej, w karcie „Kontener separacji”.',
+  outdated: 'Kontener separacji wymaga aktualizacji, żeby pokazać kolejkę. Uruchom w nim „update”.',
+};
 const KINDS = { stems: ['mic', 'Wokal i podkład'], lyrics: ['note', 'Tekst piosenki'] };
 
 export function queueSettings(signal, onUnauthorized) {
@@ -52,7 +57,14 @@ export function queueSettings(signal, onUnauthorized) {
       btn('queue-remove', 'close', running ? 'Przerwij' : 'Usuń z kolejki', () => api.stemsQueueRemove(x.kind, x.key), 'Nie udało się usunąć zadania'));
   }
 
+  function unavailable(text) {
+    body.replaceChildren(h('p.note', { testid: 'queue-offline' }, icon('info'), h('span', { text })));
+    timer = setTimeout(refresh, IDLE_MS);
+  }
+
   function draw(s) {
+    clearTimeout(timer);
+    if (s.state !== 'online') { unavailable(UNAVAILABLE[s.state]); return; }
     state = s;
     const waiting = s.items.filter((x) => x.status === 'queued').length + (s.total - s.items.length);
     const running = s.items.some((x) => x.status === 'processing'), failed = s.items.filter((x) => x.status === 'error').length;
@@ -85,8 +97,7 @@ export function queueSettings(signal, onUnauthorized) {
     try { const s = await api.stemsQueue(signal); if (!signal.aborted && mine === turn) draw(s); } catch (e) {
       if (signal.aborted || mine !== turn) return;
       if (e.status === 401) { onUnauthorized(); return; }
-      body.replaceChildren(h('p.note.warn', { testid: 'queue-offline' }, icon('info'), h('span', { text: e.message })));
-      timer = setTimeout(refresh, IDLE_MS);
+      unavailable(e.message);
     }
   }
 
