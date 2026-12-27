@@ -14,7 +14,7 @@ from typing import Callable, Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
-from . import asr, db, processing, search, stems
+from . import asr, db, media, processing, search, stems
 from .text import fold
 
 PAGE_MAX = 100
@@ -122,7 +122,7 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
         known, job = r is not None, job or {}
         return {"kind": kind, "key": key, "track_id": r["id"] if known else None,
                 "title": r["title"] if known else job.get("title") or "", "artist": r["artist"] if known else job.get("artist") or "",
-                "cover_url": f"/api/tracks/{r['id']}/cover" if known and r["has_cover"] else None,
+                "cover_url": f"/api/tracks/{r['id']}/cover?v={media.cover_version(r)}" if known and r["has_cover"] else None,
                 "part": kind == "stems" and is_fragment(key), "duration": job["duration"] if job else r["duration"], **more}
 
     # --- podgląd -----------------------------------------------------------------------
