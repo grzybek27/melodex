@@ -6,6 +6,9 @@ import { section, emptyState, infinite } from '../components/ui.js';
 import { categoryTile, productShelf, productCard, appendProducts, categoryHref } from '../components/product.js';
 import { artistCover } from '../components/cover.js';
 import { selectButton } from '../components/select.js';
+import { saveLiveButton } from '../components/live-list.js';
+import { listHref } from '../components/lists.js';
+import { navigate } from '../router.js';
 import { recentShelf } from '../components/recent.js';
 import { emptyLibrary } from './common.js';
 import { firstLimit, saveCount } from '../scroll.js';
@@ -130,7 +133,9 @@ async function searchResults(root, { query, signal }) {
     cards = next;
     const results = section('Utwory', grid, { testid: 'search-results' });
     const pick = res.total > 1 && selectButton((max) => api.allTracks({ q }, max));
-    if (pick) { pick.classList.add('sm'); results.querySelector('.section-head').append(pick); }
+    const buttons = [saveLiveButton(() => ({ q }), (l) => navigate(listHref(l))), pick].filter(Boolean);
+    for (const b of buttons) b.classList.add('sm');
+    if (buttons.length) results.querySelector('.section-head').append(h('div.head-actions', buttons));
     parts.push(results);
     body.replaceChildren(...parts);
     const hint = words && requestHint(q);

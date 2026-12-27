@@ -76,7 +76,7 @@ def admin(client):
 def test_new_installation(fresh):
     assert me(fresh) == {"user": None, "setup": "new", "registration": False, "mail": False, "access": "full",
                          "features": ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend",
-                                      "track-key", "ratings", "mail", "prefs", "comments", "requests", "demo", "pitch", "mixer", "tempo", "mixdown"]}
+                                      "track-key", "ratings", "mail", "prefs", "live-lists", "comments", "requests", "demo", "pitch", "content", "mixer", "tempo", "mixdown"]}
     for bad in ({"email": "bez-malpy"}, {"email": "a b@c.pl"}, {"name": "  "}, {"name": "x" * 41}, {"name": "a\u202eb"},
                 {"password": "12345"}, {"password": "x" * 513}):
         r = fresh.post("/api/auth/setup", json={**ADMIN, **bad})
@@ -312,7 +312,7 @@ def test_users_only_for_admin(admin):
 def test_users_list_and_update(admin):
     ola = make_user(admin, {**OLA, "name": "Ola Żółć"})
     r = admin.get("/api/users").json()
-    assert r["total"] == 2 and [set(u) for u in r["items"]] == [USER_KEYS | {"blocked", "last_active"}] * 2
+    assert r["total"] == 2 and [set(u) for u in r["items"]] == [USER_KEYS | {"blocked", "last_active", "group"}] * 2
     assert [u["name"] for u in admin.get("/api/users", params={"q": "zolc"}).json()["items"]] == ["Ola Żółć"]
     assert admin.get("/api/users", params={"q": "@example", "limit": 1, "offset": 1}).json()["items"][0]["name"] == "Ola Żółć"
     url = f"/api/users/{ola.user['id']}"

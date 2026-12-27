@@ -18,7 +18,7 @@ export function openModal({ title, body, footer, testid = 'modal', onClose, wide
   document.body.append(backdrop);
   document.getElementById('app')?.setAttribute('inert', '');
 
-  const focusables = () => [...dialog.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select, [tabindex="0"]')];
+  const focusables = () => [...dialog.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select, [tabindex="0"]')].filter((e) => e.getClientRects().length); // bez ukrytych: okno bywa w dwóch krokach
   (dialog.querySelector('[autofocus]') || focusables()[1] || closeBtn).focus();
 
   const onKey = (e) => {

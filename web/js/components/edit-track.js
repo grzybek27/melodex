@@ -1,4 +1,4 @@
-// „Popraw opis” na stronie utworu (tylko administrator). Poprawki zostają w bazie Melodexa, plik z muzyką się nie zmienia.
+// „Popraw opis” na stronie utworu (tylko administrator). Poprawki zostają w bazie Melodexa, plik na dysku się nie zmienia.
 import { api } from '../api.js';
 import { h, trackLabel } from '../util.js';
 import { icon } from './icons.js';
@@ -78,7 +78,7 @@ function editDialog(t, first) {
     err.textContent = '';
     pick.disabled = true;
     try {
-      const blob = await smaller(f);
+      const blob = await fitCover(f);
       forget();
       picked = { blob, url: URL.createObjectURL(blob) };
       drawCover();
@@ -97,7 +97,7 @@ function editDialog(t, first) {
   const save = h('button.btn.primary', { type: 'submit', testid: 'edit-save' }, icon('check'), 'Zapisz');
   const cancel = h('button.btn.ghost', { type: 'button', testid: 'edit-cancel', text: 'Anuluj', on: { click: () => m.close() } });
   const form = h('form.edit-form', { testid: 'edit-form', novalidate: true },
-    h('p.muted', { text: 'Zmiany widać tylko w Melodexie. Plik z muzyką zostaje taki, jaki jest, a ponowne skanowanie nie cofa poprawek.' }),
+    h('p.muted', { text: 'Zmiany widać w Melodexie i w pobranych plikach. Oryginał na dysku zostaje taki, jaki jest, a ponowne skanowanie nie cofa poprawek.' }),
     h('div.edit-cover', pic, h('div', h('div.label', { text: 'Okładka' }), note, h('div.actions-inline', pick, back, file), err)),
     rows.map((r) => r.el), genres, h('div.edit-foot', cancel, save));
   bindForm(form, save, {
@@ -143,7 +143,7 @@ export async function editsChanged(id) {
 }
 
 /** Duże zdjęcie zmniejszone jeszcze w przeglądarce. Mały obraz idzie bez zmian; serwer i tak zapisuje go od nowa. */
-export async function smaller(file) {
+export async function fitCover(file) {
   let img;
   try { img = await createImageBitmap(file); } catch { throw new Error('Nie można odczytać tego pliku. Wybierz obraz JPG, PNG albo WebP.'); }
   const scale = Math.min(1, COVER_PX / Math.max(img.width, img.height));

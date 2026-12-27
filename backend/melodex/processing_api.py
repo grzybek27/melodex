@@ -19,10 +19,13 @@ class Features(BaseModel):
     pitch: bool | None = None
     stems: bool | None = None
     lyrics: bool | None = None
+    content: bool | None = None
     mixer: bool | None = None
     karaoke: bool | None = None
     mixdown: bool | None = None
     tempo: bool | None = None
+    stage: bool | None = None
+    stage_text: bool | None = None
 
 
 class Schedule(BaseModel):

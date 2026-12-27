@@ -15,6 +15,10 @@ export const manyUsers = (n) => Array.from({ length: n }, (_, i) => i + 1).map((
 /** Jak access.full() na serwerze: administrator albo pełny dostęp, którego termin jeszcze nie minął. */
 export const fullAccess = (x) => x.role === 'admin' || (!!x.can_download && (!x.access_until || x.access_until >= new Date().toLocaleDateString('sv-SE')));
 
+export const day = (n, from = null) => { const d = from ? new Date(`${from}T12:00`) : new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+export const rule = (x, g) => Object.assign(x, { can_download: g.can_download, access_until: g.days ? day(g.days, x.group_since) : g.access_until, download_limit: g.download_limit });
+export const joinGroup = (x, g) => rule(Object.assign(x, { group_id: g.id, group_since: day(0) }), g);
+
 /** Woła tylko administrator (`u`). Zwraca Response albo null. */
 export function usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser, quotaOf }) {
   const at = (m, p) => method === m && path === p;
@@ -68,9 +72,6 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     }
     return changed;
   };
-  const day = (n, from = null) => { const d = from ? new Date(`${from}T12:00`) : new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
-  const rule = (x, g) => Object.assign(x, { can_download: g.can_download, access_until: g.days ? day(g.days, x.group_since) : g.access_until, download_limit: g.download_limit });
-  const joinGroup = (x, g) => rule(Object.assign(x, { group_id: g.id, group_since: day(0) }), g);
   db.devices ||= { 2: [{ id: 71, device: 'Chrome, Android', ip: '192.168.1.31', created_at: ago(18), last_seen: ago(1) }, { id: 72, device: 'Firefox, Windows', ip: '192.168.1.32', created_at: ago(9), last_seen: ago(3) }] };
   let m;
 

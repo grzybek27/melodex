@@ -14,6 +14,7 @@ export const FIELDS = {
   bitrate: { label: 'Bitrate', names: ['bitrate'], unit: ' kb/s' },
   format: { label: 'Format', names: ['format'] },
   has: { label: 'Ma', names: ['ma', 'has'] },
+  content: { label: 'Treść', names: ['treść', 'content'] },
 };
 const ALIASES = new Map(Object.entries(FIELDS).flatMap(([key, f]) => f.names.map((n) => [fold(n), key])));
 const isOp = (t) => (t.value === 'LUB' || t.value === 'OR') && !t.field && !t.neg && !t.quoted;
@@ -72,12 +73,13 @@ function without(tokens, gone) {
 
 // ---------- etykiety aktywnych filtrów ----------
 const HAS = { tekst: 'Ma tekst', lyrics: 'Ma tekst', okladka: 'Ma okładkę', cover: 'Ma okładkę' };
+const CONTENT = { 'bez-wulgaryzmow': 'Bez wulgaryzmów', sprawdzona: 'Tylko sprawdzone', niesprawdzona: 'Niesprawdzone', czysta: 'Nic nie znaleziono' };
 const WORDS = { '>=': 'od ', '<=': 'do ', '>': 'powyżej ', '<': 'poniżej ', '=': '' };
 
 function describe(t) {
   const f = FIELDS[t.field];
   if (!f) return `Bez: ${t.value}`;
-  let text = t.field === 'has' && HAS[fold(t.value)];
+  let text = (t.field === 'has' && HAS[fold(t.value)]) || (t.field === 'content' && CONTENT[fold(t.value)]);
   if (!text) {
     const value = f.unit || t.field === 'year' ? t.value.replace(/^(>=|<=|[<>=])\s*/, (_, op) => WORDS[op]).replace(/(\d)-(\d)/, '$1–$2') : t.value;
     text = `${f.label}: ${value}${f.unit && /\d$/.test(value) ? f.unit : ''}`;
@@ -90,6 +92,20 @@ export function chips(q) {
   const tokens = tokenize(q);
   return tokens.filter((t) => (t.field || t.neg) && t.value.trim())
     .map((t) => ({ text: describe(t), raw: t.raw, rest: join(without(tokens, t)) }));
+}
+/** Warunki do przeczytania: człony złączone „LUB” w jednym, zwykłe słowa razem. */
+export function conditions(q) {
+  const groups = [], words = [];
+  let either = false;
+  for (const t of tokenize(q)) {
+    if (t.op) { either = groups.length > 0; continue; }
+    if (!t.value.trim()) continue;
+    if (either) groups.at(-1).push(t); else groups.push([t]);
+    either = false;
+  }
+  const say = (t) => (t.field || t.neg ? describe(t) : `„${t.value}”`);
+  const out = groups.filter((g) => g.length > 1 || g[0].field || g[0].neg || g[0].quoted || !words.push(g[0].value)).map((g) => g.map(say).join(' lub '));
+  return words.length ? [`„${words.join(' ')}”`, ...out] : out;
 }
 /** Zapytanie bez filtrów: same słowa i frazy. */
 export const plainWords = (q) => tokenize(q).filter((t) => !t.field && !t.neg && !t.op).map((t) => t.value).join(' ');
@@ -122,7 +138,7 @@ const listed = (ts) => ts.map((t) => (t.quoted ? `"${t.value}"` : t.value)).join
 /** Każde pole panelu: które człony do niego należą, jak je odczytać i zapisać. */
 const PANEL = {
   artist: single('artist'), title: single('title'), album: single('album'), genre: single('genre'),
-  bitrate: single('bitrate'), format: single('format'),
+  bitrate: single('bitrate'), format: single('format'), content: single('content'),
   year: ranged('year'), duration: ranged('duration'),
   lyrics: { mine: (t) => t.field === 'lyrics' && !t.neg, read: listed, write: (v) => each(v, (x) => field('lyrics', x)) },
   exclude: { mine: (t) => t.neg && !t.field, read: listed, write: (v) => each(v, (x) => `-${x}`) },

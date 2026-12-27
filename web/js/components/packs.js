@@ -9,7 +9,7 @@ import { toast } from './toast.js';
 import { field, bindForm, required } from './form.js';
 import { listCover } from './lists.js';
 import { actionFailed } from './track-actions.js';
-import { smaller, IMAGE_TYPES } from './edit-track.js';
+import { fitCover, IMAGE_TYPES } from './edit-track.js';
 import { session } from '../session.js';
 
 export const PACK_MAX = 200; // tyle mieści jedno archiwum ZIP
@@ -51,7 +51,7 @@ export function packDialog({ pack = null, tracks = null, onSaved }) {
     err.textContent = '';
     pick.disabled = true;
     try {
-      const blob = await smaller(f);
+      const blob = await fitCover(f);
       forget();
       picked = { blob, url: URL.createObjectURL(blob) };
       draw();

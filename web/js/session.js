@@ -10,6 +10,8 @@ class Session extends EventTarget {
   canDownload = false;
   /** Limit pobrań konta: {count, period, used, left, resets_at} albo null. */
   quota = null;
+  /** Prośba o pełny dostęp: {status: open | declined, note, answer, created_at, again_at} albo null. */
+  accessRequest = null;
   /** Serwer wysyła pocztę, więc hasło można odzyskać samemu. */
   mail = false;
   /** Funkcje, które serwer już obsługuje (docs/KONTA.md). Starszy serwer nie zgłasza żadnej. */
@@ -42,6 +44,7 @@ class Session extends EventTarget {
     this.registration = me.registration;
     this.canDownload = me.access === 'full';
     this.quota = me.quota || null;
+    this.accessRequest = me.access_request || null;
     this.features = new Set(me.features);
     this.mail = !!me.mail;
     this.prefs = me.prefs || {};
@@ -56,6 +59,7 @@ class Session extends EventTarget {
     const me = await accounts.me();
     this.registration = me.registration;
     this.quota = me.quota || null;
+    this.accessRequest = me.access_request || null;
     if (me.user && me.user.id === this.user?.id) {
       const answered = (me.news?.requests || 0) > this.news.requests;
       this.#setNews(me.news);
@@ -117,7 +121,7 @@ class Session extends EventTarget {
     this.user = null;
     this.prefs = {};
     this.canDownload = false;
-    this.quota = null;
+    this.quota = this.accessRequest = null;
     this.#clear();
   }
 

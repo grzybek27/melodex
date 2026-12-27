@@ -21,6 +21,7 @@ import { meView } from './views/me.js';
 import { pathView } from './views/path.js';
 import { packsView, packView } from './views/packs.js';
 import { pageView } from './views/page.js';
+import { fullAccessView } from './views/full-access.js';
 import { listView, sharedView, inviteView, publicListsView } from './views/list.js';
 import { initPrefs } from './prefs.js';
 import { initFooter } from './pages.js';
@@ -67,9 +68,12 @@ async function boot() {
   route('/register', registerView, 'login');
   route('/forgot', forgotView, 'login');
   route('/reset/:token', resetView, 'login');
+  route('/dostep', fullAccessView, 'me');
+  route('/kod/:code', fullAccessView, 'me');
   route('/me', meView, 'me');
   route('/me/:tab', meView, 'me');
-  route('/list/:id', listView, 'me');
+  route('/list/:id', listView, 'list');
+  route('/list/:id/stage', listView, 'list');
   route('/lists', publicListsView, 'me');
   route('/path', pathView, 'me');
   route('/packs', packsView, 'packs');
@@ -97,7 +101,7 @@ async function boot() {
 }
 
 // ---------- Nawigacja ----------
-const NAV = { browse: 'browse', category: 'browse', product: 'browse', packs: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', me: 'me', login: 'me' };
+const NAV = { browse: 'browse', category: 'browse', product: 'browse', packs: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', me: 'me', list: 'me', login: 'me' };
 
 function initNav() {
   const main = $('main');

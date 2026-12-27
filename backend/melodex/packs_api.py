@@ -142,7 +142,7 @@ def register(app: FastAPI) -> None:
 
     @app.delete("/api/packs/{pack_id}", status_code=204, dependencies=admin)
     def delete(pack_id: int = Depends(known), conn=Depends(get_conn)):
-        edits.drop_cover(S.cover_edits, S.cover_cache, packs.delete(conn, pack_id))
+        edits.drop_cover(conn, S.cover_edits, S.cover_cache, packs.delete(conn, pack_id))
 
     @app.post("/api/packs/{pack_id}/items", dependencies=admin)
     def add(body: TracksAdd, pack_id: int = Depends(known), conn=Depends(get_conn)):
@@ -177,14 +177,14 @@ def register(app: FastAPI) -> None:
             try:
                 old = packs.set_cover(conn, pack_id, name)
             except BaseException as exc:
-                edits.drop_cover(S.cover_edits, S.cover_cache, name)
+                edits.drop_cover(conn, S.cover_edits, S.cover_cache, name)
                 if isinstance(exc, KeyError):
                     raise HTTPException(404, NO_PACK)
                 raise
-            edits.drop_cover(S.cover_edits, S.cover_cache, old)
+            edits.drop_cover(conn, S.cover_edits, S.cover_cache, old)
             return detail(conn, pack_id, True)
 
     @app.delete("/api/packs/{pack_id}/cover", dependencies=admin)
     def delete_cover(pack_id: int = Depends(known), conn=Depends(get_conn)):
-        edits.drop_cover(S.cover_edits, S.cover_cache, packs.set_cover(conn, pack_id, None))
+        edits.drop_cover(conn, S.cover_edits, S.cover_cache, packs.set_cover(conn, pack_id, None))
         return detail(conn, pack_id, True)

@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictInt
 
-from . import access, db, mixes, pitch, processing, stems
+from . import access, db, edits, mixes, pitch, processing, stems, tagcopy
 from .config import MIME_TYPES, Settings
 
 
@@ -69,7 +69,7 @@ def register(app: FastAPI) -> None:
         if spec.levels:
             access.charge(request, conn, [item(track_id, spec)], check=True)   # nie licz pliku, którego konto i tak nie pobierze
         try:
-            job = mixes.request(P, W, r, spec, ready_stems(r))
+            job = mixes.request(P, W, edits.in_file(conn, r), spec, ready_stems(r))
         except pitch.TooBusy:
             raise HTTPException(429, "Serwer przetwarza już inne utwory. Spróbuj za chwilę.")
         return JSONResponse(out(r, spec, job), status_code=200 if job.status == "ready" else 202)
@@ -95,5 +95,7 @@ def register(app: FastAPI) -> None:
         ext = mixes.extension(spec, r)
         if not spec.levels:
             return serve_file(request, job.out_path, MIME_TYPES[ext], None)
-        response = serve_file(request, job.out_path, MIME_TYPES[ext], f"{download_name(r).rsplit('.', 1)[0]} ({spec.label}).{ext}")
+        changes, st = edits.for_download(conn, r, S.cover_edits, spec.label), job.out_path.stat()
+        copy = tagcopy.make(tagcopy.FileSource(job.out_path, f"{job.out_path.name}-{st.st_ino}-{st.st_size}"), changes) if changes else None   # wersja jak w pitch_download
+        response = serve_file(request, job.out_path, MIME_TYPES[ext], f"{download_name(r).rsplit('.', 1)[0]} ({spec.label}).{ext}", copy=copy)
         return send_download(request, conn, response, item(track_id, spec), track_id)

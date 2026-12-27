@@ -985,6 +985,11 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .sb-count { flex: 1; min-width: 0; white-space: normal; }
   .select-bar .btn.ghost { padding: 0 var(--s-2); }
 }
+@media (max-width: 480px) { /* administrator na swojej liście ma aż pięć przycisków */
+  .select-bar.has-remove .sb-main { gap: var(--s-1); flex-wrap: wrap; }
+  .select-bar.has-remove .sb-main .btn { flex: 1 0 auto; padding: 0 var(--s-2); }
+  .select-bar.has-remove .sb-main .btn .ico { display: none; }
+}
 @media (max-width: 360px) {
   .sb-main .btn .ico { display: none; }
   .nav a { font-size: 10px; letter-spacing: -.02em; }
