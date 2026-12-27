@@ -58,7 +58,7 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | GET | `/api/health` | `{"status":"ok","version":"1.0.0","tracks":621,"with_lyrics":12}` |
 | GET | `/api/tracks` | lista z filtrami, patrz niżej |
 | GET | `/api/tracks/{id}` | jeden `Track` |
-| GET | `/api/tracks/{id}/stream` | audio, obsługuje `Range` (206) — do `<audio>` i przewijania |
+| GET | `/api/tracks/{id}/stream?seek=1` | audio, obsługuje `Range` (206) — do `<audio>` i przewijania. Z `seek=1` MP3 o zmiennym bitrate przychodzi jako `audio/mp4` z tymi samymi ramkami i dokładnym spisem położeń (przeglądarka przewija wtedy co do ramki); pozostałe pliki bez zmian |
 | GET | `/api/tracks/{id}/download` | plik jako załącznik, nazwa `Wykonawca - Tytuł.mp3`; zwiększa `downloads` |
 | GET | `/api/tracks/{id}/cover?size=300` | `image/jpeg` (size: 64–1000, domyślnie 300); 404 gdy brak okładki |
 | GET | `/api/tracks/{id}/waveform` | `{"peaks":[0.0..1.0 × 200], "duration":203.4}` — liczone raz, potem z cache; pierwsze wywołanie może trwać ~1 s |

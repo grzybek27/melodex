@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
                navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, requests_api, search, social_api, sonic, stats_api, stems, stems_api, stems_queue_api, text,
                update_api, users_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -333,9 +333,9 @@ def file_response(request: Request, r: sqlite3.Row, *, attachment: bool) -> Resp
                       download_name(r) if attachment else None)
 
 
-def serve_file(request: Request, path: Path, media_type: str, filename: str | None) -> Response:
+def serve_file(request: Request, path: Path, media_type: str, filename: str | None, index: mp3seek.Indexed | None = None) -> Response:
     """Plik z obsługą Range (206/416) i HEAD; filename != None -> załącznik do pobrania."""
-    size = path.stat().st_size
+    size = index.size if index else path.stat().st_size
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
     if filename:
         headers["Content-Disposition"] = content_disposition(filename)
@@ -350,7 +350,8 @@ def serve_file(request: Request, path: Path, media_type: str, filename: str | No
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     if request.method == "HEAD" or size == 0:
         return Response(status_code=status, headers=headers, media_type=media_type)
-    return StreamingResponse(media.iter_file(path, start, end), status_code=status,
+    data = mp3seek.read(path, index, start, end) if index else media.iter_file(path, start, end)
+    return StreamingResponse(data, status_code=status,
                              headers=headers, media_type=media_type)
 
 
@@ -597,10 +598,13 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         return serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}")
 
     @app.api_route("/api/tracks/{track_id}/stream", methods=["GET", "HEAD"])
-    def stream(track_id: int, request: Request, conn=Depends(get_conn)):
+    def stream(track_id: int, request: Request, seek: bool = False, conn=Depends(get_conn)):
         if not has_full_access(request, conn):
             return app.state.serve_demo(request, conn, track_id)
-        return file_response(request, load_track(conn, track_id, S), attachment=False)
+        r = load_track(conn, track_id, S)
+        if seek and r["format"] == "mp3" and (index := mp3seek.index(Path(r["path"]))):
+            return serve_file(request, Path(r["path"]), mp3seek.MEDIA_TYPE, None, index)
+        return file_response(request, r, attachment=False)
 
     @app.api_route("/api/tracks/{track_id}/download", methods=["GET", "HEAD"])
     def download(track_id: int, request: Request, conn=Depends(get_conn)):

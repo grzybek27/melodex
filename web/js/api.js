@@ -185,7 +185,8 @@ export const api = {
     return `${url}${url.includes('?') ? '&' : '?'}size=${size}`;
   },
   trackCoverUrl: (id) => (mock ? mock.mockCoverUrl(id) : `/api/tracks/${id}/cover`),
-  streamSrc: (t) => (mock ? mock.mockStreamUrl(t) : t.stream_url),
+  /** `exact`: MP3 z dokładnym spisem ramek, bo sam plik o zmiennym bitrate przeglądarka przewija z błędem do sekundy. */
+  streamSrc: (t, exact = false) => (mock ? mock.mockStreamUrl(t) : exact && t.stream_url === `/api/tracks/${t.id}/stream` ? `${t.stream_url}?seek=1` : t.stream_url),
 
   /** Pobranie pojedynczego utworu: natywny <a download> (działa na telefonie, bez buforowania). */
   async downloadTrack(t) {
