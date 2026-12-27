@@ -1,4 +1,4 @@
-// „Popraw opis” na stronie utworu (tylko administrator). Poprawki zostają w bazie Melodexa, plik z muzyką się nie zmienia.
+// „Popraw opis” na stronie utworu (tylko administrator). Poprawki zostają w bazie Melodexa, plik na dysku się nie zmienia.
 import { api } from '../api.js';
 import { h, trackLabel } from '../util.js';
 import { icon } from './icons.js';
@@ -14,7 +14,7 @@ import { session } from '../session.js';
 export const FIELD_NAMES = { title: 'Tytuł', artist: 'Wykonawca', album: 'Album', year: 'Rok', genre: 'Gatunek', cover: 'Okładka' };
 const ATTRS = { title: { maxlength: 300 }, artist: { maxlength: 300 }, album: { maxlength: 300 }, year: { maxlength: 4, inputmode: 'numeric' }, genre: { maxlength: 100, list: 'edit-genres' } };
 const COVER_PX = 1400, SEND_AS_IS = 2 * 1024 * 1024;
-const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const text = (v) => String(v ?? '').trim().replace(/\s+/g, ' ');
 
 export function editTrackButton(t) {
@@ -58,7 +58,7 @@ function editDialog(t, first) {
   const pic = h('div.edit-pic', { testid: 'edit-cover' });
   const note = h('p.hint', { role: 'status', testid: 'edit-cover-note' });
   const err = h('p.field-error', { role: 'alert', testid: 'edit-cover-error' });
-  const file = h('input', { type: 'file', accept: TYPES.join(','), hidden: true, tabindex: '-1', testid: 'edit-cover-file' });
+  const file = h('input', { type: 'file', accept: IMAGE_TYPES.join(','), hidden: true, tabindex: '-1', testid: 'edit-cover-file' });
   const pick = h('button.btn', { type: 'button', testid: 'edit-cover-pick', text: 'Wybierz obraz', on: { click: () => file.click() } });
   const back = h('button.btn', { type: 'button', testid: 'edit-cover-back' }, icon('refresh'), 'Przywróć z pliku');
   const forget = () => { const old = picked?.url; if (old) setTimeout(() => URL.revokeObjectURL(old), 10000); picked = null; }; // obrazek może się jeszcze wczytywać
@@ -78,7 +78,7 @@ function editDialog(t, first) {
     err.textContent = '';
     pick.disabled = true;
     try {
-      const blob = await smaller(f);
+      const blob = await fitCover(f);
       forget();
       picked = { blob, url: URL.createObjectURL(blob) };
       drawCover();
@@ -97,7 +97,7 @@ function editDialog(t, first) {
   const save = h('button.btn.primary', { type: 'submit', testid: 'edit-save' }, icon('check'), 'Zapisz');
   const cancel = h('button.btn.ghost', { type: 'button', testid: 'edit-cancel', text: 'Anuluj', on: { click: () => m.close() } });
   const form = h('form.edit-form', { testid: 'edit-form', novalidate: true },
-    h('p.muted', { text: 'Zmiany widać tylko w Melodexie. Plik z muzyką zostaje taki, jaki jest, a ponowne skanowanie nie cofa poprawek.' }),
+    h('p.muted', { text: 'Zmiany widać w Melodexie i w pobranych plikach. Oryginał na dysku zostaje taki, jaki jest, a ponowne skanowanie nie cofa poprawek.' }),
     h('div.edit-cover', pic, h('div', h('div.label', { text: 'Okładka' }), note, h('div.actions-inline', pick, back, file), err)),
     rows.map((r) => r.el), genres, h('div.edit-foot', cancel, save));
   bindForm(form, save, {
@@ -143,11 +143,11 @@ export async function editsChanged(id) {
 }
 
 /** Duże zdjęcie zmniejszone jeszcze w przeglądarce. Mały obraz idzie bez zmian; serwer i tak zapisuje go od nowa. */
-async function smaller(file) {
+export async function fitCover(file) {
   let img;
   try { img = await createImageBitmap(file); } catch { throw new Error('Nie można odczytać tego pliku. Wybierz obraz JPG, PNG albo WebP.'); }
   const scale = Math.min(1, COVER_PX / Math.max(img.width, img.height));
-  if (scale === 1 && file.size <= SEND_AS_IS && TYPES.includes(file.type)) { img.close(); return file; }
+  if (scale === 1 && file.size <= SEND_AS_IS && IMAGE_TYPES.includes(file.type)) { img.close(); return file; }
   const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(img.width * scale)), height: Math.max(1, Math.round(img.height * scale)) });
   const g = canvas.getContext('2d');
   g.fillStyle = '#fff'; // JPEG nie ma przezroczystości

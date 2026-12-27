@@ -19,10 +19,14 @@ class Features(BaseModel):
     pitch: bool | None = None
     stems: bool | None = None
     lyrics: bool | None = None
+    content: bool | None = None
+    bpm: bool | None = None
     mixer: bool | None = None
     karaoke: bool | None = None
     mixdown: bool | None = None
     tempo: bool | None = None
+    stage: bool | None = None
+    stage_text: bool | None = None
 
 
 class Schedule(BaseModel):
@@ -90,6 +94,7 @@ def register(app: FastAPI) -> None:
         if body.features:
             processing.set_features(conn, body.features.model_dump(exclude_none=True))
             P._poke()
+            app.state.bpm.wake()
         return out(conn)
 
     @app.post("/api/settings/processing/run", status_code=202, dependencies=admin)

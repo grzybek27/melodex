@@ -48,7 +48,7 @@ def _layout(page, q, name):
     q.check(not tid("home-picked-box").is_visible() and tid("home-unsaved").inner_text() == "", f"{name}: bez włączonej półki nie ma jej ustawień")
     row = tid("home-row-genre")
     handle = q.tid(row, "row-handle"); handle.focus()
-    for _ in range(9):
+    for _ in range(tid("home-order").locator("li").count()):  # z zapasem, na samej górze strzałka nic nie robi
         handle.press("ArrowUp")
     q.check(page.evaluate("document.querySelector('[data-testid=home-order]').firstElementChild.dataset.id") == "genre" and handle.evaluate("e => e === document.activeElement"), f"{name}: strzałki przenoszą sekcję na górę, fokus zostaje")
     tid("home-popular").check(); tid("home-decade").uncheck()

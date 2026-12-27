@@ -1,6 +1,6 @@
 """QA interfejsu Melodex (sklep) w headless Chromium (Playwright).
 
-  MELODEX_URL=http://192.168.1.50:8080 MELODEX_EMAIL=admin@... MELODEX_PW=... python qa_ui.py /root/shots [mock|keys|desktop|product|settings|phone|account|stats-reset|update-time|settings-search|search|client|client-phone|requests|requests-phone|news|news-phone|artist|artist-phone|lists|lists-phone|theme|theme-phone|users|users-phone|backup|backup-phone|brand|brand-phone|home|home-phone|trends|trends-phone|demo-variants|demo-variants-phone|queue|queue-phone|dashboard|dashboard-phone|status|status-phone|edits|edits-phone|limits|limits-phone|groups|groups-phone|quality|quality-phone|stems-mock|stems]
+  MELODEX_URL=http://192.168.1.50:8080 MELODEX_EMAIL=admin@... MELODEX_PW=... python qa_ui.py /root/shots [mock|keys|desktop|product|settings|phone|account|stats-reset|update-time|settings-search|search|client|client-phone|requests|requests-phone|news|news-phone|artist|artist-phone|lists|lists-phone|live-lists|live-lists-phone|theme|theme-phone|users|users-phone|backup|backup-phone|brand|brand-phone|home|home-phone|packs|packs-phone|pages|pages-phone|trends|trends-phone|demo-variants|demo-variants-phone|queue|queue-phone|dashboard|dashboard-phone|status|status-phone|edits|edits-phone|limits|limits-phone|groups|groups-phone|joining|joining-phone|quality|quality-phone|stems-mock|stems|bulk|bulk-phone|stage|stage-phone|content|content-phone|tempo|tempo-phone]
 Bez drugiego argumentu wykonuje wszystkie części; można je też uruchomić równolegle, każdą osobno. Zrzuty ekranu trafiają do katalogu z argumentu.
 Kod wyjścia 0 = wszystko zaliczone. Części poza „mock” zwiększają liczniki odsłuchów i pobrań.
 MELODEX_EMAIL i MELODEX_PW to konto z rolą administratora. Bez MELODEX_EMAIL części „desktop”, „product” i „phone” działają bez logowania,
@@ -22,19 +22,27 @@ from qa_backup import backup
 from qa_brand import brand
 from qa_home import home
 from qa_inbox import digest, inbox
+from qa_packs import packs
+from qa_pages import pages
+from qa_live_lists import live_lists
 from qa_prefs import prefs
 from qa_trends import trends
+from qa_bulk import bulk
 from qa_client import client
 from qa_limits import limits
 from qa_groups import groups
+from qa_joining import joining
 from qa_dashboard import dashboard
 from qa_lists import lists
 from qa_demo_variants import demo_variants
+from qa_content import content
+from qa_tempo import tempo
 from qa_edits import edits
 from qa_news import news
 from qa_queue import queue
 from qa_quality import quality
 from qa_requests import requests
+from qa_stage import stage
 from qa_status import status
 from qa_theme import theme
 from qa_users import users
@@ -87,7 +95,7 @@ def attach(page):
         if r.status >= 400 and not (r.status == 401 and re.search(r"/api/(settings|admin|fs|auth/login)", r.url)) and not no_cover(r.url):
             bad_responses.append(f"{r.status} {r.request.method} {r.url}")
     page.on("response", on_resp)
-    page.on("request", lambda r: play_posts.append(r.url) if r.method == "POST" and r.url.endswith("/play") else None)
+    page.on("request", lambda r: play_posts.append(r.url) if r.method == "POST" and r.url.split("?")[0].endswith("/play") else None)
 
 
 def go(page, route, wait=500):
@@ -207,7 +215,7 @@ def desktop(browser):
     before = len(play_posts)
     tid(page, "card-play").nth(0).click(); a = playing(page)
     check(a and a["t"] > 1 and not a["paused"] and re.search(r"/demo\?", a["src"]), f"kafel puszcza demo także z pełnym dostępem: t={a and round(a['t'], 1)}")
-    check(len(play_posts) - before == 1, f"POST /play dokładnie raz ({len(play_posts) - before})")
+    check(len(play_posts) - before == 1 and play_posts[-1].endswith("?demo=true"), f"POST /play dokładnie raz, policzone jako demo ({play_posts[before:]})")
     check(page.locator(".product.is-playing").count() == 1, "gra dokładnie jeden kafel")
     prog = page.evaluate("getComputedStyle(document.querySelector('.product.is-current .pc-prog')).getPropertyValue('--prog')")
     check(float(prog.strip().rstrip('%') or 0) > 0, f"pasek postępu na kaflu: {prog.strip()}")
@@ -615,6 +623,15 @@ def stems_mock(browser):
     tid(page, "stems-order").click(); expect(tid(page, "stems-progress")).to_be_visible(timeout=12000)
     expect(tid(page, "stem-download-instrumental")).to_be_visible(timeout=20000)  # atrapa liczy 12 s
     check(tid(page, "stem-play-vocals").count() == 1, "zlecenie → postęp → wokal i podkład")
+    check(tid(page, "stem-play-instrumental_level").count() == 0, "wyłączone wyrównywanie: jeden podkład")
+    page.evaluate("location.hash = '#/settings/dzwiek'"); tid(page, "stems-level").check(); tid(page, "stems-save").click(); page.wait_for_timeout(600)
+    page.evaluate("location.hash = '#/t/5'")
+    expect(tid(page, "stem-instrumental_level")).to_contain_text("Podkład wyrównany", timeout=12000)
+    check(tid(page, "stem-play-instrumental").count() == 1 and tid(page, "stem-download-instrumental_level").count() == 1, "włączone: oryginalny i wyrównany podkład obok siebie")
+    page.set_viewport_size({"width": 390, "height": 800}); page.wait_for_timeout(400)
+    check(page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "telefon: oba podkłady mieszczą się na ekranie")
+    tid(page, "stem-instrumental_level").scroll_into_view_if_needed(); page.screenshot(path=f"{OUT}/dwa-podklady-telefon.png")
+    page.set_viewport_size({"width": 1366, "height": 800})
     page.evaluate("location.hash = '#/t/2'")
     tid(page, "stems-order").click(); expect(tid(page, "stems-error")).to_be_visible(timeout=12000)
     check(tid(page, "stems-retry").count() == 1, "błąd separacji → „Spróbuj ponownie”")
@@ -780,7 +797,7 @@ def practice(browser):
         check(tid(page, "loop-start").is_disabled(), f"{where}: bez odtwarzania pętli nie ma z czego zrobić")
         tid(page, "product-play").click(); page.wait_for_timeout(900)
         tid(page, "tempo").evaluate("e => { e.value = '80'; e.dispatchEvent(new Event('input')); }")
-        check(state(page)["rate"] == 0.8 and tid(page, "tempo-value").inner_text() == "80%", f"{where}: tempo 80%")
+        check(state(page)["rate"] == 0.8 and tid(page, "tempo-value").inner_text().startswith("80%"), f"{where}: tempo 80%")
         tid(page, "loop-start").click(); page.wait_for_timeout(1300); tid(page, "loop-end").click()
         s = state(page); loop = s["loop"]
         check(loop and 0.6 < loop["end"] - loop["start"] < 2.5, f"{where}: pętla {loop}")
@@ -822,11 +839,28 @@ def practice(browser):
         page.evaluate(f"async () => {{ const {{ player: p }} = await {MODULE}; p.seek(2); await p.resume(); }}")
         tid(page, "mix-key").select_option("0"); page.wait_for_timeout(500); check(state(page)["key"] == "5#mix", f"{where}: powrót do oryginału od razu")
         tid(page, "mixer").get_by_role("button", name="Całość").click(); check(tid(page, "mix-download").is_disabled(), f"{where}: bez zmian nie ma czego pobierać")
+        page.evaluate(f"async () => {{ const {{ player: p }} = await {MODULE}; p.seek(2); await p.resume(); }}"); page.wait_for_timeout(300)
+        tid(page, "mix-backing").select_option("w"); page.wait_for_timeout(500); s = state(page)
+        check(s["key"] == "5#mixw" and s["playing"] and s["t"] > 2 and tid(page, "mix-download").is_enabled(), f"{where}: wyrównany podkład od razu, od tej samej chwili ({s['t']:.1f})")
+        tid(page, "mix-key").select_option("2"); expect(tid(page, "mix-note")).to_contain_text("Gotowe", timeout=9000)
+        check(state(page)["key"] == "5#mix2w" and "podkład wyrównany" in tid(page, "mix-note").inner_text(), f"{where}: nowa tonacja zostaje przy wyrównanym podkładzie")
+        check(overflow(page) <= 1 and not unnamed(page), f"{where}: mikser z wyborem podkładu mieści się")
+        tid(page, "stems-panel").scroll_into_view_if_needed(); page.screenshot(path=OUT / f"82-podklad-{where}.png")
+        go(page, "/?mock=1#/t/6", 500); go(page, "/?mock=1#/t/5", 700); expect(tid(page, "mix-backing")).to_be_visible(timeout=20000) if tid(page, "stems-order").count() == 0 else None
+        if tid(page, "stems-order").count(): tid(page, "stems-order").click(); expect(tid(page, "mixer")).to_be_visible(timeout=20000)
+        check(tid(page, "mix-backing").input_value() == "w", f"{where}: wybór podkładu zapamiętany")
+        tid(page, "mix-key").select_option("0")   # atrapa pamięta dla tego utworu +2 i czasem zdąży je włączyć
+        tid(page, "mix-backing").select_option(""); tid(page, "mix-play").click(); page.wait_for_timeout(500)
+        s = state(page); check(s["key"] == "5#mix" and s["playing"], f"{where}: powrót do oryginalnego podkładu ({s['key']}, menu {tid(page, 'mix-key').input_value()})")
         move(0.5)
         tid(page, "mix-key").select_option("-3"); expect(tid(page, "mix-note")).to_contain_text("Gotowe", timeout=9000)
         tid(page, "karaoke-open").click(); page.wait_for_timeout(600)
         check(state(page)["key"] == "5#mix-3", f"{where}: karaoke w wybranej tonacji")
         check(state(page)["levels"]["vocals"] == 0 and tone(page) < both * 0.25, f"{where}: karaoke zaczyna bez wokalu")
+        tid(page, "karaoke-backing").select_option("w"); expect(tid(page, "karaoke-status")).to_contain_text("Przygotowuję")
+        expect(tid(page, "karaoke-status")).to_have_text("", timeout=9000); page.wait_for_timeout(300); s = state(page)
+        check(s["key"] == "5#mix-3w" and s["playing"] and s["levels"]["vocals"] == 0 and tid(page, "mix-backing").input_value() == "w", f"{where}: wybór podkładu w karaoke, bez zatrzymania ({s['t']:.1f})")
+        page.evaluate(f"async () => {{ (await {MODULE}).player.seek(1); }}")
         expect(page.locator(".kar-line.now")).to_have_count(1, timeout=6000)
         box, line = tid(page, "karaoke-lines").bounding_box(), page.locator(".kar-line.now").bounding_box()
         page.wait_for_timeout(500); line = page.locator(".kar-line.now").bounding_box() or line
@@ -881,9 +915,9 @@ def settings_search(browser):
     check(tid(page, "settings-search").count() == 0 and tid(page, "settings-login").count() == 1, "niezalogowany widzi tylko zachętę do logowania")
     tid(page, "settings-login").click(); fill_login(page, "admin@example.com", "admin")
     expect(tid(page, "settings-users")).to_be_visible()
-    cards = {"pulpit": ["settings-dashboard"], "biblioteka": ["settings-library", "settings-scan", "settings-edits", "settings-quality"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-stems", "settings-lyrics"],
+    cards = {"pulpit": ["settings-dashboard"], "biblioteka": ["settings-library", "settings-scan", "settings-edits", "settings-quality"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-stems", "settings-lyrics", "settings-content", "settings-bpm"],
              "kolejka": ["settings-queue", "settings-queue-waiting", "settings-queue-failed", "settings-queue-recent"], "tonacje": ["settings-keys"], "statystyki": ["settings-trends", "settings-overview", "settings-stats", "settings-trends-options"], "zgloszenia": ["settings-requests", "settings-requests-list"],
-             "uzytkownicy": ["settings-users-summary", "settings-users-defaults", "settings-groups", "settings-users", "settings-users-log"], "sklep": ["settings-brand", "settings-home", "settings-notice", "settings-personal"], "system": ["settings-status", "settings-notices", "settings-update", "settings-backup"], "konto": ["settings-inbox", "settings-digest", "settings-account"]}
+             "uzytkownicy": ["settings-access-requests", "settings-users-summary", "settings-users-defaults", "settings-groups", "settings-codes", "settings-users", "settings-users-log"], "sklep": ["settings-brand", "settings-home", "settings-notice", "settings-personal", "settings-packs", "settings-pages", "settings-live-lists"], "system": ["settings-status", "settings-notices", "settings-update", "settings-backup"], "konto": ["settings-inbox", "settings-digest", "settings-account"]}
     every = [c for group in cards.values() for c in group]
 
     def shows(name):
@@ -1170,7 +1204,7 @@ with sync_playwright() as p:
     for key, name, fn in (("mock", "Tryb mock", mock), ("keys", "Tonacje po nazwie (mock)", keys), ("desktop", "Desktop 1440×900", desktop), ("product", "Strona utworu", product),
                           ("settings", "Ustawienia", settings), ("phone", "Telefon 390×844", phone),
                           ("account", "Konta i listy (mock)", lambda b: accounts(b, SimpleNamespace(**globals()))), ("stats-reset", "Czyszczenie statystyk (mock)", stats_reset),
-                          ("prepare", "Przygotowywanie na zapas (mock)", prepare), ("update-time", "Godzina aktualizacji (mock)", update_time), ("update-log", "Przebieg aktualizacji (mock)", update_log), ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("inbox", "Powiadomienia pod dzwonkiem (mock)", lambda b: inbox(b, SimpleNamespace(**globals()))), ("inbox-phone", "To samo na telefonie (mock)", lambda b: inbox(b, SimpleNamespace(**globals()), mobile=True)), ("digest", "E-mail z nowościami (mock)", lambda b: digest(b, SimpleNamespace(**globals()))), ("digest-phone", "To samo na telefonie (mock)", lambda b: digest(b, SimpleNamespace(**globals()), mobile=True)), ("prefs", "Personalizacja (mock)", lambda b: prefs(b, SimpleNamespace(**globals()))), ("prefs-phone", "To samo na telefonie (mock)", lambda b: prefs(b, SimpleNamespace(**globals()), mobile=True)), ("client", "Zaznaczanie, półki i udostępnianie (mock)", lambda b: client(b, SimpleNamespace(**globals()))), ("client-phone", "To samo na telefonie (mock)", lambda b: client(b, SimpleNamespace(**globals()), mobile=True)), ("requests", "Zgłoszenia brakujących utworów (mock)", lambda b: requests(b, SimpleNamespace(**globals()))), ("requests-phone", "To samo na telefonie (mock)", lambda b: requests(b, SimpleNamespace(**globals()), mobile=True)), ("news", "Nowości, wyszukiwarka i aplikacja (mock)", lambda b: news(b, SimpleNamespace(**globals()))), ("news-phone", "To samo na telefonie (mock)", lambda b: news(b, SimpleNamespace(**globals()), mobile=True)), ("artist", "Strona wykonawcy i filtry kategorii (mock)", lambda b: artist(b, SimpleNamespace(**globals()))), ("artist-phone", "To samo na telefonie (mock)", lambda b: artist(b, SimpleNamespace(**globals()), mobile=True)), ("lists", "Długie listy i ulubione (mock)", lambda b: lists(b, SimpleNamespace(**globals()))), ("lists-phone", "To samo na telefonie (mock)", lambda b: lists(b, SimpleNamespace(**globals()), mobile=True)), ("theme", "Jasny motyw (mock)", lambda b: theme(b, SimpleNamespace(**globals()))), ("theme-phone", "To samo na telefonie (mock)", lambda b: theme(b, SimpleNamespace(**globals()), mobile=True)), ("users", "Panel użytkowników (mock)", lambda b: users(b, SimpleNamespace(**globals()))), ("users-phone", "To samo na telefonie (mock)", lambda b: users(b, SimpleNamespace(**globals()), mobile=True)), ("backup", "Kopia zapasowa (mock)", lambda b: backup(b, SimpleNamespace(**globals()))), ("backup-phone", "To samo na telefonie (mock)", lambda b: backup(b, SimpleNamespace(**globals()), mobile=True)), ("brand", "Wygląd sklepu (mock)", lambda b: brand(b, SimpleNamespace(**globals()))), ("brand-phone", "To samo na telefonie (mock)", lambda b: brand(b, SimpleNamespace(**globals()), mobile=True)), ("home", "Układ strony głównej i ogłoszenie (mock)", lambda b: home(b, SimpleNamespace(**globals()))), ("home-phone", "To samo na telefonie (mock)", lambda b: home(b, SimpleNamespace(**globals()), mobile=True)), ("demo-variants", "Inne wersje dema (mock)", lambda b: demo_variants(b, SimpleNamespace(**globals()))), ("demo-variants-phone", "To samo na telefonie (mock)", lambda b: demo_variants(b, SimpleNamespace(**globals()), mobile=True)), ("dashboard", "Pulpit administratora (mock)", lambda b: dashboard(b, SimpleNamespace(**globals()))), ("dashboard-phone", "To samo na telefonie (mock)", lambda b: dashboard(b, SimpleNamespace(**globals()), mobile=True)), ("trends", "Statystyki w czasie (mock)", lambda b: trends(b, SimpleNamespace(**globals()))), ("trends-phone", "To samo na telefonie (mock)", lambda b: trends(b, SimpleNamespace(**globals()), mobile=True)), ("queue", "Kolejka separacji (mock)", lambda b: queue(b, SimpleNamespace(**globals()))), ("queue-phone", "To samo na telefonie (mock)", lambda b: queue(b, SimpleNamespace(**globals()), mobile=True)), ("practice", "Pętla, tempo, mikser i karaoke (mock)", practice), ("edits", "Poprawianie opisów (mock)", lambda b: edits(b, SimpleNamespace(**globals()))), ("edits-phone", "To samo na telefonie (mock)", lambda b: edits(b, SimpleNamespace(**globals()), mobile=True)), ("status", "Stan serwera (mock)", lambda b: status(b, SimpleNamespace(**globals()))), ("status-phone", "To samo na telefonie (mock)", lambda b: status(b, SimpleNamespace(**globals()), mobile=True)), ("limits", "Dostęp na czas, limity i powiadomienia (mock)", lambda b: limits(b, SimpleNamespace(**globals()))), ("limits-phone", "To samo na telefonie (mock)", lambda b: limits(b, SimpleNamespace(**globals()), mobile=True)), ("groups", "Grupy kont (mock)", lambda b: groups(b, SimpleNamespace(**globals()))), ("groups-phone", "To samo na telefonie (mock)", lambda b: groups(b, SimpleNamespace(**globals()), mobile=True)), ("quality", "Duplikaty i jakość (mock)", lambda b: quality(b, SimpleNamespace(**globals()))), ("quality-phone", "To samo na telefonie (mock)", lambda b: quality(b, SimpleNamespace(**globals()), mobile=True)), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
+                          ("prepare", "Przygotowywanie na zapas (mock)", prepare), ("update-time", "Godzina aktualizacji (mock)", update_time), ("update-log", "Przebieg aktualizacji (mock)", update_log), ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("inbox", "Powiadomienia pod dzwonkiem (mock)", lambda b: inbox(b, SimpleNamespace(**globals()))), ("inbox-phone", "To samo na telefonie (mock)", lambda b: inbox(b, SimpleNamespace(**globals()), mobile=True)), ("digest", "E-mail z nowościami (mock)", lambda b: digest(b, SimpleNamespace(**globals()))), ("digest-phone", "To samo na telefonie (mock)", lambda b: digest(b, SimpleNamespace(**globals()), mobile=True)), ("prefs", "Personalizacja (mock)", lambda b: prefs(b, SimpleNamespace(**globals()))), ("prefs-phone", "To samo na telefonie (mock)", lambda b: prefs(b, SimpleNamespace(**globals()), mobile=True)), ("client", "Zaznaczanie, półki i udostępnianie (mock)", lambda b: client(b, SimpleNamespace(**globals()))), ("client-phone", "To samo na telefonie (mock)", lambda b: client(b, SimpleNamespace(**globals()), mobile=True)), ("requests", "Zgłoszenia brakujących utworów (mock)", lambda b: requests(b, SimpleNamespace(**globals()))), ("requests-phone", "To samo na telefonie (mock)", lambda b: requests(b, SimpleNamespace(**globals()), mobile=True)), ("news", "Nowości, wyszukiwarka i aplikacja (mock)", lambda b: news(b, SimpleNamespace(**globals()))), ("news-phone", "To samo na telefonie (mock)", lambda b: news(b, SimpleNamespace(**globals()), mobile=True)), ("artist", "Strona wykonawcy i filtry kategorii (mock)", lambda b: artist(b, SimpleNamespace(**globals()))), ("artist-phone", "To samo na telefonie (mock)", lambda b: artist(b, SimpleNamespace(**globals()), mobile=True)), ("lists", "Długie listy i ulubione (mock)", lambda b: lists(b, SimpleNamespace(**globals()))), ("lists-phone", "To samo na telefonie (mock)", lambda b: lists(b, SimpleNamespace(**globals()), mobile=True)), ("live-lists", "Listy, które same się uzupełniają (mock)", lambda b: live_lists(b, SimpleNamespace(**globals()))), ("live-lists-phone", "To samo na telefonie (mock)", lambda b: live_lists(b, SimpleNamespace(**globals()), mobile=True)), ("theme", "Jasny motyw (mock)", lambda b: theme(b, SimpleNamespace(**globals()))), ("theme-phone", "To samo na telefonie (mock)", lambda b: theme(b, SimpleNamespace(**globals()), mobile=True)), ("users", "Panel użytkowników (mock)", lambda b: users(b, SimpleNamespace(**globals()))), ("users-phone", "To samo na telefonie (mock)", lambda b: users(b, SimpleNamespace(**globals()), mobile=True)), ("backup", "Kopia zapasowa (mock)", lambda b: backup(b, SimpleNamespace(**globals()))), ("backup-phone", "To samo na telefonie (mock)", lambda b: backup(b, SimpleNamespace(**globals()), mobile=True)), ("brand", "Wygląd sklepu (mock)", lambda b: brand(b, SimpleNamespace(**globals()))), ("brand-phone", "To samo na telefonie (mock)", lambda b: brand(b, SimpleNamespace(**globals()), mobile=True)), ("home", "Układ strony głównej i ogłoszenie (mock)", lambda b: home(b, SimpleNamespace(**globals()))), ("home-phone", "To samo na telefonie (mock)", lambda b: home(b, SimpleNamespace(**globals()), mobile=True)), ("demo-variants", "Inne wersje dema (mock)", lambda b: demo_variants(b, SimpleNamespace(**globals()))), ("demo-variants-phone", "To samo na telefonie (mock)", lambda b: demo_variants(b, SimpleNamespace(**globals()), mobile=True)), ("dashboard", "Pulpit administratora (mock)", lambda b: dashboard(b, SimpleNamespace(**globals()))), ("dashboard-phone", "To samo na telefonie (mock)", lambda b: dashboard(b, SimpleNamespace(**globals()), mobile=True)), ("trends", "Statystyki w czasie (mock)", lambda b: trends(b, SimpleNamespace(**globals()))), ("trends-phone", "To samo na telefonie (mock)", lambda b: trends(b, SimpleNamespace(**globals()), mobile=True)), ("queue", "Kolejka separacji (mock)", lambda b: queue(b, SimpleNamespace(**globals()))), ("queue-phone", "To samo na telefonie (mock)", lambda b: queue(b, SimpleNamespace(**globals()), mobile=True)), ("practice", "Pętla, tempo, mikser i karaoke (mock)", practice), ("edits", "Poprawianie opisów (mock)", lambda b: edits(b, SimpleNamespace(**globals()))), ("edits-phone", "To samo na telefonie (mock)", lambda b: edits(b, SimpleNamespace(**globals()), mobile=True)), ("status", "Stan serwera (mock)", lambda b: status(b, SimpleNamespace(**globals()))), ("status-phone", "To samo na telefonie (mock)", lambda b: status(b, SimpleNamespace(**globals()), mobile=True)), ("limits", "Dostęp na czas, limity i powiadomienia (mock)", lambda b: limits(b, SimpleNamespace(**globals()))), ("limits-phone", "To samo na telefonie (mock)", lambda b: limits(b, SimpleNamespace(**globals()), mobile=True)), ("groups", "Grupy kont (mock)", lambda b: groups(b, SimpleNamespace(**globals()))), ("groups-phone", "To samo na telefonie (mock)", lambda b: groups(b, SimpleNamespace(**globals()), mobile=True)), ("packs", "Paczki utworów (mock)", lambda b: packs(b, SimpleNamespace(**globals()))), ("packs-phone", "To samo na telefonie (mock)", lambda b: packs(b, SimpleNamespace(**globals()), mobile=True)), ("pages", "Własne podstrony (mock)", lambda b: pages(b, SimpleNamespace(**globals()))), ("pages-phone", "To samo na telefonie (mock)", lambda b: pages(b, SimpleNamespace(**globals()), mobile=True)), ("joining", "Prośby o dostęp i kody (mock)", lambda b: joining(b, SimpleNamespace(**globals()))), ("joining-phone", "To samo na telefonie (mock)", lambda b: joining(b, SimpleNamespace(**globals()), mobile=True)), ("quality", "Duplikaty i jakość (mock)", lambda b: quality(b, SimpleNamespace(**globals()))), ("quality-phone", "To samo na telefonie (mock)", lambda b: quality(b, SimpleNamespace(**globals()), mobile=True)), ("bulk", "Poprawianie wielu opisów naraz (mock)", lambda b: bulk(b, SimpleNamespace(**globals()))), ("bulk-phone", "To samo na telefonie (mock)", lambda b: bulk(b, SimpleNamespace(**globals()), mobile=True)), ("stage", "Lista na występ (mock)", lambda b: stage(b, SimpleNamespace(**globals()))), ("stage-phone", "To samo na telefonie (mock)", lambda b: stage(b, SimpleNamespace(**globals()), mobile=True)), ("content", "Oznaczanie treści (mock)", lambda b: content(b, SimpleNamespace(**globals()))), ("content-phone", "To samo na telefonie (mock)", lambda b: content(b, SimpleNamespace(**globals()), mobile=True)), ("tempo", "Tempo utworów (mock)", lambda b: tempo(b, SimpleNamespace(**globals()))), ("tempo-phone", "To samo na telefonie (mock)", lambda b: tempo(b, SimpleNamespace(**globals()), mobile=True)), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
         if PART == key or (PART == "all" and (key != "stems" or os.environ.get("MELODEX_STEMS_TRACK"))):
             part(name, fn, b)
     b.close()

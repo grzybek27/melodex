@@ -6,6 +6,9 @@ import { section, emptyState, infinite } from '../components/ui.js';
 import { categoryTile, productShelf, productCard, appendProducts, categoryHref } from '../components/product.js';
 import { artistCover } from '../components/cover.js';
 import { selectButton } from '../components/select.js';
+import { saveLiveButton } from '../components/live-list.js';
+import { listHref } from '../components/lists.js';
+import { navigate } from '../router.js';
 import { recentShelf } from '../components/recent.js';
 import { emptyLibrary } from './common.js';
 import { firstLimit, saveCount } from '../scroll.js';
@@ -13,6 +16,7 @@ import { SEARCH_PAGE, showTotal } from '../components/search.js';
 import { chips, plainWords, plainText } from '../query.js';
 import { session } from '../session.js';
 import { welcome } from '../brand.js';
+import { packCard } from '../components/packs.js';
 import { loadHome, HOME_DEFAULT } from '../home.js';
 import { accounts } from '../accounts-api.js';
 import { requestButton, requestHint } from '../components/request-track.js';
@@ -52,6 +56,7 @@ async function browseAll(root, { signal }) {
     new: () => shelf('new', 'Nowości'), popular: () => shelf('popular', 'Popularne'), recent: () => recentShelf(signal), foryou: () => forYouShelf(signal),
     mygenres: () => (session.features.has('prefs') ? mine('mygenres', 'Twoje gatunki', () => accounts.newFromGenres(12, signal), { href: PREFS_HREF, linkLabel: 'Zmień gatunki' }) : null),
     followed: () => (session.features.has('follow') ? mine('followed', 'Nowe u obserwowanych', () => accounts.newFromFollowed({ limit: 12 }, signal), { href: '#/me/dla-ciebie' }) : null),
+    packs: () => home.packs && section('Paczki', h('div.pshelf.pack-shelf', home.packs.map(packCard)), { href: '#/packs', testid: 'browse-packs' }),
     picked: () => home.picked && section(home.picked.title, productShelf(home.picked.items), { href: home.picked.href, testid: 'browse-picked' }),
   };
   // Sekcje ładują się naraz, a błąd jednej nie psuje strony.
@@ -128,7 +133,9 @@ async function searchResults(root, { query, signal }) {
     cards = next;
     const results = section('Utwory', grid, { testid: 'search-results' });
     const pick = res.total > 1 && selectButton((max) => api.allTracks({ q }, max));
-    if (pick) { pick.classList.add('sm'); results.querySelector('.section-head').append(pick); }
+    const buttons = [saveLiveButton(() => ({ q }), (l) => navigate(listHref(l))), pick].filter(Boolean);
+    for (const b of buttons) b.classList.add('sm');
+    if (buttons.length) results.querySelector('.section-head').append(h('div.head-actions', buttons));
     parts.push(results);
     body.replaceChildren(...parts);
     const hint = words && requestHint(q);

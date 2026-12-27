@@ -51,6 +51,13 @@ function sync(allTracks) {
   return st.rows[me.id].filter((r) => !r.gone && kinds.includes(r.kind)).sort((a, b) => b.at.localeCompare(a.at));
 }
 
+/** Jak inbox.add na serwerze: wpis o zdarzeniu, o ile ta osoba go chce. */
+export function inboxAdd(user, kind, data) {
+  if (!offered().includes(kind) || (st.off[user] || []).includes(kind)) return;
+  (st.rows[user] ||= []).push({ id: st.next++, kind, key: null, data, at: ago(0), read: false });
+  store();
+}
+
 export function inboxBadge(allTracks) {
   if (!offered().length) return {};
   return { inbox: { unread: sync(allTracks).filter((r) => !r.read).length, kinds: wanted() } };

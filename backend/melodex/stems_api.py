@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import access, db, processing, stems
+from . import access, db, edits, processing, stems, tagcopy
 from .config import Settings
 
 
@@ -22,7 +22,7 @@ class StemsSettingsUpdate(BaseModel):
 
 def register(app: FastAPI) -> None:
     from .main import (  # main importuje ten moduł
-        content_disposition, download_name, get_conn, has_full_access, is_admin, load_track, require_admin, send_download)
+        content_disposition, download_name, get_conn, has_full_access, is_admin, load_track, require_admin, send_download, serve_file)
 
     S: Settings = app.state.settings
     W: stems.StemsClient = app.state.stems
@@ -52,19 +52,21 @@ def register(app: FastAPI) -> None:
         on = processing.features(conn)
         return is_admin(request, conn) or any(on[n] for n in names)
 
-    def mixes() -> bool:
-        """Kontener separacji sprzed miksera nie zna pliku z dwoma torami."""
+    def mixes() -> dict:
+        """Kontener separacji sprzed miksera nie zna pliku z dwoma torami, a trochę nowszy: miksera z wyrównanym podkładem."""
         try:
-            return bool(W.status().get("mix"))
+            return W.status()
         except (stems.Offline, stems.WorkerError):
-            return False
+            return {}
 
     def job_out(r, job: dict) -> dict:
         base = f"/api/tracks/{r['id']}/stems"
         files = job["files"] or {}
+        can = mixes() if files else {}
         return {"status": job["status"], "progress": job["progress"], "error": job["error"],
                 "queue_position": job["queue_position"],
-                "mix_url": f"{base}/mix/stream" if files and mixes() else None,
+                "mix_url": f"{base}/mix/stream" if can.get("mix") else None,
+                "mix_level_url": f"{base}/mix_level/stream" if can.get("mix_level") and "instrumental_level" in files else None,
                 "stems": [{"id": s, "label": label.capitalize(), "size": files[s]["size"], "format": files[s]["ext"],
                            "stream_url": f"{base}/{s}/stream", "download_url": f"{base}/{s}/download"}
                           for s, label in stems.STEMS.items() if s in files]}
@@ -93,7 +95,7 @@ def register(app: FastAPI) -> None:
             raise HTTPException(401, "Separację może zlecić tylko administrator")
         if not r["duration"] or r["duration"] > cfg["max_minutes"] * 60:
             raise HTTPException(422, f"Separacja działa dla utworów do {cfg['max_minutes']} min")
-        job = W.order(r)
+        job = W.order(edits.in_file(conn, r))
         return JSONResponse(job_out(r, job), status_code=200 if job["status"] == "ready" else 202)
 
     @app.get("/api/tracks/{track_id}/stems")
@@ -101,13 +103,16 @@ def register(app: FastAPI) -> None:
         r = track(track_id, conn)
         job = W.job(r)
         if job is None:  # normalny stan strony produktu, nie błąd
-            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "mix_url": None, "stems": []}
+            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "mix_url": None, "mix_level_url": None, "stems": []}
         return job_out(r, job)
 
     @app.delete("/api/tracks/{track_id}/stems", status_code=204, dependencies=[Depends(require_admin)])
     def cancel(track_id: int, conn=Depends(get_conn)):
         W.cancel(load_track(conn, track_id, S))
         return Response(status_code=204)
+
+    def stem_name(r, stem: str, media_type: str | None) -> str:
+        return f"{download_name(r).rsplit('.', 1)[0]} ({stems.STEMS[stem]}).{'flac' if media_type == 'audio/flac' else 'mp3'}"
 
     def serve(track_id: int, stem: str, request: Request, conn, attachment: bool) -> Response:
         if stem not in stems.STEMS:
@@ -116,21 +121,24 @@ def register(app: FastAPI) -> None:
         item = f"stem:{track_id}:{stem}"
         if attachment:
             access.charge(request, conn, [item], check=True)  # przed otwarciem pliku w kontenerze separacji
+            if changes := edits.for_download(conn, r, S.cover_edits, stems.STEMS[stem]):
+                src = stems.StemSource(W, r, stem)
+                if copy := tagcopy.make(src, changes) if src.size else None:
+                    return send_download(request, conn, serve_file(request, None, src.media_type, stem_name(r, stem, src.media_type), copy=copy), item, track_id)
         code, headers, chunks = W.open_file(r, stem, request.method, request.headers)
         headers["Cache-Control"] = "no-cache"
         if attachment and code < 400:
-            ext = "flac" if headers.get("content-type") == "audio/flac" else "mp3"
-            headers["Content-Disposition"] = content_disposition(
-                f"{download_name(r).rsplit('.', 1)[0]} ({stems.STEMS[stem]}).{ext}")
+            headers["Content-Disposition"] = content_disposition(stem_name(r, stem, headers.get("content-type")))
         response = StreamingResponse(chunks, status_code=code, headers=headers)
         return send_download(request, conn, response, item, track_id) if attachment else response
 
     @app.api_route("/api/tracks/{track_id}/stems/mix/stream", methods=["GET", "HEAD"])
+    @app.api_route("/api/tracks/{track_id}/stems/mix_level/stream", methods=["GET", "HEAD"])
     def mix_stream(track_id: int, request: Request, conn=Depends(get_conn)):
-        """Wokal i podkład w jednym pliku FLAC z 4 kanałami: przeglądarka sama ustawia ich głośność."""
+        """Wokal i podkład (oryginalny albo wyrównany) w jednym pliku FLAC z 4 kanałami: przeglądarka sama ustawia ich głośność."""
         if not offered(request, conn, "mixer", "karaoke"):
             raise HTTPException(403, "Mikser jest wyłączony")
-        code, headers, chunks = W.open_file(track(track_id, conn), "mix", request.method, request.headers)
+        code, headers, chunks = W.open_file(track(track_id, conn), request.url.path.split("/")[-2], request.method, request.headers)
         headers["Cache-Control"] = "no-cache"
         return StreamingResponse(chunks, status_code=code, headers=headers)
 

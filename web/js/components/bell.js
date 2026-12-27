@@ -3,6 +3,7 @@ import { accounts } from '../accounts-api.js';
 import { h, fmtAgo, fmtDate, plural, artistHref } from '../util.js';
 import { icon } from './icons.js';
 import { spinner } from './ui.js';
+import { canAsk } from './access.js';
 import { popover } from './popover.js';
 import { toastError } from './toast.js';
 import { dayName } from './access-fields.js';
@@ -14,13 +15,15 @@ export const NOTIFY_HREF = '#/me/powiadomienia';
 const nNew = (n) => plural(n, 'nowe', 'nowe', 'nowych');
 const nSongs = (n) => plural(n, 'nowy utwór', 'nowe utwory', 'nowych utworów');
 
+const accessHref = () => (canAsk() ? '#/dostep' : '#/me/konto');
+
 /** Rodzaj -> dane z serwera -> [ikona, tytuł, opis, adres]. */
 const KINDS = {
   followed: (d) => ['note', d.artist, nSongs(d.count), artistHref(d.artist)],
   request: (d) => ['listAdd', `Zgłoszenie: ${d.title}`, [STATUS[d.status] || d.status, d.reply].filter(Boolean).join('. '), '#/me/zgloszenia'],
-  access: (d) => (d.ended ? ['lock', 'Pełny dostęp się skończył', `Trwał do ${dayName(d.until)}. O przedłużenie poproś administratora.`, '#/me/konto']
-    : ['clock', 'Pełny dostęp się kończy', `Masz go do ${dayName(d.until)} włącznie.`, '#/me/konto']),
-  access_reply: (d) => [d.ok ? 'check' : 'info', d.ok ? 'Masz pełny dostęp' : 'Odpowiedź na prośbę o dostęp', [d.ok ? (d.until ? `Do ${dayName(d.until)} włącznie.` : 'Możesz słuchać całych utworów i je pobierać.') : 'Tym razem odmowa.', d.text].filter(Boolean).join(' '), '#/me/konto'],
+  access: (d) => (d.ended ? ['lock', 'Pełny dostęp się skończył', `Trwał do ${dayName(d.until)}. ${canAsk() ? 'Sprawdź, jak go odzyskać.' : 'O przedłużenie poproś administratora.'}`, accessHref()]
+    : ['clock', 'Pełny dostęp się kończy', `Masz go do ${dayName(d.until)} włącznie.`, accessHref()]),
+  access_reply: (d) => [d.ok ? 'check' : 'info', d.ok ? 'Masz pełny dostęp' : 'Odpowiedź na prośbę o dostęp', [d.ok ? (d.until ? `Do ${dayName(d.until)} włącznie.` : 'Możesz słuchać całych utworów i je pobierać.') : 'Tym razem odmowa.', d.text].filter(Boolean).join(' '), accessHref()],
 };
 
 export function bell() {

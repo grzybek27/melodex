@@ -5,6 +5,7 @@ import { h, debounce, fmtNum, nTracks } from '../util.js';
 import { icon } from './icons.js';
 import { onRoute, parseHash, navigate, replaceQuery, render } from '../router.js';
 import { chips, readField, writeField, addExample } from '../query.js';
+import { session } from '../session.js';
 import { recentSearches } from './recent-searches.js';
 
 /** Wielkość strony wyników; wspólna, żeby pamięć podręczna w api.js trafiała. */
@@ -98,6 +99,9 @@ const EXAMPLES = [
   ['rok:1990-1999', 'albo rok:1999, rok:>2005'], ['czas:<4:00', 'minuty, albo czas:3-5'],
   ['bitrate:>=256', 'jakość w kb/s'], ['format:flac', 'rodzaj pliku'], ['ma:tekst', 'albo ma:okładka'],
 ];
+const CONTENT_EXAMPLE = ['treść:bez-wulgaryzmów', 'albo treść:sprawdzona, treść:przemoc'];
+const BPM_EXAMPLE = ['bpm:120-130', 'tempo, albo bpm:>=140'];
+const CONTENT = [['', 'Dowolna'], ['bez-wulgaryzmów', 'Bez wulgaryzmów'], ['sprawdzona', 'Sprawdzone'], ['czysta', 'Bez znalezisk'], ['niesprawdzona', 'Niesprawdzone']];
 const QUALITY = [['', 'Dowolna'], ['>=192', 'Od 192 kb/s'], ['>=256', 'Od 256 kb/s (Hi-Fi)'], ['>=320', 'Od 320 kb/s']];
 const FORMATS = [['', 'Dowolny'], ['flac,wav', 'Bezstratny (FLAC, WAV)'], ...['mp3', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'wav'].map((f) => [f, f.toUpperCase()])];
 
@@ -143,6 +147,8 @@ function filterPanel({ host, btn, get, set }) {
   const lyricsNote = h('p.hint', { testid: 'filter-lyrics-note' });
   const closeBtn = h('button.icon-btn', { type: 'button', 'aria-label': 'Zamknij filtry', title: 'Zamknij (Esc)', testid: 'filter-close', on: { click: () => close() } }, icon('close'));
 
+  const marks = session.features.has('content'), tempo = session.features.has('bpm');
+  const examples = [...EXAMPLES, ...(marks ? [CONTENT_EXAMPLE] : []), ...(tempo ? [BPM_EXAMPLE] : [])];
   const el = h('section.filter-panel', { id: 'filter-panel', testid: 'filter-panel', 'aria-labelledby': 'filter-title', hidden: true },
     h('header.fp-head', h('h2', { id: 'filter-title', text: 'Filtry' }), closeBtn),
     h('div.fp-body',
@@ -150,10 +156,12 @@ function filterPanel({ host, btn, get, set }) {
         text('artist', 'Wykonawca'), text('title', 'Tytuł'), text('album', 'Album'), genre.el,
         text('lyrics', 'Słowa z tekstu piosenki', 'np. miłość'), text('exclude', 'Bez słów', 'np. remix live'),
         range('year', 'Rok', '', { inputmode: 'numeric' }), range('duration', 'Długość', ' (minuty)'),
-        select('bitrate', 'Jakość', QUALITY).el, select('format', 'Format', FORMATS).el),
+        select('bitrate', 'Jakość', QUALITY).el, select('format', 'Format', FORMATS).el, marks ? select('content', 'Treść', CONTENT).el : null,
+        tempo ? range('bpm', 'Tempo', ' (BPM)', { inputmode: 'numeric' }) : null),
+      marks ? h('p.hint', { testid: 'filter-content-note', text: 'Treść sprawdza automat, więc mógł coś przeoczyć. „Bez wulgaryzmów” pomija utwory niesprawdzone.' }) : null,
       h('label.check-line', has, h('span', { text: 'Tylko utwory z tekstem piosenki' })), lyricsNote,
       h('details.fp-help', { testid: 'filter-help' }, h('summary', { text: 'Ściąga: to samo wpiszesz w polu wyszukiwania' }),
-        h('ul', EXAMPLES.map(([ex, what]) => h('li', h('button.fp-example', { type: 'button', testid: 'filter-example', 'aria-label': `Wstaw ${ex}: ${what}`,
+        h('ul', examples.map(([ex, what]) => h('li', h('button.fp-example', { type: 'button', testid: 'filter-example', 'aria-label': `Wstaw ${ex}: ${what}`,
           on: { click: () => set(addExample(get(), ex)) } }, h('code', { text: ex })), h('span.muted', { text: what })))))),
     h('footer.fp-foot',
       h('button.btn.ghost', { type: 'button', testid: 'filter-clear', text: 'Wyczyść', on: { click: () => { later.cancel(); set(''); } } }),

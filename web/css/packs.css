@@ -1,0 +1,24 @@
+/* Paczki utworów */
+:root:not([data-theme="light"]) .pack-hero { --on-hero: #fff; --on-hero-2: #fff; } /* zielone i żółte tło jest jaśniejsze */
+.pack-shelf .card { margin: 0; padding: var(--s-2); }
+.pack-desc { white-space: pre-line; overflow-wrap: anywhere; max-width: 72ch; }
+.pack-draft { align-items: center; margin-top: var(--s-4); }
+.pack-draft > span:not(.ico) { flex: 1; min-width: 0; }
+.pack-draft .ico { margin: 0; }
+.pack-from { margin: var(--s-4) 0 var(--s-5); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.pack-from .field { flex: 1; min-width: 180px; }
+[data-testid="pack-tracks-dialog"] .list-picks { max-height: 40vh; overflow-y: auto; }
+.list-pick[aria-disabled="true"] { cursor: default; }
+.list-pick[aria-disabled="true"] > .ico { color: var(--accent-2-soft); }
+.home-order .row-name { flex: 1; min-width: 0; padding: var(--s-3) 0; }
+.home-order .row-name a { font-weight: 650; overflow-wrap: anywhere; }
+.home-order .row-name .muted { display: block; font-size: 13px; }
+.home-order .row-pic { width: 44px; flex: none; }
+.home-order > li > .badge { flex: none; }
+@media (max-width: 767px) {
+  .pack-draft { flex-wrap: wrap; }
+  .pack-draft > span:not(.ico) { flex-basis: calc(100% - 40px); }
+  .home-order .row-name a { display: block; padding: 2px 0; }
+  .pack-draft .btn, .pack-from .btn { min-height: 44px; }
+  [data-testid="pack-tracks-dialog"] .field { height: 44px; font-size: 16px; }
+}

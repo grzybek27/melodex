@@ -13,6 +13,7 @@ import { accessName, accessNotes, daysField, limitField, limitName, untilField, 
 import { bindForm } from '../components/form.js';
 import { createDialog, manageDialog, roleName } from './user-dialog.js';
 import { groupField, groupsCard } from './groups.js';
+import { joiningSettings } from './joining-settings.js';
 
 const PAGE = 25, LOG_PAGE = 10;
 const BULK_MAX = 500, EXPORT_PAGE = 1000; // tyle przyjmuje serwer
@@ -28,7 +29,8 @@ export function usersSettings(signal, onExpired) {
     onChange: () => Promise.all([list.load(), summary.load(), log.load()]),
     onShow: list.showGroup,
   });
-  return [summary.el, defaults.el, groups.el, list.el, log.el];
+  const [asks, codes] = joiningSettings(signal, onExpired, () => Promise.all([list.load(), summary.load(), log.load(), groups.load()]));
+  return [asks, summary.el, defaults.el, groups.el, codes, list.el, log.el];
 }
 
 // ---------- liczby i rejestracja ----------
@@ -292,7 +294,7 @@ function usersCsv(items) {
 
 // ---------- dziennik ----------
 const ACTIONS = {
-  created: 'Utworzono konto', group_on: 'Przypisano do grupy', group_off: 'Wypisano z grupy', group_created: 'Utworzono grupę', group_changed: 'Zmieniono grupę', group_deleted: 'Usunięto grupę', role_admin: 'Nadano rolę administratora', role_user: 'Odebrano rolę administratora', access_on: 'Dano pełny dostęp', access_off: 'Zabrano pełny dostęp', limit_on: 'Ustawiono limit pobrań', limit_off: 'Zdjęto limit pobrań',
+  created: 'Utworzono konto', request_declined: 'Odmówiono pełnego dostępu', codes_created: 'Utworzono kody', code_used: 'Użyto kodu', group_on: 'Przypisano do grupy', group_off: 'Wypisano z grupy', group_created: 'Utworzono grupę', group_changed: 'Zmieniono grupę', group_deleted: 'Usunięto grupę', role_admin: 'Nadano rolę administratora', role_user: 'Odebrano rolę administratora', access_on: 'Dano pełny dostęp', access_off: 'Zabrano pełny dostęp', limit_on: 'Ustawiono limit pobrań', limit_off: 'Zdjęto limit pobrań',
   blocked: 'Zablokowano konto', unblocked: 'Odblokowano konto', reset_link: 'Utworzono link do nowego hasła', sessions_ended: 'Wylogowano z urządzeń', deleted: 'Usunięto konto',
 };
 function logCard(signal, failed) {

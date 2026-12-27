@@ -21,7 +21,7 @@ class Taken(Exception):
 
 
 class InUse(Exception):
-    """Ogłoszenie jest skierowane do tej grupy."""
+    """Coś jeszcze wskazuje tę grupę; `args[0]` to powód dla człowieka."""
 
 
 def get(conn: sqlite3.Connection, group_id: int) -> sqlite3.Row | None:
@@ -94,14 +94,16 @@ def update(conn: sqlite3.Connection, group_id: int, columns: dict, actor: sqlite
 
 
 def delete(conn: sqlite3.Connection, group_id: int, actor: sqlite3.Row) -> bool:
-    from . import home, users
+    from . import home, joining, users
 
     with db.transaction(conn):
         group = get(conn, group_id)
         if group is None:
             return False
         if home.active(notice := home.load(conn)["notice"]) and notice.get("group_id") == group_id:
-            raise InUse
+            raise InUse("Do tej grupy kierujesz ogłoszenie. Najpierw zmień je albo usuń w „Wyglądzie sklepu”.")
+        if joining.codes_for_group(conn, group_id):
+            raise InUse("Do tej grupy przypisują działające kody dostępu. Najpierw je wyłącz albo usuń.")
         conn.execute("UPDATE users SET group_id = NULL, group_since = NULL WHERE group_id = ?", (group_id,))
         conn.execute("DELETE FROM account_groups WHERE id = ?", (group_id,))
         saved = db.get_setting(conn, "accounts", {})

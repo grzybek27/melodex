@@ -32,7 +32,9 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "stream_url": "/api/tracks/42/stream",
   "download_url": "/api/tracks/42/download",
   "demo": { "start": 62.4, "duration": 30, "source": "lyrics" },  // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
-  "rating": { "average": 4.67, "count": 3 }   // null bez ocen
+  "rating": { "average": 4.67, "count": 3 },  // null bez ocen
+  "content": { "checked": true, "kinds": ["vulgar"], "source": "auto" },  // kontrowersyjne treści w tekście (niżej, „Oznaczanie treści”); pola nie ma, gdy administrator wyłączył oznaczanie
+  "bpm": { "value": 124.0, "sure": true, "source": "auto" }  // tempo (niżej, „Tempo utworu”); null = jeszcze nie wiadomo albo brak wyraźnego rytmu; pola nie ma, gdy funkcja jest wyłączona
 }
 ```
 
@@ -76,7 +78,7 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | GET | `/api/tracks/{id}/waveform` | `{"peaks":[0.0..1.0 × 200], "duration":203.4}` — liczone raz, potem z cache; pierwsze wywołanie może trwać ~1 s |
 | POST | `/api/tracks/{id}/play` | zlicza odtworzenie, `204`. `?demo=true`, gdy konto z pełnym dostępem słucha dema; bez pełnego dostępu to zawsze demo |
 | POST | `/api/download/zip` | body JSON `{"ids":[1,2,3]}` **lub** formularz `application/x-www-form-urlencoded` `ids=1,2,3` (max 200) -> `application/zip` jako załącznik `melodex-<n>-utworow.zip`. Formularz (`<form method=post>`) pozwala przeglądarce zapisywać ZIP strumieniowo na dysk, bez trzymania go w RAM. `422` przy złej liście, `404` gdy któryś utwór nie istnieje |
-| GET | `/api/artists` | `{"items":[{"name","track_count","total_duration","cover_track_id"}]}` — **grupowane po `main_artist`** (współprace „ft.” trafiają do głównego wykonawcy; „&”, „x”, „,” nie są dzielone), sort. po nazwie |
+| GET | `/api/artists` | `{"items":[{"name","track_count","total_duration","cover_track_id"}]}` — **grupowane po `main_artist`** (współprace „ft.” trafiają do głównego wykonawcy; „&”, „x”, „,” nie są dzielone), sort. po nazwie. Pisownie, które różnią się tylko znakami diakrytycznymi lub wielkością liter („Rybinski”, „Rybiński”), są jednym wykonawcą: wygrywa podana przez administratora, potem ta z polskimi znakami. Pliki zostają bez zmian |
 | GET | `/api/suggest?q=` | `{"suggestion": {"q": "coldplay", "total": 3} \| null}`: poprawka literówek, gdy wyszukiwanie nic nie dało. `null` dla zapytań z filtrami i gdy poprawiona fraza też nic nie znajduje |
 | GET | `/api/genres` | `{"items":[{"name","track_count"}]}`, bez nazw bez treści („Other”, „Unknown”) |
 | GET | `/api/stats` | statystyki biblioteki do wizualizacji, patrz niżej |
@@ -96,7 +98,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/logout` | `204`, kończy sesję także na serwerze |
 | PUT | `/api/auth/password` | `{current_password, new_password}` -> `204` i nowe ciasteczko, pozostałe sesje i link do resetu przestają działać; `403` złe obecne hasło |
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
-| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
+| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
 `User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
@@ -140,6 +142,27 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 - `days`: liczba dni po dniu przypisania. Ponowne przypisanie do tej samej grupy liczy je od nowa.
 - `new_access.group_id`: grupa, w której zaczynają nowe konta; pozostałe pola `new_access` się wtedy nie liczą.
 
+### Prośby i kody
+
+Administrator włącza osobno prośby i kody. Zwykłe konto widzi wtedy w `features` `access-request` i `access-codes`, a w `GET /api/auth/me` pole
+`access_request: {status: "open"|"declined", note, created_at, answer, again_at}|null`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/me/access-request` | `{note}` (do 500 znaków) -> `access_request`. `409`: prośby wyłączone, konto ma już pełny dostęp, prośba już czeka albo od odmowy nie minęło 7 dni |
+| DELETE | `/api/me/access-request` | wycofuje czekającą prośbę, `204` |
+| POST | `/api/me/code` | `{code, check}` -> `{access_until, download_limit, group}`. `check: true` tylko mówi, co daje kod. `404`: nie ma takiego kodu; `409`: kod nie działa, jest już użyty albo dałby mniej niż obecny dostęp (wtedy zostaje do wykorzystania); `429`: za dużo złych kodów |
+| GET, PUT 🔒 | `/api/settings/joining` | `{requests, codes, waiting}`; PUT przyjmuje podzbiór `{requests, codes}` |
+| GET 🔒 | `/api/settings/joining/requests` | `{total, items: [{user: {id, name, email, created_at, access_until}, note, created_at}]}`, najstarsze pierwsze |
+| POST 🔒 | `/api/settings/joining/requests/{user_id}` | `{decision: "grant"\|"decline", answer?}` i przy zgodzie `group_id` albo `can_download, access_until?, download_limit?` -> jak GET. `404`: prośba już nie czeka |
+| GET 🔒 | `/api/settings/joining/codes?limit&offset` | `{total, items: [Code]}`, najnowsze pierwsze |
+| POST 🔒 | `/api/settings/joining/codes` | `{note?, count?: 1–200, code?, group_id? \| days?, download_limit?, max_uses?, valid_until?}` -> `201` `{items: [Code]}`. `max_uses`: domyślnie 1, `null` = bez ograniczeń; `days: null` = bez końca |
+| PATCH, DELETE 🔒 | `/api/settings/joining/codes/{id}` | `{active}` albo usunięcie, `204`. Przyznany już dostęp zostaje |
+| GET 🔒 | `/api/settings/joining/codes/{id}/uses` | `{items: [{id, name, at}]}` |
+
+`Code = {id, code, note, state: "active"|"off"|"expired"|"used", group: {id, name}|null, days, download_limit, max_uses, used, valid_until, active, created_at}`.
+Wielkość liter, spacje i myślniki w kodzie nie mają znaczenia. Jedno konto używa danego kodu raz.
+
 ### Ulubione i listy (wymagają konta)
 
 | Metoda | Ścieżka | Opis |
@@ -151,8 +174,10 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 | POST | `/api/lists` | `{name, description}` -> `201` ListSummary. Nazwa 1–80 znaków, opis do 300, najwyżej 200 list na konto |
 | GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]` i `share_token` (tylko dla `public`, inaczej `null`); cudza lista daje `404`, także administratorowi |
 | PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204`. Tylko właściciel, współtwórca dostaje `403` |
-| POST | `/api/lists/{id}/items` | `{track_ids: [1–500]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. Lista mieści 5000 pozycji (`422`) |
+| POST | `/api/lists/{id}/items` | `{track_ids: [1–500], stage?: [{track_id, note, semitones}]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. `stage` nadaje notatki i tonacje tylko nowym pozycjom (cofnięcie usunięcia, kopia, import). Lista mieści 5000 pozycji (`422`) |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [1–500]}` -> `204` |
+| GET | `/api/lists/{id}/stage` | Stage: wszystko na występ w jednej odpowiedzi. Właściciel i współtwórca, obcy `404`; `403`, gdy `stage` jest wyłączone. `?text=false` pomija teksty (dopytywanie o tonacje) |
+| PATCH | `/api/lists/{id}/items/{item_id}` | `{"note": "wejście po 4 taktach", "semitones": -2}`, pola pominięte zostają -> `{item_id, note, semitones}`. Notatka do 200 znaków, półtony −12…12; `null` czyści. Dostęp jak wyżej |
 | PUT | `/api/lists/{id}/order` | `{item_ids: [wszystkie pozycje w nowej kolejności]}` -> `204`; `409`, gdy zbiór pozycji jest inny niż na liście |
 | DELETE | `/api/lists/{id}/membership` | współtwórca opuszcza listę, `204`; właściciel `409` |
 | POST | `/api/lists/match` | import: `{entries: [{path, artist, title}]}` (1–500, pola opcjonalne) -> `{track_ids: [id\|null]}` w tej samej kolejności |
@@ -161,7 +186,33 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 ListSummary = {"id": 10, "name": "Na imprezę", "description": "", "visibility": "private", "role": "owner", "owner": {"id": 2, "name": "Ola"},
                "track_count": 5, "total_duration": 1012.4, "cover_track_ids": [12, 40], "updated_at": "2026-12-26T10:00:00Z"}
 ListItem = {"item_id": 11, "track": Track, "title": "Boten Anna", "artist": "Basshunter", "added_by": {"id": 2, "name": "Ola"}, "added_at": "…"}
+             // GET /api/lists/{id} dodaje "note" i "semitones" (także przy wyłączonym trybie występu); GET /api/shared/{token} nigdy ich nie podaje
+Stage = {"id": 10, "name": "Koncert", "text": true, "items": [{"item_id": 11, "track_id": 5, "title": "…", "artist": "…", "duration": 215.0,
+         "note": "wejście po 4 taktach", "semitones": null, "my_semitones": 2,   // null = domyślnie: tonacja pytającego (0 = nie ma), potem oryginał
+         "key": {"tonic": 9, "mode": "minor", "name": "a-moll (Am)"}, "key_sure": true, "key_status": "ready",   // tonacja oryginału; ready | processing | error
+         "bpm": {"value": 124.0, "sure": true, "source": "auto"},   // jak w Track
+         "text": "…"}]}   // text tylko, gdy "text": true, czyli dla administratora i kont z pełnym dostępem przy włączonym stage_text
 ```
+
+#### Listy, które same się uzupełniają
+
+Zamiast pozycji taka lista ma warunki (`rule`), a utwory wylicza przy każdym otwarciu ta sama wyszukiwarka co w `/api/tracks`. Działa, gdy serwer zgłosi `"live-lists"` w `features`. Opis zachowania: [KONTA.md](KONTA.md).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/live-lists` | `{name, description, rule}` -> `201` ListSummary; `422` przy niezrozumiałych warunkach albo po przekroczeniu limitu na konto |
+| PUT | `/api/live-lists/{id}` | jak wyżej, zmienia całość. Tylko właściciel; `409` dla zwykłej listy |
+| POST | `/api/live-lists/preview` | `{rule, list_id?}` -> `{total, track_count, total_duration, items: [do 5 Track], notes, rule}`; niczego nie zapisuje. `total` to wszystkie pasujące, `track_count` tyle, ile wejdzie na listę |
+| POST | `/api/live-lists/{id}/freeze` | zamiana na zwykłą listę z obecnymi utworami -> ListSummary; działa także po wyłączeniu funkcji |
+| GET, PUT 🔒 | `/api/settings/live-lists` | `{"on": true, "limit": 20}`: włącznik i liczba takich list na konto (1–200). `PUT` przyjmuje dowolny podzbiór i zwraca całość |
+
+```json
+Rule = {"q": "remix rok:2010-2020", "category": "genre:Dance", "sort": "new", "limit": 100}
+```
+
+- `q`: składnia wyszukiwarki, może być puste. `category`: id z `/api/categories` albo `null`. `sort`: `new`, `title`, `artist` albo `popular` (pobrania, potem odsłuchy). `limit`: 1–500.
+- ListSummary takiej listy ma dodatkowo `"live": true`, a u właściciela także `rule` z polem `category_name` (`null`, gdy kategorii już nie ma). W ListItem `item_id` jest równe id utworu, `added_by` to `null`, a `added_at` to data dodania do katalogu.
+- `POST` i `DELETE` pozycji, zmiana kolejności i nowe zaproszenie dają `409`. Po wyłączeniu funkcji `409` dają też tworzenie, zmiana warunków i podgląd.
 
 ### Panel użytkownika, oceny, komentarze i poczta
 
@@ -183,18 +234,20 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST | `/api/requests` | `{title, artist?, note?}` -> `Request` + `created`; `201` nowe, `200` głos na istniejące, `409` utwór jest już w katalogu, `422` złe dane albo ponad 200 zgłoszeń konta, `429` ponad 10 na minutę |
+| POST | `/api/requests/link` | `{url, title?}` -> `Spotify`: sprawdza link przed wysłaniem. `422`: to nie jest link do utworu albo Spotify go nie zna, `403`: linki wyłączone, `429`: ponad 20 na minutę |
+| POST | `/api/requests` | `{title, artist?, note?, spotify?}` -> `Request` + `created`; `201` nowe, `200` głos na istniejące, `409` utwór jest już w katalogu, `422` złe dane albo ponad 200 zgłoszeń konta, `429` ponad 10 na minutę |
 | GET | `/api/requests/matches?title=&artist=` | `{"items": [Request]}`: do 5 podobnych, bez odrzuconych |
 | PUT, DELETE | `/api/requests/{id}/vote` | dołączenie do zgłoszenia i wycofanie głosu, `204` |
 | GET | `/api/me/requests` | `{"items": [Request + "note", "voted_at", "news"]}`; `news`: nowy status, utwór albo odpowiedź, których ta osoba jeszcze nie widziała |
 | POST | `/api/me/requests/seen` | `204`, wszystkie odpowiedzi obejrzane |
 | GET 🔒 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. `voters`: do 50 osób `{name, note, at}` |
 | GET 🔒 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
-| PATCH 🔒 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply}` -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
+| PATCH 🔒 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply, spotify}` (pusty `spotify` usuwa link) -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
 | POST 🔒 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
 | DELETE 🔒 | `/api/requests/{id}` | `204` |
 
-`Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, reply, created_at, updated_at}`.
+`Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, spotify: Spotify|null, reply, created_at, updated_at}`.
+`Spotify = {url, title, state: "ok"|"unknown"|"missing", same: true|false|null}`: `title` podało Spotify, `same` mówi, czy pasuje do tytułu zgłoszenia. `unknown`: Spotify nie odpowiedziało, link sprawdzi się ponownie przy otwarciu listy przez administratora. Zgłoszenie trzyma pierwszy działający link. Wyłącznik: `request_links` w `/api/settings/accounts`, w `features` jako `request-links`.
 Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko administrator. Głosy zablokowanych kont się nie liczą.
 
 ### Udostępnianie list
@@ -263,7 +316,11 @@ Odpowiedź: `{"total": 621, "limit": 50, "offset": 0, "items": [Track, …]}`
 | `tytuł:` `wykonawca:` `album:` `gatunek:` `plik:` `tekst:` | słowo w jednym polu, kilka słów w cudzysłowie (`title` `artist` `album` `genre` `file` `lyrics`) |
 | `rok:1999` `rok:1990-1999` `rok:>2005` | zakres; tak samo `czas:<4:00` (`3:30` albo minuty) i `bitrate:>=256` (`year` `time` `bitrate`) |
 | `format:flac` | rodzaj pliku, kilka po przecinku |
+| `bpm:120-130` `bpm:>=140` | tempo zaokrąglone do całości (`tempo:`); także `bpm:pewne` `bpm:niepewne` `bpm:brak` |
 | `ma:tekst` `ma:okładka` | (`has:lyrics` `has:cover`) |
+| `treść:przemoc` | wykryty rodzaj: `wulgaryzmy` `seks` `przemoc` `narkotyki` `alkohol` `nienawiść` `samobójstwo` (`content:`) |
+| `treść:bez-wulgaryzmów` | tylko utwory sprawdzone, w których danego rodzaju nie znaleziono; tak samo `bez-seks` itd. Samo wykluczenie `-treść:wulgaryzmy` zostawia też niesprawdzone |
+| `treść:sprawdzona` `treść:niesprawdzona` `treść:czysta` | sprawdzone, niesprawdzone, sprawdzone i nic nie znaleziono |
 
 Każde zapytanie jest poprawne: niezrozumiały filtr jest pomijany z uwagą w `query.notes`, a słowa ponad limit 16 nie liczą się. `q` łączy się z pozostałymi parametrami.
 Przy `q` odpowiedź ma dodatkowo:
@@ -393,6 +450,21 @@ TrackKey = {
 - Z nagrań dłuższych niż 4 min analizowane są 4 minuty ze środka. Jedna analiza naraz, po renderach tonacji.
 - Całą bibliotekę na zapas liczy przebieg z `/api/settings/processing` (domyślnie wyłączone).
 
+### Tempo utworu
+
+Tempo (BPM) liczy się samo, w tle: jeden wątek, jeden utwór naraz, z najniższym priorytetem i dopiero wtedy, gdy nie trwa skan, zmiana tonacji, demo, rozpoznawanie tonacji ani przygotowywanie na zapas.
+Pierwsze idą utwory, na które ktoś patrzy, potem najczęściej słuchane. Zmieniony plik liczy się od nowa, a do tego czasu obowiązuje poprzedni wynik.
+Uderzenia wskazuje mała sieć [Beat This!](https://github.com/CPJKU/beat_this) (`backend/melodex/temponet.py`, trafność: `tools/tempo/WYNIKI.md`).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/bpm` | `{"status": "ready", "bpm": …}`, gdzie `bpm` jest takie jak w `Track`; `processing` = czeka w kolejce (odpytuj co kilka sekund), `error` = ponowna próba najwcześniej po godzinie |
+| PUT 🔒 | `/api/tracks/{id}/bpm` | `{"value": 128}` (20–400): poprawka dla wszystkich, zostaje także po zmianie pliku; `{"value": null}` przywraca wynik automatyczny. Odpowiedź jak wyżej |
+| GET 🔒 | `/api/settings/bpm` | `{tracks, known, unsure, manual, waiting, failed}`, liczby utworów |
+
+`sure: false` znaczy, że mniej niż 90% odstępów między uderzeniami zgadza się z wynikiem; UI pokazuje wtedy „ok. 124 BPM · niepewne”. `source`: `auto` | `manual`.
+Funkcja `bpm` wyłączona w `/api/settings/processing` znika wszystkim, także administratorowi (`404`), i nic się nie liczy; wyniki zostają.
+
 ### Limit i folder plików
 
 | Metoda | Ścieżka | Opis |
@@ -443,13 +515,14 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/home` | `{sections: ["featured", …], picked: {title, href, items: [Track]} \| null, notice: {id, text, kind, link, label} \| null, hint}`; tylko włączone sekcje, po kolei, a dla zalogowanego w jego układzie. `hint`: pokaż zachętę do personalizacji. `no-store`, bo wynik zależy od osoby |
+| GET | `/api/home` | `{sections: ["featured", …], picked: {title, href, items: [Track]} \| null, packs: [PackSummary] \| null, notice: {id, text, kind, link, label} \| null, hint}`; tylko włączone sekcje, po kolei, a dla zalogowanego w jego układzie. `hint`: pokaż zachętę do personalizacji. `no-store`, bo wynik zależy od osoby |
 | GET 🔒 | `/api/settings/home` | `{sections: [{id, on}], list_id, title, notice, notice_active, lists: [{id, name, count}]}`; `lists` to własne listy administratora i ta już wybrana |
 | PUT 🔒 | `/api/settings/home` | `{sections, list_id, title}` -> jak GET. `sections` musi mieć każdą sekcję dokładnie raz. `422`: włączona półka bez listy albo cudza lista |
 | PUT 🔒 | `/api/settings/notice` | `{text, kind: info \| important, audience: all \| guests \| users \| limited \| group, group_id, link, label, until: "RRRR-MM-DD" \| null}` -> jak GET. `422`: pusta treść lub ponad 300 znaków, adres inny niż `http(s)://…` i `#/…`, miniona data |
 | DELETE 🔒 | `/api/settings/notice` | -> jak GET |
 
-- Sekcje: `featured`, `picked`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
+- Sekcje: `featured`, `picked`, `packs`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
+- `packs` (12 pierwszych paczek) jest włączona, ale w `GET /api/home` pojawia się dopiero, gdy sklep ma widoczną paczkę.
 - `picked` to 12 pierwszych utworów z listy, które są w bibliotece. Nazwa i autor listy nie wychodzą na zewnątrz, a `href` jest tylko przy liście publicznej.
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
 - `id` ogłoszenia zależy od treści, więc zamknięte przez kogoś wraca dopiero po zmianie. Tekst jest zwykły, UI wstawia go jako tekst.
@@ -469,6 +542,47 @@ E-mail z nowościami, domyślnie wyłączony (po stronie klienta: KONTA.md):
 - `weekday`: 0 = poniedziałek; `hour`: 0–23 według zegara serwera; `count`: 3–20 utworów w jednej części; `intro`: do 500 znaków. Co miesiąc = pierwszy taki dzień miesiąca.
 - `subscribers` to same liczby, bez zablokowanych kont. `state` to ostatnia wysyłka: `{slot, at, sent, empty, failed, waiting, error}` albo `null`; `empty`: osoby, dla których nic nowego nie było, `waiting`: czekają na ponowną próbę.
 - Wysyła jeden wątek, po jednej wiadomości z sekundą przerwy. Termin osoby zapisuje się przed oddaniem wiadomości, więc po restarcie nikt nie dostaje jej drugi raz; gdy połączenie padnie w trakcie oddawania, nie ma powtórki. Odrzucony adres dostaje 3 próby co 15 minut i nie zatrzymuje reszty. Gdy nie działa sama poczta, wszyscy czekają 30 minut. Termin spóźniony o ponad dobę przepada.
+
+### Paczki utworów
+
+Gotowe zestawy ułożone przez administratora. Bez cen: dema dla każdego, a „Pobierz całość” to zwykłe `POST /api/download/zip` z utworami paczki, więc z pełnym dostępem i limitem pobrań.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/packs` | `{items: [PackSummary]}`: widoczne paczki, w których jest choć jeden utwór, po kolei. Gdy paczki są wyłączone, pusta lista |
+| GET | `/api/packs/{id}` | PackSummary oraz `on` i `items: [{item_id, track, title, artist}]`. `404` dla szkicu i przy wyłączonych paczkach, poza administratorem |
+| GET | `/api/packs/{id}/cover?size=300` | własna okładka, JPEG (64–1000). `404`, gdy jej nie ma. Z `v` z `cover_url` przeglądarka trzyma ją bez końca |
+| GET 🔒 | `/api/settings/packs` | `{on, max_tracks, items: [PackSummary]}`, razem ze szkicami |
+| PUT 🔒 | `/api/settings/packs` | `{on}` -> jak GET. Wyłączenie niczego nie kasuje |
+| PUT 🔒 | `/api/settings/packs/order` | `{ids}`: wszystkie paczki po kolei -> jak GET. `409`, gdy lista jest nieaktualna |
+| POST 🔒 | `/api/packs` | `{name, description, track_ids}` -> `201`, paczka jak w GET. Nowa jest szkicem na początku listy |
+| PATCH 🔒 | `/api/packs/{id}` | dowolne z `{name, description, visible}`. `422`: zła nazwa (1–80 znaków), opis ponad 500 znaków, pokazanie pustej paczki |
+| DELETE 🔒 | `/api/packs/{id}` | `204` |
+| POST 🔒 | `/api/packs/{id}/items` | `{track_ids}` -> `{added, pack}`. Dopisuje na końcu te, których jeszcze nie ma. `422` powyżej 200 utworów |
+| DELETE 🔒 | `/api/packs/{id}/items` | `{item_ids}` -> paczka |
+| PUT 🔒 | `/api/packs/{id}/order` | `{item_ids}`: wszystkie pozycje po kolei -> paczka. `409`, gdy lista jest nieaktualna |
+| PUT 🔒 | `/api/packs/{id}/cover` | w treści plik JPG, PNG albo WebP -> paczka. Te same granice co przy okładce utworu (`413`, `422`) |
+| DELETE 🔒 | `/api/packs/{id}/cover` | wraca mozaika -> paczka |
+
+- PackSummary: `{id, name, description, visible, track_count, missing, total_duration, cover_url, cover_track_ids, updated_at}`. `track_count` i czas liczą utwory, które są w bibliotece, a `missing` te, których pliku nie ma. `cover_url: null` = mozaika z `cover_track_ids` (0–4).
+- Utwór, którego plik zniknął, widzi tylko administrator (`track: null`). Gdy plik wróci, wraca na swoje miejsce.
+- Okładki leżą w `covers/` razem z okładkami utworów, więc obejmuje je też kopia zapasowa.
+
+### Własne podstrony
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/pages` | `{items: [{slug, title, footer, signup}]}`: widoczne strony, po kolei. Gdy strony są wyłączone, pusta lista |
+| GET | `/api/pages/{slug}` | `{slug, title, body, updated_at, visible, on}`. `404` dla szkicu i przy wyłączonych stronach, poza administratorem |
+| GET 🔒 | `/api/settings/pages` | `{on, items: [{id, slug, title, body, visible, footer, signup, updated_at}]}` |
+| PUT 🔒 | `/api/settings/pages` | `{on}` -> jak GET. Wyłączenie niczego nie kasuje |
+| PUT 🔒 | `/api/settings/pages/order` | `{ids}`: wszystkie strony po kolei -> jak GET. `409`, gdy lista jest nieaktualna |
+| POST 🔒 | `/api/settings/pages` | `{title, slug, body, visible, footer, signup}` -> `201`, jak GET oraz `page` |
+| PUT 🔒 | `/api/settings/pages/{id}` | jak wyżej, zawsze komplet pól |
+| DELETE 🔒 | `/api/settings/pages/{id}` | -> jak GET |
+
+- `footer`: link w stopce, `signup`: link przy zakładaniu konta. `409`: adres ma już inna strona. `422`: pusty tytuł, zły adres (`a-z`, `0-9`, myślniki, do 60 znaków), treść ponad 50 000 znaków, pokazanie strony bez treści.
+- `body` to zwykły tekst: `## nagłówek`, `### mniejszy`, `**pogrubienie**`, `- lista`, `1. lista`, `[napis](adres)`. Serwer nie robi z niego HTML. `web/js/markup.js` buduje z niego elementy, a linki dopuszcza tylko do `http(s)://`, `mailto:` i `#/`.
 
 ### Personalizacja
 
@@ -514,7 +628,7 @@ Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpi
 ### Kopia zapasowa
 
 Baza w jednym pliku ZIP: `manifest.json` (wersja aplikacji i schematu, data, suma SHA-256) i `melodex.db` ze zdjęciami profilowymi
-oraz okładki przesłane przez administratora (`covers/*.jpg`). Bez muzyki, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
+oraz okładki utworów i paczek przesłane przez administratora (`covers/*.jpg`). Bez muzyki, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
 od kopii bazy, które robi `update` (`<dane>/backups/*.db`).
 
 | Metoda | Ścieżka | Opis |
@@ -590,6 +704,28 @@ i zaczyna się od nowa po restarcie usługi. Z komunikatów znikają e-maile, ha
 
 Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje administratorowi `server_alert: true` i „Ustawienia” w menu dostają znacznik. Inni nie dostają tego pola.
 
+### Oznaczanie treści
+
+Teksty z tabeli `lyrics` sprawdza w tle, na tym serwerze, słownik polskich i angielskich wyrażeń (`backend/melodex/content_rules.py`; trafność i porównanie z modelami: `tools/content/WYNIKI.md`).
+Utwór bez wyniku, z nowym tekstem albo sprawdzony starszą wersją słownika sam trafia do kolejki. **Wynik jest automatyczny**: „nic nie znaleziono” nie znaczy, że takich treści na pewno nie ma.
+
+```json
+Content = {"checked": true, "kinds": ["vulgar", "sex"], "source": "auto"}   // source: auto | manual (ustalił administrator). [] = nic nie znaleziono
+        | {"checked": false, "reason": "no_text"}                           // no_text (brak tekstu) | waiting (w kolejce) | language (słownik zna tylko polski i angielski)
+```
+
+`kinds`: `vulgar` wulgaryzmy, `sex` seks, `violence` przemoc, `drugs` narkotyki, `alcohol` alkohol, `hate` nienawiść i poniżanie, `selfharm` samobójstwo i samookaleczenie.
+Słuchacze dostają sam wynik w `Track.content`, bez cytatów, i tylko gdy `features` zawiera `"content"` (wyłącznik w `/api/settings/processing`). Po wyłączeniu znika też pole `treść:` w wyszukiwarce; sprawdzanie w tle działa dalej, a administrator widzi wyniki na stronie utworu.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/tracks/{id}/content` | Content + `automatic` i `manual` (`{kinds, at}` albo `null`) + `hits`: linijki tekstu, z których wynika oznaczenie |
+| PUT 🔒 | `/api/tracks/{id}/content` | `{"kinds": ["sex"]}`: poprawka, która wygrywa z automatem także po zmianie tekstu; `[]` = nic takiego nie ma, `null` = wróć do automatu. Odpowiedź jak wyżej |
+| GET 🔒 | `/api/settings/content` | `{tracks, checked, clean, manual, waiting, no_text, language, found: {"vulgar": 12, …}}`, liczby utworów |
+| POST 🔒 | `/api/settings/content/check` | wszystkie teksty jeszcze raz, `202` i to samo co wyżej. Dotychczasowe wyniki obowiązują, dopóki nie zastąpią ich nowe |
+
+`hits`: `[{"kind": "vulgar", "enough": true, "lines": [{"line": 5, "text": "…", "marks": [[13, 18]]}], "more": 0}]`. `marks` to miejsca w znakach Unicode; `enough: false` znaczy słabe poszlaki, za mało do oznaczenia.
+
 ### Powiadomienia o problemach 🔒
 
 | Metoda | Ścieżka | Opis |
@@ -605,7 +741,7 @@ Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje adm
 ### Poprawianie opisów 🔒
 
 Administrator poprawia tytuł, wykonawcę, album, rok, gatunek i okładkę. Zmiana trafia tylko do bazy (okładka do `covers/` w katalogu danych);
-**plik z muzyką nigdy się nie zmienia**, więc pobrany utwór ma nową nazwę, ale tagi w środku zostają oryginalne.
+**plik z muzyką na dysku nigdy się nie zmienia**. Poprawiony opis dostaje pobierana kopia (niżej, „Pobierany plik”).
 Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, także gdy plik się zmieni; pozostałe pola dalej idą za plikiem.
 
 | Metoda | Ścieżka | Opis |
@@ -616,7 +752,11 @@ Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, 
 | GET 🔒 | `/api/tracks/{id}/edits/cover?size=300` | okładka z pliku, także gdy obowiązuje przesłana |
 | PUT 🔒 | `/api/tracks/{id}/cover` | treść żądania to sam obraz JPG, PNG albo WebP -> TrackEdits. Najwyżej 10 MB (`413`) i 24 megapiksele (`422`); serwer zapisuje go od nowa jako JPEG o boku do 1400 px |
 | DELETE 🔒 | `/api/tracks/{id}/cover` | wraca okładka z pliku -> TrackEdits |
-| GET 🔒 | `/api/settings/edits?limit=20&offset=0` | `{"total": 2, "items": [{"track": Track, "at": "…", "fields": [{"field": "title", "value": "Yellow", "file": "yellow_final2"}]}]}`, ostatnio poprawione pierwsze. Dla `cover` `value` to `true`, a `file` mówi, czy okładkę ma plik |
+| GET 🔒 | `/api/settings/edits?limit=20&offset=0` | `{"total": 2, "items": [{"track": Track, "at": "…", "fields": [{"field": "title", "value": "Yellow", "file": "yellow_final2"}]}]}`, ostatnio poprawione pierwsze. Dla `cover` `value` to `true`, a `file` mówi, czy okładkę ma plik. `last_bulk`: `{"id", "at", "tracks": 34, "fields": ["album"]}` ostatniej zmiany wielu naraz, dopóki da się ją cofnąć, albo `null` |
+| POST 🔒 | `/api/edits/preview` | `{ids, artist?, album?, year?, genre?, cover?: true}` -> `{"total": 15, "changed": 12, "fields": {"album": {"mixed": true, "value": null, "distinct": 3, "examples": ["A", null, "C"], "changes": 12}, …}, "cover": {"mixed": true, "track_id": null, "changes": 0}}`. Obecne wartości i to, ilu utworom coś zmieni zapis; sam niczego nie zapisuje |
+| PUT 🔒 | `/api/edits/cover` | obraz jak wyżej -> `{"cover": "w-…"}`, nazwa do `POST /api/edits`. Nieużyta okładka znika przy sprzątaniu po godzinie |
+| POST 🔒 | `/api/edits` | `{ids: 1–500, artist?, album?, year?, genre?, cover?: "w-…"}` -> `{"changed": 12, "undo": "…"}`. Zmieniają się tylko podane pola, `null` znaczy „brak”. Wszystko w jednej transakcji: `409`, gdy brakuje któregoś utworu lub okładki, i wtedy nic się nie zmienia. `undo` to `null`, gdy nie było czego zmieniać |
+| POST 🔒 | `/api/edits/undo` | `{id}` -> `{"restored": 12, "skipped": 0}`. Przywraca poprawki sprzed ostatniej zmiany wielu naraz, przez dobę; `409`, gdy już się nie da. Pola poprawione później zostają (`skipped` liczy takie utwory) |
 
 ```json
 TrackEdits = {
@@ -629,6 +769,11 @@ TrackEdits = {
 
 - Utwory w Navidrome są rozpoznawane po wartościach **z pliku**, bo Navidrome zna tylko plik. Import list rozpoznaje obie nazwy.
 - Po zmianie wykonawcy obserwujący dostają też nową nazwę, jeśli stara znika z biblioteki.
+- Okładka ustawiona wielu utworom naraz jest jednym plikiem. Znika dopiero, gdy nie używa jej żaden utwór ani czekające „Cofnij”.
+- **Pobierany plik.** Utwór bez poprawek idzie bajt w bajt z dysku. Z poprawkami ma nowe tagi i okładkę, a dźwięk i pozostałe tagi te same; celowo puste pole znika z tagów.
+  Dotyczy pojedynczego pobrania, ZIP, tonacji, wokalu i podkładu oraz własnego miksu. Kopia powstaje w locie (tagi w pamięci, dźwięk prosto z dysku), więc nie zajmuje miejsca.
+  Ma `ETag`, stały dla tej samej poprawki, a `If-Range` z innym `ETag` daje cały plik od nowa. Po zmianie tytułu lub wykonawcy oba pola są takie jak w katalogu.
+  Obsługiwane: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV i AAC. Pliku uszkodzonego albo nietypowego (np. M4A w kawałkach, WAV powyżej 4 GB) Melodex nie rusza: pobiera się oryginał, a w dzienniku jest powód.
 - Kopia bazy robiona przy aktualizacji nie obejmuje folderu `covers/` (kopia zapasowa z panelu tak). Gdy brakuje pliku przesłanej okładki, widać tę z utworu.
 
 ### Gatunki z Navidrome
@@ -818,13 +963,14 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 | POST | `/api/tracks/{id}/stems` | zleca separację. `200` gotowe z cache, `202` przyjęte/w toku, `401` tylko dla administratora, `422` za długi, `429` kolejka pełna, `503` kontener niedostępny lub model niepobrany, `507` brak miejsca |
 | GET | `/api/tracks/{id}/stems` | StemsJob (`status:"none"`, gdy nikt jeszcze nie zlecił); `404` funkcja wyłączona, `503` |
 | DELETE 🔒 | `/api/tracks/{id}/stems` | przerywa zadanie lub usuwa gotowy wynik, `204` |
-| GET | `/api/tracks/{id}/stems/{vocals\|instrumental}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
+| GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
 | GET | `/api/tracks/{id}/stems/mix/stream` | wokal i podkład w jednym pliku FLAC z 4 kanałami (0–1 wokal, 2–3 podkład), Range jak w `/stream`. Pierwsze użycie trwa kilka sekund. `403`, gdy `mixer` i `karaoke` są wyłączone |
 | GET | `/api/tracks/{id}/karaoke` | `{"lines":[{"start":12.0,"end":15.5,"text":"…"}]}`, puste bez tekstu z czasami; `403`, gdy `karaoke` jest wyłączone |
-| POST | `/api/tracks/{id}/mixes` | `{"semitones": 2}` = plik miksera w innej tonacji (FLAC, 4 kanały); `{"semitones": 0, "vocals": 30, "instrumental": 100}` = gotowy miks do pobrania (0–100, co 5; format jak przy zmianie tonacji). `200` gotowe, `202` w toku: `{"name":"0v30i100","label":"wokal 30%, podkład 100%","status":"none\|queued\|processing\|ready\|error","progress":0.4,"error":null,"url":null}`. `409` bez rozdzielonych ścieżek, `422` zła wartość, `429` pełna kolejka, `403`, gdy funkcja (`mixer`/`karaoke` albo `mixdown`) jest wyłączona, `404` przy wyłączonej separacji lub, dla innej tonacji, wyłączonej zmianie tonacji |
+| GET | `/api/tracks/{id}/stems/mix_level/stream` | to samo z wyrównanym podkładem; adres jest w `mix_level_url` (`null`, gdy utwór go nie ma) |
+| POST | `/api/tracks/{id}/mixes` | Z `"levelled": true` w miksie jest wyrównany podkład, a `name` ma na końcu `w` (`409`, gdy utwór go nie ma). `{"semitones": 2}` = plik miksera w innej tonacji (FLAC, 4 kanały); `{"semitones": 0, "vocals": 30, "instrumental": 100}` = gotowy miks do pobrania (0–100, co 5; format jak przy zmianie tonacji). `200` gotowe, `202` w toku: `{"name":"0v30i100","label":"wokal 30%, podkład 100%","status":"none\|queued\|processing\|ready\|error","progress":0.4,"error":null,"url":null}`. `409` bez rozdzielonych ścieżek, `422` zła wartość, `429` pełna kolejka, `403`, gdy funkcja (`mixer`/`karaoke` albo `mixdown`) jest wyłączona, `404` przy wyłączonej separacji lub, dla innej tonacji, wyłączonej zmianie tonacji |
 | GET | `/api/tracks/{id}/mixes/{name}` | stan; `none`, gdy nikt go nie zamówił |
 | GET | `/api/tracks/{id}/mixes/{name}/file` | plik z Range; miks z głośnościami jako załącznik, liczony do pobrań. `409`, gdy nie jest gotowy |
-| GET | `/api/tracks/{id}/stems/{vocals\|instrumental}/download` | załącznik „Wykonawca - Tytuł (podkład).flac” (lub `.mp3`), zwiększa `downloads` |
+| GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/download` | załącznik „Wykonawca - Tytuł (podkład).flac” (lub `.mp3`), zwiększa `downloads` |
 
 ```json
 StemsJob = {
@@ -834,7 +980,8 @@ StemsJob = {
   "mix_url": null,             // plik miksera, gdy gotowe i kontener separacji go obsługuje
   "stems": [                   // puste, dopóki status != ready
     {"id":"vocals","label":"Wokal","size":26000000,"format":"flac","stream_url":"…","download_url":"…"},
-    {"id":"instrumental","label":"Podkład","size":26000000,"format":"flac","stream_url":"…","download_url":"…"}]
+    {"id":"instrumental","label":"Podkład","size":26000000,"format":"flac","stream_url":"…","download_url":"…"},
+    {"id":"instrumental_level","label":"Podkład wyrównany", …}]   // tylko z ustawieniem `level`: podgłośnione miejsca, w których muzyka cichnie pod wokalem
 }
 ```
 Separacja trwa **minuty**, nie sekundy (na 4 rdzeniach ok. 3,5 × długość utworu, czyli ok. 14 min dla 4-minutowego): odpytuj co 3–5 s i nie blokuj strony. Zadanie działa dalej po jej zamknięciu.
@@ -862,7 +1009,7 @@ StemsSettings = {
   "worker": {
     "version": "1.0.0",
     "config": {"threads":0,"output":"flac","cache_mb":8192,"max_queue":4,"level":true},
-                                            // level: wyrównywanie podkładu pod wokalem (brak pola = starszy kontener); threads 0 = wszystkie; output: flac|mp3_320; cache_mb ≥ 512; max_queue 1–50
+                                            // level: twórz też ścieżkę instrumental_level (brak pola = starszy kontener); threads 0 = wszystkie; output: flac|mp3_320; cache_mb ≥ 512; max_queue 1–50
     "model": {"name":"Mel-Band RoFormer","author":"Kimberley Jensen","license":"MIT","source_url":"https://huggingface.co/KimberleyJSN/melbandroformer","ready":true},
                                             // ready=false: model niepobrany, naprawia go `bash melodex-stems.sh repair`
     "system": {"cpus":4,"memory":{"total":8589934592,"available":8000000000},"disk":{"total":21474836480,"free":18000000000}},
@@ -914,8 +1061,9 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 
 ```json
 Processing = {
-  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "mixer": true, "karaoke": false, "tempo": true, "mixdown": true},
-               // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke, tempo i mixdown dotyczą użytkowników z pełnym dostępem
+  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true,
+               "mixdown": true, "stage": true, "stage_text": false},
+               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown i stage_text dotyczą użytkowników z pełnym dostępem, a stage każdego konta
                // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
@@ -933,7 +1081,7 @@ Processing = {
 
 ## Teksty piosenek 🔒
 
-Pełny tekst widzi tylko administrator; na zewnątrz wychodzi najwyżej krótki fragment w wynikach wyszukiwania. Pierwszeństwo:
+Pełny tekst widzi tylko administrator, a po włączeniu `karaoke` lub `stage_text` także konta z pełnym dostępem; na zewnątrz wychodzi najwyżej krótki fragment w wynikach wyszukiwania. Pierwszeństwo:
 ręczna poprawka (`manual`), potem plik (`file`), potem rozpoznanie (`asr`). Rozpoznaje kontener Melodex Stems, jeśli ma pobrany model.
 
 | Metoda | Ścieżka | Opis |

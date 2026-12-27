@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, db, demo_variants, digest, groups, inbox, mail, panel, prefs, processing, requests, social, sonic
+from . import access, accounts, auth, db, demo_variants, digest, groups, inbox, joining, live_lists, mail, panel, prefs, processing, requests, social, sonic
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -56,6 +56,7 @@ class AccountSettings(BaseModel):
     registration: StrictBool = True
     comments: StrictBool = True
     requests: StrictBool = True
+    request_links: StrictBool = True
     new_access: NewAccess = NewAccess()
 
 
@@ -107,11 +108,11 @@ def register(app: FastAPI) -> None:
             "user": user_out(user) if user else None, "setup": setup,
             **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
             **({"inbox": bell} if (bell := inbox.badge(conn, user) if user else None) else {}),
-            **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user)} if user else {}),
+            **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user), "access_request": joining.mine(conn, user)} if user else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
-            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
-            + [f for f in ("demo", "pitch") if switches[f]] + [f for f in processing.LISTENER if full and (switches[f] or is_admin(request, conn))] + versions,
+            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["live-lists"] if live_lists.settings(conn)["on"] else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
+            + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in processing.LISTENER if (user if f in processing.ANY_ACCOUNT else full) and (switches[f] or is_admin(request, conn))] + versions + joining.features(conn, user),
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")
@@ -190,7 +191,7 @@ def register(app: FastAPI) -> None:
     # --- administrator ----------------------------------------------------------------
 
     def account_settings(conn) -> dict:
-        return {"registration": accounts.registration(conn), "comments": social.comments_on(conn), "requests": requests.enabled(conn),
+        return {"registration": accounts.registration(conn), "comments": social.comments_on(conn), "requests": requests.enabled(conn), "request_links": requests.links_on(conn),
                 "new_access": {**access.NEW_ACCOUNT, **db.get_setting(conn, "accounts", {}).get("new_access", {})}}
 
     @app.get("/api/settings/accounts", dependencies=[Depends(require_admin)])

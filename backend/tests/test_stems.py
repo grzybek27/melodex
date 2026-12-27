@@ -41,19 +41,20 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def job(self, ready):
-        files = {s: {"name": f"{s}.mp3", "ext": "mp3", "size": len(AUDIO)} for s in stems.STEMS} if ready else None
+        files = {s: {"name": f"{s}.mp3", "ext": "mp3", "size": len(AUDIO)} for s in stems.STEMS if s not in self.state.get("without", ())} if ready else None
         return {"status": "ready" if ready else "queued", "progress": 1.0 if ready else 0.0, "error": None,
                 "queue_position": 0 if ready else 1, "files": files}
 
     def do_GET(self):
         st, path = self.state, self.path.split("?")[0]
         if path == "/status":
-            return self.reply(200, {"version": "t", "config": st["config"], **({"mix": True} if st.get("mix") else {})})
+            return self.reply(200, {"version": "t", "config": st["config"], **({k: True for k in ("mix", "mix_level") if st.get(k)})})
         m = re.fullmatch(r"/jobs/([^/]+)(?:/(\w+))?", path)
         if m[1] not in st["jobs"]:
             return self.reply(404, {"detail": "Brak zadania"})
         if not m[2]:
             return self.reply(200, self.job(st["ready"]))
+        st["served"] = m[2]
         st["if_range"] = self.headers.get("If-Range")
         rng = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
         if rng:
@@ -157,7 +158,8 @@ def test_order_uploads_file_and_serves_result(client):
     Handler.state["ready"] = True
     client.post("/api/admin/logout")  # gotowe ścieżki są dla wszystkich
     d = client.get(url).json()
-    assert [s["id"] for s in d["stems"]] == ["vocals", "instrumental"] and d["stems"][1]["label"] == "Podkład"
+    assert [s["id"] for s in d["stems"]] == ["vocals", "instrumental", "instrumental_level"]
+    assert [s["label"] for s in d["stems"]] == ["Wokal", "Podkład", "Podkład wyrównany"]
     part = client.get(d["stems"][0]["stream_url"], headers={"Range": "bytes=5-9"})
     assert part.status_code == 206 and part.content == AUDIO[5:10] and part.headers["content-range"].endswith(str(len(AUDIO)))
     client.get(d["stems"][0]["stream_url"], headers={"Range": "bytes=5-9", "If-Range": '"abc"'})
@@ -220,6 +222,10 @@ def test_mix(client):
     Handler.state["ready"] = True
     assert client.get(base).json()["mix_url"] is None                 # kontener separacji sprzed miksera
     Handler.state["mix"] = True
+    assert client.get(base).json()["mix_level_url"] is None           # kontener nie zna jeszcze miksera z wyrównanym podkładem
+    Handler.state["mix_level"] = True
+    levelled = client.get(base).json()["mix_level_url"]
+    assert levelled == f"{base}/mix_level/stream" and client.get(levelled).content == AUDIO and Handler.state["served"] == "mix_level"
     url = client.get(base).json()["mix_url"]
     assert url == f"{base}/mix/stream" and client.get(url).content == AUDIO
     part = client.get(url, headers={"Range": "bytes=5-9"})

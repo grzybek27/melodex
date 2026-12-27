@@ -97,7 +97,7 @@ def _until(columns: dict) -> str | None:
     return f"do {access.day_name(columns['access_until'])}" if columns.get("access_until") else None
 
 
-def _apply(conn: sqlite3.Connection, user: sqlite3.Row, changes: dict, actor: sqlite3.Row) -> bool:
+def apply(conn: sqlite3.Connection, user: sqlite3.Row, changes: dict, actor: sqlite3.Row) -> bool:
     """`changes`: kolumny `users`. Czy coś się zmieniło; zmiana, która już obowiązuje, nie trafia do dziennika."""
     if "group_id" in changes:
         joined = groups.join(conn, changes["group_id"])
@@ -144,7 +144,7 @@ def update(conn: sqlite3.Connection, user_id: int, changes: dict, actor: sqlite3
         user = accounts.get(conn, user_id)
         if user is None:
             return None
-        _apply(conn, user, changes, actor)
+        apply(conn, user, changes, actor)
         accounts.check_admins(conn)
         return accounts.get(conn, user_id)
 
@@ -164,7 +164,7 @@ def update_many(conn: sqlite3.Connection, ids: list[int], changes: dict, actor: 
                         raise Refused(ALWAYS_FULL)
                     changed = False
                 else:
-                    changed = _apply(conn, user, changes, actor)
+                    changed = apply(conn, user, changes, actor)
                     accounts.check_admins(conn)
                 out["changed" if changed else "unchanged"] += 1
             except (Refused, accounts.LastAdmin) as e:

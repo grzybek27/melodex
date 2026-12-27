@@ -4,23 +4,30 @@ from __future__ import annotations
 import sqlite3
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts, auth, requests, social
+from . import accounts, auth, requests, social, spotify
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Limit, Offset = Annotated[int, Query(ge=1, le=100)], Annotated[int, Query(ge=0, le=2**53)]
 Status = Literal["new", "talks", "added", "rejected"]
 Text = Annotated[str, Query(max_length=1000)]
 NOT_FOUND = "Nie znaleziono zgłoszenia"
+LINKS_OFF = "Linki do Spotify są wyłączone"
 
 
 class NewRequest(BaseModel):
     title: str = Field("", max_length=5000)
     artist: str = Field("", max_length=5000)
     note: str = Field("", max_length=5000)
+    spotify: str = Field("", max_length=2000)
+
+
+class Link(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+    title: str = Field("", max_length=5000)
 
 
 class RequestUpdate(BaseModel):
@@ -31,6 +38,7 @@ class RequestUpdate(BaseModel):
     status: Status = "new"
     track_id: int | None = Field(None, ge=1, le=2**53)
     reply: str = Field("", max_length=5000)
+    spotify: str = Field("", max_length=2000)  # pusty = usuń link
 
 
 class Merge(BaseModel):
@@ -41,6 +49,7 @@ def register(app: FastAPI) -> None:
     from .main import current_user, get_conn, require_admin, require_user  # main importuje ten moduł
 
     limiter = app.state.request_limiter = auth.LoginLimiter(limit=10, window=60)  # na konto
+    link_limiter = app.state.link_limiter = auth.LoginLimiter(limit=20, window=60)  # na konto: każde sprawdzenie to pytanie do Spotify
 
     def enabled(conn=Depends(get_conn)) -> None:
         if not requests.enabled(conn):
@@ -60,9 +69,21 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, f"Uwaga może mieć najwyżej {requests.NOTE_MAX} znaków, bez znaków sterujących")
         return text
 
+    def link(user, text: str) -> tuple[str, str | None, str]:
+        if not link_limiter.take(str(user["id"]) if user else "admin"):
+            raise HTTPException(429, "Za dużo sprawdzanych linków naraz. Spróbuj za minutę.")
+        try:
+            return requests.look_up(text)
+        except spotify.Bad as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    def link_out(track: str | None, title: str | None, state: str | None, ours: str) -> dict | None:
+        return {"url": spotify.url(track), "title": title, "state": state, "same": spotify.same_song(ours, title)} if track else None
+
     def out(r: sqlite3.Row) -> dict:
         return {"id": r["id"], "title": r["title"], "artist": r["artist"], "status": r["status"], "votes": r["votes"], "voted": bool(r["voted"]),
                 "track": {"id": r["live_track"], "title": r["track_title"], "artist": r["track_artist"]} if r["live_track"] else None,
+                "spotify": link_out(r["spotify_id"], r["spotify_title"], r["spotify_state"], r["title"]),
                 "reply": r["reply"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
     def private(content: dict, status: int = 200) -> JSONResponse:
@@ -83,10 +104,23 @@ def register(app: FastAPI) -> None:
     def matches(title: Text = "", artist: Text = "", user=Depends(require_user), conn=Depends(get_conn)):
         return private({"items": [out(r) for r in requests.matches(conn, user["id"], title, artist)]})
 
+    @app.post("/api/requests/link", dependencies=[Depends(enabled)])
+    def check_link(body: Link, user=Depends(require_user), conn=Depends(get_conn)):
+        if not requests.links_on(conn):
+            raise HTTPException(403, LINKS_OFF)
+        return private(link_out(*link(user, body.url), body.title))
+
     @app.post("/api/requests", status_code=201, dependencies=[Depends(enabled)])
     def submit(body: NewRequest, user=Depends(require_user), conn=Depends(get_conn)):
         title, artist, note = line(body.title, "Tytuł", True), line(body.artist, "Wykonawca", False), remark(body.note)
+        found = None
+        if body.spotify.strip():
+            if not requests.links_on(conn):
+                raise HTTPException(403, LINKS_OFF)
+            found = link(user, body.spotify)
         request_id, created = guarded(conn, user, lambda: requests.submit(conn, user["id"], title, artist, note))
+        if found:
+            requests.set_link(conn, request_id, found)
         row = requests.get(conn, request_id, user["id"])
         if row is None:  # administrator usunął w tej samej chwili
             raise HTTPException(404, NOT_FOUND)
@@ -115,7 +149,7 @@ def register(app: FastAPI) -> None:
     # --- administrator: działa także po wyłączeniu zgłoszeń --------------------------------
 
     @app.get("/api/requests", dependencies=[Depends(require_admin)])
-    def page(request: Request, status: Status | None = None, q: Text = "", sort: Literal["votes", "newest"] = "votes",
+    def page(request: Request, tasks: BackgroundTasks, status: Status | None = None, q: Text = "", sort: Literal["votes", "newest"] = "votes",
              limit: Limit = 30, offset: Offset = 0, conn=Depends(get_conn)):
         user = current_user(request, conn)
         total, rows, counts = requests.page(conn, user and user["id"], status, q, sort, limit, offset)
@@ -124,6 +158,8 @@ def register(app: FastAPI) -> None:
             t = requests.candidate(conn, r)
             items.append({**out(r), "candidate": t and {"id": t["id"], "title": t["title"], "artist": t["artist"]},
                           "voters": [{"name": v["name"], "note": v["note"], "at": v["created_at"]} for v in requests.voters(conn, r["id"])]})
+        if any(r["spotify_state"] == "unknown" for r in rows):
+            tasks.add_task(requests.recheck, app.state.settings.db_path)
         return private({"total": total, "counts": counts, "items": items})
 
     @app.get("/api/requests/artists", dependencies=[Depends(require_admin)])
@@ -141,12 +177,16 @@ def register(app: FastAPI) -> None:
             changes["reply"] = remark(body.reply)
         if body.track_id is not None and conn.execute("SELECT 1 FROM tracks WHERE id = ?", (body.track_id,)).fetchone() is None:
             raise HTTPException(404, "Nie znaleziono utworu")
+        user = current_user(request, conn)
+        new_link = changes.pop("spotify", None)
+        found = link(user, new_link) if new_link and new_link.strip() else None
         try:
-            user = current_user(request, conn)
             if not requests.update(conn, request_id, changes, user and user["id"]):
                 raise HTTPException(404, NOT_FOUND)
         except requests.Taken:
             raise HTTPException(409, "Takie zgłoszenie już jest. Połącz oba zamiast zmieniać nazwę.") from None
+        if new_link is not None:
+            requests.set_link(conn, request_id, found, replace=True)
         return Response(status_code=204)
 
     @app.post("/api/requests/{request_id}/merge", status_code=204, dependencies=[Depends(require_admin)])

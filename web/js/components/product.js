@@ -8,6 +8,7 @@ import { onDownloadClick } from './actions.js';
 import { ratingBadge } from './rating.js';
 import { trackActions } from './track-actions.js';
 import { selectable } from './select.js';
+import { contentTile } from './content-mark.js';
 import { downloadLock, demoBadge } from './access.js';
 import { session } from '../session.js';
 import { playsDemo } from '../demo.js';
@@ -113,6 +114,7 @@ export function productCard(t, { note = null } = {}) {
     h('div.pc-body',
       h('a.pc-title', { href: productHref(t), text: t.title, title: t.title, testid: 'product-link' }),
       h('a.pc-artist', { href: artistHref(t), text: t.artist, title: t.artist }),
+      contentTile(t),
       note ? h('div.pc-note', { text: note }) : null,
       t.match ? matchNote(t.match) : null,
       h('div.pc-foot',

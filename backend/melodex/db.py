@@ -7,9 +7,9 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import search
+from . import content_rules, search
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 30
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -301,6 +301,68 @@ CREATE TABLE IF NOT EXISTS account_groups (
     visible      INTEGER NOT NULL DEFAULT 0    -- czy członek widzi nazwę grupy
 );
 
+-- v26: paczki utworów (packs.py). track_id bez klucza obcego z tego samego powodu co na listach.
+CREATE TABLE IF NOT EXISTS packs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    cover       TEXT,                          -- nazwa okładki jak w edits.store_cover(), NULL = mozaika z utworów
+    visible     INTEGER NOT NULL DEFAULT 0,    -- 0 = szkic, widzi go tylko administrator
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pack_items (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    pack_id  INTEGER NOT NULL REFERENCES packs(id) ON DELETE CASCADE,
+    track_id INTEGER NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (pack_id, track_id)
+);
+
+-- v27: własne podstrony sklepu (pages.py), np. regulamin. `body` to tekst z prostym formatowaniem, nigdy HTML.
+CREATE TABLE IF NOT EXISTS pages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug       TEXT NOT NULL UNIQUE,
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL DEFAULT '',
+    visible    INTEGER NOT NULL DEFAULT 0,
+    footer     INTEGER NOT NULL DEFAULT 1,     -- link w stopce
+    signup     INTEGER NOT NULL DEFAULT 0,     -- link przy zakładaniu konta
+    position   INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+
+-- v28: prośby o pełny dostęp (jedna na konto) i kody dostępu (joining.py)
+CREATE TABLE IF NOT EXISTS access_requests (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    status     TEXT NOT NULL,             -- open | granted | declined
+    note       TEXT NOT NULL,
+    answer     TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE TABLE IF NOT EXISTS access_codes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    code        TEXT NOT NULL,
+    key         TEXT NOT NULL UNIQUE,     -- bez odstępów i myślników, wielkimi literami
+    note        TEXT NOT NULL,
+    group_id    INTEGER REFERENCES account_groups(id) ON DELETE CASCADE,
+    days        INTEGER,                  -- bez grupy: ile dni dostępu, NULL = bez końca
+    dl_limit    INTEGER,
+    dl_period   TEXT,
+    max_uses    INTEGER,                  -- NULL = bez ograniczeń
+    valid_until TEXT,
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS access_code_uses (
+    code_id INTEGER NOT NULL REFERENCES access_codes(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at      TEXT NOT NULL,
+    PRIMARY KEY (code_id, user_id)
+) WITHOUT ROWID;
+
 -- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
 -- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
 CREATE TABLE IF NOT EXISTS track_edits (
@@ -311,6 +373,36 @@ CREATE TABLE IF NOT EXISTS track_edits (
     at         TEXT NOT NULL,
     PRIMARY KEY (track_id, field)
 ) WITHOUT ROWID;
+
+-- v15: jakie treści są w tekście (content.py). Wynik obowiązujący jest w tracks.content; bity opisuje content_rules.KINDS.
+CREATE TABLE IF NOT EXISTS track_content (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    version  INTEGER NOT NULL,            -- content_rules.RULES_VERSION; 0 = do ponownego sprawdzenia
+    found    INTEGER NOT NULL,            -- wynik automatyczny; -1 = język, którego słownik nie zna
+    at       TEXT NOT NULL
+);
+-- Poprawka administratora zawsze wygrywa. Bez klucza obcego z tego samego powodu co track_edits.
+CREATE TABLE IF NOT EXISTS content_manual (
+    track_id INTEGER PRIMARY KEY,
+    kinds    INTEGER NOT NULL,
+    at       TEXT NOT NULL
+);
+
+-- v19: tempo w uderzeniach na minutę (bpm.py). Wynik obowiązujący jest w tracks.bpm.
+CREATE TABLE IF NOT EXISTS track_bpm (
+    track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    mtime      REAL NOT NULL,             -- plik, z którego pochodzi wynik
+    version    INTEGER NOT NULL,          -- bpm.ANALYSIS_VERSION
+    value      REAL,                      -- NULL = brak wyraźnego rytmu
+    confidence REAL NOT NULL,             -- część odstępów między uderzeniami zgodna z wynikiem
+    at         TEXT NOT NULL
+);
+-- Poprawka administratora zawsze wygrywa. Bez klucza obcego z tego samego powodu co track_edits.
+CREATE TABLE IF NOT EXISTS bpm_manual (
+    track_id INTEGER PRIMARY KEY,
+    value    REAL NOT NULL,
+    at       TEXT NOT NULL
+);
 """
 
 
@@ -373,12 +465,33 @@ def _migrate(conn: sqlite3.Connection) -> None:
                      "WHERE s.user_id = users.id), created_at)")
     if "cover_edit" not in cols:  # v14: nazwa okładki przesłanej przez administratora, kopia z track_edits
         conn.execute("ALTER TABLE tracks ADD COLUMN cover_edit TEXT")
+    if "content" not in cols:  # v15: NULL = niesprawdzony, -1 = nieobsługiwany język, 0 = nic nie znaleziono, inaczej bity rodzajów
+        conn.execute("ALTER TABLE tracks ADD COLUMN content INTEGER")
+    # Inny tekst: stary wynik przestaje obowiązywać od razu, kimkolwiek jest zapisujący. Poprawka administratora zostaje.
+    manual = f"(SELECT kinds | {content_rules.MANUAL} FROM content_manual WHERE track_id = {{row}})"
+    for name, event, row in (("changed", "UPDATE OF text ON lyrics WHEN NEW.text IS NOT OLD.text", "NEW.track_id"), ("deleted", "DELETE ON lyrics", "OLD.track_id")):
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS tr_content_{name} AFTER {event} BEGIN DELETE FROM track_content WHERE track_id = {row}; "
+                     f"UPDATE tracks SET content = {manual.format(row=row)} WHERE id = {row}; END")
+    conn.execute("CREATE TRIGGER IF NOT EXISTS tr_content_back AFTER INSERT ON tracks WHEN EXISTS (SELECT 1 FROM content_manual WHERE track_id = NEW.id) "
+                 f"BEGIN UPDATE tracks SET content = {manual.format(row='NEW.id')} WHERE id = NEW.id; END")
+    if "note" not in {r["name"] for r in conn.execute("PRAGMA table_info(list_items)")}:  # v18: lista na występ (stage.py)
+        conn.execute("ALTER TABLE list_items ADD COLUMN note TEXT")
+        conn.execute("ALTER TABLE list_items ADD COLUMN semitones INTEGER")  # NULL = „Moja tonacja” oglądającego albo oryginał
+    _add_columns(conn, "tracks", {"bpm": "REAL", "bpm_state": "INTEGER"})  # v19: tempo; stan 0 niepewne, 1 pewne, 2 od administratora
+    conn.execute("CREATE TRIGGER IF NOT EXISTS tr_bpm_back AFTER INSERT ON tracks WHEN EXISTS (SELECT 1 FROM bpm_manual WHERE track_id = NEW.id) "
+                 "BEGIN UPDATE tracks SET bpm = (SELECT value FROM bpm_manual WHERE track_id = NEW.id), bpm_state = 2 WHERE id = NEW.id; END")
+    if "own_artist" not in cols:  # v23: pisownia wykonawcy sprzed scalenia (artists.py), NULL = taka sama
+        conn.execute("ALTER TABLE tracks ADD COLUMN own_artist TEXT")
     _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca
                                  "dl_limit": "INTEGER",       # ile plików wolno pobrać w okresie, NULL = bez limitu
                                  "dl_period": "TEXT"})        # day | month
     _add_columns(conn, "account_log", {"detail": "TEXT"})     # v16: np. „do 31.12.2026”
     _add_columns(conn, "users", {"group_id": "INTEGER REFERENCES account_groups(id) ON DELETE SET NULL",  # v20
                                  "group_since": "TEXT"})      # dzień przypisania do grupy
+    _add_columns(conn, "lists", {"rule": "TEXT"})             # v25: warunki listy, która sama się uzupełnia (JSON), NULL = zwykła lista
+    _add_columns(conn, "requests", {"spotify_id": "TEXT",     # v30: link do utworu w Spotify (spotify.py)
+                                    "spotify_title": "TEXT",  # tytuł, który podało Spotify
+                                    "spotify_state": "TEXT"})  # ok | unknown (nie odpowiedziało) | missing (nie ma takiego utworu)
     conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
 
 
@@ -412,6 +525,8 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
 
 
 def init(db_path: Path) -> None:
+    from . import artists  # korzysta z tego modułu pośrednio
+
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(db_path)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -422,6 +537,7 @@ def init(db_path: Path) -> None:
             _migrate(conn)
             if conn.execute("PRAGMA user_version").fetchone()[0] < 6:
                 search.rebuild(conn)  # nowy układ indeksu: gatunek, teksty, krótkie prefiksy
+            artists.unify(conn)  # zaraz po aktualizacji i po przywróceniu kopii, bez czekania na skan
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 

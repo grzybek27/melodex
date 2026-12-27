@@ -33,7 +33,7 @@ def _look(page, q, name, what, shot, root):
     page.wait_for_function("() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity)")
     q.check(q.overflow(page) <= 1 and not q.unnamed(page), f"{name}: {what}: bez poziomego przewijania, kontrolki mają nazwy {q.unnamed(page)[:3]}")
     small = page.evaluate("""root => [...document.querySelectorAll(`${root} :is(button, input, a.btn)`)].filter(e => e.getClientRects().length)
-        .filter(e => e.getBoundingClientRect().height < 44).map(e => e.dataset.testid || e.className)""", root)
+        .filter(e => (e.closest('label') || e).getBoundingClientRect().height < 44).map(e => e.dataset.testid || e.className)""", root)
     q.check(name != "telefon" or not small, f"{name}: {what}: cele dotyku ≥ 44 px {small[:4]}")
     page.screenshot(path=q.OUT / f"edits-{name}-{shot}.png")
 

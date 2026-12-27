@@ -104,6 +104,10 @@ UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `GET /api/auth/me` (takż
 `ListShare = {visibility: "private"|"link"|"public", share_token, invite_token, members: [{id, name}]}`
 
 - `/api/me/library` i `/api/lists` zwracają też listy współtworzone (`role: "editor"`). Edytor zmienia pozycje; nazwę, usuwanie i udostępnianie ma właściciel.
+- **Lista na występ** (`stage`, `docs/API.md`): notatka i tonacja należą do pozycji listy. Widzą je i zmieniają właściciel oraz współtwórcy; wygrywa późniejszy zapis.
+  Link publiczny ich nie pokazuje, bo to robocze uwagi grających, a listy udostępnione wcześniej nie mogą zacząć ujawniać nowych danych. Kto ma je widzieć, dostaje zaproszenie.
+  Bez własnej wartości pozycji każdy widzi swoją zapamiętaną tonację. Zmiana kolejności i zniknięcie pliku notatki nie ruszają, usunięcie pozycji ją kasuje,
+  „Cofnij”, kopia listy oraz import CSV z eksportu (kolumny „Notatka” i „Półtony”) ją przenoszą, a zwykłe dodanie utworu zaczyna bez notatki.
 - Pliki importu czyta i eksport (CSV, M3U8) tworzy przeglądarka, więc serwer ich nie dostaje.
 - Demo i `can_download` obowiązują tak samo na listach udostępnionych.
 - Tokeny są losowe (192 bity). Leżą w bazie jawnie, bo właściciel ma móc zobaczyć swój link ponownie. Nowy link, wyłączone zaproszenie i `private`
@@ -119,6 +123,16 @@ UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `GET /api/auth/me` (takż
 - Import: decyduje nazwa pliku, a kopie o tej samej nazwie rozróżnia koniec ścieżki. Nazwy w rodzaju „01.mp3” same nie wystarczą.
   Wykonawca i tytuł są porównywane bez wielkości liter, polskich znaków, dopisków „(Official Video)” i gości „ft.”.
 - Później: własna okładka listy i ZIP list dłuższych niż 200 utworów.
+
+### Listy, które same się uzupełniają (`live-lists`)
+
+Lista z warunkami w `lists.rule` (JSON, schemat 25) i bez wierszy w `list_items`. Endpointy: [API.md](API.md), „Listy, które same się uzupełniają”.
+
+- Warunki to zapytanie wyszukiwarki, kategoria, kolejność i limit. Wyszukiwarka nie zna ulubionych ani ocen konkretnej osoby, więc wynik jest taki sam dla każdego i niczego o właścicielu nie zdradza. Same warunki widzi tylko właściciel, odbiorca linku dostaje `live: true` i utwory.
+- Nie ma ręcznego dodawania, przestawiania ani współtwórców. „Zamień na zwykłą” zapisuje obecne utwory jako pozycje i kasuje warunki.
+- Otwarcie listy liczy ją od nowa. Skrót w `/api/me/library` i na liście publicznych (liczba, czas, okładki) serwer pamięta do 60 s albo do zmiany liczby utworów w bibliotece.
+- Kategoria, która zniknęła, zostaje w warunkach: lista jest pusta i wypełni się, gdy kategoria wróci.
+- Administrator ma włącznik i limit na konto. Wyłączenie blokuje tworzenie i zmianę warunków; istniejące listy, linki i półka na stronie głównej działają dalej.
 
 ### Gatunki z Navidrome (`navidrome`)
 

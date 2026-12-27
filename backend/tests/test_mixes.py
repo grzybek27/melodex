@@ -5,6 +5,7 @@ import math
 import struct
 import subprocess
 import time
+from urllib.parse import unquote
 
 import pytest
 
@@ -68,9 +69,9 @@ def onset(ch):
 
 
 def test_names():
-    for name in ("2", "-3", "0v30i100", "-12v0i5"):
+    for name in ("2", "-3", "0v30i100", "-12v0i5", "2w", "-12v100i100w"):
         assert mixes.parse(name).name == name
-    for bad in ("", "+2", "02", "2v5", "x", "2v1000i1", "-0", "1\n"):
+    for bad in ("", "+2", "02", "2v5", "x", "2v1000i1", "-0", "1\n", "w", "2wv0i5", "2ww"):
         assert mixes.parse(bad) is None
     assert mixes.Spec(2, (0, 100)).label == "bez wokalu, +2 półtony" and mixes.Spec(0, (100, 0)).label == "sam wokal"
     assert pitch.FILE_RE.fullmatch("5_-7_+0_v30i100-0a1b2c3d.mp3") and pitch.TEMP_RE.fullmatch("5_7_+2_mix-0a1b2c3d.flac.move")
@@ -106,6 +107,40 @@ def test_own_mix_download(ready, tmp_path):
     assert f"{t['title']} (wokal 50%, podkład 100%)" in tags, tags
     ch = pcm(c.get(wait(c, base, {"semitones": -12, "vocals": 0, "instrumental": 100})["url"]).content, tmp_path)
     assert level(ch[0], 500) > 0.04 and level(ch[0], 220) < 0.01
+
+
+def test_levelled_backing(ready, tmp_path):
+    c, t, base = ready
+    body = {"vocals": 0, "instrumental": 100, "levelled": True}
+    assert c.post(base, json=body).status_code == 409                    # kontener separacji tego jeszcze nie umie
+    Handler.state["mix_level"] = True
+    j = wait(c, base, body)
+    assert j["name"] == "0v0i100w" and j["label"] == "bez wokalu, podkład wyrównany" and Handler.state["served"] == "mix_level"
+    assert "wyrównany" in unquote(c.get(j["url"]).headers["content-disposition"])
+    plain = wait(c, base, {**body, "levelled": False})
+    assert plain["name"] == "0v0i100" and Handler.state["served"] == "mix"
+    assert len([p for p in c.app.state.pitch.cache_dir.iterdir() if "_v0i100" in p.name]) == 2     # dwa osobne pliki
+    assert wait(c, base, {"semitones": 2, "levelled": True})["name"] == "2w" and Handler.state["served"] == "mix_level"
+    assert wait(c, base, {"vocals": 100, "instrumental": 100, "levelled": True})["name"] == "0v100i100w"
+    assert c.post(base, json={"levelled": True}).status_code == 422      # sam plik miksera jest już gotowy w kontenerze separacji
+    Handler.state["without"] = ("instrumental_level",)
+    r = c.post(base, json={"semitones": 3, "levelled": True})
+    assert r.status_code == 409 and "wyrównanego" in r.json()["detail"] and c.get(f"{base}/2w").status_code == 409
+    assert c.post(base, json={"semitones": 2}).status_code in (200, 202)
+
+
+def test_corrected_title_in_own_mix(ready, tmp_path):
+    c, t, base = ready
+    title = lambda f: subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(f)], capture_output=True, encoding="utf-8").stdout  # noqa: E731
+    assert c.patch(f"/api/tracks/{t['id']}/edits", json={"title": "Poprawiony"}).status_code == 200
+    url = wait(c, base, {"vocals": 0, "instrumental": 100})["url"]
+    r = c.get(url)
+    (tmp_path / "y").write_bytes(r.content)
+    assert "Poprawiony (bez wokalu)" in title(tmp_path / "y") and "Poprawiony" in r.headers["content-disposition"]
+    disk = next(p for p in c.app.state.pitch.cache_dir.iterdir() if "_v0i100" in p.name)
+    assert "Poprawiony" not in title(disk) and t["title"] in title(disk)      # na dysku zostaje opis z pliku, więc cofnięcie poprawki działa
+    part = c.get(url, headers={"Range": "bytes=100-199", "If-Range": r.headers["etag"]})
+    assert part.status_code == 206 and part.content == r.content[100:200]
 
 
 def test_rejected(ready):

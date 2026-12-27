@@ -25,10 +25,21 @@ export const accounts = {
   list: (id, signal) => req(`/api/lists/${encodeURIComponent(id)}`, { signal }),
   updateList: (id, d) => req(`/api/lists/${id}`, json('PATCH', d)),
   deleteList: (id) => req(`/api/lists/${id}`, { method: 'DELETE' }),
-  addToList: (id, trackIds) => req(`/api/lists/${id}/items`, json('POST', { track_ids: trackIds })),
+  /** stage: [{track_id, note, semitones}] dla nowych pozycji. */
+  addToList: (id, trackIds, stage = []) => req(`/api/lists/${id}/items`, json('POST', { track_ids: trackIds, ...(stage.length ? { stage } : {}) })),
+  /** Komplet danych na występ; text: false pomija teksty piosenek. */
+  stage: (id, { text = true } = {}, signal) => req(`/api/lists/${id}/stage${text ? '' : '?text=false'}`, { signal }),
+  saveStageItem: (id, itemId, d) => req(`/api/lists/${id}/items/${itemId}`, json('PATCH', d)),
   removeFromList: (id, itemIds) => req(`/api/lists/${id}/items`, json('DELETE', { item_ids: itemIds })),
   /** 409 = lista zmieniła się w międzyczasie. */
   orderList: (id, itemIds) => req(`/api/lists/${id}/order`, json('PUT', { item_ids: itemIds })),
+  // Listy, które same się uzupełniają: {name, description, rule: {q, category, sort, limit}}.
+  livePreview: (d, signal) => req('/api/live-lists/preview', { ...json('POST', d), signal }),
+  createLive: (d) => req('/api/live-lists', json('POST', d)),
+  updateLive: (id, d) => req(`/api/live-lists/${id}`, json('PUT', d)),
+  freezeList: (id) => req(`/api/live-lists/${id}/freeze`, { method: 'POST' }),
+  liveSettings: (signal) => req('/api/settings/live-lists', { signal }),
+  saveLiveSettings: (d) => req('/api/settings/live-lists', json('PUT', d)),
   matchTracks: (entries) => req('/api/lists/match', json('POST', { entries })),
 
   // Udostępnianie: wszystkie zmiany zwracają ListShare {visibility, share_token, invite_token, members}.
@@ -101,6 +112,8 @@ export const accounts = {
   // ---------- zgłoszenia brakujących utworów ----------
   /** 201 = nowe, 200 = głos na istniejące (created: false), 409 = utwór jest już w katalogu. */
   requestTrack: (d) => req('/api/requests', json('POST', d)),
+  /** {url, title, state: ok | unknown, same}; 422 z wyjaśnieniem, gdy link jest zły. */
+  checkLink: (url, title) => req('/api/requests/link', json('POST', { url, title })),
   matchingRequests: (title, artist, signal) => req(`/api/requests/matches?${new URLSearchParams({ title, artist })}`, { signal }),
   voteRequest: (id, on) => req(`/api/requests/${id}/vote`, { method: on ? 'PUT' : 'DELETE' }),
   myRequests: (signal) => req('/api/me/requests', { signal }),
@@ -132,6 +145,21 @@ export const accounts = {
   updateUser: (id, d) => req(`/api/users/${id}`, json('PATCH', d)),
   deleteUser: (id) => req(`/api/users/${id}`, { method: 'DELETE' }),
   resetLink: (id) => req(`/api/users/${id}/reset-link`, { method: 'POST' }),
+  // Prośby o dostęp i kody
+  askAccess: (note) => req('/api/me/access-request', json('POST', { note })),
+  withdrawAccess: () => req('/api/me/access-request', { method: 'DELETE' }),
+  /** check = true tylko mówi, co daje kod: {access_until, download_limit, group}. */
+  accessCode: (code, check) => req('/api/me/code', json('POST', { code, check })),
+  joining: (signal) => req('/api/settings/joining', { signal }),
+  saveJoining: (d) => req('/api/settings/joining', json('PUT', d)),
+  accessRequests: (signal) => req('/api/settings/joining/requests', { signal }),
+  decideAccess: (userId, d) => req(`/api/settings/joining/requests/${userId}`, json('POST', d)),
+  codes: ({ limit = 20, offset = 0 } = {}, signal) => req(`/api/settings/joining/codes?${new URLSearchParams({ limit, offset })}`, { signal }),
+  createCodes: (d) => req('/api/settings/joining/codes', json('POST', d)),
+  codeUses: (id) => req(`/api/settings/joining/codes/${id}/uses`),
+  switchCode: (id, active) => req(`/api/settings/joining/codes/${id}`, json('PATCH', { active })),
+  deleteCode: (id) => req(`/api/settings/joining/codes/${id}`, { method: 'DELETE' }),
+
   groups: (signal) => req('/api/settings/groups', { signal }),
   /** Bez id tworzy nową. Zwraca wszystkie grupy. */
   saveGroup: (id, d) => req(`/api/settings/groups${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),

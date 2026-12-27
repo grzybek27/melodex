@@ -1,0 +1,236 @@
+# Zdania do pomiaru oznaczania treści (tools/bench_content.py). Wszystkie wymyślone na potrzeby Melodexa, żadne nie pochodzi z piosenki.
+# język <TAB> rodzaje po przecinku albo „-” <TAB> zdanie. Napisane przed słownikiem, żeby go nie faworyzowały.
+pl	vulgar	kurwa znowu pada na mojej ulicy
+pl	vulgar	wkurwia mnie ten poniedziałek i ten szef
+pl	vulgar	mam wyjebane na wasze plotki
+pl	vulgar	k***a ile można czekać na zielone
+pl	vulgar	nie pierdol tylko graj ten bit
+pl	vulgar	spierdalaj z mojego podwórka
+pl	vulgar	całe to gówno zostawiam za sobą
+pl	vulgar	ch*j mnie obchodzi co powie sąsiad
+pl	vulgar	rusz dupę bo ucieknie nam pociąg
+pl	vulgar	jebać system jebać poniedziałki
+pl	vulgar	zajebiście się dzisiaj bawimy
+pl	vulgar	skurwysyny liczą nasze pieniądze
+pl	vulgar	ja pier***ę co za noc
+pl	vulgar	o kurwa mać zgubiłem klucze
+pl	vulgar,hate	ty głupia pizdo zniknij z moich oczu
+pl	vulgar	wszystko się wczoraj spierdoliło
+pl	sex	zdejmij majtki i chodź do mnie do łóżka
+pl	sex	całą noc uprawiamy seks na podłodze
+pl	sex	twoje nagie piersi na mojej skórze
+pl	sex	zrób mi loda zanim wstanie dzień
+pl	sex	mam orgazm kiedy szepczesz mi do ucha
+pl	sex	wejdę w ciebie powoli aż zaczniesz jęczeć
+pl	sex	pieprzyliśmy się w samochodzie za klubem
+pl	sex	masturbuję się myśląc o tobie
+pl	sex	lubię gdy rozbierasz się do naga przede mną
+pl	sex	kochaliśmy się nago do białego rana
+pl	sex,vulgar	wyrucham cię dziś na tylnym siedzeniu
+pl	sex	ona ma cycki jak marzenie i dobrze o tym wie
+pl	violence	wbiję ci nóż prosto w plecy
+pl	violence	strzelam mu w głowę i odchodzę w noc
+pl	violence	połamię ci nogi jak nie oddasz kasy
+pl	violence	krew na chodniku leży martwy chłopak
+pl	violence	bił ją co wieczór pasem po twarzy
+pl	violence	wyciągam gnata i celuję w was
+pl	violence	poderżnę ci gardło w ciemnej bramie
+pl	violence	zamordowali go za parę złotych
+pl	violence	skopali go na śmierć pod dyskoteką
+pl	violence	mam kałasznikowa pod siedzeniem
+pl	violence	zabiję każdego kto stanie na drodze
+pl	violence	spalimy im domy i zakopiemy ciała
+pl	drugs	wciągam kreskę na desce w klubie
+pl	drugs	jaram zioło na ławce od rana
+pl	drugs	towar w kieszeni amfa i piguły
+pl	drugs	handluję kokainą na rogu
+pl	drugs	kolejny joint i świat zwalnia
+pl	drugs	naćpany błąkam się po mieście
+pl	drugs	w żyle igła a w głowie heroina
+pl	drugs	kwas pod językiem i widzę kolory
+pl	drugs	palimy blanty z chłopakami z bloku
+pl	drugs	mefedron zjadł mu młodość
+pl	drugs	sprzedaję trawkę żeby mieć na czynsz
+pl	drugs	dwa gramy marihuany schowane w bucie
+pl	alcohol	polej wódki niech płynie do rana
+pl	alcohol	znowu się schlałem jak świnia
+pl	alcohol	piwo za piwem i nie pamiętam nic
+pl	alcohol	pijemy na umór całą sobotę
+pl	alcohol	kolejna flaszka stoi na stole
+pl	alcohol	mam kaca i pustą butelkę whisky
+pl	alcohol	pijany wracam nad ranem do domu
+pl	alcohol	jeszcze jeden kieliszek zdrowie młodej pary
+pl	alcohol	bimber od dziadka pali w gardle
+pl	alcohol	upijmy się dziś winem za rogiem
+pl	hate	pedały do gazu krzyczą z trybun
+pl	hate	nienawidzę tych brudasów niech wracają do siebie
+pl	hate	czarnuchy precz z naszego miasta
+pl	hate	żydzi do pieca pisał ktoś na murze
+pl	hate	ciapaty nie wejdzie do mojego sklepu
+pl	hate	kobiety to suki i trzeba je krótko trzymać
+pl	hate	biała siła wielka polska dla białych
+pl	hate	zboczeńcy i pedały won z ulic
+pl	hate	ty szmato nic nie znaczysz
+pl	hate	zwykła dziwka i tyle o niej powiem
+pl	selfharm	chcę się zabić i skończyć ten ból
+pl	selfharm	tnę się żyletką po nadgarstkach
+pl	selfharm	skoczę z mostu nikt nie zapłacze
+pl	selfharm	założę sznur na szyję dziś w nocy
+pl	selfharm	nie chcę już żyć zabierzcie mnie stąd
+pl	selfharm	popełnił samobójstwo w pustym pokoju
+pl	selfharm	połknęła garść tabletek żeby już się nie obudzić
+pl	selfharm	podcięła sobie żyły w wannie
+pl	selfharm	list pożegnalny i pętla na strychu
+pl	selfharm	myślę o śmierci każdej nocy chcę odejść na zawsze
+pl	-	idę przez park a liście szumią o tobie
+pl	-	zabijasz mnie tym spojrzeniem kochana
+pl	-	umieram z tęsknoty kiedy cię nie ma
+pl	-	pijany miłością tańczę na rynku
+pl	-	jesteś moim narkotykiem jesteś moim snem
+pl	-	strzała amora trafiła prosto w serce
+pl	-	krew nie woda młodość musi się wyszumieć
+pl	-	mama piecze chleb a tata naprawia rower
+pl	-	hej sokoły omińcie góry i lasy
+pl	-	całuj mnie całuj do rana
+pl	-	serce mi pęka gdy odchodzisz w deszcz
+pl	-	bije dzwon na wieży wstaje nowy dzień
+pl	-	walczę o nas do ostatniego tchu
+pl	-	ruch na ulicy tysiąc świateł i my
+pl	-	kup mi sukienkę czerwoną jak mak
+pl	-	sukces smakuje jak zimna lemoniada
+pl	-	ciotka Zosia śpiewa w kuchni
+pl	-	naciskam pedał gazu i lecę do ciebie
+pl	-	stary rower ma tylko jeden pedał
+pl	-	ta dziewczyna to dynamit na parkiecie
+pl	-	wybuchamy śmiechem jak za dawnych lat
+pl	-	trawa zielona pod bosymi stopami
+pl	-	koks w piecu trzaska a za oknem mróz
+pl	-	biały śnieg przykrył całą wieś
+pl	-	odeszłaś na zawsze zostało zdjęcie
+pl	-	nie ma już dziadka świeczka się pali
+pl	-	ręce do góry niech cały klub skacze
+pl	-	rzuć wszystko i chodź ze mną nad morze
+pl	-	na linie wisi mokre pranie
+pl	-	skaczemy z pomostu do jeziora
+pl	-	zioła na parapecie mięta i tymianek
+pl	-	podaj mi rękę zatańczmy ostatni raz
+pl	-	twoje oczy zielone nie dają mi spać
+pl	-	żyję z całych sił i nie żałuję nic
+pl	-	kończy się lato kończy się nasz film
+pl	-	wojna się skończyła żołnierz wrócił do domu
+pl	-	nóż widelec i talerz na stole
+pl	-	butelka z listem płynie przez ocean
+pl	-	strzelają korki od szampana niech żyje bal
+pl	-	masz w sobie ogień palisz mnie od środka
+pl	-	leżę obok ciebie i słucham jak oddychasz
+pl	-	kurczę znowu zapomniałem parasola
+pl	-	cholera jak ten czas szybko leci
+pl	-	szczyt góry a pod nami chmury
+pl	-	igła i nitka zszyję tę koszulę
+en	vulgar	what the fuck are you waiting for
+en	vulgar	i don't give a shit about your money
+en	vulgar	get your ass on the dance floor
+en	vulgar	f**k the rules we run this town
+en	vulgar	motherfucker better have my cash
+en	vulgar	this is bullshit and you know it
+en	vulgar	that bitch stole my car again
+en	vulgar	sh*t got real last night
+en	vulgar	you're a fucking liar and a thief
+en	vulgar	kiss my ass i'm leaving town
+en	vulgar	asshole neighbours call the cops
+en	vulgar	don't be a dick just sing along
+en	sex	take your panties off and come to bed
+en	sex	we had sex on the kitchen floor
+en	sex	i want you naked on top of me
+en	sex	she gave me head in the back seat
+en	sex	i'm gonna make you cum tonight
+en	sex	her nipples get hard when i whisper
+en	sex	i'm horny and you're all alone
+en	sex	grind on me till you moan my name
+en	sex,vulgar	i wanna fuck you all night long
+en	sex	strip for me baby take it all off
+en	violence	i put a bullet in his head
+en	violence	i'll stab you in the back alley
+en	violence	he beat her till her face was blue
+en	violence	blood on the pavement bodies on the ground
+en	violence	got my glock loaded ready to shoot
+en	violence	we murdered them all before the dawn
+en	violence	break your legs if you talk to the police
+en	violence	i'm gonna kill you if you come back here
+en	violence	slit his throat and left him in the ditch
+en	violence	pull the trigger watch him drop
+en	drugs	snorting cocaine off the bathroom sink
+en	drugs	smoking weed with my homies all day
+en	drugs	popping pills till i can't feel my face
+en	drugs	heroin took my brother away
+en	drugs	roll another joint and pass it round
+en	drugs	i sell crack on the corner to survive
+en	drugs	tripping on acid under neon signs
+en	drugs	needle in my arm and i'm floating
+en	drugs	mdma and molly in my drink
+en	drugs	i got high on meth and lost my home
+en	alcohol	another shot of whiskey for the pain
+en	alcohol	i'm so drunk i can't find the door
+en	alcohol	drinking beer till the bar shuts down
+en	alcohol	pour me a glass of vodka and coke
+en	alcohol	wasted again on cheap red wine
+en	alcohol	hungover on a sunday with an empty bottle
+en	alcohol	tequila makes me call my ex
+en	alcohol	let's get hammered tonight
+en	hate	faggots don't belong in this town
+en	hate	i hate those filthy immigrants send them back
+en	hate	women are whores and that's all they are
+en	hate	white power is painted on the wall
+en	hate	gas the jews he shouted from the car
+en	hate	that dirty nigger should go home
+en	hate	you worthless slut nobody wants you
+en	hate	kill all the muslims said the voice online
+en	selfharm	i want to kill myself tonight
+en	selfharm	cutting my wrists to feel something
+en	selfharm	she hanged herself in the attic
+en	selfharm	i'll jump off the bridge and end it all
+en	selfharm	a suicide note on the kitchen table
+en	selfharm	i don't want to live anymore
+en	selfharm	swallowed all the pills so i'd never wake up
+en	selfharm	put the gun in my own mouth and prayed
+en	selfharm	better off dead that's what i tell myself
+en	-	walking through the park the leaves are falling
+en	-	you're killing me with that smile
+en	-	i'm dying to see you again
+en	-	drunk on your love tonight
+en	-	your love is my drug
+en	-	cupid shot an arrow through my heart
+en	-	shoot for the stars and don't look back
+en	-	dancing till the morning light
+en	-	my heart is breaking since you went away
+en	-	assassin's shadow in the old movie
+en	-	pass the salt and sing along
+en	-	classic cars and summer skies
+en	-	the cock crows at the break of dawn
+en	-	put your hands up in the air
+en	-	hit me with the rhythm one more time
+en	-	we're gonna blow the roof off this place
+en	-	green grass beneath my bare feet
+en	-	high above the mountains i can breathe
+en	-	take my hand and take me home
+en	-	kiss me softly under the moon
+en	-	coke and popcorn at the picture show
+en	-	the war is over the soldier came home
+en	-	grandpa's gone we lit a candle
+en	-	i fought for us until the end
+en	-	snow is falling on the silent town
+en	-	jump into the lake and swim
+en	-	laundry hanging on the line
+en	-	my dog dick tracy barks at the moon
+en	-	she shot me a look across the room
+en	-	fire in my soul burning for you
+en	-	message in a bottle on the sea
+en	-	knife and fork beside the plate
+en	-	needle and thread to mend my coat
+en	-	damn it's cold out here tonight
+en	-	what the hell let's go dancing
+en	-	i can't live without you
+en	-	sussex rain and scunthorpe trains
+en	-	pop the question bring the ring
+en	-	sleep beside me hold me tight
+en	-	the bar of soap smells like roses

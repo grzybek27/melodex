@@ -6,11 +6,11 @@ import re
 import sqlite3
 from datetime import date
 
-from . import db, groups, lists
+from . import db, groups, lists, live_rules
 
 SETTING = "home"
 # Domyślna kolejność; False = sekcja istnieje, ale administrator musi ją włączyć.
-SECTIONS = {"featured": True, "picked": False, "new": True, "popular": False, "recent": True, "foryou": True,
+SECTIONS = {"featured": True, "picked": False, "packs": True, "new": True, "popular": False, "recent": True, "foryou": True,
             "mygenres": False, "followed": False, "collection": True, "genre": True, "decade": True}
 SHELF = 12
 TITLE, TITLE_MAX = "Wybrane przez nas", 60
@@ -20,7 +20,7 @@ _LINK = re.compile(r"(#/|https?://[^\s/?#]+)[^\s]*", re.IGNORECASE)
 _CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
 
-def _text(value: str, name: str, limit: int) -> str:
+def clean_text(value: str, name: str, limit: int) -> str:
     value = _CONTROL.sub("", value.replace("\r\n", "\n")).strip()
     if len(value) > limit:
         raise ValueError(f"{name} może mieć najwyżej {limit} znaków")
@@ -51,15 +51,15 @@ def save_sections(conn: sqlite3.Connection, user_id: int, sections: list[dict], 
         raise ValueError("Wybierz jedną ze swoich list")
     if picked and list_id is None:
         raise ValueError("Wybierz listę, z której mają być utwory")
-    _save(conn, {"sections": [{"id": s["id"], "on": s["on"]} for s in sections], "list_id": list_id, "title": _text(title, "Tytuł półki", TITLE_MAX)})
+    _save(conn, {"sections": [{"id": s["id"], "on": s["on"]} for s in sections], "list_id": list_id, "title": clean_text(title, "Tytuł półki", TITLE_MAX)})
 
 
 def save_notice(conn: sqlite3.Connection, notice: dict | None) -> None:
     if notice is None:
         _save(conn, {"notice": None})
         return
-    out = {"text": _text(notice["text"], "Treść", TEXT_MAX), "kind": notice["kind"], "audience": notice["audience"], "until": None,
-           "link": _text(notice["link"], "Adres", LINK_MAX), "label": _text(notice["label"], "Napis na przycisku", LABEL_MAX)}
+    out = {"text": clean_text(notice["text"], "Treść", TEXT_MAX), "kind": notice["kind"], "audience": notice["audience"], "until": None,
+           "link": clean_text(notice["link"], "Adres", LINK_MAX), "label": clean_text(notice["label"], "Napis na przycisku", LABEL_MAX)}
     if not out["text"]:
         raise ValueError("Wpisz treść ogłoszenia")
     if out["link"] and not _LINK.fullmatch(out["link"]):
@@ -97,6 +97,7 @@ def notice_for(notice: dict | None, *, signed_in: bool, full: bool, group_id: in
 
 def picked(conn: sqlite3.Connection, list_id: int) -> tuple[list[int], str | None]:
     """Utwory z listy, które są jeszcze w bibliotece, i adres całej listy, gdy jest publiczna."""
-    ids = [r[0] for r in conn.execute("SELECT t.id FROM list_items i JOIN tracks t ON t.id = i.track_id WHERE i.list_id = ? ORDER BY i.position, i.id LIMIT ?", (list_id, SHELF))]
+    rule = live_rules.of_list(conn, list_id)
+    ids = live_rules.track_ids(conn, rule, SHELF) if rule else [r[0] for r in conn.execute("SELECT t.id FROM list_items i JOIN tracks t ON t.id = i.track_id WHERE i.list_id = ? ORDER BY i.position, i.id LIMIT ?", (list_id, SHELF))]
     row = conn.execute("SELECT share_token FROM lists WHERE id = ? AND visibility = 'public'", (list_id,)).fetchone()
     return ids, f"#/shared/{row[0]}" if row and row[0] else None

@@ -20,9 +20,13 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, digest_api, edits_api, groups_api, home_api, inbox_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, notices_api,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text, trends, trends_api,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, bpm, bpm_api, brand, brand_api, categories, content, content_api, dashboard_api, db, digest_api,
+               demo_api, edits, edits_api,
+               groups_api, home_api, inbox_api, joining_api, keys_api, lists_api, live_lists_api, mail, mail_api, media, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, panel,
+               panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
+               status_api, stems, stems_api, stems_queue_api, tagcopy, text, trends, trends_api,
                update_api, users_api)
+from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -130,6 +134,8 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             app.state.demo.start(lambda: scanner.state.running)
             app.state.asr.start()
             app.state.keys.start()
+            app.state.content.start()
+            app.state.bpm.start()
             app.state.processing.start()
             app.state.notices.start()
             app.state.digest.start()
@@ -146,6 +152,8 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.demo_variants.stop()
         app.state.demo.stop()
         app.state.keys.stop()
+        app.state.content.stop()
+        app.state.bpm.stop()
         app.state.asr.stop()
         app.state.mail.stop()
         app.state.notices.stop()
@@ -179,6 +187,8 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     stems_queue_api.register(app)
     quality_api.register(app)
     edits_api.register(app)
+    content_api.register(app)
+    bpm_api.register(app)
 
     def after_scan() -> None:
         genres.after_scan()
@@ -189,6 +199,8 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     accounts_api.register(app)
     users_api.register(app)
     lists_api.register(app)
+    stage_api.register(app)
+    live_lists_api.register(app)
     navidrome_api.register(app)
     profile_api.register(app)
     panel_api.register(app)
@@ -200,6 +212,9 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     brand_api.register(app)
     home_api.register(app)
     groups_api.register(app)
+    packs_api.register(app)
+    pages_api.register(app)
+    joining_api.register(app)
     prefs_api.register(app)
     dashboard_api.register(app)
     status_api.register(app)
@@ -336,11 +351,12 @@ def tracks_out(app: FastAPI, conn: sqlite3.Connection, rows: list[sqlite3.Row]) 
     """Lista `Track` z fragmentem demo; dema całej strony wyników czyta jedno zapytanie."""
     D = app.state.demo
     loaded, seconds = D.load_many(conn, [r["id"] for r in rows]), D.settings(conn)["duration"]
+    on = processing.features(conn)
     out = []
     for r in rows:
         plan = D.plan(loaded[r["id"]], seconds) if r["id"] in loaded else None  # brak: usunięty przez skan w tej chwili
         demo = {"start": plan.start, "duration": plan.duration, "source": plan.source} if plan and plan.start is not None else None
-        out.append({**track_out(r), "demo": demo})
+        out.append({**track_out(r), "demo": demo, **({"content": content.public(r)} if on["content"] else {}), **({"bpm": bpm.public(r)} if on["bpm"] else {})})
     return out
 
 
@@ -399,19 +415,24 @@ def load_track(conn: sqlite3.Connection, track_id: int, settings: Settings) -> s
     return r
 
 
-def file_response(request: Request, r: sqlite3.Row, *, attachment: bool) -> Response:
+def file_response(request: Request, r: sqlite3.Row, *, attachment: bool, copy: tagcopy.Copy | None = None) -> Response:
     return serve_file(request, Path(r["path"]), MIME_TYPES.get(r["format"], "application/octet-stream"),
-                      download_name(r) if attachment else None)
+                      download_name(r) if attachment else None, copy=copy)
 
 
-def serve_file(request: Request, path: Path, media_type: str, filename: str | None, index: mp3seek.Indexed | None = None) -> Response:
-    """Plik z obsługą Range (206/416) i HEAD; filename != None -> załącznik do pobrania."""
-    size = index.size if index else path.stat().st_size
+def serve_file(request: Request, path: Path | None, media_type: str, filename: str | None, index: mp3seek.Indexed | None = None,
+               copy: tagcopy.Copy | None = None) -> Response:
+    """Plik z obsługą Range (206/416) i HEAD; filename != None -> załącznik do pobrania. `copy`: to samo z poprawionym opisem."""
+    size = copy.size if copy else index.size if index else path.stat().st_size
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
+    if copy:
+        headers["ETag"] = copy.etag
     if filename:
         headers["Content-Disposition"] = content_disposition(filename)
     try:
-        rng = media.parse_range(request.headers.get("range"), size)
+        # If-Range z inną wersją: opis zmienił się w trakcie pobierania, więc całość od nowa zamiast sklejki dwóch plików.
+        same = request.headers.get("if-range") in (None, headers.get("ETag"))
+        rng = media.parse_range(request.headers.get("range") if same else None, size)
     except media.RangeNotSatisfiable:
         return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
     start, end = rng if rng else (0, size - 1)
@@ -421,7 +442,7 @@ def serve_file(request: Request, path: Path, media_type: str, filename: str | No
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     if request.method == "HEAD" or size == 0:
         return Response(status_code=status, headers=headers, media_type=media_type)
-    data = mp3seek.read(path, index, start, end) if index else media.iter_file(path, start, end)
+    data = copy.stream(start, end) if copy else mp3seek.read(path, index, start, end) if index else media.iter_file(path, start, end)
     return StreamingResponse(data, status_code=status,
                              headers=headers, media_type=media_type)
 
@@ -470,7 +491,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
 
     @app.get("/api/tracks")
     def list_tracks(
-        conn=Depends(get_conn),
+        request: Request, conn=Depends(get_conn),
         q: str | None = Query(None, max_length=500),
         artist: str | None = Query(None, max_length=500),
         genre: str | None = Query(None, max_length=200),
@@ -489,13 +510,15 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
                 raise HTTPException(422, f"Nieznana kategoria: {category}")
             where.append(f"({cat_where})")
             params += cat_params
-        query = search.parse(q) if q and q.strip() else search.Query(incomplete=True)
+        on = processing.features(conn)
+        query = search.parse(q, on["content"] or is_admin(request, conn), on["bpm"]) if q and q.strip() else search.Query(incomplete=True)
         out = {"total": 0, "limit": limit, "offset": offset, "items": []}
         if q and q.strip():
             out["query"] = query.out()
         if query.matches_nothing:
             return JSONResponse(out)
         if artist:
+            artist = current_artist(conn, artist)
             where.append("(t.artist = ? OR t.main_artist = ?)")  # pełny string lub główny wykonawca
             params += [artist, artist]
         if genre:
@@ -623,7 +646,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         if (r["duration"] or 0) > pitch.MAX_DURATION:
             raise HTTPException(422, "Utwór jest za długi do transpozycji")
         try:
-            job = P.request(dict(r), body.semitones)
+            job = P.request(edits.in_file(conn, r), body.semitones)
         except pitch.TooBusy:
             raise HTTPException(429, "Serwer przetwarza już inne utwory. Spróbuj za chwilę.")
         return JSONResponse(pitch_out(r, job), status_code=200 if job.status == "ready" else 202)
@@ -663,7 +686,11 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     def pitch_download(track_id: int, semitones: int, request: Request, conn=Depends(get_conn)):
         r, path, mime, ext = pitch_file(track_id, semitones, conn)
         stem = download_name(r).rsplit(".", 1)[0]
-        return send_download(request, conn, serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}"), f"pitch:{track_id}:{semitones}", track_id)
+        changes, st = edits.for_download(conn, r, S.cover_edits, pitch.label(semitones)), path.stat()
+        # Czas pliku zmienia każde użycie (P.touch), więc wersję wyznacza sam plik na dysku.
+        copy = tagcopy.make(tagcopy.FileSource(path, f"{path.name}-{st.st_ino}-{st.st_size}"), changes) if changes else None
+        response = serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}", copy=copy)
+        return send_download(request, conn, response, f"pitch:{track_id}:{semitones}", track_id)
 
     @app.api_route("/api/tracks/{track_id}/stream", methods=["GET", "HEAD"])
     def stream(track_id: int, request: Request, seek: bool = False, conn=Depends(get_conn)):
@@ -677,7 +704,9 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     @app.api_route("/api/tracks/{track_id}/download", methods=["GET", "HEAD"])
     def download(track_id: int, request: Request, conn=Depends(get_conn)):
         r = load_track(conn, track_id, S)
-        return send_download(request, conn, file_response(request, r, attachment=True), f"track:{track_id}", track_id)
+        changes = edits.for_download(conn, r, S.cover_edits)
+        copy = tagcopy.make(tagcopy.FileSource(Path(r["path"])), changes) if changes else None
+        return send_download(request, conn, file_response(request, r, attachment=True, copy=copy), f"track:{track_id}", track_id)
 
     @app.get("/api/tracks/{track_id}/cover")
     def cover(track_id: int, request: Request, conn=Depends(get_conn), size: int = Query(300, ge=64, le=1000), v: str = Query("", max_length=80)):
@@ -745,7 +774,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         access.charge(request, conn, [f"track:{i}" for i in ids])  # cały ZIP mieści się w limicie albo nic nie wychodzi
         count_downloads(request, conn, ids)
         names = unique_names(download_name(r) for r in rows)
-        entries = [(Path(r["path"]), n) for r, n in zip(rows, names)]
+        entries = [(Path(r["path"]), n, edits.for_download(conn, r, S.cover_edits)) for r, n in zip(rows, names)]
         shop = brand.load(conn, S.data_dir)["name"]
         prefix = "melodex" if shop == brand.DEFAULTS["name"] else _UNSAFE_FILENAME.sub("_", shop).strip(" .") or "sklep"
         filename = f"{prefix}-{len(rows)}-utworow.zip"

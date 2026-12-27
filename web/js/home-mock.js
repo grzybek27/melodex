@@ -1,9 +1,10 @@
 // Atrapa układu strony głównej i ogłoszenia. Stan trwa w obrębie karty.
 import { isAdmin, signedIn, canDownload, myGroup } from './accounts-mock.js';
 import { layoutFor, prefsHintOn } from './prefs-mock.js';
+import { shopPacks } from './packs-mock.js';
 
 const KEY = 'melodex-mock-home';
-const ON = { featured: true, picked: false, new: true, popular: false, recent: true, foryou: true, mygenres: false, followed: false, collection: true, genre: true, decade: true };
+const ON = { featured: true, picked: false, packs: true, new: true, popular: false, recent: true, foryou: true, mygenres: false, followed: false, collection: true, genre: true, decade: true };
 let saved = JSON.parse(sessionStorage.getItem(KEY) || 'null') || { sections: Object.entries(ON).map(([id, on]) => ({ id, on })), list_id: null, title: 'Wybrane przez nas', notice: null, items: [], href: null };
 const set = (next) => { saved = { ...saved, ...next }; sessionStorage.setItem(KEY, JSON.stringify(saved)); };
 const today = () => new Date().toLocaleDateString('sv'); // RRRR-MM-DD
@@ -11,11 +12,11 @@ export const shopLayout = () => saved;
 const active = (n) => !!n && (!n.until || today() <= n.until);
 
 /** `ask(ścieżka)`: odczyt z atrapy jako obecny użytkownik. */
-export async function homeFetch({ path, method, body, json, err, ask }) {
+export async function homeFetch({ path, method, body, json, err, ask, tracks }) {
   if (path === '/api/home') {
-    const n = saved.notice, on = layoutFor(saved.sections).filter((s) => s.on).map((s) => s.id);
+    const n = saved.notice, packs = shopPacks(tracks()), on = layoutFor(saved.sections).filter((s) => s.on && (s.id !== 'packs' || packs.length)).map((s) => s.id);
     const fits = active(n) && { all: true, guests: !signedIn(), users: signedIn(), limited: signedIn() && !canDownload(), group: !!n.group_id && n.group_id === myGroup() }[n.audience];
-    return json({ sections: on, picked: on.includes('picked') && saved.items.length ? { title: saved.title, href: saved.href, items: saved.items } : null,
+    return json({ sections: on, picked: on.includes('picked') && saved.items.length ? { title: saved.title, href: saved.href, items: saved.items } : null, packs: on.includes('packs') ? packs.slice(0, 12) : null,
       notice: fits ? { id: [n.kind, n.text, n.link, n.label].join('|'), text: n.text, kind: n.kind, link: n.link, label: n.label } : null, hint: prefsHintOn() });
   }
   if (!isAdmin()) return err(signedIn() ? 403 : 401, 'Tylko administrator');

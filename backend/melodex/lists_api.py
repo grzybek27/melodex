@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, lists, matching, panel, search
+from . import accounts, lists, matching, panel, search, stage
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Ids = Annotated[list[Annotated[int, Field(ge=1, le=2**53)]], Field(min_length=1, max_length=500)]
@@ -25,8 +25,13 @@ class ListUpdate(BaseModel):
     description: str = Field("", max_length=5000)
 
 
+class ItemStage(stage.Values):
+    track_id: Annotated[int, Field(ge=1, le=2**53)]
+
+
 class ItemsAdd(BaseModel):
     track_ids: Ids
+    stage: list[ItemStage] = Field(default_factory=list, max_length=500)  # notatki i tonacje nowych pozycji
 
 
 class ItemsRemove(BaseModel):
@@ -51,6 +56,19 @@ class MatchRequest(BaseModel):
     entries: list[MatchEntry] = Field(min_length=1, max_length=500)
 
 
+def values(body: ListUpdate, sent: set[str]) -> dict:
+    out = {}
+    if "name" in sent:
+        out["name"] = accounts.clean(body.name) or ""
+        if not 1 <= len(out["name"]) <= lists.NAME_MAX:
+            raise HTTPException(422, f"Nazwa listy musi mieć od 1 do {lists.NAME_MAX} znaków")
+    if "description" in sent:
+        out["description"] = body.description.strip()
+        if len(out["description"]) > lists.DESCRIPTION_MAX:
+            raise HTTPException(422, f"Opis może mieć najwyżej {lists.DESCRIPTION_MAX} znaków")
+    return out
+
+
 def register(app: FastAPI) -> None:
     from .main import current_user, get_conn, require_user, tracks_out  # main importuje ten moduł
 
@@ -72,18 +90,6 @@ def register(app: FastAPI) -> None:
         if lists.role(conn, user["id"], list_id) != "owner":  # współtwórca i tak wie, że lista istnieje
             raise HTTPException(403, OWNER_ONLY)
         return list_id
-
-    def values(body: ListUpdate, sent: set[str]) -> dict:
-        out = {}
-        if "name" in sent:
-            out["name"] = accounts.clean(body.name) or ""
-            if not 1 <= len(out["name"]) <= lists.NAME_MAX:
-                raise HTTPException(422, f"Nazwa listy musi mieć od 1 do {lists.NAME_MAX} znaków")
-        if "description" in sent:
-            out["description"] = body.description.strip()
-            if len(out["description"]) > lists.DESCRIPTION_MAX:
-                raise HTTPException(422, f"Opis może mieć najwyżej {lists.DESCRIPTION_MAX} znaków")
-        return out
 
     def items_out(conn, rows: list[sqlite3.Row]) -> list[dict]:
         ids = [r["track_id"] for r in rows]
@@ -138,7 +144,10 @@ def register(app: FastAPI) -> None:
     @app.get("/api/lists/{list_id}")
     def get_list(list_id: int = Depends(my_list), user=Depends(require_user), conn=Depends(get_conn)):
         token = lists.share_tokens(conn, [list_id]).get(list_id)  # pod nim są komentarze listy publicznej
-        return JSONResponse({**summary(conn, user, list_id), "share_token": token, "items": items_out(conn, lists.items(conn, list_id))},
+        rows = lists.items(conn, list_id)
+        # Notatki tylko tutaj, nigdy w /api/shared. Także przy wyłączonym trybie występu, żeby cofnięcie usunięcia niczego nie zgubiło.
+        items = [{**i, "note": r["note"], "semitones": r["semitones"]} for i, r in zip(items_out(conn, rows), rows)]
+        return JSONResponse({**summary(conn, user, list_id), "share_token": token, "items": items},
                             headers=NO_STORE)
 
     @app.patch("/api/lists/{list_id}")
@@ -153,7 +162,7 @@ def register(app: FastAPI) -> None:
 
     @app.post("/api/lists/{list_id}/items")
     def add_items(body: ItemsAdd, list_id: int = Depends(my_list), user=Depends(require_user), conn=Depends(get_conn)):
-        added = lists.add_items(conn, list_id, user["id"], body.track_ids)
+        added = lists.add_items(conn, list_id, user["id"], body.track_ids, {s.track_id: (s.note, s.semitones) for s in body.stage})
         return {"added": added, "skipped": len(body.track_ids) - added}
 
     @app.delete("/api/lists/{list_id}/items", status_code=204)

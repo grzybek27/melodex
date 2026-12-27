@@ -1,0 +1,30 @@
+/* Własne podstrony i stopka sklepu */
+.shop-foot { min-height: 64px; margin: 0 var(--s-5); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.shop-foot nav { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); }
+.shop-foot a { display: inline-flex; align-items: center; min-height: 40px; color: var(--text-2); font-size: 13.5px; font-weight: 600; }
+.shop-foot a:hover { color: var(--text); }
+.main:has(> .shop-foot:not([hidden])) > .view { min-height: calc(100% - var(--topbar-h) - 65px); }
+.selecting .shop-foot { display: none; } /* pasek zaznaczania zasłoniłby ją */
+.text-page { max-width: 760px; padding-top: var(--s-2); }
+.text-page h1 { margin: 0 0 var(--s-5); font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.03em; line-height: 1.15; overflow-wrap: anywhere; }
+.text-page .note { margin: 0 0 var(--s-5); }
+.text-date { margin-top: var(--s-6); font-size: 13px; }
+.text-body { line-height: 1.65; overflow-wrap: anywhere; }
+.text-body h2 { margin: var(--s-5) 0 var(--s-2); font-size: 20px; }
+.text-body h3 { margin: var(--s-4) 0 var(--s-1); font-size: 16px; }
+.text-body p, .text-body ul, .text-body ol { margin: 0 0 var(--s-3); }
+.text-body ul, .text-body ol { padding-left: 24px; }
+.text-body li { margin-bottom: var(--s-1); }
+.text-body a, .text-page .note a, .pack-draft a, [data-testid="register-pages"] a { color: var(--accent-soft); text-decoration: underline; text-underline-offset: 3px; }
+.text-body > :first-child { margin-top: 0; }
+.page-form h3 { margin: var(--s-4) 0 var(--s-3); }
+.page-write { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--s-4) var(--s-5); margin-top: var(--s-3); }
+.page-write textarea { min-height: 320px; resize: vertical; line-height: 1.55; }
+.page-write .text-body { max-height: 420px; margin-top: var(--s-2); padding: var(--s-3) var(--s-4); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.page-tools { margin: var(--s-1) 0 var(--s-2); }
+.page-new { margin-top: var(--s-4); }
+@media (max-width: 767px) {
+  .shop-foot { margin: 0 var(--s-3); }
+  .shop-foot a { min-height: 44px; }
+  .page-write textarea { min-height: 240px; }
+}

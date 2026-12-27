@@ -10,12 +10,16 @@ import { listCover, listDialog, listHref, listCard, confirmDialog } from '../com
 import { shareDialog, VISIBILITY } from '../components/list-share.js';
 import { exportDialog, createWithTracks } from '../components/list-files.js';
 import { actionFailed, loginHref } from '../components/track-actions.js';
-import { navigate, render } from '../router.js';
+import { navigate, render, parseHash } from '../router.js';
 import { session } from '../session.js';
 import { setTitle } from '../brand.js';
 import { commentsSection } from '../components/comments.js';
+import { canMakeLive, liveDialog, liveNote } from '../components/live-list.js';
 import { listActions, trackTools, itemKey, putBack, reuse, UNDO_MS } from '../components/list-tools.js';
 import { guest, load } from './me.js';
+import { stageDialog } from '../components/stage-prep.js';
+import { openStage } from '../components/stage.js';
+import { stageOf } from '../stage-data.js';
 
 const missing = (text) => emptyState('queue', 'Nie ma takiej listy', text, h('a.btn', { href: session.user ? '#/me/listy' : '#/', text: session.user ? 'Moje listy' : 'Przeglądaj utwory' }));
 
@@ -44,17 +48,18 @@ export async function sharedView(root, { params, signal }) {
 }
 
 function kicker(list) {
+  if (list.live) return `Sama się uzupełnia · ${list.role === 'owner' ? (list.visibility === 'link' ? 'dostępna z linku' : VISIBILITY[list.visibility][0].toLowerCase()) : list.owner.name}`;
   if (list.role !== 'owner') return `Lista · ${list.owner.name}`;
   return `Lista · ${list.visibility === 'link' ? 'dostępna z linku' : VISIBILITY[list.visibility][0].toLowerCase()}`;
 }
 
 function listPage(root, list, signal) {
   setTitle(list.name);
-  const isOwner = list.role === 'owner', canEdit = isOwner || list.role === 'editor';
+  const isOwner = list.role === 'owner', canEdit = !list.live && (isOwner || list.role === 'editor'); // w liście z warunkami nic nie zmienia się ręcznie
   const can = (feature) => session.features.has(feature);
   const meta = h('div.hero-meta', { testid: 'list-meta' });
   const box = h('div');
-  const here = location.hash;
+  const base = parseHash().path.replace(/\/stage$/, ''), here = `#${base}`;
 
   const changed = () => {
     list.updated_at = new Date().toISOString();
@@ -73,7 +78,7 @@ function listPage(root, list, signal) {
   /** Serwer dopisuje na końcu, więc dawne miejsca przywraca dopiero zapis kolejności. */
   async function restore(back, before, count) {
     try {
-      await accounts.addToList(list.id, back.map((i) => i.track.id));
+      await accounts.addToList(list.id, back.map((i) => i.track.id), stageOf(back));
       let { items } = await accounts.list(list.id), placed = false;
       if (can('list-order')) {
         const want = putBack(items, back, before);
@@ -113,12 +118,12 @@ function listPage(root, list, signal) {
   const tools = trackTools(rows, { onSave: canOrder ? saveOrder : null, onSync: sync, remove: canEdit ? remove : null, skip: list.id });
   function drawMeta() {
     const seconds = rows.items.reduce((s, i) => s + (i.track?.duration || 0), 0);
-    meta.replaceChildren(h('b', { text: nTracks(rows.items.length) }), ` · ${fmtLong(seconds)} · zmieniona ${fmtAgo(list.updated_at)}`);
+    meta.replaceChildren(h('b', { text: nTracks(rows.items.length) }), ` · ${fmtLong(seconds)}${list.live ? '' : ` · zmieniona ${fmtAgo(list.updated_at)}`}`);
   }
   function draw() {
     drawMeta();
     tools.sync();
-    if (rows.items.length) { if (box.firstChild !== rows.el) box.replaceChildren(rows.el); } else box.replaceChildren(emptyState('queue', 'Ta lista jest pusta', canEdit ? 'Znajdź utwór i wybierz przy nim „Dodaj do listy”.' : 'Właściciel nie dodał jeszcze żadnego utworu.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
+    if (rows.items.length) { if (box.firstChild !== rows.el) box.replaceChildren(rows.el); } else box.replaceChildren(emptyState('queue', 'Ta lista jest pusta', list.live ? 'Nic w katalogu nie spełnia teraz warunków. Utwory pojawią się tu same.' : canEdit ? 'Znajdź utwór i wybierz przy nim „Dodaj do listy”.' : 'Właściciel nie dodał jeszcze żadnego utworu.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
   }
 
   const button = (testid, ic, text, click, cls = 'btn') => h(`button.${cls}`, { type: 'button', testid, on: { click } }, ic && icon(ic), text);
@@ -131,6 +136,11 @@ function listPage(root, list, signal) {
       navigate('#/me/listy', { replace: true });
     },
   });
+  const freeze = () => confirmDialog({
+    title: 'Zamienić na zwykłą listę?', text: `Lista przestanie się uzupełniać, a warunki znikną. Zostaną na niej utwory, które są teraz (${rows.items.length}), i będzie można je dodawać, usuwać i przestawiać.`, label: 'Zamień', fields: [],
+    run: async () => { await accounts.freezeList(list.id); await session.refreshLibrary(); toast('To jest teraz zwykła lista', { type: 'ok' }); render(); },
+  });
+  const edit = () => (list.live && canMakeLive() ? liveDialog : listDialog)({ list, onSaved: () => render() });
   const leave = () => confirmDialog({
     title: 'Opuścić listę?', text: `Lista „${list.name}” zniknie z Twoich list. Dodane przez Ciebie utwory na niej zostaną.`, label: 'Opuść listę',
     run: async () => { await accounts.leaveList(list.id); await session.refreshLibrary(); navigate('#/me/listy', { replace: true }); },
@@ -142,7 +152,7 @@ function listPage(root, list, signal) {
     if (!session.user) { navigate(loginHref()); return; }
     b.disabled = true;
     try {
-      const mine = await createWithTracks({ name, description: list.description }, rows.items.filter((i) => i.track).map((i) => i.track.id), made);
+      const mine = await createWithTracks({ name, description: list.description }, rows.items.filter((i) => i.track).map((i) => i.track.id), made, stageOf(rows.items));
       toast(done, { type: 'ok' });
       navigate(listHref(mine));
     } catch (x) { b.disabled = false; actionFailed(x, 'Nie udało się zapisać'); }
@@ -157,21 +167,47 @@ function listPage(root, list, signal) {
     copy(e, made.list?.name || named(n), `To jest kopia listy „${list.name}”${lost ? `, bez utworów, których nie ma już w bibliotece: ${lost}` : ''}`);
   };
 
+  // ---------- występ: osobny adres nad tą samą stroną, więc „Wstecz” go zamyka, a lista pod spodem zostaje także bez internetu ----------
+  const canStage = canEdit && can('stage');
+  let stage = null, started = false;
+  function syncStage() {
+    if (!parseHash().path.endsWith('/stage')) { closeStage(); return; }
+    if (stage) return;
+    if (!canStage || !rows.items.length) { history.replaceState(history.state, '', here); return; }
+    stage = openStage(list, { onClose() {
+      if (!stage) return; // zamknęła go zmiana adresu
+      stage = null;
+      if (started) history.back(); else history.replaceState(history.state, '', here);
+      started = false;
+    } });
+  }
+  function closeStage() { const s = stage; stage = null; s?.close(); }
+  const prepare = () => stageDialog(list, {
+    onSaved: ({ item_id, note, semitones }) => { Object.assign(rows.items.find((i) => i.item_id === item_id) || {}, { note, semitones }); },
+    onStart: () => { started = true; navigate(`${here}/stage`); },
+  });
+
   const hero = h('header.hero.hero-slim', { testid: 'list-hero' }, h('div.hero-cover', listCover(list)),
     h('div.hero-text', h('div.hero-kicker', { testid: 'list-kicker', text: kicker(list) }), h('h1', { text: list.name }),
       list.description ? h('div.hero-desc', { text: list.description }) : null, meta));
   applyGradient(hero, list.name);
   draw();
   root.append(hero, h('div.actions', nodes,
+    canStage && list.items.length ? button('list-stage', 'mic', 'Występ', prepare) : null,
     isOwner && can('list-share') ? button('list-share', 'share', 'Udostępnij', share) : null,
     list.role === 'viewer' && list.items.length ? button('list-copy', 'listAdd', 'Zapisz jako moją listę', (e) => copy(e, list.name, 'Zapisano na Twoich listach')) : null,
-    isOwner ? button('list-edit', null, 'Edytuj', () => listDialog({ list, onSaved: () => render() })) : null,
-    canEdit ? h('button.btn.icon-on-phone', { type: 'button', testid: 'list-duplicate', title: 'Zrób kopię', 'aria-label': 'Zrób kopię listy', on: { click: duplicate } }, icon('copy'), h('span', { text: 'Zrób kopię' })) : null,
+    isOwner ? button('list-edit', null, 'Edytuj', edit) : null,
+    list.live && isOwner ? button('live-freeze', null, 'Zamień na zwykłą', freeze) : null,
+    canEdit || isOwner ? h('button.btn.icon-on-phone', { type: 'button', testid: 'list-duplicate', title: 'Zrób kopię', 'aria-label': 'Zrób kopię listy', on: { click: duplicate } }, icon('copy'), h('span', { text: 'Zrób kopię' })) : null,
     list.items.length ? button('list-export', 'download', 'Eksportuj', () => exportDialog(list.name, rows.items), 'btn.ghost') : null,
     isOwner ? button('list-delete', 'trash', 'Usuń listę', del, 'btn.ghost') : null,
-    list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), tools.el, box);
+    list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), list.live ? liveNote(list) : '', tools.el, box);
   if (list.visibility === 'public' && list.share_token && can('comments')) root.append(commentsSection({ list: list.share_token }, signal));
-  return () => { tools.destroy(); rows.destroy(); };
+  syncStage();
+  return Object.assign(() => { closeStage(); tools.destroy(); rows.destroy(); }, {
+    accepts: () => parseHash().path.replace(/\/stage$/, '') === base, // inna lista buduje stronę od nowa
+    update() { setTitle(list.name); syncStage(); },
+  });
 }
 
 // ---------- zaproszenie ----------
