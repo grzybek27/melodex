@@ -11,6 +11,7 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport), role i zgoda na pełne utwory
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
+- **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
 
 ## Instalacja

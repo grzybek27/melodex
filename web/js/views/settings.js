@@ -10,6 +10,7 @@ import { onScan, refreshScan, expectScan } from '../components/scan.js';
 import { render } from '../router.js';
 import { pitchSettings } from './pitch-settings.js';
 import { keysSettings } from './keys-settings.js';
+import { qualitySettings } from './quality-settings.js';
 import { stemsSettings } from './stems.js';
 import { queueSettings } from './stems-queue.js';
 import { lyricsSettings } from './lyrics-asr.js';
@@ -159,6 +160,7 @@ async function adminPanel(root, signal, cat) {
       h('div.scan-box', scanText, bar, scanSummary),
       h('p.note', { testid: 'lyrics-note', tabindex: '-1' }, icon('info'), h('span', { text: 'Aby szukać po słowach piosenki, połóż obok utworu plik .lrc lub .txt o tej samej nazwie i uruchom skanowanie.' }))),
     ...(session.features.has('navidrome') ? [navidromeSettings(signal, expired)] : []),
+    qualitySettings(signal, expired),
     saveBar,
   ];
   const shell = settingsShell({

@@ -13,6 +13,7 @@ import { fold } from './util.js';
 import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { noSimilar } from './panel-mock.js';
+import { qualityFetch } from './quality-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -622,6 +623,10 @@ export async function mockFetch(input, init = {}) {
     if (method === 'PUT') Object.assign(state.asr, body);
     const left = visibleTracks().filter((t) => !t._lyrics && !asrTexts.has(t.id) && t.duration <= state.asr.max_minutes * 60);
     return json({ ...state.asr, ready: true, models: ASR_MODELS, waiting: asrJobs.size, errors: 0, recognized: asrTexts.size, left: left.length, left_seconds: left.reduce((n, t) => n + t.duration, 0) });
+  }
+  if (path.startsWith('/api/settings/quality')) {
+    const a = needAuth(); if (a) return a;
+    return qualityFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
   }
   if (path === '/api/settings/keys') {
     const a = needAuth(); if (a) return a;

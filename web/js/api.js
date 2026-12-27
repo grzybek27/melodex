@@ -95,6 +95,17 @@ export const api = {
   /** Rozpoznana tonacja: processing = odpytuj dalej. Zapis (administrator) poprawia ją dla wszystkich, null przywraca automat. */
   trackKey: (id, signal) => req(`/api/tracks/${id}/key`, { signal }),
   unsureKeys: (p, signal) => req(`/api/settings/keys?${qs(p)}`, { signal }),
+  /** Duplikaty i jakość plików (administrator). `list`: duplicates | damaged | low. Sprawdzanie uszkodzeń trwa w tle. */
+  qualitySummary: (below, signal) => req(`/api/settings/quality?${qs({ below })}`, { signal }),
+  quality: (list, p, signal) => req(`/api/settings/quality/${list}?${qs(p)}`, { signal }),
+  qualityCheck: (signal) => req('/api/settings/quality/check', { signal }),
+  qualityStart: (full) => req('/api/settings/quality/check', json('POST', { full })),
+  qualityStop: () => req('/api/settings/quality/check', { method: 'DELETE' }),
+  async qualityCsv(kind, below) {
+    const r = await doFetch(`/api/settings/quality/csv?${qs({ kind, below })}`, { credentials: 'same-origin' });
+    if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
+    saveBlob(await r.blob(), { duplicates: 'melodex-duplikaty.csv', damaged: 'melodex-uszkodzone.csv', low: 'melodex-niski-bitrate.csv' }[kind]);
+  },
   saveTrackKey: (id, key) => req(`/api/tracks/${id}/key`, json('PUT', { key })),
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
   demoInfo: (id, semitones = 0, variant = '') => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant })}`),

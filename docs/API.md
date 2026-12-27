@@ -429,6 +429,37 @@ OpenSubsonic `sonicSimilarity` (Navidrome 0.62 lub nowsze, wtyczka 8 lub nowsza)
 
 `GET /api/me/recommended` podaje wtedy także powód `{"kind": "similar", "name": "<tytuł lubianego utworu>"}`. Odpowiedzi Navidrome są pamiętane przez 7 dni.
 
+### Duplikaty i jakość plików
+
+Tylko odczyt: żaden z tych endpointów nie zmienia ani nie usuwa plików muzyki. `limit` 1–100 (domyślnie 20), `offset` od 0.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/quality?below=192` | `{"duplicates": {groups, files, bytes}, "low": 14, "check": QualityCheck}`; `bytes` = rozmiar kopii poza najlepszą |
+| GET 🔒 | `/api/settings/quality/duplicates?limit=&offset=` | `{total, items: [{match, bytes, files: [{track, path, best}]}]}`, pliki od najlepszego. `match`: `content` (identyczne pliki) albo `tags` (to samo nagranie) |
+| GET 🔒 | `/api/settings/quality/damaged?limit=&offset=` | `{total, items: [{track, path, problem, detail}]}`, `problem`: `unreadable`, `truncated`, `errors`, `header`; `detail` to gotowy opis po polsku |
+| GET 🔒 | `/api/settings/quality/low?below=192&limit=&offset=` | `{total, below, items: [{track, path}]}`: pliki stratne poniżej progu (32–512 kb/s), od najniższego |
+| GET 🔒 | `/api/settings/quality/csv?kind=duplicates\|damaged\|low&below=192` | cała lista jako CSV (UTF-8 z BOM, średniki). Komórki zaczynające się od `=`, `+`, `-`, `@` dostają apostrof, więc arkusz ich nie wykona |
+| GET 🔒 | `/api/settings/quality/check` | QualityCheck; w trakcie odpytuj co 2 s |
+| POST 🔒 | `/api/settings/quality/check` | body `{"full": false}` → `202` QualityCheck. Bez `full` pomija pliki już sprawdzone i niezmienione; `409`, gdy sprawdzanie trwa |
+| DELETE 🔒 | `/api/settings/quality/check` | zatrzymuje, wyniki zostają; `204`, także gdy nic nie trwa |
+
+```json
+QualityCheck = {
+  "running": true, "done": 120, "total": 4980,       // bieżący przebieg
+  "checked": 140, "tracks": 5000, "damaged": 3,      // ile plików ma aktualny wynik i ile jest na liście uszkodzonych
+  "last": {"finished": "2026-12-26T10:00:00Z", "reason": "done", "done": 5000, "skipped": 1}   // done | stopped | error; null = nigdy
+}
+```
+
+- Duplikat: ten sam wykonawca i tytuł bez wielkości liter, znaków diakrytycznych i interpunkcji oraz długości w granicach 2 s, albo identyczna
+  zawartość (rozmiar i skrót początku, środka i końca pliku). Dopisek wersji (remix, live, radio edit, remaster…) i różni goście „feat.” znaczą inne nagranie.
+  Utwory bez wykonawcy łączy tylko identyczna zawartość. To co innego niż `song_key`, które celowo łączy różne wersje.
+- `best`: bezstratny przed stratnym, potem częstotliwość i głębia albo bitrate; plik uszkodzony przegrywa. Gdy wszystkie są równe, nikt nie ma `best`.
+- Bez sprawdzania widać tylko pliki puste i takie, których długości nie odczytał skaner (`header`). Sprawdzanie dekoduje pliki przez ffmpeg:
+  jeden wątek, najniższy priorytet, tylko na polecenie. Po restarcie usługi trzeba je wznowić, ale wyniki zostają (`sprawdzone-pliki.json` w folderze danych).
+- MP3 bez nagłówka z długością i surowe AAC mają długość tylko szacowaną, więc przy nich nie zgłaszamy ucięcia. Uszkodzeń w WAV, które nie skracają pliku, nie da się wykryć.
+
 ### Czyszczenie statystyk
 
 | Metoda | Ścieżka | Opis |
