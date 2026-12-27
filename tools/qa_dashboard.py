@@ -6,7 +6,7 @@ CALL = """async ([method, path, body]) => { const { mockFetch } = await import(n
     const r = await mockFetch(path, { method, body: JSON.stringify(body) }); if (!r.ok) throw new Error(path + ': ' + r.status); }"""
 REFRESH = "document.dispatchEvent(new Event('visibilitychange'))"
 KINDS = {"folders": "add-folder", "scan_errors": "scan-now", "scan": "scan-now", "update": "update-log-toggle", "update_stems": "update-log-toggle",
-         "queue": "queue-retry-all", "processing": "prepare-now", "access": "access-requests", "requests": "requests-search", "comments": "comments-enabled", "mail": "mail-host"}
+         "queue": "queue-retry-all", "processing": "prepare-now", "access": "access-requests", "ending": "ending-list", "requests": "requests-search", "comments": "comments-enabled", "mail": "mail-host"}
 
 
 def dashboard(browser, q, mobile=False):

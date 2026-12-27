@@ -19,6 +19,7 @@ import { welcome } from '../brand.js';
 import { packCard } from '../components/packs.js';
 import { loadHome, HOME_DEFAULT } from '../home.js';
 import { accounts } from '../accounts-api.js';
+import { reportMissing } from '../components/missing-report.js';
 import { requestButton, requestHint } from '../components/request-track.js';
 import { WHY } from './me-foryou.js';
 import { prefsHint, PREFS_HREF } from './me-prefs.js';
@@ -118,6 +119,7 @@ async function searchResults(root, { query, signal }) {
     }
     if (!res.items.length) {
       cards = new Map();
+      reportMissing(q, stop);
       if (!who.length) parts.push(nothing(q, stop)); else { const hint = requestHint(q); if (hint) parts.push(hint); }
       body.replaceChildren(...parts);
       stopPaging = null;

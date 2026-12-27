@@ -9,6 +9,7 @@ import { currentPassword } from '../components/form.js';
 import { session } from '../session.js';
 import { statsOverview } from './stats.js';
 import { trendsSettings } from './trends.js';
+import { missingCard } from './missing.js';
 
 /** Karty kategorii: przegląd i liczniki. */
 export function statsSettings(signal, onUnauthorized) {
@@ -59,7 +60,7 @@ export function statsSettings(signal, onUnauthorized) {
     if (signal.aborted) return;
     if (e.status === 401) onUnauthorized(); else body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
   });
-  return [trends.el, overview.el, root, trends.options];
+  return [trends.el, overview.el, root, trends.options, missingCard(signal, onUnauthorized)];
 }
 
 function resetDialog(s, signal, onUnauthorized, onDone) {
