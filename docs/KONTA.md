@@ -223,7 +223,7 @@ Dzwonek obok konta, gdy serwer zgłosi `"inbox"` w `features`. Które rodzaje is
 | GET `/api/me/inbox` | `{unread, kinds: [rodzaj], items: [{id, kind, at, read, data}]}`, najnowsze pierwsze, `no-store`; `kinds` = rodzaje, które ta osoba dostaje |
 | POST `/api/me/inbox/read` | `{id}` albo `{}` = wszystkie -> jak GET |
 | DELETE `/api/me/inbox/{id}`, DELETE `/api/me/inbox` | usuwa jedno albo wszystkie, `204`; to samo powiadomienie już nie wróci |
-| GET, PUT `/api/me/inbox/settings` | `{followed, request, access, access_reply}`: czego chce; tylko rodzaje, na które pozwala administrator. `PUT` przyjmuje podzbiór |
+| GET, PUT `/api/me/inbox/settings` | `{followed, request, access, access_reply, support_reply, broadcast}`: czego chce; tylko rodzaje, na które pozwala administrator. `PUT` przyjmuje podzbiór |
 
 | `kind` | Kiedy | `data` |
 |---|---|---|
@@ -231,10 +231,12 @@ Dzwonek obok konta, gdy serwer zgłosi `"inbox"` w `features`. Które rodzaje is
 | `request` | odpowiedź na zgłoszenie utworu; jeden wpis na zgłoszenie | `{id, title, artist, status, reply}` |
 | `access` | 7 dni przed końcem pełnego dostępu i po nim (do 14 dni) | `{until: "RRRR-MM-DD", ended}` |
 | `access_reply` | decyzja o prośbie o dostęp | `{ok, until?, text?}`; `until`: ostatni dzień dostępu, `text`: dopisek administratora |
+| `support_reply` | odpowiedź obsługi; jeden wpis na rozmowę | `{id, subject, text}`; `text`: początek odpowiedzi |
+| `broadcast` | wiadomość administratora do klientów | `{title, text, link?}` |
 
 - `GET /api/auth/me` ma dla zalogowanego `inbox: {unread, kinds}`; pola nie ma, gdy dzwonek jest wyłączony.
-- Stan „nowe” jest jeden. Przeczytanie wpisu `followed` albo `request` zmniejsza też `news`, a obejrzenie „Dla Ciebie” lub „Zgłoszeń” oznacza wpisy pod dzwonkiem. Licznik przy „Moja muzyka” pokazuje tylko to, czego nie liczy dzwonek.
-- `followed`, `request` i `access` powstają przy odczycie z tego, co jest w bazie. Inny rodzaj dodaje `inbox.add(conn, user_id, kind, data, key=None)` w transakcji miejsca, w którym coś się stało: `key` pilnuje, żeby to samo nie przyszło dwa razy, a wynik `False` znaczy, że wpisu nie dodano (wyłączony rodzaj albo powtórka).
+- Stan „nowe” jest jeden. Przeczytanie wpisu `followed`, `request` albo `support_reply` zmniejsza też `news`, a obejrzenie „Dla Ciebie”, „Zgłoszeń” lub rozmowy oznacza wpisy pod dzwonkiem. Licznik przy „Moja muzyka” pokazuje tylko to, czego nie liczy dzwonek.
+- `followed`, `request` i `access` powstają przy odczycie z tego, co jest w bazie. Inny rodzaj dodaje `inbox.add(conn, user_id, kind, data, key=None)` w transakcji miejsca, w którym coś się stało: `key` pilnuje, żeby to samo nie przyszło dwa razy, a wynik `False` znaczy, że wpisu nie dodano (wyłączony rodzaj albo powtórka). Wiadomości od obsługi zapisuje `inbox.post(conn, user_ids, kind, data, key)` niezależnie od włączników, więc pokażą się po włączeniu, a `inbox.withdraw(conn, key)` je zabiera.
 - Wpisy znikają po 60 dniach; na koncie jest ich najwyżej 100, nie licząc nieprzeczytanych nowości.
 
 ### E-mail z nowościami

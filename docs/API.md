@@ -163,6 +163,39 @@ Administrator włącza osobno prośby i kody. Zwykłe konto widzi wtedy w `featu
 `Code = {id, code, note, state: "active"|"off"|"expired"|"used", group: {id, name}|null, days, download_limit, max_uses, used, valid_until, active, created_at}`.
 Wielkość liter, spacje i myślniki w kodzie nie mają znaczenia. Jedno konto używa danego kodu raz.
 
+### Wiadomości
+
+Rozmowy klientów z obsługą. Zwykłe konto widzi `support` w `features` i liczbę rozmów z nową odpowiedzią w `news.support` (`GET /api/auth/me`). Cudza rozmowa daje `404`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/me/support` | `{items: [Thread]}`, ostatnio zmienione pierwsze |
+| POST | `/api/me/support` | `{subject, text, track_id?}` -> `201` rozmowa z `messages`. Temat do 100 znaków, treść do 2000. `409`: wyłączone, 5 otwartych rozmów albo 30 wiadomości w ciągu doby |
+| GET | `/api/me/support/{id}` | Thread + `messages: [{id, staff, text, at}]`, najstarsze pierwsze |
+| POST | `/api/me/support/{id}` | `{text}` dopisuje -> jak GET. Zamknięta rozmowa otwiera się ponownie |
+| POST | `/api/me/support/{id}/seen` | odpowiedź przeczytana, `204`; gasi też wpis pod dzwonkiem |
+| GET, PUT 🔒 | `/api/settings/support` | `{on, bell, mail, waiting}`; PUT przyjmuje `{on}`. `bell`: czy dzwonek pokazuje odpowiedzi, `waiting`: ile otwartych rozmów czeka na odpowiedź (bez zablokowanych kont) |
+| GET 🔒 | `/api/settings/support/threads?state=open\|closed&limit&offset` | `{total, waiting, items: [Thread]}`, czekające na odpowiedź pierwsze |
+| GET, PATCH, DELETE 🔒 | `/api/settings/support/threads/{id}` | cała rozmowa; `{closed}` -> jak GET; usunięcie także u klienta, `204` |
+| POST 🔒 | `/api/settings/support/threads/{id}` | `{text, close?}` -> jak GET. Odpowiedź trafia do rozmowy, pod dzwonek i, gdy działa poczta, na e-mail |
+
+`Thread = {id, subject, track: {id|null, name}|null, closed, waiting, created_at, updated_at, last: {staff, text}}`, u klienta także `news`, u administratora `user: {id, name, email, blocked}`.
+Po wyłączeniu nikt nie pisze ani nie odpowiada, a rozmowy zostają. Wyłączony dzwonek niczego nie zatrzymuje: odpowiedź jest w rozmowie, a pod dzwonkiem pojawi się po jego włączeniu.
+
+Wiadomość administratora do klientów, tylko pod dzwonek:
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET, PUT 🔒 | `/api/settings/broadcasts` | `{on, bell}`; PUT przyjmuje `{on}` |
+| GET 🔒 | `/api/settings/broadcasts/audience?group_id` | `{count}`: do ilu osób trafi; bez `group_id` do wszystkich |
+| GET 🔒 | `/api/settings/broadcasts/sent?limit&offset` | `{total, items: [{id, title, text, link, group, count, sent_at, state: "sent"\|"withdrawn"\|"expired"}]}`, najnowsze pierwsze |
+| POST 🔒 | `/api/settings/broadcasts/sent` | `{title, text, link?, group_id?}` -> `201`. Tytuł do 100 znaków, treść do 1000; `link` zaczyna się od `#/`, `http://` albo `https://`. `409`: wyłączone, dzwonek tego nie pokazuje, nie ma odbiorców |
+| DELETE 🔒 | `/api/settings/broadcasts/sent/{id}` | cofa: znika wszystkim spod dzwonka, na liście zostaje jako `withdrawn`, `204` |
+
+- Odbiorcy to klienci z chwili wysłania, bez administratorów i zablokowanych. Konto założone albo dopisane do grupy później wiadomości nie dostaje; dla nowych osób jest ogłoszenie.
+- `count` to liczba odbiorców. Nie widać, kto przeczytał ani kto ma te wiadomości wyłączone; taka osoba zobaczy je po włączeniu.
+- Wiadomość znika spod dzwonka po 60 dniach (`expired`), a po wyłączeniu funkcji do czasu jej włączenia.
+
 ### Ulubione i listy (wymagają konta)
 
 | Metoda | Ścieżka | Opis |
@@ -529,7 +562,7 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 
 ### Powiadomienia klientów
 
-`GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, request, access, access_reply}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.
+`GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, request, access, access_reply, support_reply, broadcast}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.
 
 E-mail z nowościami, domyślnie wyłączony (po stronie klienta: KONTA.md):
 

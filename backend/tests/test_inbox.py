@@ -56,7 +56,7 @@ def ago(seconds) -> str:
 
 
 def test_empty_and_private(admin, ola):
-    assert box(ola) == {"unread": 0, "kinds": ["followed", "request", "access", "access_reply"], "items": []}
+    assert box(ola) == {"unread": 0, "kinds": list(inbox.KINDS), "items": []}
     assert "inbox" in me(ola)["features"] and "inbox" not in me(other(admin))
     ewa = make_user(admin, EWA)
     assert put(admin, me(ola)["user"]["id"])
@@ -93,7 +93,7 @@ def test_read_all_and_unfollow(admin, ola, band):
     assert box(ola)["unread"] == 2
     assert ola.delete("/api/me/following", params={"artist": "Drudzy"}).status_code == 204
     assert me(ola)["news"]["followed"] == 2 and box(ola)["unread"] == 1
-    assert read(ola)["unread"] == 0 and me(ola)["news"] == {"followed": 0, "requests": 0}
+    assert read(ola)["unread"] == 0 and me(ola)["news"] == {"followed": 0, "requests": 0, "support": 0}
 
 
 def test_answer_to_a_request(admin, ola):
@@ -135,8 +135,8 @@ def test_choices_and_switches(admin, ola, band):
     assert ola.get(CHOICES).json() == dict.fromkeys(inbox.KINDS, True)
     assert ola.put(CHOICES, json={"followed": False}).json()["followed"] is False
     got = me(ola)
-    assert box(ola)["items"] == [] and got["inbox"] == {"unread": 0, "kinds": ["request", "access", "access_reply"]} and got["news"]["followed"] == 3
-    assert ola.put(CHOICES, json={"access_reply": False}).json() == {"followed": False, "request": True, "access": True, "access_reply": False}
+    assert box(ola)["items"] == [] and got["inbox"] == {"unread": 0, "kinds": list(inbox.KINDS[1:])} and got["news"]["followed"] == 3
+    assert ola.put(CHOICES, json={"access_reply": False}).json() == {**dict.fromkeys(inbox.KINDS, True), "followed": False, "access_reply": False}
     assert not put(admin, uid)
     ola.put(CHOICES, json={"access_reply": True, "followed": True})
     assert put(admin, uid) and len(box(ola)["items"]) == 3

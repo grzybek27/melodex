@@ -2,6 +2,7 @@
 
 Dwa źródła wpisów:
 - add(): wpis o zdarzeniu, wołany w transakcji miejsca, w którym coś się stało (np. decyzja o prośbie o dostęp);
+- post(): wiadomość od obsługi, która nie może przepaść: przy wyłączonym dzwonku czeka ukryta;
 - sync(): nowości obserwowanych, odpowiedzi na zgłoszenia i termin dostępu wynikają z tego, co już jest w bazie. Przeczytane pod dzwonkiem gaśnie
   w „Mojej muzyce” i odwrotnie, bo stan „nowe” jest jeden: follows.seen i request_votes.news. Nic nie działa w tle.
 """
@@ -16,7 +17,8 @@ from . import access, db, panel, requests
 from .accounts import iso, utcnow
 
 SETTING = "inbox"
-KINDS = ("followed", "request", "access", "access_reply")
+KINDS = ("followed", "request", "access", "access_reply", "support_reply", "broadcast")
+FEATURE = {"support_reply": "support", "broadcast": "broadcasts"}   # rodzaj -> ustawienie {on} funkcji, bez której go nie ma
 LIVE = ("followed", "request")
 KEEP_DAYS = 60
 MAX_ENTRIES = 100
@@ -44,7 +46,14 @@ def save_settings(conn: sqlite3.Connection, changes: dict[str, bool]) -> dict[st
 def offered(conn: sqlite3.Connection) -> list[str]:
     """Rodzaje, na które pozwala administrator. Pusta lista: dzwonka nie ma."""
     s = settings(conn)
-    return [k for k in KINDS if s["on"] and s[k] and (k != "request" or requests.enabled(conn))]
+    return [k for k in KINDS if s["on"] and s[k] and (k != "request" or requests.enabled(conn))
+            and (k not in FEATURE or db.get_setting(conn, FEATURE[k], {}).get("on", True))]
+
+
+def rings(conn: sqlite3.Connection, kind: str) -> bool:
+    """Czy dzwonek w ogóle pokazuje ten rodzaj; nie patrzy na włącznik samej funkcji."""
+    s = settings(conn)
+    return s["on"] and s[kind]
 
 
 def _muted(conn: sqlite3.Connection, user_id: int) -> list[str]:
@@ -87,16 +96,35 @@ def add(conn: sqlite3.Connection, user_id: int, kind: str, data: dict, key: str 
     return done
 
 
+def post(conn: sqlite3.Connection, user_ids: list[int], kind: str, data: dict, key: str) -> None:
+    """Jak add(), ale do wielu osób i zawsze zapisuje: kto ma ten rodzaj wyłączony, zobaczy wpis po włączeniu. Nowy wpis zastępuje poprzedni z tym kluczem."""
+    now, text = utcnow(), _json(data)
+    conn.executemany("INSERT INTO inbox(user_id, kind, key, data, at) VALUES(?, ?, ?, ?, ?) "
+                     "ON CONFLICT(user_id, key) DO UPDATE SET data = excluded.data, at = excluded.at, read = 0, gone = 0", [(i, kind, key, text, now) for i in user_ids])
+    full = {r["user_id"] for r in conn.execute("SELECT user_id FROM inbox WHERE NOT gone GROUP BY user_id HAVING COUNT(*) > ?", (MAX_ENTRIES,))}
+    for user_id in full.intersection(user_ids):
+        _tidy(conn, user_id)
+
+
+def withdraw(conn: sqlite3.Connection, key: str) -> None:
+    """Zabiera wpis wszystkim, którzy go dostali."""
+    conn.execute("DELETE FROM inbox WHERE key = ?", (key,))
+
+
+def seen(conn: sqlite3.Connection, user_id: int, key: str) -> None:
+    conn.execute("UPDATE inbox SET read = 1 WHERE user_id = ? AND key = ?", (user_id, key))
+
+
 def _json(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
-def _oldest() -> str:
+def oldest() -> str:
     return iso(time.time() - KEEP_DAYS * 86400)
 
 
 def _tidy(conn: sqlite3.Connection, user_id: int) -> None:
-    conn.execute("DELETE FROM inbox WHERE user_id = ? AND at < ?", (user_id, _oldest()))
+    conn.execute("DELETE FROM inbox WHERE user_id = ? AND at < ?", (user_id, oldest()))
     # Nieprzeczytane nowości zostają: sync() zaraz by je odtworzył. Ślad po usuniętym wpisie pilnuje, żeby nie wrócił.
     conn.execute("UPDATE inbox SET gone = 1, data = '{}' WHERE id IN (SELECT id FROM inbox WHERE user_id = ? AND NOT gone ORDER BY at DESC, id DESC LIMIT -1 OFFSET ?) "
                  "AND (read OR kind NOT IN ('followed', 'request'))", (user_id, MAX_ENTRIES))
@@ -107,12 +135,12 @@ def sync(conn: sqlite3.Connection, user: sqlite3.Row) -> list[str]:
     kinds, user_id = wanted(conn, user["id"]), user["id"]
     if not kinds:
         return kinds
-    want, oldest = {}, _oldest()
+    want, since = {}, oldest()
     if "followed" in kinds:
-        for r in panel.unseen_artists(conn, user_id, oldest, MAX_LIVE):
+        for r in panel.unseen_artists(conn, user_id, since, MAX_LIVE):
             want[f"followed:{r['artist']}"] = ("followed", _json({"artist": r["artist"], "count": r["n"]}), r["newest"])
     if "request" in kinds:
-        for r in requests.news(conn, user_id, oldest, MAX_LIVE):
+        for r in requests.news(conn, user_id, since, MAX_LIVE):
             want[f"request:{r['id']}"] = ("request", _json({k: r[k] for k in ("id", "title", "artist", "status", "reply")}), r["updated_at"])
     ends = _ends(user) if "access" in kinds else None
     have = {r["key"]: r for r in conn.execute("SELECT id, kind, key, data, read, gone FROM inbox WHERE user_id = ? AND kind IN ('followed', 'request', 'access') "
@@ -159,7 +187,7 @@ def badge(conn: sqlite3.Connection, user: sqlite3.Row) -> dict | None:
         return None
     kinds = sync(conn, user)
     where, names = _shown(kinds)
-    return {"unread": conn.execute(f"SELECT COUNT(*) FROM inbox WHERE {where} AND NOT read", (user["id"], _oldest(), names)).fetchone()[0], "kinds": kinds}
+    return {"unread": conn.execute(f"SELECT COUNT(*) FROM inbox WHERE {where} AND NOT read", (user["id"], oldest(), names)).fetchone()[0], "kinds": kinds}
 
 
 def entries(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
@@ -167,7 +195,7 @@ def entries(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
         raise Off()
     kinds = sync(conn, user)
     where, names = _shown(kinds)
-    rows = conn.execute(f"SELECT * FROM inbox WHERE {where} ORDER BY at DESC, id DESC", (user["id"], _oldest(), names)).fetchall()
+    rows = conn.execute(f"SELECT * FROM inbox WHERE {where} ORDER BY at DESC, id DESC", (user["id"], oldest(), names)).fetchall()
     return {"unread": sum(not r["read"] for r in rows), "kinds": kinds,
             "items": [{"id": r["id"], "kind": r["kind"], "at": r["at"], "read": bool(r["read"]), "data": json.loads(r["data"])} for r in rows]}
 
@@ -183,6 +211,8 @@ def mark_read(conn: sqlite3.Connection, user_id: int, entry_id: int | None = Non
                 panel.mark_seen(conn, user_id)
             if "request" in kinds:
                 requests.mark_seen(conn, user_id)
+            if "support_reply" in kinds:
+                conn.execute("UPDATE support_threads SET news = 0 WHERE user_id = ? AND news", (user_id,))
             conn.execute("UPDATE inbox SET read = 1 WHERE user_id = ? AND NOT read AND kind IN (SELECT value FROM json_each(?))", (user_id, json.dumps(kinds)))
         elif row := conn.execute("SELECT * FROM inbox WHERE id = ? AND user_id = ?", (entry_id, user_id)).fetchone():
             _settle(conn, row)
@@ -197,6 +227,8 @@ def _settle(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         conn.execute("UPDATE follows SET seen = MAX(seen, ?) WHERE user_id = ? AND artist = ?", (row["at"], row["user_id"], name))
     elif row["kind"] == "request":
         conn.execute("UPDATE request_votes SET news = 0 WHERE user_id = ? AND request_id = ?", (row["user_id"], int(name)))
+    elif row["kind"] == "support_reply":
+        conn.execute("UPDATE support_threads SET news = 0 WHERE user_id = ? AND id = ?", (row["user_id"], int(name)))
 
 
 def remove(conn: sqlite3.Connection, user_id: int, entry_id: int | None = None) -> None:

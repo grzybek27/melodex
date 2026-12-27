@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 31
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -426,6 +426,39 @@ CREATE TABLE IF NOT EXISTS clean_jobs (
     error       TEXT,
     PRIMARY KEY (track_id, name)
 ) WITHOUT ROWID;
+
+-- v31: rozmowy klientów z obsługą (support.py) i wiadomości administratora do klientów (broadcasts.py)
+CREATE TABLE IF NOT EXISTS support_threads (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    subject    TEXT NOT NULL,
+    track_id   INTEGER,                   -- bez klucza obcego: utwór może zniknąć i wrócić z tym samym id
+    track      TEXT,                      -- jego opis z chwili pisania
+    closed     INTEGER NOT NULL DEFAULT 0,
+    waiting    INTEGER NOT NULL DEFAULT 1, -- ostatni pisał klient
+    news       INTEGER NOT NULL DEFAULT 0, -- obsługa odpisała, a klient jeszcze tego nie widział
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_support_threads_user ON support_threads(user_id);
+CREATE TABLE IF NOT EXISTS support_messages (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id INTEGER NOT NULL REFERENCES support_threads(id) ON DELETE CASCADE,
+    staff     INTEGER NOT NULL,           -- 1 = obsługa, 0 = klient
+    text      TEXT NOT NULL,
+    at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_support_messages_thread ON support_messages(thread_id);
+CREATE TABLE IF NOT EXISTS broadcasts (   -- u odbiorców leżą w inbox pod kluczem broadcast:<id>
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    title        TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    link         TEXT NOT NULL,           -- '' = bez linku
+    audience     TEXT,                    -- nazwa grupy z chwili wysłania, NULL = wszyscy
+    count        INTEGER NOT NULL,        -- do ilu osób poszła
+    sent_at      TEXT NOT NULL,
+    withdrawn_at TEXT
+);
 """
 
 

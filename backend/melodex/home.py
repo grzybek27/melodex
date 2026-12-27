@@ -16,7 +16,7 @@ SHELF = 12
 TITLE, TITLE_MAX = "Wybrane przez nas", 60
 TEXT_MAX, LABEL_MAX, LINK_MAX = 300, 30, 500
 KINDS, AUDIENCES = ("info", "important"), ("all", "guests", "users", "limited", "group")
-_LINK = re.compile(r"(#/|https?://[^\s/?#]+)[^\s]*", re.IGNORECASE)
+LINK = re.compile(r"(#/|https?://[^\s/?#]+)[^\s]*", re.IGNORECASE)
 _CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
 
@@ -62,7 +62,7 @@ def save_notice(conn: sqlite3.Connection, notice: dict | None) -> None:
            "link": clean_text(notice["link"], "Adres", LINK_MAX), "label": clean_text(notice["label"], "Napis na przycisku", LABEL_MAX)}
     if not out["text"]:
         raise ValueError("Wpisz treść ogłoszenia")
-    if out["link"] and not _LINK.fullmatch(out["link"]):
+    if out["link"] and not LINK.fullmatch(out["link"]):
         raise ValueError("Adres musi zaczynać się od https:// albo od #/ (strona w sklepie)")
     if notice["until"]:
         try:

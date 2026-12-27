@@ -15,6 +15,8 @@ class Kinds(BaseModel):
     request: StrictBool = True
     access: StrictBool = True
     access_reply: StrictBool = True
+    support_reply: StrictBool = True
+    broadcast: StrictBool = True
 
 
 class Switches(Kinds):
