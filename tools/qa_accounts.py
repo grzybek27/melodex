@@ -24,6 +24,8 @@ def accounts(browser, q):
         finally:
             ctx.close()
     _phone(browser, q)
+    _frames(browser, q, False)
+    _frames(browser, q, True)
 
 
 def _route(page, route):
@@ -210,3 +212,31 @@ def _phone(browser, q):
     q.check(box["x"] >= 0 and box["x"] + box["width"] <= 390, f"telefon: okno konta mieści się na ekranie ({box['x']:.0f}–{box['x'] + box['width']:.0f} z 390 px)")
     page.screenshot(path=q.OUT / "m12-user-dialog.png")
     ctx.close()
+
+
+# Najdłuższe tytuły i nazwy, po czym lista tego, co wystaje z ramki w bok.
+STICKS_OUT = """() => { document.querySelectorAll('#view .t-title, #view .t-sub a, #view .hb-label').forEach((a) => { a.textContent = 'Bardzo długi tytuł utworu bez żadnego skracania '.repeat(4); });
+    return [...document.querySelectorAll('#view .chart-card, #view [data-testid=history]')].flatMap((box) => { const b = box.getBoundingClientRect(); const slack = box.matches('.chart-card') ? 0 : 9;
+        return [...box.querySelectorAll('ol, li, .t-text, .icon-btn, .rank-v, .hb-row > *, .segmented')].filter((x) => { const r = x.getBoundingClientRect(); return r.width && (r.right > b.right + slack || r.left < b.left - slack); }).map((x) => `${box.dataset.testid}: ${x.className || x.tagName}`); }); }"""
+
+
+def _frames(browser, q, mobile):
+    """Długie tytuły w historii i statystykach skracają się, zamiast wychodzić z ramki."""
+    name = "telefon" if mobile else "komputer"
+    for user, password, route, ready in (("ola@example.com", "haslo-ola", "#/me/historia", "rank-my-tracks"), ("admin@example.com", "admin", "#/stats", "rank-played")):
+        ctx = q.new_ctx(browser, mobile=mobile)
+        page = ctx.new_page()
+        page.set_default_timeout(8000)
+        q.attach(page)
+        q.go(page, MOCK + "#/login")
+        _login(page, q, user, password)
+        expect(q.tid(page, "me-dla-ciebie")).to_be_visible()
+        _route(page, route)
+        expect(q.tid(page, ready)).to_be_visible()
+        for width in ((320, 390) if mobile else (1024, 1440)):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(200)
+            out = page.evaluate(STICKS_OUT)
+            q.check(not out and q.overflow(page) <= 1, f"{name}, {width} px: {route}: długie tytuły zostają w ramce {sorted(set(out))}")
+        page.screenshot(path=q.OUT / f"frames-{name}-{ready}.png", full_page=True)
+        ctx.close()
