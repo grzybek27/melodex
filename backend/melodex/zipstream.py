@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 from typing import Iterable, Iterator
 
+from . import tagcopy
 from .media import CHUNK
 
 
@@ -27,13 +28,15 @@ class _Sink:
         return out
 
 
-def stream_zip(entries: Iterable[tuple[Path, str]]) -> Iterator[bytes]:
-    """entries: (ścieżka na dysku, nazwa w archiwum). MP3/FLAC już są skompresowane -> STORED."""
+def stream_zip(entries: Iterable[tuple[Path, str, tagcopy.Changes | None]]) -> Iterator[bytes]:
+    """entries: (ścieżka na dysku, nazwa w archiwum, poprawiony opis). MP3/FLAC już są skompresowane -> STORED."""
     sink = _Sink()
     with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
-        for path, arcname in entries:
-            with open(path, "rb") as src, zf.open(arcname, "w", force_zip64=True) as dst:
-                while chunk := src.read(CHUNK):
+        for path, arcname, changes in entries:
+            src = tagcopy.FileSource(path)
+            copy = tagcopy.make(src, changes) if changes else None
+            with zf.open(arcname, "w", force_zip64=True) as dst:
+                for chunk in copy.stream() if copy else src.stream(0, src.size - 1):
                     dst.write(chunk)
                     if len(sink.buf) >= CHUNK:
                         yield sink.drain()

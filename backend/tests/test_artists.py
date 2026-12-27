@@ -6,7 +6,7 @@ import unicodedata
 
 import pytest
 
-from melodex import artists, db
+from melodex import artists, db, edits
 from test_accounts import admin, make_user, query  # noqa: F401 — fixtures
 from test_api import client, ffmpeg, library, tracks  # noqa: F401 — fixtures
 from test_edits import found, get, patch, scan
@@ -26,7 +26,7 @@ def add(admin, library):  # noqa: F811
 
 
 def spelled(c):
-    return {t["title"]: t["artist"] for t in tracks(c, limit=100)["items"] if "ybi" in t["artist"]}
+    return {t["title"]: t["artist"] for t in tracks(c, limit=100)["items"] if "ybi" in t["artist"].lower()}
 
 
 def names(c):
@@ -116,3 +116,23 @@ def test_different_people_stay_apart(admin, add):
     add("Raz", "Kat"), add("Dwa", "Kate"), add("Trzy", "Kat & Roman")
     scan(admin)
     assert {"Kat", "Kate", "Kat & Roman"} <= {a["name"] for a in admin.get("/api/artists").json()["items"]}
+
+
+def test_bulk_edit_and_undo_with_common_spelling(admin, add):
+    for name, artist in (("Raz", PLAIN), ("Dwa", POLISH), ("Trzy", "Ktoś")):
+        add(name, artist)
+    scan(admin)
+    before = query(admin, "SELECT id, artist, main_artist, own_artist FROM tracks ORDER BY id")
+    ids = [tid(admin, "Raz"), tid(admin, "Trzy")]
+    done = admin.post("/api/edits", json={"ids": ids, "artist": "Andrzej RYBINSKI"}).json()
+    assert done["changed"] == 2 and names(admin) == {"Andrzej RYBINSKI": 3}      # trzeci utwór dostał pisownię administratora
+    assert admin.post("/api/edits/undo", json={"id": done["undo"]}).json() == {"restored": 2, "skipped": 0}
+    assert [tuple(r) for r in query(admin, "SELECT id, artist, main_artist, own_artist FROM tracks ORDER BY id")] == [tuple(r) for r in before]
+
+
+def test_file_on_disk_keeps_its_own_spelling(admin, add):
+    add("Raz", PLAIN), add("Dwa", POLISH)
+    scan(admin)
+    with db.closing(db.connect(admin.app_settings.db_path)) as conn:
+        row = conn.execute("SELECT * FROM tracks WHERE title = 'Raz'").fetchone()
+        assert row["artist"] == POLISH and edits.in_file(conn, row)["artist"] == PLAIN

@@ -565,7 +565,7 @@ Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje adm
 ### Poprawianie opisów 🔒
 
 Administrator poprawia tytuł, wykonawcę, album, rok, gatunek i okładkę. Zmiana trafia tylko do bazy (okładka do `covers/` w katalogu danych);
-**plik z muzyką nigdy się nie zmienia**, więc pobrany utwór ma nową nazwę, ale tagi w środku zostają oryginalne.
+**plik z muzyką na dysku nigdy się nie zmienia**. Poprawiony opis dostaje pobierana kopia (niżej, „Pobierany plik”).
 Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, także gdy plik się zmieni; pozostałe pola dalej idą za plikiem.
 
 | Metoda | Ścieżka | Opis |
@@ -576,7 +576,11 @@ Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, 
 | GET 🔒 | `/api/tracks/{id}/edits/cover?size=300` | okładka z pliku, także gdy obowiązuje przesłana |
 | PUT 🔒 | `/api/tracks/{id}/cover` | treść żądania to sam obraz JPG, PNG albo WebP -> TrackEdits. Najwyżej 10 MB (`413`) i 24 megapiksele (`422`); serwer zapisuje go od nowa jako JPEG o boku do 1400 px |
 | DELETE 🔒 | `/api/tracks/{id}/cover` | wraca okładka z pliku -> TrackEdits |
-| GET 🔒 | `/api/settings/edits?limit=20&offset=0` | `{"total": 2, "items": [{"track": Track, "at": "…", "fields": [{"field": "title", "value": "Yellow", "file": "yellow_final2"}]}]}`, ostatnio poprawione pierwsze. Dla `cover` `value` to `true`, a `file` mówi, czy okładkę ma plik |
+| GET 🔒 | `/api/settings/edits?limit=20&offset=0` | `{"total": 2, "items": [{"track": Track, "at": "…", "fields": [{"field": "title", "value": "Yellow", "file": "yellow_final2"}]}]}`, ostatnio poprawione pierwsze. Dla `cover` `value` to `true`, a `file` mówi, czy okładkę ma plik. `last_bulk`: `{"id", "at", "tracks": 34, "fields": ["album"]}` ostatniej zmiany wielu naraz, dopóki da się ją cofnąć, albo `null` |
+| POST 🔒 | `/api/edits/preview` | `{ids, artist?, album?, year?, genre?, cover?: true}` -> `{"total": 15, "changed": 12, "fields": {"album": {"mixed": true, "value": null, "distinct": 3, "examples": ["A", null, "C"], "changes": 12}, …}, "cover": {"mixed": true, "track_id": null, "changes": 0}}`. Obecne wartości i to, ilu utworom coś zmieni zapis; sam niczego nie zapisuje |
+| PUT 🔒 | `/api/edits/cover` | obraz jak wyżej -> `{"cover": "w-…"}`, nazwa do `POST /api/edits`. Nieużyta okładka znika przy sprzątaniu po godzinie |
+| POST 🔒 | `/api/edits` | `{ids: 1–500, artist?, album?, year?, genre?, cover?: "w-…"}` -> `{"changed": 12, "undo": "…"}`. Zmieniają się tylko podane pola, `null` znaczy „brak”. Wszystko w jednej transakcji: `409`, gdy brakuje któregoś utworu lub okładki, i wtedy nic się nie zmienia. `undo` to `null`, gdy nie było czego zmieniać |
+| POST 🔒 | `/api/edits/undo` | `{id}` -> `{"restored": 12, "skipped": 0}`. Przywraca poprawki sprzed ostatniej zmiany wielu naraz, przez dobę; `409`, gdy już się nie da. Pola poprawione później zostają (`skipped` liczy takie utwory) |
 
 ```json
 TrackEdits = {
@@ -589,6 +593,11 @@ TrackEdits = {
 
 - Utwory w Navidrome są rozpoznawane po wartościach **z pliku**, bo Navidrome zna tylko plik. Import list rozpoznaje obie nazwy.
 - Po zmianie wykonawcy obserwujący dostają też nową nazwę, jeśli stara znika z biblioteki.
+- Okładka ustawiona wielu utworom naraz jest jednym plikiem. Znika dopiero, gdy nie używa jej żaden utwór ani czekające „Cofnij”.
+- **Pobierany plik.** Utwór bez poprawek idzie bajt w bajt z dysku. Z poprawkami ma nowe tagi i okładkę, a dźwięk i pozostałe tagi te same; celowo puste pole znika z tagów.
+  Dotyczy pojedynczego pobrania, ZIP, tonacji, wokalu i podkładu oraz własnego miksu. Kopia powstaje w locie (tagi w pamięci, dźwięk prosto z dysku), więc nie zajmuje miejsca.
+  Ma `ETag`, stały dla tej samej poprawki, a `If-Range` z innym `ETag` daje cały plik od nowa. Po zmianie tytułu lub wykonawcy oba pola są takie jak w katalogu.
+  Obsługiwane: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV i AAC. Pliku uszkodzonego albo nietypowego (np. M4A w kawałkach, WAV powyżej 4 GB) Melodex nie rusza: pobiera się oryginał, a w dzienniku jest powód.
 - Kopia bazy robiona przy aktualizacji nie obejmuje folderu `covers/` (kopia zapasowa z panelu tak). Gdy brakuje pliku przesłanej okładki, widać tę z utworu.
 
 ### Gatunki z Navidrome

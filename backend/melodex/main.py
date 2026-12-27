@@ -20,8 +20,9 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, edits_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, notices_api,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, edits, edits_api,
+               home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, panel, panel_api, pitch,
+               pitch_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, tagcopy, text,
                update_api, users_api)
 from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -388,19 +389,24 @@ def load_track(conn: sqlite3.Connection, track_id: int, settings: Settings) -> s
     return r
 
 
-def file_response(request: Request, r: sqlite3.Row, *, attachment: bool) -> Response:
+def file_response(request: Request, r: sqlite3.Row, *, attachment: bool, copy: tagcopy.Copy | None = None) -> Response:
     return serve_file(request, Path(r["path"]), MIME_TYPES.get(r["format"], "application/octet-stream"),
-                      download_name(r) if attachment else None)
+                      download_name(r) if attachment else None, copy=copy)
 
 
-def serve_file(request: Request, path: Path, media_type: str, filename: str | None, index: mp3seek.Indexed | None = None) -> Response:
-    """Plik z obsługą Range (206/416) i HEAD; filename != None -> załącznik do pobrania."""
-    size = index.size if index else path.stat().st_size
+def serve_file(request: Request, path: Path | None, media_type: str, filename: str | None, index: mp3seek.Indexed | None = None,
+               copy: tagcopy.Copy | None = None) -> Response:
+    """Plik z obsługą Range (206/416) i HEAD; filename != None -> załącznik do pobrania. `copy`: to samo z poprawionym opisem."""
+    size = copy.size if copy else index.size if index else path.stat().st_size
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
+    if copy:
+        headers["ETag"] = copy.etag
     if filename:
         headers["Content-Disposition"] = content_disposition(filename)
     try:
-        rng = media.parse_range(request.headers.get("range"), size)
+        # If-Range z inną wersją: opis zmienił się w trakcie pobierania, więc całość od nowa zamiast sklejki dwóch plików.
+        same = request.headers.get("if-range") in (None, headers.get("ETag"))
+        rng = media.parse_range(request.headers.get("range") if same else None, size)
     except media.RangeNotSatisfiable:
         return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
     start, end = rng if rng else (0, size - 1)
@@ -410,7 +416,7 @@ def serve_file(request: Request, path: Path, media_type: str, filename: str | No
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     if request.method == "HEAD" or size == 0:
         return Response(status_code=status, headers=headers, media_type=media_type)
-    data = mp3seek.read(path, index, start, end) if index else media.iter_file(path, start, end)
+    data = copy.stream(start, end) if copy else mp3seek.read(path, index, start, end) if index else media.iter_file(path, start, end)
     return StreamingResponse(data, status_code=status,
                              headers=headers, media_type=media_type)
 
@@ -613,7 +619,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         if (r["duration"] or 0) > pitch.MAX_DURATION:
             raise HTTPException(422, "Utwór jest za długi do transpozycji")
         try:
-            job = P.request(dict(r), body.semitones)
+            job = P.request(edits.in_file(conn, r), body.semitones)
         except pitch.TooBusy:
             raise HTTPException(429, "Serwer przetwarza już inne utwory. Spróbuj za chwilę.")
         return JSONResponse(pitch_out(r, job), status_code=200 if job.status == "ready" else 202)
@@ -653,7 +659,11 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     def pitch_download(track_id: int, semitones: int, request: Request, conn=Depends(get_conn)):
         r, path, mime, ext = pitch_file(track_id, semitones, conn)
         stem = download_name(r).rsplit(".", 1)[0]
-        return send_download(request, conn, serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}"), f"pitch:{track_id}:{semitones}", track_id)
+        changes, st = edits.for_download(conn, r, S.cover_edits, pitch.label(semitones)), path.stat()
+        # Czas pliku zmienia każde użycie (P.touch), więc wersję wyznacza sam plik na dysku.
+        copy = tagcopy.make(tagcopy.FileSource(path, f"{path.name}-{st.st_ino}-{st.st_size}"), changes) if changes else None
+        response = serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}", copy=copy)
+        return send_download(request, conn, response, f"pitch:{track_id}:{semitones}", track_id)
 
     @app.api_route("/api/tracks/{track_id}/stream", methods=["GET", "HEAD"])
     def stream(track_id: int, request: Request, seek: bool = False, conn=Depends(get_conn)):
@@ -667,7 +677,9 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     @app.api_route("/api/tracks/{track_id}/download", methods=["GET", "HEAD"])
     def download(track_id: int, request: Request, conn=Depends(get_conn)):
         r = load_track(conn, track_id, S)
-        return send_download(request, conn, file_response(request, r, attachment=True), f"track:{track_id}", track_id)
+        changes = edits.for_download(conn, r, S.cover_edits)
+        copy = tagcopy.make(tagcopy.FileSource(Path(r["path"])), changes) if changes else None
+        return send_download(request, conn, file_response(request, r, attachment=True, copy=copy), f"track:{track_id}", track_id)
 
     @app.get("/api/tracks/{track_id}/cover")
     def cover(track_id: int, request: Request, conn=Depends(get_conn), size: int = Query(300, ge=64, le=1000), v: str = Query("", max_length=80)):
@@ -732,7 +744,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         access.charge(request, conn, [f"track:{i}" for i in ids])  # cały ZIP mieści się w limicie albo nic nie wychodzi
         count_downloads(request, conn, ids)
         names = unique_names(download_name(r) for r in rows)
-        entries = [(Path(r["path"]), n) for r, n in zip(rows, names)]
+        entries = [(Path(r["path"]), n, edits.for_download(conn, r, S.cover_edits)) for r, n in zip(rows, names)]
         shop = brand.load(conn, S.data_dir)["name"]
         prefix = "melodex" if shop == brand.DEFAULTS["name"] else _UNSAFE_FILENAME.sub("_", shop).strip(" .") or "sklep"
         filename = f"{prefix}-{len(rows)}-utworow.zip"
