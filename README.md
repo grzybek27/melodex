@@ -13,6 +13,7 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
+- Tytuł, wykonawcę, album, rok, gatunek i okładkę administrator poprawi na stronie utworu; poprawki zostają w Melodexie, a pliki się nie zmieniają
 
 ## Instalacja
 

@@ -28,7 +28,7 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "added_at": "2026-12-24T10:00:00Z",
   "plays": 3,
   "downloads": 1,
-  "cover_url": "/api/tracks/42/cover",      // null gdy has_cover=false -> UI rysuje placeholder
+  "cover_url": "/api/tracks/42/cover?v=1766570400",  // `v` zmienia się razem z okładką; null gdy has_cover=false -> UI rysuje placeholder
   "stream_url": "/api/tracks/42/stream",
   "download_url": "/api/tracks/42/download",
   "demo": { "start": 62.4, "duration": 30, "source": "lyrics" },  // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
@@ -39,6 +39,7 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
 `title`/`artist` są zawsze wypełnione: gdy brak tagów ID3, backend wyciąga je z nazwy pliku
 (`"Wykonawca - Tytuł (Official Video).mp3"` -> artist=`Wykonawca`, title=`Tytuł`; dopiski typu
 `(Official Video)`, `[HD]`, `www.xxx.pl` są usuwane). Gdy nie da się ustalić wykonawcy: `"Nieznany wykonawca"`.
+Poprawki administratora mają pierwszeństwo przed tym, co jest w pliku (niżej, „Poprawianie opisów”).
 
 ## Dostęp do pełnych utworów
 
@@ -60,7 +61,7 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | GET | `/api/tracks/{id}` | jeden `Track` |
 | GET | `/api/tracks/{id}/stream?seek=1` | audio, obsługuje `Range` (206) — do `<audio>` i przewijania. Z `seek=1` MP3 o zmiennym bitrate przychodzi jako `audio/mp4` z tymi samymi ramkami i dokładnym spisem położeń (przeglądarka przewija wtedy co do ramki); pozostałe pliki bez zmian |
 | GET | `/api/tracks/{id}/download` | plik jako załącznik, nazwa `Wykonawca - Tytuł.mp3`; zwiększa `downloads` |
-| GET | `/api/tracks/{id}/cover?size=300` | `image/jpeg` (size: 64–1000, domyślnie 300); 404 gdy brak okładki |
+| GET | `/api/tracks/{id}/cover?size=300` | `image/jpeg` (size: 64–1000, domyślnie 300); 404 gdy brak okładki. Z aktualnym `v` z `cover_url` przeglądarka trzyma ją dobę, bez `v` 5 minut, ze starym `v` pyta za każdym razem; `ETag` daje `304` |
 | GET | `/api/tracks/{id}/waveform` | `{"peaks":[0.0..1.0 × 200], "duration":203.4}` — liczone raz, potem z cache; pierwsze wywołanie może trwać ~1 s |
 | POST | `/api/tracks/{id}/play` | zlicza odtworzenie, `204` |
 | POST | `/api/download/zip` | body JSON `{"ids":[1,2,3]}` **lub** formularz `application/x-www-form-urlencoded` `ids=1,2,3` (max 200) -> `application/zip` jako załącznik `melodex-<n>-utworow.zip`. Formularz (`<form method=post>`) pozwala przeglądarce zapisywać ZIP strumieniowo na dysk, bez trzymania go w RAM. `422` przy złej liście, `404` gdy któryś utwór nie istnieje |
@@ -442,6 +443,35 @@ Brak kopii bazy nie jest problemem, bo kopia powstaje dopiero przed aktualizacj�
 i zaczyna się od nowa po restarcie usługi. Z komunikatów znikają e-maile, hasła, tokeny i adresy. Pełny dziennik: `journalctl -u melodex`.
 
 Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje administratorowi `server_alert: true` i „Ustawienia” w menu dostają znacznik. Inni nie dostają tego pola.
+
+### Poprawianie opisów 🔒
+
+Administrator poprawia tytuł, wykonawcę, album, rok, gatunek i okładkę. Zmiana trafia tylko do bazy (okładka do `covers/` w katalogu danych);
+**plik z muzyką nigdy się nie zmienia**, więc pobrany utwór ma nową nazwę, ale tagi w środku zostają oryginalne.
+Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, także gdy plik się zmieni; pozostałe pola dalej idą za plikiem.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/tracks/{id}/edits` | TrackEdits: wartość obowiązująca i ta z pliku |
+| PATCH 🔒 | `/api/tracks/{id}/edits` | dowolne z `{title, artist, album, genre, year, reset: ["album", "cover"]}` -> TrackEdits. `reset` przywraca wartość z pliku; wpisanie takiej samej jak w pliku działa tak samo. Puste `album`, `genre` i `year: null` znaczą „brak”; pusty tytuł lub wykonawca, rok spoza czterech cyfr i zbyt długi tekst (300 znaków, gatunek 100) dają `422` |
+| DELETE 🔒 | `/api/tracks/{id}/edits` | cofa wszystkie poprawki, także okładkę -> TrackEdits |
+| GET 🔒 | `/api/tracks/{id}/edits/cover?size=300` | okładka z pliku, także gdy obowiązuje przesłana |
+| PUT 🔒 | `/api/tracks/{id}/cover` | treść żądania to sam obraz JPG, PNG albo WebP -> TrackEdits. Najwyżej 10 MB (`413`) i 24 megapiksele (`422`); serwer zapisuje go od nowa jako JPEG o boku do 1400 px |
+| DELETE 🔒 | `/api/tracks/{id}/cover` | wraca okładka z pliku -> TrackEdits |
+| GET 🔒 | `/api/settings/edits?limit=20&offset=0` | `{"total": 2, "items": [{"track": Track, "at": "…", "fields": [{"field": "title", "value": "Yellow", "file": "yellow_final2"}]}]}`, ostatnio poprawione pierwsze. Dla `cover` `value` to `true`, a `file` mówi, czy okładkę ma plik |
+
+```json
+TrackEdits = {
+  "id": 42,
+  "fields": {"title": {"value": "Yellow", "file": "yellow_final2", "edited": true}, "artist": {…}, "album": {…}, "year": {…}, "genre": {…}},
+  "genre_source": "file",      // "navidrome": `file` przy gatunku to nazwa z Navidrome
+  "cover": {"edited": false, "file": true, "file_url": "/api/tracks/42/edits/cover?v=1766570400"}   // file_url: null bez okładki w pliku
+}
+```
+
+- Utwory w Navidrome są rozpoznawane po wartościach **z pliku**, bo Navidrome zna tylko plik. Import list rozpoznaje obie nazwy.
+- Po zmianie wykonawcy obserwujący dostają też nową nazwę, jeśli stara znika z biblioteki.
+- Kopia bazy robiona przy aktualizacji nie obejmuje folderu `covers/`. Gdy brakuje pliku przesłanej okładki, widać tę z utworu.
 
 ### Gatunki z Navidrome
 

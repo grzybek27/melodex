@@ -48,6 +48,11 @@ class Settings:
         return self.data_dir / "cache" / "covers"
 
     @property
+    def cover_edits(self) -> Path:
+        """Okładki przesłane przez administratora (edits.py). Nie w cache, bo nie da się ich odtworzyć z plików."""
+        return self.data_dir / "covers"
+
+    @property
     def waveform_cache(self) -> Path:
         return self.data_dir / "cache" / "waveforms"
 

@@ -107,6 +107,14 @@ export const api = {
     saveBlob(await r.blob(), { duplicates: 'melodex-duplikaty.csv', damaged: 'melodex-uszkodzone.csv', low: 'melodex-niski-bitrate.csv' }[kind]);
   },
   saveTrackKey: (id, key) => req(`/api/tracks/${id}/key`, json('PUT', { key })),
+  /** Poprawki opisu (administrator): wartość obowiązująca i z pliku. `d`: zmienione pola i `reset: [pole]`. Pliku z muzyką nie zmieniają. */
+  trackEdits: (id, signal) => req(`/api/tracks/${id}/edits`, { signal }),
+  saveTrackEdits: (id, d) => req(`/api/tracks/${id}/edits`, json('PATCH', d)),
+  resetTrackEdits: (id) => req(`/api/tracks/${id}/edits`, { method: 'DELETE' }),
+  saveTrackCover: (id, blob) => req(`/api/tracks/${id}/cover`, { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob }),
+  editedTracks: (p, signal) => req(`/api/settings/edits?${qs(p)}`, { signal }),
+  /** Kafle, wykonawcy i listy znają tylko id utworu, więc ich okładka nie ma wersji w adresie: podmieniamy ją w pamięci przeglądarki. */
+  refreshCover: (id) => (mock ? null : Promise.allSettled([64, 150, 300, 400].map((size) => fetch(`/api/tracks/${id}/cover?size=${size}`, { cache: 'reload' })))),
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
   demoInfo: (id, semitones = 0, variant = '') => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant })}`),
   orderDemo: (id, semitones = 0) => req(`/api/tracks/${id}/demo?${qs({ semitones })}`, { headers: { Range: 'bytes=0-0' } }),

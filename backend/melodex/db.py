@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -223,6 +223,17 @@ CREATE TABLE IF NOT EXISTS account_log (
     action TEXT NOT NULL,
     target TEXT NOT NULL
 );
+
+-- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
+-- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
+CREATE TABLE IF NOT EXISTS track_edits (
+    track_id   INTEGER NOT NULL,
+    field      TEXT NOT NULL,             -- title | artist | album | year | genre | cover
+    value,                                -- NULL = celowo puste; dla cover nazwa pliku w katalogu covers
+    file_value,                           -- wartość z pliku; dla cover 0/1, dla genre NULL (jest w nav_genre i file_genre)
+    at         TEXT NOT NULL,
+    PRIMARY KEY (track_id, field)
+) WITHOUT ROWID;
 """
 
 
@@ -283,6 +294,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         # Dotąd każde konto zaczynało się od zalogowania, więc bez żywej sesji ostatnia pewna data to założenie konta.
         conn.execute("UPDATE users SET last_active = COALESCE((SELECT MAX(COALESCE(s.last_seen, s.created_at)) FROM sessions s "
                      "WHERE s.user_id = users.id), created_at)")
+    if "cover_edit" not in cols:  # v14: nazwa okładki przesłanej przez administratora, kopia z track_edits
+        conn.execute("ALTER TABLE tracks ADD COLUMN cover_edit TEXT")
 
 
 # Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.
