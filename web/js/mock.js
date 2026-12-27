@@ -25,6 +25,7 @@ import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
 import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
+import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
 import { qualityFetch } from './quality-mock.js';
 
 const qs = new URLSearchParams(location.search);
@@ -191,7 +192,7 @@ const inRoots = (p) => state.settings.allowed_roots.some((r) => p === r || p.sta
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Jak backend: main_artist = artist bez „ft./feat./featuring …” (&, x i przecinki nie są dzielone).
 const mainArtist = (a) => String(a).replace(/\s*[([]?\s*\b(?:ft|feat|featuring)\b\.?\s.*$/i, '').trim() || a;
-const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id) }; };
+const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id), ...(switches.content ? { content: contentOf(t) } : {}) }; };
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
@@ -201,7 +202,7 @@ const empty = (status = 204) => new Response(null, { status });
 // Wyszukiwanie: uproszczony odpowiednik backend/melodex/search.py (ta sama składnia, prostsza trafność).
 const splitWords = (s) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const HINTS = { year: 'rok podaj jako 1999, 1990-1999 albo >2005', duration: 'czas podaj w minutach, np. <4:00 albo 3-5', bitrate: 'bitrate podaj w kb/s, np. >=256',
-  format: 'znane formaty to aac, flac, m4a, mp3, ogg, opus, wav', has: 'możliwe wartości to „tekst” i „okładka”' };
+  format: 'znane formaty to aac, flac, m4a, mp3, ogg, opus, wav', has: 'możliwe wartości to „tekst” i „okładka”', content: CONTENT_HINT };
 const TEXTS = { title: (t) => t.title, artist: (t) => t.artist, album: (t) => t.album, filename: (t) => t._file, genre: (t) => t.genre, lyrics: (t) => t._lyrics };
 
 function hasPhrase(text, words, prefix) {
@@ -215,6 +216,7 @@ function compile(k) {
     if (!v) return null;
     const note = { note: `Pominięto „${k.raw}”: ${HINTS[k.field]}` };
     if (k.field === 'has') return { tekst: { where: (t) => !!t._lyrics }, okladka: { where: (t) => t.has_cover } }[v] || note;
+    if (k.field === 'content') return (switches.content || isAdmin()) && contentWhere(v) ? { where: contentWhere(v) } : note;
     if (k.field === 'format') {
       const list = v.split(',');
       return list.every((f) => ['aac', 'flac', 'm4a', 'mp3', 'ogg', 'opus', 'wav'].includes(f)) ? { where: (t) => list.includes(t.format) } : note;
@@ -536,7 +538,8 @@ export async function mockFetch(input, init = {}) {
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
   if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
-  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub) });
+  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
+    keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')) });
   if (forAccounts) return forAccounts;
   if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');
   if (method === 'HEAD' && /\/(download|file)$/.test(path)) { const why = takeDownloads([path], true); return why ? err(429, why) : empty(200); }
@@ -657,6 +660,10 @@ export async function mockFetch(input, init = {}) {
   if (path.startsWith('/api/settings/quality')) {
     const a = needAuth(); if (a) return a;
     return qualityFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
+  }
+  if (/^\/api\/(settings\/content|tracks\/\d+\/content)/.test(path)) {
+    const a = needAuth(); if (a) return a;
+    return contentFetch({ path, method, body, tracks: visibleTracks(), json, err });
   }
   if (path === '/api/settings/keys') {
     const a = needAuth(); if (a) return a;

@@ -165,3 +165,30 @@ class StemsClient:
                 conn.close()
 
         return resp.status, out, chunks()
+
+
+class StemSource:
+    """Gotowa ścieżka jako oryginał dla tagcopy: czyta z kontenera separacji tylko te kawałki, które są potrzebne."""
+
+    def __init__(self, client: StemsClient, track, stem: str):
+        self.client, self.track, self.stem = client, track, stem
+        _, headers, chunks = client.open_file(track, stem, "HEAD", {})
+        for _ in chunks:  # zamyka połączenie
+            pass
+        headers = {k.lower(): v for k, v in headers.items()}
+        self.size, self.media_type = int(headers.get("content-length", 0)), headers.get("content-type", "audio/mpeg")
+        self.identity = f"{client.key(track)}-{stem}-{self.size}-{headers.get('etag')}"
+        self._at, self._ahead = 0, b""
+
+    def read(self, start: int, length: int) -> bytes:
+        """Nagłówki czyta się po kilka bajtów, więc jedno pytanie bierze większy kawałek na zapas."""
+        length = max(0, min(length, self.size - start))
+        if not (self._at <= start and start + length <= self._at + len(self._ahead)):
+            self._at, self._ahead = start, b"".join(self.stream(start, min(self.size, start + max(length, CHUNK)) - 1)) if length else b""
+        return self._ahead[start - self._at:start - self._at + length]
+
+    def stream(self, start: int, end: int) -> Iterator[bytes]:
+        status, _, chunks = self.client.open_file(self.track, self.stem, "GET", {"range": f"bytes={start}-{end}"})
+        if status != 206:
+            raise OSError("ścieżka zniknęła w trakcie odczytu")
+        return chunks

@@ -108,6 +108,20 @@ def test_own_mix_download(ready, tmp_path):
     assert level(ch[0], 500) > 0.04 and level(ch[0], 220) < 0.01
 
 
+def test_corrected_title_in_own_mix(ready, tmp_path):
+    c, t, base = ready
+    title = lambda f: subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(f)], capture_output=True, encoding="utf-8").stdout  # noqa: E731
+    assert c.patch(f"/api/tracks/{t['id']}/edits", json={"title": "Poprawiony"}).status_code == 200
+    url = wait(c, base, {"vocals": 0, "instrumental": 100})["url"]
+    r = c.get(url)
+    (tmp_path / "y").write_bytes(r.content)
+    assert "Poprawiony (bez wokalu)" in title(tmp_path / "y") and "Poprawiony" in r.headers["content-disposition"]
+    disk = next(p for p in c.app.state.pitch.cache_dir.iterdir() if "_v0i100" in p.name)
+    assert "Poprawiony" not in title(disk) and t["title"] in title(disk)      # na dysku zostaje opis z pliku, więc cofnięcie poprawki działa
+    part = c.get(url, headers={"Range": "bytes=100-199", "If-Range": r.headers["etag"]})
+    assert part.status_code == 206 and part.content == r.content[100:200]
+
+
 def test_rejected(ready):
     c, t, base = ready
     code = lambda **b: c.post(base, json=b).status_code  # noqa: E731

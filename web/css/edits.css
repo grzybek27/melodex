@@ -27,3 +27,22 @@
   .edit-pic { width: 88px; }
   .edit-list .t-text { flex-basis: calc(100% - 60px); }
 }
+
+/* Wiele utworów naraz */
+.bulk-row { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.bulk-row .check-line { padding: var(--s-1) 0; }
+.bulk-row .check-line input { flex: none; }
+.bulk-row .check-line :is(b, .muted) { display: block; }
+.bulk-row .check-line > span { min-width: 0; overflow-wrap: anywhere; }
+.bulk-value { padding: 0 0 var(--s-2) calc(18px + var(--s-3)); }
+.bulk-form .hint { margin: 0; }
+.bulk-review { padding-top: var(--s-1); }
+.bulk-count { font-weight: 650; outline: none; }
+.bulk-changes { margin: 0; padding: 0; list-style: none; }
+.bulk-changes li { display: grid; grid-template-columns: 110px 1fr auto; gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.edit-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: var(--s-3) 0; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.edit-last .t-text { flex: 1 1 220px; min-width: 0; }
+.edit-last .btn { min-height: 44px; }
+@media (max-width: 767px) {
+  .bulk-changes li { grid-template-columns: 1fr; }
+}

@@ -18,6 +18,7 @@ import { lyricsSettings } from './lyrics-asr.js';
 import { processingSettings } from './processing-settings.js';
 import { demoSettings } from './demo-settings.js';
 import { demoVersionsSettings } from './demo-versions-settings.js';
+import { contentSettings } from './content-settings.js';
 import { editsSettings } from './edits-settings.js';
 import { navidromeSettings } from './navidrome-settings.js';
 import { statsSettings } from './stats-settings.js';
@@ -175,7 +176,7 @@ async function adminPanel(root, signal, cat) {
   const shell = settingsShell({
     pulpit: [dashboardSettings(signal, expired, (target) => shell.reveal(target))],
     biblioteka: library,
-    dzwiek: [...processingSettings(signal, expired), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
+    dzwiek: [...processingSettings(signal, expired), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired), ...(session.features.has('content') ? [contentSettings(signal, expired)] : [])],
     kolejka: queueSettings(signal, expired),
     tonacje: [keysSettings(signal, expired)],
     statystyki: statsSettings(signal, expired),

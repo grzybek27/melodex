@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import db, edits, lyrics, metadata, search
+from . import artists, db, edits, lyrics, metadata, search
 from .config import AUDIO_EXTENSIONS, SKIP_DIRS, Settings
 from .text import fold, main_artist, song_key
 
@@ -251,6 +251,8 @@ class Scanner:
                             search.unindex(conn, track_id)
                     with st._lock:
                         st.removed = len(removed)
+                with db.transaction(conn):
+                    artists.unify(conn)
                 if reparse:
                     db.set_setting(conn, "parser_version", metadata.PARSER_VERSION)
             log.info("Skan zakończony w %.1fs: %s", time.monotonic() - started, self.state.snapshot())
@@ -337,7 +339,7 @@ class Scanner:
                     track_no=m.track_no, duration=m.duration, bitrate=m.bitrate,
                     sample_rate=m.sample_rate, format=path.suffix.lower().lstrip("."),
                     has_cover=int(m.has_cover), sort_title=fold(m.title), sort_artist=fold(m.artist),
-                    main_artist=main_artist(m.artist),
+                    main_artist=main_artist(m.artist), own_artist=None,
                     folder=str(path.parent),
                     song_key=song_key(m.title), lyrics_sig=sig, fingerprint=mark,
                 )

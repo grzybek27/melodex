@@ -116,30 +116,34 @@ def _touch(conn, list_id: int) -> None:
 # --- pozycje --------------------------------------------------------------------
 
 def items(conn: sqlite3.Connection, list_id: int) -> list[sqlite3.Row]:
-    return conn.execute(_items("list_items", "i.added_by", "i.list_id = ? ORDER BY i.position, i.id"), (list_id,)).fetchall()
+    return conn.execute(_items("list_items", "i.added_by", "i.list_id = ? ORDER BY i.position, i.id", ", i.note, i.semitones"), (list_id,)).fetchall()
 
 
 def favorites(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
     return conn.execute(_items("favorites", "i.user_id", "i.user_id = ? ORDER BY i.id DESC"), (user_id,)).fetchall()
 
 
-def _items(table: str, author: str, where: str) -> str:
+def _items(table: str, author: str, where: str, extra: str = "") -> str:
     return (f"SELECT i.id AS item_id, i.track_id, i.added_at, u.id AS author_id, u.name AS author_name, "
-            f"COALESCE(t.title, g.title) AS title, COALESCE(t.artist, g.artist) AS artist FROM {table} i "
+            f"COALESCE(t.title, g.title) AS title, COALESCE(t.artist, g.artist) AS artist{extra} FROM {table} i "
             f"LEFT JOIN users u ON u.id = {author} LEFT JOIN tracks t ON t.id = i.track_id "
             f"LEFT JOIN gone_tracks g ON g.id = i.track_id WHERE {where}")
 
 
-def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: list[int]) -> int:
-    """Dopisuje na końcu istniejące utwory, których jeszcze nie ma na liście. Zwraca liczbę dodanych."""
+def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: list[int],
+              stage: dict[int, tuple[str | None, int | None]] | None = None) -> int:
+    """Dopisuje na końcu istniejące utwory, których jeszcze nie ma na liście. Zwraca liczbę dodanych.
+
+    `stage`: id utworu -> (notatka, półtony) dla nowych pozycji (cofnięcie usunięcia, kopia, import); obecnych nie zmienia.
+    """
     now, added = utcnow(), 0
     with db.transaction(conn):
         last = conn.execute("SELECT COALESCE(MAX(position), 0) FROM list_items WHERE list_id = ?", (list_id,)).fetchone()[0]
         for track_id in track_ids:
             added += conn.execute(
-                "INSERT OR IGNORE INTO list_items(list_id, track_id, added_by, added_at, position) "
-                "SELECT l.id, t.id, ?, ?, ? FROM lists l, tracks t WHERE l.id = ? AND t.id = ?",
-                (user_id, now, last + added + 1, list_id, track_id)).rowcount
+                "INSERT OR IGNORE INTO list_items(list_id, track_id, added_by, added_at, position, note, semitones) "
+                "SELECT l.id, t.id, ?, ?, ?, ?, ? FROM lists l, tracks t WHERE l.id = ? AND t.id = ?",
+                (user_id, now, last + added + 1, *(stage or {}).get(track_id, (None, None)), list_id, track_id)).rowcount
         if conn.execute("SELECT COUNT(*) FROM list_items WHERE list_id = ?", (list_id,)).fetchone()[0] > MAX_ITEMS:
             raise Full(f"Lista może mieć najwyżej {MAX_ITEMS} utworów")
         if added:

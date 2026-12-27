@@ -19,7 +19,7 @@ from melodex.main import create_app
 TRACK_KEYS = {
     "id", "title", "artist", "main_artist", "album", "genre", "year", "track_no", "duration", "bitrate",
     "sample_rate", "size", "format", "has_cover", "has_lyrics", "added_at", "plays", "downloads", "rating",
-    "cover_url", "stream_url", "download_url", "demo",
+    "cover_url", "stream_url", "download_url", "demo", "content",
 }
 PASSWORD = "tajne-haslo-123"
 
@@ -464,7 +464,7 @@ def test_migration_from_schema_v1(tmp_path):
     db.init(p)  # idempotentne
     with db.closing(db.connect(p)) as conn:
         r = conn.execute("SELECT plays, downloads, main_artist FROM tracks").fetchone()
-        assert (r["plays"], r["downloads"], r["main_artist"]) == (7, 3, None)
+        assert (r["plays"], r["downloads"], r["main_artist"]) == (7, 3, "A")
         assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
 
 

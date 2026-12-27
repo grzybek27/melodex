@@ -49,7 +49,8 @@ def cover_jpeg(track: dict, size: int, cache_dir: Path, edits_dir: Path | None =
     if sent and not sent.is_file():
         log.warning("Brak pliku okładki %s", sent)
         sent = None
-    cached = cache_dir / f"{track['id']}_{'e' + track['cover_edit'] if sent else int(track['mtime'])}_{size}.jpg"
+    # Przesłana okładka bywa wspólna dla wielu utworów, więc jej miniatura nie zależy od utworu.
+    cached = cache_dir / (f"0_e{track['cover_edit']}_{size}.jpg" if sent else f"{track['id']}_{int(track['mtime'])}_{size}.jpg")
     if cached.is_file():
         return cached.read_bytes()
     raw = sent.read_bytes() if sent else metadata.cover_bytes(Path(track["path"]))

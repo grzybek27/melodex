@@ -69,7 +69,8 @@ async function boot() {
   route('/kod/:code', fullAccessView, 'me');
   route('/me', meView, 'me');
   route('/me/:tab', meView, 'me');
-  route('/list/:id', listView, 'me');
+  route('/list/:id', listView, 'list');
+  route('/list/:id/stage', listView, 'list');
   route('/lists', publicListsView, 'me');
   route('/path', pathView, 'me');
   route('/shared/:token', sharedView, 'me');
@@ -93,7 +94,7 @@ async function boot() {
 }
 
 // ---------- Nawigacja ----------
-const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', me: 'me', login: 'me' };
+const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', me: 'me', list: 'me', login: 'me' };
 
 function initNav() {
   const main = $('main');

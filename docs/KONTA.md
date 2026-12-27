@@ -104,6 +104,10 @@ UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `GET /api/auth/me` (takż
 `ListShare = {visibility: "private"|"link"|"public", share_token, invite_token, members: [{id, name}]}`
 
 - `/api/me/library` i `/api/lists` zwracają też listy współtworzone (`role: "editor"`). Edytor zmienia pozycje; nazwę, usuwanie i udostępnianie ma właściciel.
+- **Lista na występ** (`stage`, `docs/API.md`): notatka i tonacja należą do pozycji listy. Widzą je i zmieniają właściciel oraz współtwórcy; wygrywa późniejszy zapis.
+  Link publiczny ich nie pokazuje, bo to robocze uwagi grających, a listy udostępnione wcześniej nie mogą zacząć ujawniać nowych danych. Kto ma je widzieć, dostaje zaproszenie.
+  Bez własnej wartości pozycji każdy widzi swoją zapamiętaną tonację. Zmiana kolejności i zniknięcie pliku notatki nie ruszają, usunięcie pozycji ją kasuje,
+  „Cofnij”, kopia listy oraz import CSV z eksportu (kolumny „Notatka” i „Półtony”) ją przenoszą, a zwykłe dodanie utworu zaczyna bez notatki.
 - Pliki importu czyta i eksport (CSV, M3U8) tworzy przeglądarka, więc serwer ich nie dostaje.
 - Demo i `can_download` obowiązują tak samo na listach udostępnionych.
 - Tokeny są losowe (192 bity). Leżą w bazie jawnie, bo właściciel ma móc zobaczyć swój link ponownie. Nowy link, wyłączone zaproszenie i `private`
