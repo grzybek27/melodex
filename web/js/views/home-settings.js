@@ -24,7 +24,8 @@ export function homeSettings(signal, onUnauthorized) {
   const layoutBody = h('div', spinner('Wczytywanie…')), noticeBody = h('div', spinner('Wczytywanie…'));
   const stop = (e) => { if (e.status === 401) onUnauthorized(); };
   const saved = (msg) => { toast(msg, { type: 'ok' }); loadHome(true).catch(() => {}); };
-  let order = null;
+  let order = null, groups = [], groupsChanged = () => {};
+  document.addEventListener('melodex:groups', (e) => { groups = e.detail; groupsChanged(); }, { signal });
   signal.addEventListener('abort', () => order?.destroy());
 
   // ---------- układ ----------
@@ -78,15 +79,16 @@ export function homeSettings(signal, onUnauthorized) {
   }
 
   // ---------- ogłoszenie ----------
-  function drawNotice(s, groups) {
+  function drawNotice(s) {
     const n = s.notice || { text: '', kind: 'info', link: '', label: '', audience: 'all', until: null };
     const text = field('notice-text', 'Treść', { multiline: true, value: n.text, maxlength: 300 });
     const link = field('notice-url', 'Adres przycisku (opcjonalnie)', { value: n.link, maxlength: 500, inputmode: 'url', autocapitalize: 'none', spellcheck: 'false', autocomplete: 'off', placeholder: 'https://…', hint: 'Może to być też strona w sklepie, na przykład #/lists albo #/c/new.' });
     const label = field('notice-label', 'Napis na przycisku', { value: n.label, maxlength: 30, placeholder: 'Zobacz', autocomplete: 'off' });
     const until = field('notice-until', 'Ostatni dzień (opcjonalnie)', { type: 'date', value: n.until || '', hint: 'Bez daty ogłoszenie zostaje, dopóki go nie usuniesz.' });
     const who = select('notice-audience', 'Kto je zobaczy', AUDIENCE, n.audience);
-    const group = groupField('notice-group', { label: 'Która grupa', none: groups.length ? 'Wybierz grupę' : 'Nie masz jeszcze żadnej grupy' });
+    const group = groupField('notice-group', { label: 'Która grupa', none: 'Wybierz grupę', hint: 'Grupy tworzysz w zakładce „Użytkownicy”.' });
     group.set(groups, n.group_id ?? null);
+    groupsChanged = () => group.set(groups);
     const pickGroup = () => { group.el.hidden = who.input.value !== 'group'; };
     who.input.addEventListener('change', pickGroup);
     pickGroup();
@@ -105,7 +107,7 @@ export function homeSettings(signal, onUnauthorized) {
     const save = h('button.btn.primary', { type: 'submit', testid: 'notice-save' }, icon('check'), s.notice ? 'Zapisz zmiany' : 'Opublikuj');
     const drop = h('button.btn.ghost', { type: 'button', testid: 'notice-delete', hidden: !s.notice, on: { click: () => confirmDialog({
       title: 'Usunąć ogłoszenie?', text: 'Zniknie ze strony, a jego treści nie da się przywrócić.', label: 'Usuń',
-      run: async () => { const next = await api.dropNotice(); saved('Usunięto ogłoszenie'); if (!signal.aborted) drawNotice(next, groups); },
+      run: async () => { const next = await api.dropNotice(); saved('Usunięto ogłoszenie'); if (!signal.aborted) drawNotice(next); },
     }) } }, icon('trash'), 'Usuń');
     const form = h('form', { testid: 'notice-form', novalidate: true }, h('p.muted', { testid: 'notice-state', role: 'status', text: state }), text.el,
       h('label.check-row', important, h('span', h('b', { text: 'Ważne' }), h('span.muted', { text: 'Mocniejszy kolor, na przykład przy przerwie w działaniu sklepu.' }))),
@@ -116,16 +118,16 @@ export function homeSettings(signal, onUnauthorized) {
         const next = await api.saveNotice(draft());
         saved(s.notice ? 'Zapisano ogłoszenie' : 'Opublikowano ogłoszenie');
         if (signal.aborted) return;
-        drawNotice(next, groups);
+        drawNotice(next);
         noticeBody.querySelector('[data-testid="notice-save"]').focus({ preventScroll: true });
       },
-      onError: (e) => { stop(e); return e.status !== 422 ? null : /^Adres/.test(e.message) ? [link, e.message] : /dat/i.test(e.message) ? [until, e.message] : /^Treść/.test(e.message) ? [text, e.message] : null; },
+      onError: (e) => { stop(e); return e.status !== 422 ? null : /^Adres/.test(e.message) ? [link, e.message] : /dat/i.test(e.message) ? [until, e.message] : /grup/.test(e.message) ? [group, e.message] : /^Treść/.test(e.message) ? [text, e.message] : null; },
     });
     show();
     noticeBody.replaceChildren(form);
   }
 
-  Promise.all([api.homeSettings(signal), accounts.groups(signal)]).then(([s, g]) => { if (!signal.aborted) { drawLayout(s); drawNotice(s, g.items); } }).catch((e) => {
+  Promise.all([api.homeSettings(signal), accounts.groups(signal)]).then(([s, g]) => { if (!signal.aborted) { groups = g.items; drawLayout(s); drawNotice(s); } }).catch((e) => {
     if (signal.aborted) return;
     stop(e);
     for (const box of [layoutBody, noticeBody]) box.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));

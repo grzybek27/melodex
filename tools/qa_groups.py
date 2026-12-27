@@ -40,7 +40,7 @@ def _make(page, q, name):
     tid("group-save").click(); expect(tid("group-row")).to_have_count(1)
     text = tid("group-row").inner_text()
     q.check(EVIL in text and "30 dni od przypisania" in text and "5 na dzień" in text and "Faktury" in text and tid("group-members").is_disabled(), f"{name}: grupa na liście, nazwa jako tekst: {text!r}")
-    q.check(page.evaluate("document.activeElement.dataset.testid") == "group-edit", f"{name}: fokus wraca do grupy")
+    q.check(page.evaluate("document.activeElement.dataset.testid") == "group-add", f"{name}: po utworzeniu fokus wraca na „Dodaj grupę”")
     tid("group-add").click(); tid("group-name").fill(EVIL.upper()); tid("group-save").click(); expect(tid("group-name-error")).to_contain_text("Jest już grupa")
     tid("group-name").fill("Stali klienci"); tid("group-save").click(); expect(tid("group-row")).to_have_count(2)
 
@@ -101,7 +101,8 @@ def _notice(page, q, name):
     tid("group-edit").nth(1).click(); tid("group-visible").check(); tid("group-save").click(); _toast(page, "Zapisano grupę")
     q.go(page, "/?mock=1#/settings/sklep", 600)
     tid("notice-text").fill("Tylko dla stałych klientów"); q.check(not tid("notice-group").is_visible(), f"{name}: wybór grupy tylko dla ogłoszenia do grupy")
-    tid("notice-audience").select_option("group"); tid("notice-group").select_option(label="Stali klienci")
+    tid("notice-audience").select_option("group"); tid("notice-save").click(); expect(tid("notice-group-error")).to_contain_text("Wybierz grupę")
+    tid("notice-group").select_option(label="Stali klienci")
     _look(page, q, name, "ogłoszenie dla grupy", "8-ogloszenie", "[data-testid=settings-notice]")
     tid("notice-save").click(); _toast(page, "Opublikowano")
     expect(tid("notice-group").locator("option:checked")).to_have_text("Stali klienci")

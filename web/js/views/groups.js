@@ -16,13 +16,14 @@ export const groupRules = (g) => (g.can_download ? ['Pełne utwory', g.access_un
 /** Wybór grupy; `set(items, value)` podmienia listę. Wartość to id albo null. */
 export function groupField(id, { label = 'Grupa', none = 'Bez grupy', hint = null } = {}) {
   const input = h('select.field', { id, testid: id, 'aria-describedby': `${id}-hint` });
-  const rules = h('p.hint', { id: `${id}-hint`, testid: `${id}-hint` });
+  const rules = h('p.hint', { id: `${id}-hint`, testid: `${id}-hint` }), err = h('p.field-error', { role: 'alert', testid: `${id}-error` });
   let groups = [];
   const describe = () => { const g = groups.find((x) => x.id === Number(input.value)); rules.textContent = g ? groupRules(g) : hint || ''; };
   const read = () => Number(input.value) || null;
-  input.addEventListener('change', describe);
+  const setError = (msg) => { err.textContent = msg || ''; };
+  input.addEventListener('change', () => { setError(''); describe(); });
   return {
-    el: h('div.form-field', h('label.label', { for: id, text: label }), input, rules), input, read, check: () => [],
+    el: h('div.form-field', h('label.label', { for: id, text: label }), input, rules, err), input, setError, read, check: () => [],
     set(items, value = read()) {
       groups = items;
       input.replaceChildren(h('option', { value: '', text: none }), ...items.map((g) => h('option', { value: String(g.id), text: g.name })));
@@ -37,6 +38,7 @@ export function groupsCard(signal, failed, { onGroups, onChange, onShow }) {
   const list = h('ul.groups-list', { testid: 'groups-list' }), body = h('div', spinner('Wczytywanie…'));
   const show = ({ items }) => {
     onGroups(items);
+    document.dispatchEvent(new CustomEvent('melodex:groups', { detail: items })); // zakładki Ustawień powstają naraz, więc inne listy grup trzeba odświeżyć
     list.replaceChildren(...items.map((g) => h('li', { testid: 'group-row', dataset: { id: g.id } },
       h('div.t-text', h('span.t-title', { text: g.name, title: g.name }), h('div.t-sub', { text: groupRules(g) }), g.note ? h('div.t-sub', { testid: 'group-note', text: g.note }) : null),
       h('div.actions-inline',
