@@ -94,6 +94,7 @@ def content(browser, q, mobile=False):
     go("/")
     q.check(tid("content-tile").count() + tid("content-badge").count() == 0 and tid("product-card").count(), f"{name}: po wyłączeniu opis treści znika z kafli")
     go(f"/t/{rude['id']}")
+    expect(tid("content-panel")).to_be_visible()  # panel wczytuje się po stronie
     q.check(tid("content-line").count() == 0 and tid("content-panel").is_visible(), f"{name}: administrator dalej ma panel")
     go("/c/popular")
     q.check(tid("quick-filters").is_visible() and not tid("filter-polite").is_visible(), f"{name}: bez szybkich filtrów")
