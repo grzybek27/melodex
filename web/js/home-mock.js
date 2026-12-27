@@ -1,0 +1,36 @@
+// Atrapa układu strony głównej i ogłoszenia. Stan trwa w obrębie karty.
+import { isAdmin, signedIn, canDownload } from './accounts-mock.js';
+
+const KEY = 'melodex-mock-home';
+const ON = { featured: true, picked: false, new: true, popular: false, recent: true, foryou: true, collection: true, genre: true, decade: true };
+let saved = JSON.parse(sessionStorage.getItem(KEY) || 'null') || { sections: Object.entries(ON).map(([id, on]) => ({ id, on })), list_id: null, title: 'Wybrane przez nas', notice: null, items: [], href: null };
+const set = (next) => { saved = { ...saved, ...next }; sessionStorage.setItem(KEY, JSON.stringify(saved)); };
+const today = () => new Date().toLocaleDateString('sv'); // RRRR-MM-DD
+const active = (n) => !!n && (!n.until || today() <= n.until);
+
+/** `ask(ścieżka)`: odczyt z atrapy jako obecny użytkownik. */
+export async function homeFetch({ path, method, body, json, err, ask }) {
+  if (path === '/api/home') {
+    const n = saved.notice, on = saved.sections.filter((s) => s.on).map((s) => s.id);
+    const fits = active(n) && { all: true, guests: !signedIn(), users: signedIn(), limited: signedIn() && !canDownload() }[n.audience];
+    return json({ sections: on, picked: on.includes('picked') && saved.items.length ? { title: saved.title, href: saved.href, items: saved.items } : null,
+      notice: fits ? { id: [n.kind, n.text, n.link, n.label].join('|'), text: n.text, kind: n.kind, link: n.link, label: n.label } : null });
+  }
+  if (!isAdmin()) return err(signedIn() ? 403 : 401, 'Tylko administrator');
+  if (path === '/api/settings/home' && method === 'PUT') {
+    if (body.sections.find((s) => s.id === 'picked').on && !body.list_id) return err(422, 'Wybierz listę, z której mają być utwory');
+    const list = body.list_id ? await ask(`/api/lists/${body.list_id}`) : null;
+    set({ ...body, title: body.title || 'Wybrane przez nas', items: (list?.items || []).map((x) => x.track).filter(Boolean).slice(0, 12), href: list?.visibility === 'public' ? '#/shared/mock-public' : null });
+  }
+  if (path === '/api/settings/notice') {
+    if (method === 'DELETE') set({ notice: null });
+    else {
+      if (body.link && !/^(#\/|https?:\/\/[^\s/?#]+)\S*$/i.test(body.link)) return err(422, 'Adres musi zaczynać się od https:// albo od #/ (strona w sklepie)');
+      if (body.until && body.until < today()) return err(422, 'Ta data już minęła');
+      set({ notice: body });
+    }
+  }
+  const { items: _i, href: _h, ...out } = saved;
+  const lists = (await ask('/api/lists')).items.filter((l) => l.role === 'owner').map((l) => ({ id: l.id, name: l.name, count: l.track_count }));
+  return json({ ...out, lists, notice_active: active(saved.notice) });
+}

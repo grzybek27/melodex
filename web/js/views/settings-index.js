@@ -82,6 +82,9 @@ export const SETTINGS = [
   { cat: 'sklep', section: 'settings-brand', target: 'brand-color', title: 'Kolor sklepu', text: 'Kolor przycisków i wyróżnień dla wszystkich odwiedzających.', words: 'marka barwa przewodni odcień motyw akcent' },
   { cat: 'sklep', section: 'settings-brand', target: 'brand-title', title: 'Powitanie na stronie głównej', text: 'Tytuł i krótki opis nad kategoriami.', words: 'tekst powitalny opis baner witaj' },
   { cat: 'sklep', section: 'settings-brand', target: 'brand-reset', title: 'Domyślny wygląd sklepu', text: 'Usuwa własną nazwę, logo, kolor i powitanie.', words: 'przywróć marka' },
+  { cat: 'sklep', section: 'settings-home', target: 'home-save', title: 'Układ strony głównej', text: 'Kolejność sekcji i te, których nie chcesz pokazywać.', words: 'główna sekcje kolejność ukryj przeciągnij półka nowości polecane popularne gatunki dekady kolekcje' },
+  { cat: 'sklep', section: 'settings-home', target: 'home-picked', title: 'Wybrane przez sklep', text: 'Półka na stronie głównej z utworami z Twojej listy.', words: 'polecane lista własna promowane wyróżnione główna' },
+  { cat: 'sklep', section: 'settings-notice', target: 'notice-text', title: 'Ogłoszenie', text: 'Pasek na górze sklepu z informacją dla odwiedzających.', words: 'komunikat promocja baner informacja przerwa wiadomość powiadomienie' },
 
   { cat: 'system', section: 'settings-status', title: 'Stan serwera', text: 'Czy wszystko działa: miejsce, pamięć, foldery, kontener separacji i ostatnie błędy.', words: 'problem błąd błędy ostrzeżenia procesor cpu ram dysk wolne miejsce zajęte baza diagnostyka monitoring zdrowie działa awaria' },
   { cat: 'system', section: 'settings-update', target: 'update-enabled', title: 'Automatyczne aktualizacje', text: 'Melodex i kontener separacji same instalują nowe zmiany o wybranej godzinie.', words: 'aktualizacja aktualizuj automatycznie wersja update stems kontener włącz wyłącz' },

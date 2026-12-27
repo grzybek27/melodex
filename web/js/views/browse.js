@@ -13,17 +13,13 @@ import { SEARCH_PAGE, showTotal } from '../components/search.js';
 import { chips, plainWords, plainText } from '../query.js';
 import { session } from '../session.js';
 import { welcome } from '../brand.js';
+import { loadHome, HOME_DEFAULT } from '../home.js';
 import { accounts } from '../accounts-api.js';
 import { requestButton, requestHint } from '../components/request-track.js';
 import { WHY } from './me-foryou.js';
 
 export const PAGE = SEARCH_PAGE;
-const GROUPS = [
-  ['featured', 'Polecane'],
-  ['collection', 'Kolekcje'],
-  ['genre', 'Gatunki'],
-  ['decade', 'Dekady'],
-];
+const GROUPS = { featured: 'Polecane', collection: 'Kolekcje', genre: 'Gatunki', decade: 'Dekady' };
 
 export async function browseView(root, ctx) {
   const q = (ctx.query.get('q') || '').trim();
@@ -31,9 +27,7 @@ export async function browseView(root, ctx) {
 }
 
 async function browseAll(root, { signal }) {
-  const [health, cats] = await Promise.all([api.health(), api.categories()]);
-  const extra = [recentShelf(signal), forYouShelf(signal)].map((p) => p.catch((e) => { if (e.name === 'AbortError') throw e; return null; })); // dodatek: jego błąd nie psuje strony
-  extra.forEach((p) => p.catch(() => {}));
+  const [health, cats, home] = await Promise.all([api.health(), api.categories(), loadHome().catch(() => HOME_DEFAULT)]); // bez układu zostaje domyślny
   showTotal(health.tracks);
   const hello = welcome();
   if (hello) root.append(hello);
@@ -44,19 +38,21 @@ async function browseAll(root, { signal }) {
     h('div.sub', { text: `${nTracks(health.tracks)} ${session.canDownload ? 'do odsłuchania i pobrania' : 'do odsłuchania'}` }))));
 
   const items = cats.items || [];
-  for (const [kind, title] of GROUPS) {
-    const group = items.filter((c) => c.kind === kind);
-    if (!group.length) continue;
-    root.append(section(title, h('div.cat-grid', group.map(categoryTile)), { testid: `browse-${kind}` }));
-    // Tuż pod „Polecane”: półka z najnowszymi utworami — od razu widać towar, nie tylko kategorie.
-    if (kind === 'featured' && items.some((c) => c.id === 'new')) {
-      try {
-        const r = await api.tracks({ category: 'new', limit: 12 }, signal);
-        if (r.items.length) root.append(section('Nowości', productShelf(r.items), { href: categoryHref('new'), testid: 'browse-new' }));
-      } catch (e) { if (e.name === 'AbortError') throw e; /* kategorie są ważniejsze niż półka */ }
-    }
-    if (kind === 'featured') for (const shelf of await Promise.all(extra)) if (shelf) root.append(shelf);
-  }
+  const tiles = (kind) => { const group = items.filter((c) => c.kind === kind); return group.length ? section(GROUPS[kind], h('div.cat-grid', group.map(categoryTile)), { testid: `browse-${kind}` }) : null; };
+  const shelf = async (id, title) => {
+    if (!items.some((c) => c.id === id)) return null;
+    const r = await api.tracks({ category: id, limit: 12 }, signal);
+    return r.items.length ? section(title, productShelf(r.items), { href: categoryHref(id), testid: `browse-${id}` }) : null;
+  };
+  const make = {
+    new: () => shelf('new', 'Nowości'), popular: () => shelf('popular', 'Popularne'), recent: () => recentShelf(signal), foryou: () => forYouShelf(signal),
+    picked: () => home.picked && section(home.picked.title, productShelf(home.picked.items), { href: home.picked.href, testid: 'browse-picked' }),
+  };
+  // Sekcje ładują się naraz, a błąd jednej nie psuje strony.
+  const parts = await Promise.all(home.sections.map(async (id) => {
+    try { return await (GROUPS[id] ? tiles(id) : make[id]?.()); } catch (e) { if (e.name === 'AbortError') throw e; return null; }
+  }));
+  root.append(...parts.filter(Boolean));
 }
 
 /** Kilka polecanych dla zalogowanego; null, dopóki nie wiadomo, co lubi (same popularne to nie polecenie). */
