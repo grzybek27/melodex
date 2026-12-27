@@ -194,7 +194,7 @@ export const api = {
   serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
-  saveUpdates: (enabled) => req('/api/settings/update', json('PUT', { enabled })),
+  saveUpdates: (changes) => req('/api/settings/update', json('PUT', changes)), // {enabled} albo {time}
   runUpdate: () => req('/api/settings/update/run', { method: 'POST' }),
   fs: (path) => req(`/api/fs${path ? `?${qs({ path })}` : ''}`),
   invalidate() { cache.clear(); searches.clear(); },

@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from . import stems
 from .config import VERSION
@@ -23,11 +23,15 @@ UNIT = Path("/etc/systemd/system/melodex-update.path")
 RUNNING_HOURS = 2  # po tym czasie „trwa” znaczy, że aktualizację coś przerwało, np. wyłączenie kontenera
 LOG_BYTES = 64 * 1024
 COLORS = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|[^\S\n]*\r(?=\n)|[\x00-\x08\x0b-\x1f\x7f]")
+DEFAULT_TIME = "04:00"
+TIME = r"^([01]\d|2[0-3]):[03]0$"  # tak samo w install/update.sh: due()
 NO_STORE = {"Cache-Control": "no-store"}
 
 
 class UpdateSettings(BaseModel):
-    enabled: StrictBool
+    """Pola pominięte zostają bez zmian."""
+    enabled: StrictBool | None = None
+    time: str | None = Field(None, pattern=TIME)
 
 
 def commit() -> str | None:
@@ -68,7 +72,14 @@ def register(app: FastAPI) -> None:
 
     W: stems.StemsClient = app.state.stems
     data: Path = app.state.settings.data_dir
-    enabled, now = data / "auto-update", data / "update-now"
+    enabled, now, at = data / "auto-update", data / "update-now", data / "auto-update-time"
+
+    def time() -> str:
+        try:
+            value = at.read_text("ascii").strip()
+        except (OSError, ValueError):
+            return DEFAULT_TIME
+        return value if re.fullmatch(TIME, value) else DEFAULT_TIME
 
     def stems_out() -> dict:
         try:
@@ -93,7 +104,7 @@ def register(app: FastAPI) -> None:
 
     def out() -> JSONResponse:
         return JSONResponse({
-            "enabled": enabled.exists(),
+            "enabled": enabled.exists(), "time": time(), "server_time": datetime.now().strftime("%H:%M"),
             "melodex": {"state": "online", "version": VERSION, "commit": commit(), "supported": UNIT.exists(),
                         "pending": now.exists(), "busy": False, "last": last()},
             "stems": stems_out()}, headers=NO_STORE)
@@ -110,9 +121,13 @@ def register(app: FastAPI) -> None:
 
     @app.put("/api/settings/update", dependencies=[Depends(require_admin)])
     def put_update(body: UpdateSettings):
+        if body.time is not None:  # najpierw godzina, żeby włączenie nie ruszyło o poprzedniej
+            part = at.with_suffix(".part")
+            part.write_text(body.time + "\n", "ascii")
+            part.replace(at)
         if body.enabled:
             enabled.touch()
-        else:
+        elif body.enabled is False:
             enabled.unlink(missing_ok=True)
         return out()
 
