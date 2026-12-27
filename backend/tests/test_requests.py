@@ -205,7 +205,7 @@ def test_news(admin, ola, ewa, ids):
 
 def test_news_from_followed(admin, ola, ids):
     artist = admin.get(f"/api/tracks/{ids[0]}").json()["main_artist"]
-    assert me(ola)["news"] == {"followed": 0, "requests": 0}
+    assert me(ola)["news"] == {"followed": 0, "requests": 0, "support": 0}
     ola.put("/api/me/following", params={"artist": artist})
     assert me(ola)["news"]["followed"] == 0
     with db.closing(db.connect(admin.app_settings.db_path)) as conn:
