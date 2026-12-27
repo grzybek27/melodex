@@ -33,7 +33,8 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "download_url": "/api/tracks/42/download",
   "demo": { "start": 62.4, "duration": 30, "source": "lyrics" },  // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
   "rating": { "average": 4.67, "count": 3 },  // null bez ocen
-  "content": { "checked": true, "kinds": ["vulgar"], "source": "auto" }  // kontrowersyjne treści w tekście (niżej, „Oznaczanie treści”); pola nie ma, gdy administrator wyłączył oznaczanie
+  "content": { "checked": true, "kinds": ["vulgar"], "source": "auto" },  // kontrowersyjne treści w tekście (niżej, „Oznaczanie treści”); pola nie ma, gdy administrator wyłączył oznaczanie
+  "bpm": { "value": 124.0, "sure": true, "source": "auto" }  // tempo (niżej, „Tempo utworu”); null = jeszcze nie wiadomo albo brak wyraźnego rytmu; pola nie ma, gdy funkcja jest wyłączona
 }
 ```
 
@@ -168,6 +169,7 @@ ListItem = {"item_id": 11, "track": Track, "title": "Boten Anna", "artist": "Bas
 Stage = {"id": 10, "name": "Koncert", "text": true, "items": [{"item_id": 11, "track_id": 5, "title": "…", "artist": "…", "duration": 215.0,
          "note": "wejście po 4 taktach", "semitones": null, "my_semitones": 2,   // null = domyślnie: tonacja pytającego (0 = nie ma), potem oryginał
          "key": {"tonic": 9, "mode": "minor", "name": "a-moll (Am)"}, "key_sure": true, "key_status": "ready",   // tonacja oryginału; ready | processing | error
+         "bpm": {"value": 124.0, "sure": true, "source": "auto"},   // jak w Track
          "text": "…"}]}   // text tylko, gdy "text": true, czyli dla administratora i kont z pełnym dostępem przy włączonym stage_text
 ```
 
@@ -273,6 +275,7 @@ Odpowiedź: `{"total": 621, "limit": 50, "offset": 0, "items": [Track, …]}`
 | `tytuł:` `wykonawca:` `album:` `gatunek:` `plik:` `tekst:` | słowo w jednym polu, kilka słów w cudzysłowie (`title` `artist` `album` `genre` `file` `lyrics`) |
 | `rok:1999` `rok:1990-1999` `rok:>2005` | zakres; tak samo `czas:<4:00` (`3:30` albo minuty) i `bitrate:>=256` (`year` `time` `bitrate`) |
 | `format:flac` | rodzaj pliku, kilka po przecinku |
+| `bpm:120-130` `bpm:>=140` | tempo zaokrąglone do całości (`tempo:`); także `bpm:pewne` `bpm:niepewne` `bpm:brak` |
 | `ma:tekst` `ma:okładka` | (`has:lyrics` `has:cover`) |
 | `treść:przemoc` | wykryty rodzaj: `wulgaryzmy` `seks` `przemoc` `narkotyki` `alkohol` `nienawiść` `samobójstwo` (`content:`) |
 | `treść:bez-wulgaryzmów` | tylko utwory sprawdzone, w których danego rodzaju nie znaleziono; tak samo `bez-seks` itd. Samo wykluczenie `-treść:wulgaryzmy` zostawia też niesprawdzone |
@@ -405,6 +408,21 @@ TrackKey = {
 - Nazwa po zmianie o `n` półtonów: tonika `(tonic + n) mod 12`, ten sam tryb. Polskie H = B, polskie B = B♭.
 - Z nagrań dłuższych niż 4 min analizowane są 4 minuty ze środka. Jedna analiza naraz, po renderach tonacji.
 - Całą bibliotekę na zapas liczy przebieg z `/api/settings/processing` (domyślnie wyłączone).
+
+### Tempo utworu
+
+Tempo (BPM) liczy się samo, w tle: jeden wątek, jeden utwór naraz, z najniższym priorytetem i dopiero wtedy, gdy nie trwa skan, zmiana tonacji, demo, rozpoznawanie tonacji ani przygotowywanie na zapas.
+Pierwsze idą utwory, na które ktoś patrzy, potem najczęściej słuchane. Zmieniony plik liczy się od nowa, a do tego czasu obowiązuje poprzedni wynik.
+Uderzenia wskazuje mała sieć [Beat This!](https://github.com/CPJKU/beat_this) (`backend/melodex/temponet.py`, trafność: `tools/tempo/WYNIKI.md`).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/bpm` | `{"status": "ready", "bpm": …}`, gdzie `bpm` jest takie jak w `Track`; `processing` = czeka w kolejce (odpytuj co kilka sekund), `error` = ponowna próba najwcześniej po godzinie |
+| PUT 🔒 | `/api/tracks/{id}/bpm` | `{"value": 128}` (20–400): poprawka dla wszystkich, zostaje także po zmianie pliku; `{"value": null}` przywraca wynik automatyczny. Odpowiedź jak wyżej |
+| GET 🔒 | `/api/settings/bpm` | `{tracks, known, unsure, manual, waiting, failed}`, liczby utworów |
+
+`sure: false` znaczy, że mniej niż 90% odstępów między uderzeniami zgadza się z wynikiem; UI pokazuje wtedy „ok. 124 BPM · niepewne”. `source`: `auto` | `manual`.
+Funkcja `bpm` wyłączona w `/api/settings/processing` znika wszystkim, także administratorowi (`404`), i nic się nie liczy; wyniki zostają.
 
 ### Limit i folder plików
 
@@ -943,9 +961,9 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 
 ```json
 Processing = {
-  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "mixer": true, "karaoke": false, "tempo": true,
+  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true,
                "mixdown": true, "stage": true, "stage_text": false},
-               // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke, tempo, mixdown i stage_text dotyczą użytkowników z pełnym dostępem, a stage każdego konta
+               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown i stage_text dotyczą użytkowników z pełnym dostępem, a stage każdego konta
                // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku

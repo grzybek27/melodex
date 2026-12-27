@@ -303,6 +303,22 @@ CREATE TABLE IF NOT EXISTS content_manual (
     kinds    INTEGER NOT NULL,
     at       TEXT NOT NULL
 );
+
+-- v19: tempo w uderzeniach na minutę (bpm.py). Wynik obowiązujący jest w tracks.bpm.
+CREATE TABLE IF NOT EXISTS track_bpm (
+    track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    mtime      REAL NOT NULL,             -- plik, z którego pochodzi wynik
+    version    INTEGER NOT NULL,          -- bpm.ANALYSIS_VERSION
+    value      REAL,                      -- NULL = brak wyraźnego rytmu
+    confidence REAL NOT NULL,             -- część odstępów między uderzeniami zgodna z wynikiem
+    at         TEXT NOT NULL
+);
+-- Poprawka administratora zawsze wygrywa. Bez klucza obcego z tego samego powodu co track_edits.
+CREATE TABLE IF NOT EXISTS bpm_manual (
+    track_id INTEGER PRIMARY KEY,
+    value    REAL NOT NULL,
+    at       TEXT NOT NULL
+);
 """
 
 
@@ -377,6 +393,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "note" not in {r["name"] for r in conn.execute("PRAGMA table_info(list_items)")}:  # v18: lista na występ (stage.py)
         conn.execute("ALTER TABLE list_items ADD COLUMN note TEXT")
         conn.execute("ALTER TABLE list_items ADD COLUMN semitones INTEGER")  # NULL = „Moja tonacja” oglądającego albo oryginał
+    _add_columns(conn, "tracks", {"bpm": "REAL", "bpm_state": "INTEGER"})  # v19: tempo; stan 0 niepewne, 1 pewne, 2 od administratora
+    conn.execute("CREATE TRIGGER IF NOT EXISTS tr_bpm_back AFTER INSERT ON tracks WHEN EXISTS (SELECT 1 FROM bpm_manual WHERE track_id = NEW.id) "
+                 "BEGIN UPDATE tracks SET bpm = (SELECT value FROM bpm_manual WHERE track_id = NEW.id), bpm_state = 2 WHERE id = NEW.id; END")
     if "own_artist" not in cols:  # v23: pisownia wykonawcy sprzed scalenia (artists.py), NULL = taka sama
         conn.execute("ALTER TABLE tracks ADD COLUMN own_artist TEXT")
     _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca
