@@ -19,8 +19,11 @@ import { settingsView } from './views/settings.js';
 import { setupScreen, loginView, registerView, forgotView, resetView } from './views/auth.js';
 import { meView } from './views/me.js';
 import { pathView } from './views/path.js';
+import { packsView, packView } from './views/packs.js';
+import { pageView } from './views/page.js';
 import { listView, sharedView, inviteView, publicListsView } from './views/list.js';
 import { initPrefs } from './prefs.js';
+import { initFooter } from './pages.js';
 import { initNotice } from './components/notice.js';
 import { accountButton } from './components/avatar.js';
 import { session } from './session.js';
@@ -69,6 +72,9 @@ async function boot() {
   route('/list/:id', listView, 'me');
   route('/lists', publicListsView, 'me');
   route('/path', pathView, 'me');
+  route('/packs', packsView, 'packs');
+  route('/pack/:id', packView, 'packs');
+  route('/strona/:slug', pageView, 'page');
   route('/shared/:token', sharedView, 'me');
   route('/invite/:token', inviteView, 'me');
   route('/__error', async (root, ctx) => { toastError(ctx.error); return errorView(root, ctx); }, 'error');
@@ -85,12 +91,13 @@ async function boot() {
   initNews();
   initAlert();
   initNotice();
+  initFooter();
   initPrefs();
   start($('view'));
 }
 
 // ---------- Nawigacja ----------
-const NAV = { browse: 'browse', category: 'browse', product: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', me: 'me', login: 'me' };
+const NAV = { browse: 'browse', category: 'browse', product: 'browse', packs: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', me: 'me', login: 'me' };
 
 function initNav() {
   const main = $('main');

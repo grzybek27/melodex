@@ -21,6 +21,8 @@ import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
 import { homeFetch } from './home-mock.js';
+import { packsFetch, PACKS_PATHS } from './packs-mock.js';
+import { pagesFetch, PAGES_PATHS } from './pages-mock.js';
 import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
 import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
@@ -545,7 +547,9 @@ export async function mockFetch(input, init = {}) {
   let m;
   const needAuth = () => (isAdmin() ? null : err(401, 'Wymagane zalogowanie administratora.'));
 
-  if (['/api/home', '/api/settings/home', '/api/settings/notice'].includes(path)) return homeFetch({ path, method, body, json, err, ask: async (p) => (await mockFetch(p)).json() });
+  if (['/api/home', '/api/settings/home', '/api/settings/notice'].includes(path)) return homeFetch({ path, method, body, json, err, tracks: () => visibleTracks().map(pub), ask: async (p) => (await mockFetch(p)).json() });
+  if (PACKS_PATHS.test(path)) return packsFetch({ path, method, body, json, err, empty, tracks: visibleTracks().map(pub) });
+  if (PAGES_PATHS.test(path)) return pagesFetch({ path, method, body, json, err });
   if (BRAND_PATHS.test(path)) return (path.startsWith('/api/settings/') && needAuth()) || brandFetch({ path, method, body, url: u, json, err });
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 

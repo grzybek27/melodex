@@ -1,6 +1,7 @@
 // Atrapa personalizacji (docs/KONTA.md). Stan trwa w obrębie karty.
 import { isAdmin, userId } from './accounts-mock.js';
 import { shopLayout } from './home-mock.js';
+import { packsAvailable } from './packs-mock.js';
 
 const KEY = 'melodex-mock-prefs';
 const db = JSON.parse(sessionStorage.getItem(KEY) || 'null') || { on: { on: true, layout: true, genres: true, followed: true, tiles: true, start: true, hint: true }, users: {} };
@@ -20,7 +21,7 @@ export const prefsHintOn = () => !!userId() && db.on.hint && Object.values(prefs
 export function layoutFor(shop) {
   if (!userId()) return shop;
   const may = prefsOptions(), p = mine();
-  let out = shop.filter((s) => s.on && (s.id !== 'mygenres' || may.genres));
+  let out = shop.filter((s) => s.on && (s.id !== 'mygenres' || may.genres) && (s.id !== 'packs' || packsAvailable()));
   for (const [id, on] of [['followed', false], ['mygenres', p.genres.length > 0]]) {
     if (!may[id === 'mygenres' ? 'genres' : 'followed'] || out.some((s) => s.id === id)) continue;
     const at = out.findIndex((s) => s.id === 'foryou');

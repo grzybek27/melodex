@@ -23,21 +23,21 @@ export function toolFields(id, label, sorts) {
   };
 }
 
-/** Pasek „Odtwórz” i „ZIP” wspólny dla ulubionych i list. Obejmuje to, co widać. */
-export function listActions(rows) {
+/** Pasek „Odtwórz” i „ZIP” wspólny dla ulubionych, list i paczek. Obejmuje to, co widać; z `whole` ZIP ma zawsze wszystko. */
+export function listActions(rows, { zipLabel = 'Pobierz (ZIP)', whole = false } = {}) {
   let busy = false;
   const play = h('button.btn.primary', { type: 'button', testid: 'play-all', on: { click: () => rows.play() } }, icon('play'), 'Odtwórz');
-  const zip = h('button.btn', { type: 'button', testid: 'list-zip' }, icon('zip'), 'Pobierz (ZIP)');
+  const zip = h('button.btn', { type: 'button', testid: 'list-zip' }, icon('zip'), zipLabel);
   const sync = () => {
     play.hidden = !rows.items.some((i) => i.track);
     zip.hidden = play.hidden || !session.canDownload;
     play.disabled = !rows.visible.some((i) => i.track);
-    zip.disabled = busy || play.disabled;
+    zip.disabled = busy || (whole ? play.hidden : play.disabled);
   };
   zip.addEventListener('click', async () => {
     busy = true;
     sync();
-    try { await downloadZip(rows.visible.filter((i) => i.track).map((i) => i.track)); } finally { busy = false; sync(); }
+    try { await downloadZip((whole ? rows.items : rows.visible).filter((i) => i.track).map((i) => i.track)); } finally { busy = false; sync(); }
   });
   sync();
   return { nodes: [play, zip], sync };

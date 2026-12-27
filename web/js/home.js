@@ -6,6 +6,7 @@ export const HOME_DEFAULT = { sections: ['featured', 'new', 'recent', 'foryou', 
 export const HOME_SECTIONS = {
   featured: ['Polecane', 'Kafle „Nowości”, „Najczęściej pobierane” i „Hi-Fi”', 'Szybkie przejście do nowości, najczęściej pobieranych i Hi-Fi'],
   picked: ['Wybrane przez sklep', 'Półka z utworami z Twojej listy', 'Utwory wybrane przez sklep'],
+  packs: ['Paczki', 'Półka z paczkami; dopóki żadna nie jest widoczna, sekcji nie ma', 'Gotowe zestawy utworów ułożone przez sklep'],
   new: ['Nowości', 'Półka z ostatnio dodanymi utworami', 'Ostatnio dodane utwory'],
   popular: ['Popularne', 'Półka z najczęściej pobieranymi utworami', 'Najczęściej pobierane utwory'],
   recent: ['Ostatnio oglądane', 'Każdy widzi swoje; gdy nic nie oglądał, sekcji nie ma', 'Strony utworów otwierane na tym urządzeniu'],
