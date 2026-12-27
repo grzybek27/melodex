@@ -506,6 +506,8 @@ select.field { cursor: pointer; }
 @keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
 /* ================= Statystyki ================= */
+.stats-overview { margin-bottom: var(--s-5); }
+.stats-overview > h2 { margin: 0 0 var(--s-3); font-size: var(--fs-lg); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s-3); }
 .kpi { background: var(--surface-2); border-radius: var(--radius); padding: var(--s-4) 18px; border: 1px solid var(--line); }
 .kpi-label { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; }

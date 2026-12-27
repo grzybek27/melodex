@@ -47,7 +47,7 @@ export const SETTINGS = [
   { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-auto', title: 'Rozpoznawanie tekstu przy odsłuchu', text: 'Kiedy tekst ma powstawać bez Twojego udziału.', words: 'słowa lyrics automatycznie na żądanie demo oszczędny' },
   { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-minutes', title: 'Najdłuższy utwór do rozpoznawania tekstu', text: 'Limit długości w minutach.', words: 'czas maksymalny słowa' },
 
-  { cat: 'statystyki', section: 'settings-stats', target: 'open-stats', title: 'Statystyki biblioteki', text: 'Rozmiar biblioteki, jakość plików i rankingi utworów.', words: 'wykresy podsumowanie odsłuchy pobrania liczniki najczęściej' },
+  { cat: 'statystyki', section: 'settings-overview', title: 'Statystyki biblioteki', text: 'Rozmiar biblioteki, jakość plików i rankingi utworów.', words: 'wykresy podsumowanie odsłuchy pobrania liczniki najczęściej' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-clear', title: 'Wyczyść statystyki', text: 'Zeruje liczniki odsłuchów i pobrań.', words: 'reset resetuj zerowanie wyzeruj czyszczenie kasuj usuń ranking historia' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-undo', title: 'Cofnij czyszczenie statystyk', text: 'Przywraca liczniki sprzed ostatniego czyszczenia.', words: 'odzyskaj kopia' },
 

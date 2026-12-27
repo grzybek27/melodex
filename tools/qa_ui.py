@@ -390,9 +390,9 @@ def settings(browser):
         console_errors[:] = [x for x in console_errors if "status of 422" not in x]
     page.screenshot(path=OUT / "20-settings.png")
     check(not unnamed(page), f"kontrolki bez nazwy: {unnamed(page)[:3]}")
-    cat(page, "statystyki"); tid(page, "open-stats").click(); expect(tid(page, "kpis")).to_be_visible()
-    check(True, "statystyki dostępne z ustawień")
-    page.go_back(); cat(page, "konto"); tid(page, "logout").click(); page.wait_for_timeout(600)
+    cat(page, "statystyki"); expect(tid(page, "settings-overview").locator('[data-testid="kpis"]')).to_be_visible()
+    check(tid(page, "chart-top-artists").is_visible() and tid(page, "open-stats").count() == 0, "statystyki: wykresy od razu w Ustawieniach, bez dodatkowego przycisku")
+    cat(page, "konto"); tid(page, "logout").click(); page.wait_for_timeout(600)
     check(tid(page, "settings-login").count() == 1 and tid(page, "settings-search").count() == 0, "wylogowanie")
     ctx.close()
 
@@ -668,6 +668,9 @@ def stats_reset(browser):
         expect(tid(page, "stats-clear")).to_be_enabled()
         before = tid(page, "stats-totals").inner_text()
         popular = page.evaluate("import(new URL('mock.js', document.querySelector('script[type=module]').src).href).then(m => m.mockFetch('/api/tracks?category=popular')).then(r => r.json()).then(j => j.total)")
+        expect(tid(page, "rank-downloaded")).to_be_visible()
+        check(overflow(page) <= 1 and not unnamed(page), f"{where}: przegląd od razu widoczny, mieści się na ekranie")
+        page.screenshot(path=OUT / f"{shot}-stats-panel.png", full_page=True)
         tid(page, "stats-clear").click(); expect(tid(page, "stats-reset")).to_be_visible()
         submit = tid(page, "stats-reset-submit")
         check(submit.is_disabled(), f"{where}: bez hasła przycisk nieaktywny")
@@ -683,6 +686,7 @@ def stats_reset(browser):
         tid(page, "stats-password").fill("admin"); page.keyboard.press("Enter")
         expect(tid(page, "stats-cleared")).to_contain_text("Wyczyszczono")
         after = tid(page, "stats-totals").inner_text()
+        expect(tid(page, "rank-downloaded")).to_have_count(0); expect(tid(page, "rank-played")).to_be_visible()  # przegląd odświeżył się sam
         check(after.split()[0] == before.split()[0] and re.search(r"\b0\s+Pobrania", after), f"{where}: wyczyszczone tylko pobrania ({before.split()} → {after.split()})")
         check(tid(page, "stats-reset").count() == 0 and page.evaluate("document.activeElement.dataset.testid") == "stats-undo", f"{where}: okno zamknięte, fokus na „Cofnij czyszczenie”")
         left = page.evaluate("import(new URL('mock.js', document.querySelector('script[type=module]').src).href).then(m => m.mockFetch('/api/tracks?category=popular')).then(r => r.json()).then(j => j.total)")
@@ -765,7 +769,7 @@ def settings_search(browser):
     tid(page, "settings-login").click(); fill_login(page, "admin@example.com", "admin")
     expect(tid(page, "settings-users")).to_be_visible()
     cards = {"biblioteka": ["settings-library", "settings-scan"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-keys", "settings-stems", "settings-lyrics"],
-             "statystyki": ["settings-stats"], "zgloszenia": ["settings-requests", "settings-requests-list"],
+             "statystyki": ["settings-overview", "settings-stats"], "zgloszenia": ["settings-requests", "settings-requests-list"],
              "uzytkownicy": ["settings-users-summary", "settings-users", "settings-users-log"], "system": ["settings-update"], "konto": ["settings-account"]}
     every = [c for group in cards.values() for c in group]
 

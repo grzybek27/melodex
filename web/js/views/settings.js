@@ -164,7 +164,7 @@ async function adminPanel(root, signal, cat) {
   const shell = settingsShell({
     biblioteka: library,
     dzwiek: [queueSettings(signal, expired), ...processingSettings(signal, expired), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), keysSettings(signal, expired), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
-    statystyki: [statsSettings(signal, expired)],
+    statystyki: statsSettings(signal, expired),
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
     uzytkownicy: usersSettings(signal, expired),
     system: [updateSettings(signal, expired)],
