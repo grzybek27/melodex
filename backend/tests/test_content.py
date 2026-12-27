@@ -34,6 +34,12 @@ def test_dictionary(text, expected):
     assert found(text) == expected
 
 
+def test_vague_selfharm_words_do_not_mark_lines():
+    text = "to kuzyn śmierci\npustka i ruiny\nzakładam sznur na szyję\nkrew"
+    assert [(h.kind, h.line) for h in rules.find(text)] == [("selfharm", 2), ("violence", 3)] and found(text) == {"selfharm"}
+    assert len(rules.find("pustka\nblizny\numieram")) == 3       # bez wyraźnego wyrażenia poszlaki liczą się razem
+
+
 def test_weak_words_need_company():
     weak = [h for h in rules.find("krew") if h.kind == "violence"]
     assert weak and not weak[0].strong and found("krew") == set() and found("krew\n" * 20) == set()   # refren nie robi z jednego słowa trzech

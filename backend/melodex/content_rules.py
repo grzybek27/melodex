@@ -204,7 +204,9 @@ def find(text: str) -> list[Hit]:
                         found.append(Hit(kind, n, origin[m.start()], origin[m.end() - 1] + 1, strong))
         seen[line] = found
         hits += found
-    return hits
+    # „Śmierć” i „pustka” to dopiero poszlaki. Gdy jest wyraźne wyrażenie, nie wskazują już osobnych wersów.
+    clear = any(h.strong and h.kind == "selfharm" for h in hits)
+    return [h for h in hits if h.strong or h.kind != "selfharm"] if clear else hits
 
 
 def kinds(text: str, hits: list[Hit]) -> list[str]:
