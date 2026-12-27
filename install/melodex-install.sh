@@ -194,11 +194,12 @@ WantedBy=multi-user.target
 EOF
 cat > /etc/systemd/system/melodex-update.timer <<'EOF'
 [Unit]
-Description=Automatyczna aktualizacja Melodexa w nocy (gdy włączono ją w Ustawieniach)
+Description=Automatyczna aktualizacja Melodexa (gdy włączono ją w Ustawieniach, o wybranej tam godzinie)
 
 [Timer]
-OnCalendar=*-*-* 04:00
-RandomizedDelaySec=20m
+# Godzinę sprawdza dopiero `update --auto`: usługa strony nie ma praw, żeby zmienić ten plik.
+OnCalendar=*-*-* *:00/30
+RandomizedDelaySec=10m
 
 [Install]
 WantedBy=timers.target

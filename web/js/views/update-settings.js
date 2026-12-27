@@ -6,15 +6,27 @@ import { updateConsole } from '../components/update-console.js';
 import { toast, toastError } from '../components/toast.js';
 
 const POLL_MS = 3000;
+/** Czy serwer pokazuje tę samą godzinę co ta przeglądarka (z dokładnością do 5 minut). */
+function sameClock(server) {
+  const [hour, minute] = server.split(':').map(Number), now = new Date();
+  const diff = Math.abs(hour * 60 + minute - now.getHours() * 60 - now.getMinutes());
+  return Math.min(diff, 1440 - diff) <= 5;
+}
 const working = (p) => p.pending || ['running', 'waiting'].includes(p.last?.state);
 
 export function updateSettings(signal, onUnauthorized) {
   const on = h('input', { type: 'checkbox', id: 'update-enabled', testid: 'update-enabled', disabled: true });
+  const at = h('select.field', { id: 'update-time', testid: 'update-time', disabled: true }, Array.from({ length: 48 }, (_, i) => {
+    const t = `${String(i >> 1).padStart(2, '0')}:${i % 2 ? '30' : '00'}`;
+    return h('option', { value: t, text: t === '04:00' ? `${t} (domyślnie)` : t });
+  }));
+  const clock = h('p.hint', { id: 'update-clock', testid: 'update-clock' });
+  at.setAttribute('aria-describedby', clock.id);
   const run = h('button.btn', { type: 'button', testid: 'update-run', disabled: true }, icon('refresh'), 'Aktualizuj teraz');
   const status = h('div.scan-box', { testid: 'update-status', 'aria-live': 'polite' });
   const reload = h('button.btn.primary', { type: 'button', testid: 'update-reload', hidden: true, text: 'Odśwież stronę', on: { click: () => location.reload() } });
   const log = updateConsole(signal);
-  let timer = 0, first = null;
+  let timer = 0, first = null, saved = '04:00';
   signal.addEventListener('abort', () => clearTimeout(timer));
   const failed = (e, msg) => { if (signal.aborted) return; if (e.status === 401) onUnauthorized(); else toastError(e, msg); };
 
@@ -39,7 +51,9 @@ export function updateSettings(signal, onUnauthorized) {
     first ??= mark;
     reload.hidden = mark === first || working(s.melodex); // strona w tej karcie jest jeszcze ze starej wersji
     on.checked = s.enabled;
-    on.disabled = !s.melodex.supported;
+    on.disabled = at.disabled = !s.melodex.supported;
+    at.value = saved = s.time;
+    clock.textContent = `Zaczyna do 10 minut po tej godzinie.${sameClock(s.server_time) ? '' : ` Liczy się zegar serwera, na którym jest teraz ${s.server_time}.`}`;
     const busy = working(s.melodex) || working(s.stems);
     run.disabled = busy || !s.melodex.supported;
     status.replaceChildren(row('melodex', 'Melodex', s.melodex), row('stems', 'Melodex Stems', s.stems));
@@ -59,11 +73,22 @@ export function updateSettings(signal, onUnauthorized) {
     const want = on.checked;
     on.disabled = true;
     try {
-      const s = await api.saveUpdates(want);
+      const s = await api.saveUpdates({ enabled: want });
       if (signal.aborted) return;
       draw(s);
       toast(want ? 'Automatyczne aktualizacje włączone' : 'Automatyczne aktualizacje wyłączone', { type: 'ok' });
     } catch (e) { on.checked = !want; on.disabled = false; failed(e, 'Nie udało się zapisać'); }
+  });
+  at.addEventListener('change', async () => {
+    const want = at.value;
+    at.disabled = true;
+    try {
+      const s = await api.saveUpdates({ time: want });
+      if (signal.aborted) return;
+      draw(s);
+      toast(s.enabled ? `Aktualizacje będą o ${want}` : `Zapisano ${want}. Automatyczne aktualizacje są wyłączone.`, { type: 'ok' });
+    } catch (e) { at.value = saved; at.disabled = false; failed(e, 'Nie udało się zapisać'); }
+    at.focus();
   });
   run.addEventListener('click', async () => {
     run.disabled = true;
@@ -73,6 +98,7 @@ export function updateSettings(signal, onUnauthorized) {
   api.updates(signal).then((s) => { if (!signal.aborted) draw(s); }).catch((e) => failed(e, 'Nie udało się wczytać stanu aktualizacji'));
   return h('section.card-panel', { testid: 'settings-update' }, h('h2', { text: 'Aktualizacje' }),
     h('label.check-row', on, h('span', h('b', { text: 'Aktualizuj automatycznie' }),
-      h('span.muted', { text: 'Codziennie około 4:00 w nocy Melodex i kontener separacji instalują nowe zmiany. Strona nie działa wtedy przez około minutę. Gdy coś pójdzie nie tak, wraca poprzednia wersja.' }))),
+      h('span.muted', { text: 'Raz dziennie Melodex i kontener separacji instalują nowe zmiany. Strona nie działa wtedy przez około minutę. Gdy coś pójdzie nie tak, wraca poprzednia wersja.' }))),
+    h('div.set-field', h('label.label', { for: at.id, text: 'Godzina automatycznej aktualizacji' }), at, clock),
     status, h('div.set-actions', run, log.toggle, reload), log.el);
 }

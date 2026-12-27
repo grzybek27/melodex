@@ -436,9 +436,9 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET 🔒 | `/api/settings/update` | `{enabled, melodex: Part, stems: Part}` |
+| GET 🔒 | `/api/settings/update` | `{enabled, time: "04:00", server_time: "02:35", melodex: Part, stems: Part}` |
 | GET 🔒 | `/api/settings/update/log?part=melodex\|stems` | `{"text": "…"}`: przebieg ostatnich aktualizacji kontenera (domyślnie `melodex`) z konsoli i z panelu (koniec dziennika, do 64 KB, bez kolorów); puste, gdy żadnej jeszcze nie zapisano. Dla `stems`: `503` kontener nie odpowiada, `409` ma wersję bez dziennika |
-| PUT 🔒 | `/api/settings/update` | `{enabled}`: automatyczna aktualizacja obu kontenerów w nocy (04:00–04:20 czasu kontenera), domyślnie wyłączona |
+| PUT 🔒 | `/api/settings/update` | dowolne z `{enabled, time}`: automatyczna aktualizacja obu kontenerów, domyślnie wyłączona. `time` to pełna godzina albo pół (`04:00`, `23:30`), domyślnie `04:00`, według zegara kontenera; aktualizacja zaczyna się do 10 minut później |
 | POST 🔒 | `/api/settings/update/run` | aktualizuje oba kontenery teraz; `409`, gdy w kontenerze nie ma jeszcze usługi aktualizacji |
 
 `Part = {state: online|offline|not_installed, version, commit, supported, pending, busy, last: {state: waiting|running|ok|error, at, message} | null}`.

@@ -63,6 +63,34 @@ def test_switch_and_run(client):
     assert (client.data / "update-now").exists()
 
 
+def test_time(client):
+    login(client)
+    put = lambda **body: client.put("/api/settings/update", json=body)  # noqa: E731
+    d = client.get("/api/settings/update").json()
+    assert d["time"] == "04:00" and re.fullmatch(r"\d\d:\d\d", d["server_time"])
+    d = put(time="23:30").json()
+    assert d["time"] == "23:30" and d["enabled"] is False and not (client.data / "auto-update").exists()
+    assert (client.data / "auto-update-time").read_text() == "23:30\n"
+    assert put(enabled=True).json()["time"] == "23:30"                       # przełącznik nie rusza godziny
+    assert put(time="00:00").json()["enabled"] is True                       # godzina nie rusza przełącznika
+    for bad in ("24:00", "4:00", "04:15", "04:00\n", "", "$(id)", 4):
+        assert put(time=bad).status_code == 422, bad
+    assert client.get("/api/settings/update").json()["time"] == "00:00"
+    (client.data / "auto-update-time").write_bytes(b"\xff??")
+    assert client.get("/api/settings/update").json()["time"] == "04:00"
+
+
+@pytest.mark.parametrize("saved,clock,runs", [
+    (None, "04 00", True), (None, "04 12", True), (None, "04 30", False), (None, "16 05", False), ("23:30\n", "23 41", True), ("23:30\n", "23 05", False),
+    ("23:30\n", "04 05", False), ("08:00\n", "08 09", True), ("$(id)", "04 05", True), ("09:15", "09 15", False)])
+def test_script_time(tmp_path, saved, clock, runs):
+    if saved is not None:
+        (tmp_path / "auto-update-time").write_text(saved)
+    code = f". {SCRIPT}\ndate() {{ echo '{clock}'; }}\ndue {tmp_path} && echo tak || echo nie"
+    r = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+    assert r.stdout == ("tak\n" if runs else "nie\n") and r.stderr == ""
+
+
 def test_last_result(client):
     login(client)
     (client.app_dir / "backend" / "COMMIT").write_text("0123456789abcdef\n")
@@ -185,6 +213,7 @@ def test_script_auto(tmp_path, flag, asked, skip, fails):
 . {SCRIPT}
 APP={tmp_path}
 curl() {{ echo "$*" > {tmp_path}/curl; return 7; }}
+due() {{ return 0; }}
 bash() {{ echo "[$UPDATE_SKIP_FAILED]" > {tmp_path}/ran; printf ' \\033[33m⏳\\033[m Pobieranie\\n \\033[1;92m✔️ \\033[m Łódź: 1 → 2\\n'; return {int(fails)}; }}
 auto
 """

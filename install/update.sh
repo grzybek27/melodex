@@ -163,7 +163,7 @@ else:
 ' "$1" <<<"$feed" 2>/dev/null || true
 }
 
-# --- aktualizacja z panelu: w nocy, gdy włączono to w Ustawieniach, albo po „Aktualizuj teraz” (systemd: melodex-update) ---
+# --- aktualizacja z panelu: o wybranej godzinie, gdy włączono to w Ustawieniach, albo po „Aktualizuj teraz” (systemd: melodex-update) ---
 report() {  # report stan komunikat -> plik, który pokazuje panel
   python3 -I - "$APP/update-status.json" "$1" "$2" <<'EOF'
 import json, os, sys, time
@@ -184,11 +184,21 @@ logged() {  # logged polecenie…; kod wyjścia polecenia zostaje
   "$@" 2>&1 | { trap '' HUP INT; tee -a "$log" 2>/dev/null || true; }
 }
 
+# Timer budzi nas co pół godziny (z losowym opóźnieniem do 10 minut); pracujemy tylko w tej wybranej w Ustawieniach.
+due() {  # due katalog_danych
+  local file="$1/auto-update-time" want="" hour minute
+  [[ -f "$file" ]] && want=$(head -c 5 "$file" 2>/dev/null)
+  [[ "$want" =~ ^([01][0-9]|2[0-3]):[03]0$ ]] || want=04:00
+  read -r hour minute < <(date '+%H %M')
+  if (( 10#$minute < 30 )); then minute=00; else minute=30; fi
+  [[ "$hour:$minute" == "$want" ]]
+}
+
 auto() {
   local data now skip="" manual=false out state=ok
   data=$(data_dir); now="$data/update-now"
   if [[ -e "$now" ]]; then manual=true; rm -f "$now"   # najpierw, bo dopóki plik istnieje, systemd uruchamia aktualizację od nowa
-  elif [[ -e "$data/auto-update" ]]; then skip=1
+  elif [[ -e "$data/auto-update" ]] && due "$data"; then skip=1
   else return 0; fi
   # Kontener separacji aktualizuje się sam; tu tylko prośba. Bez niego albo ze starszą jego wersją nic się nie dzieje.
   curl -fsS --max-time 10 --unix-socket "$(env_value MELODEX_STEMS_SOCKET /srv/melodex-stems/stems.sock)" \
