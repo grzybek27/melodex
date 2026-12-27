@@ -44,7 +44,7 @@ ROUTES = {
     "admin": ["PUT /api/admin/password", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
-              "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
+              "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "GET /api/settings/stems/queue/view", "POST /api/settings/stems/queue/batch", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
               "POST /api/settings/stems/queue/{kind}/{key}/first", "DELETE /api/settings/stems/queue/{kind}/{key}", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
               f"GET {T}/lyrics", f"POST {T}/lyrics", f"PUT {T}/lyrics", f"DELETE {T}/lyrics", "GET /api/settings/lyrics", "PUT /api/settings/lyrics",
               f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo",

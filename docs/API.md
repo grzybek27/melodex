@@ -548,7 +548,9 @@ Separacja trwa **minuty**, nie sekundy (na 4 rdzeniach ok. 3,5 × długość utw
 | PUT 🔒 | `/api/settings/stems/queue` | `{"paused":true}` → StemsQueue; `503` kontener nie odpowiada, `409` wymaga aktualizacji (tak samo poniżej). Bieżący utwór zostaje dokończony; wstrzymanie przetrwa restart |
 | POST 🔒 | `/api/settings/stems/queue/{kind}/{key}/first` | zadanie staje się następne → StemsQueue; `409` już nie czeka albo kolejka kontenera pełna |
 | DELETE 🔒 | `/api/settings/stems/queue/{kind}/{key}` | usuwa albo przerywa zadanie → StemsQueue. Gotowe ścieżki i teksty zostają |
-| DELETE 🔒 | `/api/settings/stems/queue` | usuwa wszystko, co czeka lub się nie udało → StemsQueue |
+| DELETE 🔒 | `/api/settings/stems/queue` | usuwa wszystko, co czeka lub się nie udało, także teksty przygotowywane na zapas (kończy tę część przebiegu) → StemsQueue |
+| GET 🔒 | `/api/settings/stems/queue/view?kind=all\|stems\|lyrics&q=&limit=25&offset=0` | QueueView, dla strony Ustawienia → Kolejka; `q` szuka po tytule i wykonawcy, `limit` do 100. Zawsze `200`, jak `/queue` |
+| POST 🔒 | `/api/settings/stems/queue/batch` | `{"action":"first"\|"remove"\|"retry","items":[{"kind","key"}]}` (do 500) albo `{"action":"remove"\|"retry","failed":true}` dla wszystkich nieudanych → `{"done":2,"skipped":1,"message":"…"}`; `message` mówi, dlaczego coś pominięto |
 
 ```json
 StemsSettings = {
@@ -577,6 +579,23 @@ StemsQueue = {
     "error":null,"background":false,"duration":212.4}]   // background: przygotowywanie na zapas, ustępuje pozostałym
 }
 ```
+```json
+QueueView = {
+  "state": "online", "paused": false,        // jak w StemsQueue; przy "outdated" jest tylko worker
+  "now": [{"kind","key","track_id","title","artist","cover_url","part","duration","background",
+           "progress":0.4,"elapsed":310.5,"left":465}],     // sekundy; null: jeszcze nie wiadomo (elapsed także przy starszym kontenerze)
+  "waiting": {"total":3000,"matched":120,"offset":0,        // matched: ile pasuje do filtra i szukania
+    "items": [{…, "background":true,"position":7,           // position: miejsce w całej kolejce, od 1
+               "starts_in":5400,"takes":780}]},             // starts_in null także, gdy kolejka jest wstrzymana albo skończy się nocne okno
+  "failed": {"total":2,"items":[{…,"error":"…","retry":true}]},   // najnowsze 100; retry false: nie ma czego ponowić
+  "recent": [{…,"seconds":780,"finished":"…Z"}],            // do 20, najnowsze pierwsze; null: kontener jeszcze tego nie pamięta
+  "seconds": 98000,                                         // praca do końca całej kolejki, bez przerw; null: jeszcze nie wiadomo
+  "pace": {"stems":3.5,"lyrics":0.66},                      // sekundy pracy na sekundę nagrania
+  "library": 2980, "until": "2026-12-28T06:00",             // ile z czekających to przebieg biblioteki i kiedy się skończy (czas serwera)
+  "worker": {"version","cpus","threads","cpu","memory","disk","active","queued"}   // null, gdy kontener nie odpowiada
+}
+```
+Czasy pochodzą wyłącznie z ostatnio ukończonych zadań tego samego rodzaju (separacja, fragment, tekst), a najnowsze ważą najwięcej. Kto zlecił zadanie, nie jest nigdzie podawane.
 Liczbę rdzeni, RAM i dysk samego kontenera zmienia skrypt hosta (`bash melodex-stems.sh`): kontener celowo nie ma władzy nad hostem.
 Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku kontenera zostaje mało wolnego miejsca.
 

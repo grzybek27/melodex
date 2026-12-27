@@ -176,6 +176,35 @@ def test_busy_waits_error_stops_offline_keeps(env):
     assert len(w.posts) == 2
 
 
+def test_full_worker_is_not_asked_about_every_track_and_reasons_are_kept(env):
+    conn, w, s = env
+    asked, real = [], w.call
+    w.call = lambda method, url, *a, **kw: (asked.append(method), real(method, url, *a, **kw))[1]
+    for i in (1, 2, 3):
+        s.order(conn, i)
+    s.prioritize(conn, [3, 2])
+    w.refuse = 429
+    s.step(conn)
+    assert asked == ["GET", "POST"]
+    w.refuse = None
+    s.step(conn)
+    assert [p[0].split("/")[2].split("_")[0] for p in w.posts] == ["3", "2", "1"]     # przesunięte na początek, w podanej kolejności
+    w.jobs.clear()
+    w.refuse = 422
+    s.step(conn)
+    assert db.get_setting(conn, "asr_errors")["3"] == {"reason": None, "text": "odmowa"} and s.state(conn, track(conn, 3))["status"] == "error"
+
+
+def test_library_skips_removed_track(env):
+    conn, w, s = env
+    library(s)
+    assert [r["id"] for r in s.candidates(conn, "")] == [3, 2, 1] and s.is_candidate(conn, 3, "")
+    s.skip(conn, 3)
+    assert [r["id"] for r in s.candidates(conn, "")] == [2, 1] and not s.is_candidate(conn, 3, "")
+    s.step(conn)
+    assert w.posts[0][0].startswith("/lyrics/2_")
+
+
 def test_cancel_removes_text_and_library_does_not_bring_it_back(env):
     conn, w, s = env
     conn.execute("DELETE FROM tracks WHERE id != 1")

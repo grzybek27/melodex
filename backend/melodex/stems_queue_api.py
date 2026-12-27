@@ -1,16 +1,17 @@
 """Kolejka kontenera separacji w Ustawieniach (/api/settings/stems/queue): podgląd, kolejność, usuwanie, wstrzymanie.
 
 Zlecenia rozpoznawania tekstu trzyma Melodex (asr_jobs) i podaje je kontenerowi po trochu, a separacje od razu trafiają
-do kontenera. Tutaj obie listy są jedną.
+do kontenera. Tutaj obie listy są jedną. Pełny widok z czasami, stronami i zmianami wielu zadań: stems_queue_view.py.
 """
 from __future__ import annotations
 
+import json
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path
 from pydantic import BaseModel
 
-from . import asr, stems
+from . import asr, stems, stems_queue_view
 
 LIMIT = 200     # tyle pozycji pokazuje panel; `total` podaje wszystkie
 Key = Path(pattern=r"^\d{1,18}_\d{1,18}$")
@@ -119,13 +120,17 @@ def register(app: FastAPI) -> None:
 
     @app.delete("/api/settings/stems/queue", dependencies=ADMIN)
     def clear(conn=Depends(get_conn)):
-        """Usuwa wszystko, co czeka lub się nie udało. Trwające zadanie kończy pracę."""
+        """Usuwa wszystko, co czeka lub się nie udało, także teksty przygotowywane na zapas. Trwające zadanie kończy pracę."""
         jobs = worker_queue()["jobs"]
-        running = {j["key"] for j in jobs if j["kind"] == "lyrics" and j["status"] == "processing"}
-        for r in conn.execute("SELECT t.* FROM asr_jobs j JOIN tracks t ON t.id = j.track_id WHERE j.state='waiting'").fetchall():
-            if W.key(r) not in running:
-                A.cancel(conn, r, only_job=True)
+        running = [r["id"] for j in jobs if j["kind"] == "lyrics" and j["status"] == "processing" and (r := lyrics_track(conn, j["key"])) is not None]
+        kept = json.dumps(running)
+        # Bieżący utwór z biblioteki przestaje do niej należeć, bo koniec przebiegu by go przerwał.
+        conn.execute("UPDATE asr_jobs SET demand=1 WHERE state='waiting' AND manual=0 AND track_id IN (SELECT value FROM json_each(?))", (kept,))
+        app.state.processing.drop_task(conn, "lyrics")
+        conn.execute("UPDATE asr_jobs SET state='done', manual=0, demand=0 WHERE state IN ('waiting', 'error') AND track_id NOT IN (SELECT value FROM json_each(?))", (kept,))
         for j in jobs:
             if j["status"] != "processing":
                 drop(j["kind"], j["key"])
         return queue_out(conn)
+
+    stems_queue_view.register(app, worker_queue, drop)
