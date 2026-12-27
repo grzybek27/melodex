@@ -1,4 +1,4 @@
-"""Strona główna sklepu: kolejność sekcji, półka wybrana przez sklep i ogłoszenie (ustawienie `home`), oraz układ strony utworu (`track_page`)."""
+"""Strona główna sklepu: kolejność sekcji, półka wybrana przez sklep i ogłoszenie (ustawienie `home`), oraz układ strony utworu (`track_page`, `track_page_hidden`)."""
 from __future__ import annotations
 
 import hashlib
@@ -12,7 +12,7 @@ SETTING = "home"
 # Domyślna kolejność; False = sekcja istnieje, ale administrator musi ją włączyć.
 SECTIONS = {"featured": True, "picked": False, "packs": True, "new": True, "popular": False, "recent": True, "foryou": True,
             "mygenres": False, "followed": False, "collection": True, "genre": True, "decade": True}
-TRACK_SETTING = "track_page"
+TRACK_SETTING, TRACK_HIDDEN = "track_page", "track_page_hidden"      # nazwy sekcji po kolei i te, których sklep nie pokazuje
 # Sekcje strony utworu w domyślnej kolejności; nagłówek z okładką i przyciskami zawsze jest pierwszy.
 TRACK_SECTIONS = ("listen", "demo_versions", "clean", "pitch", "stems", "lyrics", "content", "versions", "artist", "similar", "collection", "comments")
 SHELF = 12
@@ -64,16 +64,12 @@ def save_sections(conn: sqlite3.Connection, user_id: int, sections: list[dict], 
 
 def track_layout(conn: sqlite3.Connection) -> list[dict]:
     """Wszystkie sekcje strony utworu, po kolei. Sekcja, której w chwili zapisu jeszcze nie było, jest widoczna i staje za tą, po której jest domyślnie."""
-    shown = {}
-    for s in db.get_setting(conn, TRACK_SETTING, []):
-        key, on = (s, True) if isinstance(s, str) else (s["id"], s["on"])   # pierwsza wersja zapisywała same nazwy, bo nie było ukrywania
-        if key in TRACK_SECTIONS:
-            shown.setdefault(key, on)
-    order = list(shown)
+    order = [key for key in dict.fromkeys(db.get_setting(conn, TRACK_SETTING, [])) if key in TRACK_SECTIONS]
     for i, key in enumerate(TRACK_SECTIONS):
-        if key not in shown:
+        if key not in order:
             order.insert(order.index(TRACK_SECTIONS[i - 1]) + 1 if i else 0, key)
-    return [{"id": key, "on": shown.get(key, True)} for key in order]
+    hidden = db.get_setting(conn, TRACK_HIDDEN, [])
+    return [{"id": key, "on": key not in hidden} for key in order]
 
 
 def track_sections(conn: sqlite3.Connection) -> list[str]:
@@ -84,7 +80,8 @@ def track_sections(conn: sqlite3.Connection) -> list[str]:
 def save_track_layout(conn: sqlite3.Connection, sections: list[dict]) -> None:
     sections = _complete(sections, TRACK_SECTIONS)
     with db.transaction(conn):
-        db.set_setting(conn, TRACK_SETTING, sections)
+        db.set_setting(conn, TRACK_SETTING, [s["id"] for s in sections])
+        db.set_setting(conn, TRACK_HIDDEN, [s["id"] for s in sections if not s["on"]])
 
 
 def save_notice(conn: sqlite3.Connection, notice: dict | None) -> None:
