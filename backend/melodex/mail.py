@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import smtplib
 import sqlite3
 import ssl
@@ -13,7 +14,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
 
-from . import accounts, auth, db
+from . import accounts, auth, brand, db
 
 log = logging.getLogger(__name__)
 
@@ -37,13 +38,17 @@ def enabled(conn: sqlite3.Connection) -> bool:
     return bool(config(conn)["enabled"])
 
 
-def send(cfg: dict, to: str, subject: str, text: str) -> None:
+def shop_name(conn: sqlite3.Connection) -> str:
+    return (db.get_setting(conn, brand.SETTING) or brand.DEFAULTS)["name"]
+
+
+def send(cfg: dict, to: str, subject: str, text: str, sender: str = brand.DEFAULTS["name"]) -> None:
     try:
         domain = cfg["from_address"].rsplit("@", 1)[1]
         msg = EmailMessage()
         msg["Subject"], msg["Date"], msg["Message-ID"] = subject, formatdate(), make_msgid(domain=domain)
         # Address() przyjmuje dokładnie jeden adres, więc przecinek w adresie konta nie dopisze drugiego odbiorcy.
-        msg["From"], msg["To"] = Address("Melodex", addr_spec=cfg["from_address"]), Address(addr_spec=to)
+        msg["From"], msg["To"] = Address(_plain(sender), addr_spec=cfg["from_address"]), Address(addr_spec=to)
         msg.set_content(text)
     except (ValueError, IndexError, MessageError) as exc:
         raise MailError("Nieprawidłowy adres nadawcy albo odbiorcy") from exc
@@ -82,6 +87,11 @@ def send(cfg: dict, to: str, subject: str, text: str) -> None:
         raise MailError("Nie udało się połączyć z serwerem poczty. Sprawdź adres i port.") from exc
 
 
+def _plain(name: str) -> str:
+    """Nazwa nadawcy bez znaków, które w nagłówku mają własne znaczenie (cudzysłów, przecinek, nawiasy)."""
+    return " ".join(re.sub(r"[^\w .&'!+-]", " ", name).split()) or "Sklep"
+
+
 def _reply(code: int, message: bytes | str) -> str:
     text = message.decode("utf-8", "replace") if isinstance(message, bytes) else str(message)
     text = "".join(c for c in " ".join(text.split()) if c.isprintable())[:200]
@@ -109,14 +119,14 @@ class MailService:
     def _reset(self, email: str) -> None:
         try:
             with db.closing(db.connect(self.db_path)) as conn:
-                cfg, user = config(conn), accounts.by_email(conn, email)
+                cfg, user, shop = config(conn), accounts.by_email(conn, email), shop_name(conn)
                 if not cfg["enabled"] or user is None or user["blocked"] or not self._per_user.take(str(user["id"])):
                     return
                 token, _ = accounts.make_reset(conn, user["id"], LINK_TTL)
-            send(cfg, user["email"], "Nowe hasło do Melodex",
-                 f"Cześć {user['name']},\n\nktoś poprosił o nowe hasło do Twojego konta. Aby je ustawić, otwórz ten link:\n\n"
+            send(cfg, user["email"], f"{shop}: nowe hasło",
+                 f"Cześć {user['name']},\n\nktoś poprosił o nowe hasło do Twojego konta w serwisie {shop}. Aby je ustawić, otwórz ten link:\n\n"
                  f"{cfg['site_url']}/#/reset/{token}\n\nLink działa przez godzinę i tylko raz. "
-                 "Jeśli to nie Ty, zignoruj tę wiadomość. Hasło się nie zmieni.\n")
+                 "Jeśli to nie Ty, zignoruj tę wiadomość. Hasło się nie zmieni.\n", shop)
         except MailError as exc:
             log.warning("Nie wysłano linku do nowego hasła: %s", exc)
         except Exception:

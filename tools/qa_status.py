@@ -34,7 +34,7 @@ def status(browser, q, mobile=False):
     tid, check = q.tid, q.check
 
     ctx, page, base = _open(browser, q, mobile, None)
-    page.evaluate("location.hash = '#/settings'"); expect(tid(page, "settings-library")).to_be_visible()
+    page.evaluate("location.hash = '#/settings/biblioteka'"); expect(tid(page, "settings-library")).to_be_visible()
     page.evaluate(COUNT); page.wait_for_timeout(1500)
     check(page.evaluate("window.__asked") == 0, f"{where}: inna kategoria nie pyta o stan serwera")
     check(not tid(page, "nav-alert").is_visible() and not tid(page, "settings-alert").is_visible(), f"{where}: sprawny serwer, bez znacznika")

@@ -17,6 +17,7 @@ import { parseHash } from '../router.js';
 import { firstLimit } from '../scroll.js';
 import { PAGE, paged } from './browse.js';
 import { session } from '../session.js';
+import { setTitle } from '../brand.js';
 import { emptyLibrary } from './common.js';
 
 export { fold };
@@ -144,7 +145,7 @@ export async function artistView(root, { params, query, signal }) {
 
   let stopPaging = null, turn = 0;
   const draw = () => {
-    document.title = `${album ? `${album.name} · ` : ''}${name} — Melodex`;
+    setTitle(`${album ? `${album.name} · ` : ''}${name}`);
     stopPaging?.();
     const grid = productGrid(data.first.items);
     body.replaceChildren(grid);

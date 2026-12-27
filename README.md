@@ -63,12 +63,20 @@ albo uruchamia ją od razu przyciskiem „Aktualizuj teraz”. Domyślnie jest w
 Nieudana aktualizacja wraca do poprzedniej wersji i czeka na następną zmianę. Przebieg widać na żywo po kliknięciu „Pokaż przebieg”,
 a w konsoli kontenera po wpisaniu `update --log`, także wtedy, gdy strona nie działa.
 
-### Kopie bazy
+### Kopia zapasowa z panelu
+
+Ustawienia → System → „Kopia zapasowa” zapisuje w jednym pliku ZIP konta, zdjęcia profilowe, listy, liczniki, teksty, poprawione opisy z okładkami i ustawienia.
+Powstaje na żądanie i co noc o 3:00 (zostaje 7 ostatnich; godzinę i liczbę można zmienić), w `/opt/melodex/data/archives`.
+Nie ma w niej muzyki, dem, plików tonacji ani ścieżek z separacji. Przywrócenie sprawdza cały plik, zapisuje obecny stan jako osobną kopię
+i uruchamia usługę od nowa; gdy coś się nie uda, wraca poprzedni stan. Potem logujesz się hasłem, które obowiązywało w dniu kopii.
+Pobraną kopię trzymaj na innym urządzeniu i w bezpiecznym miejscu: zawiera skróty haseł i dane poczty.
+
+### Kopie bazy przy aktualizacji
 
 Każda aktualizacja zapisuje przed zmianami kopię bazy (konta, listy, liczniki, ustawienia) w `/opt/melodex/data/backups`; zostaje 10 najnowszych.
 Gdy kopia się nie uda, aktualizacja się nie zacznie, a gdy nowa wersja nie wystartuje, wraca poprzednia razem z bazą.
 Ręcznie: `update --restore` w konsoli kontenera pokazuje listę kopii i przywraca wybraną, a obecny stan zapisuje jako kolejną kopię.
-Kopie leżą w kontenerze, więc przed jego utratą chroni dopiero kopia zapasowa Proxmoxa (Backup).
+Oba rodzaje kopii leżą w kontenerze, więc przed jego utratą chroni dopiero kopia pobrana z panelu albo kopia zapasowa Proxmoxa (Backup).
 
 ## Wokal i podkład (opcjonalnie)
 

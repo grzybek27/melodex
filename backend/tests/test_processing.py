@@ -104,6 +104,17 @@ def test_manual_run_ends_when_all_is_done(svc):
     assert run(conn) is None and last(conn)["reason"] == "done"
 
 
+def test_one_task_can_be_taken_out_of_a_run(svc):
+    p, conn = svc
+    p.lyrics.n = p.keys.n = 1
+    p.begin(conn, ["lyrics", "key"], source="manual")
+    p.drop_task(conn, "lyrics")
+    assert run(conn)["tasks"] == ["key"] and p.scope(conn, "lyrics") is None
+    p.drop_task(conn, "lyrics")
+    p.drop_task(conn, "key")
+    assert run(conn) is None and last(conn)["reason"] == "stopped"
+
+
 def test_daily_run_scans_first_stops_on_time_and_remembers_what_is_new(svc):
     p, conn = svc
     p.save(conn, cfg(when="daily", at="01:00", until="05:00"))

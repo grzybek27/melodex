@@ -153,6 +153,12 @@ class ProcessingService:
         except sqlite3.Error as exc:
             log.warning("Postęp przygotowywania nie zapisał się: %s", exc)
 
+    def lyrics_pace(self, conn) -> float | None:
+        """Ile sekund trwa rozpoznanie sekundy nagrania na tym komputerze; None, gdy jeszcze nie wiadomo."""
+        samples = db.get_setting(conn, "processing_speed", {}).get("lyrics", [])
+        recorded = sum(d for _, d in samples)
+        return sum(s for s, _ in samples) / recorded if recorded else db.get_setting(conn, "asr_pace")
+
     def estimate(self, conn, left: dict[str, int], since: str = "") -> dict[str, dict]:
         """{praca: {average: średnio na utwór, seconds: do końca}} w sekundach; None, gdy jeszcze nie wiadomo."""
         speed, out = db.get_setting(conn, "processing_speed", {}), {}
@@ -161,8 +167,7 @@ class ProcessingService:
             average = sum(s for s, _ in samples) / len(samples) if samples else None
             seconds = average * n if average is not None else None
             if task == "lyrics":  # czas rośnie z długością nagrania, więc liczymy długość tego, co naprawdę zostało
-                recorded, length = sum(d for _, d in samples), self.lyrics.left_seconds(conn, since)
-                pace = sum(s for s, _ in samples) / recorded if recorded else db.get_setting(conn, "asr_pace")
+                length, pace = self.lyrics.left_seconds(conn, since), self.lyrics_pace(conn)
                 if pace is not None:
                     seconds = pace * length
                     average = average if average is not None else (seconds / n if n else None)
@@ -188,6 +193,15 @@ class ProcessingService:
         seconds = None if None in times else max(times, default=0)
         return {"progress": items, "seconds": seconds,
                 "finish": None if seconds is None else (self.now() + timedelta(seconds=seconds)).strftime(MINUTE)}
+
+    def current(self, conn, online: bool) -> dict | None:
+        """Trwający przebieg dla panelu administratora. `online`: czy kontener separacji może rozpoznawać teksty."""
+        run = db.get_setting(conn, "processing_run")
+        if not run:
+            return None
+        left = self.left(conn, run["tasks"], run["since"])
+        return {"source": run["source"], "started": run["started"], "until": run["until"], "scanning": self.scanner.state.running,
+                "scope": "new" if run["since"] else "all", "left": left, **self.progress(conn, run, left, online)}
 
     # --- przebieg ----------------------------------------------------------------------------
 
@@ -217,6 +231,19 @@ class ProcessingService:
                 db.set_setting(conn, "processing", {**db.get_setting(conn, "processing", {}), "since": run["started"]})
         self._poke()
         return True
+
+    def drop_task(self, conn, task: str) -> None:
+        """Wyjmuje jedną pracę z trwającego przebiegu; reszta idzie dalej."""
+        with self._lock:
+            run = db.get_setting(conn, "processing_run")
+            if not run or task not in run["tasks"]:
+                return
+            rest = [t for t in run["tasks"] if t != task]
+            if not self.tasks(conn, {"tasks": rest}):
+                self.end(conn, "stopped")
+                return
+            db.set_setting(conn, "processing_run", {**run, "tasks": rest})
+        self._poke()
 
     def save(self, conn, cfg: dict) -> None:
         with self._lock:

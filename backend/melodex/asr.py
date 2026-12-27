@@ -22,12 +22,13 @@ AUTO = ("off", "demo", "listen")   # kiedy rozpoznawać bez udziału administrat
 DEMAND_LIMIT = 20                  # tyle utworów czeka po odsłuchach; kolejne zlecą się przy następnym
 DEFAULT_MODEL = "cohere"     # pracuje w tle i wtedy, gdy administrator nie wybrał innego
 BUSY_WAIT, IDLE_WAIT = 5.0, 60.0
+MAX_REASONS = 200                  # tyle powodów błędów pamiętamy (w ustawieniach: „asr_errors”)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS asr_jobs (
     track_id  INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
     mark      TEXT NOT NULL,                 -- nagranie, którego dotyczy wynik; po podmianie pliku zadanie wraca
-    manual    INTEGER NOT NULL DEFAULT 0,
+    manual    INTEGER NOT NULL DEFAULT 0,    -- zlecenie administratora; większa liczba = bliżej początku kolejki
     state     TEXT NOT NULL,                 -- waiting | done | error
     result    TEXT,                          -- ostatnie rozpoznanie (JSON); wraca po usunięciu ręcznej poprawki
     model     TEXT NOT NULL DEFAULT 'cohere', -- identyfikator modelu w kontenerze separacji
@@ -51,6 +52,8 @@ class AsrService:
         self._seen: dict[int, float] = {}                  # id -> od kiedy kontener liczy utwór (do pomiaru tempa)
         self.run = lambda conn: None                       # processing.Scope, gdy trwa przygotowywanie całej biblioteki
         self._sent: dict[int, float] = {}                  # id -> kiedy utwór z biblioteki trafił do kontenera
+        self._held: set[int] = set()                       # utwory, które kontener ma u siebie
+        self._full = False                                 # w tym obiegu kontener nie przyjął kolejnego zlecenia
         self.on_done = lambda track, seconds, ok: None     # koniec utworu poza zleceniami administratora; seconds = None, gdy nie zmierzono
         self.on_text = lambda track_id: None               # tekst zlecony odsłuchem jest gotowy
 
@@ -116,11 +119,33 @@ class AsrService:
 
     def push(self, conn: sqlite3.Connection, track) -> None:
         """Utwór z kolejki ma być następny: staje się zleceniem administratora i od razu trafia do kontenera."""
-        conn.execute("UPDATE asr_jobs SET manual=1 WHERE track_id=? AND state='waiting'", (track["id"],))
+        conn.execute("UPDATE asr_jobs SET manual=MAX(manual, 1) WHERE track_id=? AND state='waiting'", (track["id"],))
         r = conn.execute("SELECT t.*, j.manual, j.demand, j.model FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
                          "WHERE j.track_id=? AND j.state='waiting'", (track["id"],)).fetchone()
         if r is not None:
+            self._full = False      # kliknięcie zawsze próbuje, nawet gdy ostatni obieg zastał pełny kontener
             self._advance(conn, r)
+
+    @staticmethod
+    def prioritize(conn: sqlite3.Connection, ids: list[int]) -> None:
+        """Czekające utwory przeskakują na początek listy, w podanej kolejności."""
+        top = conn.execute("SELECT COALESCE(MAX(manual), 0) FROM asr_jobs WHERE state='waiting'").fetchone()[0]
+        with db.transaction(conn):
+            conn.executemany("UPDATE asr_jobs SET manual=? WHERE track_id=? AND state='waiting'",
+                             [(top + n, track_id) for n, track_id in enumerate(reversed(ids), 1)])
+
+    def candidates(self, conn: sqlite3.Connection, since: str) -> list[sqlite3.Row]:
+        """Utwory, które trwające przygotowywanie biblioteki dopiero zleci, w kolejności z pętli."""
+        return conn.execute(f"SELECT t.id, t.duration {self._CANDIDATES} ORDER BY t.plays DESC, t.id", (config(conn)["max_minutes"] * 60, since)).fetchall()
+
+    def is_candidate(self, conn: sqlite3.Connection, track_id: int, since: str) -> bool:
+        return conn.execute(f"SELECT 1 {self._CANDIDATES} AND t.id = ?", (config(conn)["max_minutes"] * 60, since, track_id)).fetchone() is not None
+
+    @staticmethod
+    def skip(conn: sqlite3.Connection, track_id: int) -> None:
+        """Biblioteka pominie to nagranie, jak po anulowaniu. Zlecić je nadal można ręcznie."""
+        conn.execute(f"INSERT INTO asr_jobs(track_id, mark, state) SELECT t.id, {_MARK}, 'done' FROM tracks t WHERE t.id = ? "
+                     "ON CONFLICT(track_id) DO UPDATE SET mark=excluded.mark, state='done', manual=0, demand=0", (track_id,))
 
     def cancel(self, conn: sqlite3.Connection, track, only_job: bool = False) -> bool:
         """Trwające zadanie tylko przerywa (wcześniejszy tekst zostaje), a bez zadania usuwa rozpoznany tekst.
@@ -224,6 +249,7 @@ class AsrService:
         if not self.ready():
             self._sent.clear()
             return False
+        self._full = False
         rows = conn.execute("SELECT t.*, j.manual, j.demand, j.model FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
                             "WHERE j.state = 'waiting' ORDER BY j.manual DESC, j.rowid").fetchall()
         wanted = [r for r in rows if r["demand"] and not r["manual"]][:1]   # po jednym, żeby nie zająć kolejki administratorowi
@@ -247,14 +273,19 @@ class AsrService:
         return bool(todo)
 
     def _advance(self, conn: sqlite3.Connection, r) -> bool:
+        ordered = bool(r["manual"] or r["demand"])      # utwory z biblioteki mają w kontenerze osobny limit
+        if ordered and self._full and r["id"] not in self._held:
+            return False        # długa lista nie pyta w każdym obiegu o każdy utwór
         try:
             job = self.client.call("GET", self._url(r))
         except stems.WorkerError as exc:
             if exc.status != 404:
                 raise
-            return self._submit(conn, r)
+            self._held.discard(r["id"])
+            return False if ordered and self._full else self._submit(conn, r)
+        self._held.add(r["id"])
         if job["status"] == "error":
-            self._finish(conn, r, "error")
+            self._finish(conn, r, "error", {"reason": job.get("reason"), "text": job.get("error")})
             return True
         if job["status"] != "ready":
             if job["status"] == "processing":
@@ -288,13 +319,15 @@ class AsrService:
                                  headers={"Content-Length": str(path.stat().st_size), "Content-Type": "application/octet-stream"})
         except OSError as exc:
             log.warning("Rozpoznawanie tekstu: nie można odczytać %s: %s", path, exc)
-            self._finish(conn, r, "error")
+            self._finish(conn, r, "error", {"reason": "unreadable", "text": None})
             return True
         except stems.WorkerError as exc:
             if exc.status not in (429, 503, 507):  # zajęty, bez modelu, bez miejsca: spróbujemy później
-                self._finish(conn, r, "error")
+                self._finish(conn, r, "error", {"reason": None, "text": exc.detail})
                 return True
+            self._full = self._full or bool(r["manual"] or r["demand"])
             return False
+        self._held.add(r["id"])
         if not r["manual"] and not r["demand"]:
             self._sent[r["id"]] = time.monotonic()
         return False
@@ -303,7 +336,11 @@ class AsrService:
         """Ile sekund trwa już bieżący utwór z biblioteki."""
         return max((time.monotonic() - at for at in list(self._sent.values())), default=0.0)
 
-    def _finish(self, conn: sqlite3.Connection, r, state: str) -> None:
+    def _finish(self, conn: sqlite3.Connection, r, state: str, why: dict | None = None) -> None:
+        if why:     # osobno od asr_jobs, bo to tylko podpowiedź dla administratora
+            reasons = db.get_setting(conn, "asr_errors", {})
+            reasons.pop(str(r["id"]), None)
+            db.set_setting(conn, "asr_errors", dict([*reasons.items(), (str(r["id"]), why)][-MAX_REASONS:]))
         conn.execute("UPDATE asr_jobs SET state=?, manual=0, demand=0 WHERE track_id=? AND state='waiting' AND model=?", (state, r["id"], r["model"]))
         begun = self._sent.get(r["id"])
         self._forget(r)
@@ -317,6 +354,7 @@ class AsrService:
     def _forget(self, r) -> None:
         self._seen.pop(r["id"], None)
         self._sent.pop(r["id"], None)
+        self._held.discard(r["id"])
         try:
             self.client.call("DELETE", self._url(r))
         except (stems.Offline, stems.WorkerError):

@@ -5,11 +5,12 @@ import { emptyState } from '../components/ui.js';
 import { categoryTile } from '../components/product.js';
 import { groupGenres } from '../genre-groups.js';
 import { session } from '../session.js';
+import { setTitle } from '../brand.js';
 
 const SORTS = [['count', 'Najwięcej utworów'], ['name', 'Alfabetycznie']];
 
 export async function genresView(root) {
-  document.title = 'Gatunki — Melodex';
+  setTitle('Gatunki');
   // Okładki zna tylko lista kategorii; gatunki z kilkoma utworami mają zamiast nich ikonę.
   const [{ items }, cats] = await Promise.all([api.genres(), api.categories().catch(() => ({ items: [] }))]);
   const covers = new Map(cats.items.map((c) => [c.id, c.cover_ids]));
