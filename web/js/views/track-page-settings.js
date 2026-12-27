@@ -38,6 +38,7 @@ export function trackPageSettings(signal, onUnauthorized) {
       toast('Zapisano kolejność na stronie utworu', { type: 'ok' });
       if (signal.aborted) return;
       arrange(saved);
+      save.disabled = false; // nieaktywny przycisk nie przyjmie fokusu
       save.focus({ preventScroll: true });
     },
     onError: (e) => { if (e.status === 401) onUnauthorized(); return null; },

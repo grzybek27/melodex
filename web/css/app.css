@@ -745,7 +745,7 @@ select.field { cursor: pointer; }
   .product-hero { margin: calc(-1 * var(--topbar-h)) calc(-1 * var(--s-3)) 0; padding: 76px var(--s-3) var(--s-4); flex-direction: column; align-items: stretch; gap: var(--s-4); }
   .ph-cover { width: min(64vw, 260px); align-self: center; }
   .ph-actions .cta { flex: 1; }
-  .listen, .product-hero + [data-part="listen"] > .listen { margin-top: 0; }
+  .product-hero + [data-part="listen"] > .listen { margin-top: 0; }
   .product-viz { height: 40px; }
   .hero-icon { display: none; }
   .listen-row { flex-wrap: wrap; }
