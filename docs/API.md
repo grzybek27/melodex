@@ -844,13 +844,13 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 | POST | `/api/tracks/{id}/stems` | zleca separację. `200` gotowe z cache, `202` przyjęte/w toku, `401` tylko dla administratora, `422` za długi, `429` kolejka pełna, `503` kontener niedostępny lub model niepobrany, `507` brak miejsca |
 | GET | `/api/tracks/{id}/stems` | StemsJob (`status:"none"`, gdy nikt jeszcze nie zlecił); `404` funkcja wyłączona, `503` |
 | DELETE 🔒 | `/api/tracks/{id}/stems` | przerywa zadanie lub usuwa gotowy wynik, `204` |
-| GET | `/api/tracks/{id}/stems/{vocals\|instrumental}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
+| GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
 | GET | `/api/tracks/{id}/stems/mix/stream` | wokal i podkład w jednym pliku FLAC z 4 kanałami (0–1 wokal, 2–3 podkład), Range jak w `/stream`. Pierwsze użycie trwa kilka sekund. `403`, gdy `mixer` i `karaoke` są wyłączone |
 | GET | `/api/tracks/{id}/karaoke` | `{"lines":[{"start":12.0,"end":15.5,"text":"…"}]}`, puste bez tekstu z czasami; `403`, gdy `karaoke` jest wyłączone |
 | POST | `/api/tracks/{id}/mixes` | `{"semitones": 2}` = plik miksera w innej tonacji (FLAC, 4 kanały); `{"semitones": 0, "vocals": 30, "instrumental": 100}` = gotowy miks do pobrania (0–100, co 5; format jak przy zmianie tonacji). `200` gotowe, `202` w toku: `{"name":"0v30i100","label":"wokal 30%, podkład 100%","status":"none\|queued\|processing\|ready\|error","progress":0.4,"error":null,"url":null}`. `409` bez rozdzielonych ścieżek, `422` zła wartość, `429` pełna kolejka, `403`, gdy funkcja (`mixer`/`karaoke` albo `mixdown`) jest wyłączona, `404` przy wyłączonej separacji lub, dla innej tonacji, wyłączonej zmianie tonacji |
 | GET | `/api/tracks/{id}/mixes/{name}` | stan; `none`, gdy nikt go nie zamówił |
 | GET | `/api/tracks/{id}/mixes/{name}/file` | plik z Range; miks z głośnościami jako załącznik, liczony do pobrań. `409`, gdy nie jest gotowy |
-| GET | `/api/tracks/{id}/stems/{vocals\|instrumental}/download` | załącznik „Wykonawca - Tytuł (podkład).flac” (lub `.mp3`), zwiększa `downloads` |
+| GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/download` | załącznik „Wykonawca - Tytuł (podkład).flac” (lub `.mp3`), zwiększa `downloads` |
 
 ```json
 StemsJob = {
@@ -860,7 +860,8 @@ StemsJob = {
   "mix_url": null,             // plik miksera, gdy gotowe i kontener separacji go obsługuje
   "stems": [                   // puste, dopóki status != ready
     {"id":"vocals","label":"Wokal","size":26000000,"format":"flac","stream_url":"…","download_url":"…"},
-    {"id":"instrumental","label":"Podkład","size":26000000,"format":"flac","stream_url":"…","download_url":"…"}]
+    {"id":"instrumental","label":"Podkład","size":26000000,"format":"flac","stream_url":"…","download_url":"…"},
+    {"id":"instrumental_level","label":"Podkład wyrównany", …}]   // tylko z ustawieniem `level`: podgłośnione miejsca, w których muzyka cichnie pod wokalem
 }
 ```
 Separacja trwa **minuty**, nie sekundy (na 4 rdzeniach ok. 3,5 × długość utworu, czyli ok. 14 min dla 4-minutowego): odpytuj co 3–5 s i nie blokuj strony. Zadanie działa dalej po jej zamknięciu.
@@ -888,7 +889,7 @@ StemsSettings = {
   "worker": {
     "version": "1.0.0",
     "config": {"threads":0,"output":"flac","cache_mb":8192,"max_queue":4,"level":true},
-                                            // level: wyrównywanie podkładu pod wokalem (brak pola = starszy kontener); threads 0 = wszystkie; output: flac|mp3_320; cache_mb ≥ 512; max_queue 1–50
+                                            // level: twórz też ścieżkę instrumental_level (brak pola = starszy kontener); threads 0 = wszystkie; output: flac|mp3_320; cache_mb ≥ 512; max_queue 1–50
     "model": {"name":"Mel-Band RoFormer","author":"Kimberley Jensen","license":"MIT","source_url":"https://huggingface.co/KimberleyJSN/melbandroformer","ready":true},
                                             // ready=false: model niepobrany, naprawia go `bash melodex-stems.sh repair`
     "system": {"cpus":4,"memory":{"total":8589934592,"available":8000000000},"disk":{"total":21474836480,"free":18000000000}},

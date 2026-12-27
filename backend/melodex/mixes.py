@@ -56,7 +56,7 @@ def parse(name: str) -> Spec | None:
 
 def suffix(spec: Spec, job: dict) -> str:
     """Końcówka nazwy pliku. Ponownie rozdzielony utwór ma inne ścieżki, więc i inną końcówkę."""
-    sizes = ",".join(str(job["files"][s]["size"]) for s in stems.STEMS)
+    sizes = ",".join(str(job["files"][s]["size"]) for s in stems.PARTS)
     kind = "v%di%d" % spec.levels if spec.levels else "mix"
     return f"_{kind}-{zlib.crc32(sizes.encode()):08x}"
 
