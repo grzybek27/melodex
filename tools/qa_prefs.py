@@ -71,6 +71,7 @@ def _choose(page, q, name):
     tid("prefs-save").click(); expect(tid("toast").last).to_contain_text("Zapisano")
     q.check(tid("prefs-unsaved").inner_text() == "" and tid("prefs-save").evaluate("e => e === document.activeElement"), f"{name}: po zapisie nic nie czeka, fokus na przycisku")
     _look(page, q, name, "wybor")
+    page.evaluate("document.getElementById('main').scrollTop = 0"); _look(page, q, name, "gatunki", False)
     _touch(page, q, name, ".prefs :is(.chip, .btn, .row-handle, .check-row), .back-konto")
     q.go(page, "/?mock=1#/", 1000)
     got = page.evaluate(ORDER)
