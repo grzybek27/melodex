@@ -455,7 +455,7 @@ const PITCH_MS = 3000;
 
 const stemJobs = new Map(); // id utworu -> czas zlecenia
 const STEMS_WORKER = {
-  version: '1.0.0-mock', config: { threads: 0, output: 'flac', cache_mb: 8192, max_queue: 4 },
+  version: '1.0.0-mock', config: { threads: 0, output: 'flac', cache_mb: 8192, max_queue: 4, level: true },
   model: { name: 'Mel-Band RoFormer', author: 'Kimberley Jensen', license: 'MIT', source_url: 'https://huggingface.co/KimberleyJSN/melbandroformer', ready: true },
   system: { cpus: 4, memory: { total: 8589934592, available: 7900000000 }, disk: { total: 21474836480, free: 17000000000 } },
   jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
