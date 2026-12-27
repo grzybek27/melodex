@@ -69,8 +69,8 @@ def register(app: FastAPI) -> None:
             result = change(*args)
         except groups.Taken:
             raise HTTPException(409, "Jest już grupa o tej nazwie")
-        except groups.InUse:
-            raise HTTPException(409, "Do tej grupy kierujesz ogłoszenie. Najpierw zmień je albo usuń w „Wyglądzie sklepu”.")
+        except groups.InUse as e:
+            raise HTTPException(409, e.args[0])
         if not result:
             raise HTTPException(404, groups.GONE)
         return result

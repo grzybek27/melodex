@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 28
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -278,6 +278,36 @@ CREATE TABLE IF NOT EXISTS account_groups (
     dl_period    TEXT,
     visible      INTEGER NOT NULL DEFAULT 0    -- czy członek widzi nazwę grupy
 );
+
+-- v28: prośby o pełny dostęp (jedna na konto) i kody dostępu (joining.py)
+CREATE TABLE IF NOT EXISTS access_requests (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    status     TEXT NOT NULL,             -- open | granted | declined
+    note       TEXT NOT NULL,
+    answer     TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE TABLE IF NOT EXISTS access_codes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    code        TEXT NOT NULL,
+    key         TEXT NOT NULL UNIQUE,     -- bez odstępów i myślników, wielkimi literami
+    note        TEXT NOT NULL,
+    group_id    INTEGER REFERENCES account_groups(id) ON DELETE CASCADE,
+    days        INTEGER,                  -- bez grupy: ile dni dostępu, NULL = bez końca
+    dl_limit    INTEGER,
+    dl_period   TEXT,
+    max_uses    INTEGER,                  -- NULL = bez ograniczeń
+    valid_until TEXT,
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS access_code_uses (
+    code_id INTEGER NOT NULL REFERENCES access_codes(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at      TEXT NOT NULL,
+    PRIMARY KEY (code_id, user_id)
+) WITHOUT ROWID;
 
 -- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
 -- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
