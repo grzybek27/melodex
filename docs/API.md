@@ -65,7 +65,7 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | GET | `/api/tracks/{id}/waveform` | `{"peaks":[0.0..1.0 × 200], "duration":203.4}` — liczone raz, potem z cache; pierwsze wywołanie może trwać ~1 s |
 | POST | `/api/tracks/{id}/play` | zlicza odtworzenie, `204` |
 | POST | `/api/download/zip` | body JSON `{"ids":[1,2,3]}` **lub** formularz `application/x-www-form-urlencoded` `ids=1,2,3` (max 200) -> `application/zip` jako załącznik `melodex-<n>-utworow.zip`. Formularz (`<form method=post>`) pozwala przeglądarce zapisywać ZIP strumieniowo na dysk, bez trzymania go w RAM. `422` przy złej liście, `404` gdy któryś utwór nie istnieje |
-| GET | `/api/artists` | `{"items":[{"name","track_count","total_duration","cover_track_id"}]}` — **grupowane po `main_artist`** (współprace „ft.” trafiają do głównego wykonawcy; „&”, „x”, „,” nie są dzielone), sort. po nazwie |
+| GET | `/api/artists` | `{"items":[{"name","track_count","total_duration","cover_track_id"}]}` — **grupowane po `main_artist`** (współprace „ft.” trafiają do głównego wykonawcy; „&”, „x”, „,” nie są dzielone), sort. po nazwie. Pisownie, które różnią się tylko znakami diakrytycznymi lub wielkością liter („Rybinski”, „Rybiński”), są jednym wykonawcą: wygrywa podana przez administratora, potem ta z polskimi znakami. Pliki zostają bez zmian |
 | GET | `/api/suggest?q=` | `{"suggestion": {"q": "coldplay", "total": 3} \| null}`: poprawka literówek, gdy wyszukiwanie nic nie dało. `null` dla zapytań z filtrami i gdy poprawiona fraza też nic nie znajduje |
 | GET | `/api/genres` | `{"items":[{"name","track_count"}]}`, bez nazw bez treści („Other”, „Unknown”) |
 | GET | `/api/stats` | statystyki biblioteki do wizualizacji, patrz niżej |

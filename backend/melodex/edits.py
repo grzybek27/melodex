@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import db, search
+from . import artists, db, search
 from .accounts import clean, utcnow
 from .media import _atomic_write
 from .metadata import UNKNOWN_ARTIST
@@ -44,10 +44,15 @@ def _columns(field: str, value) -> dict:
     if field == "title":
         return {"title": value, "sort_title": fold(value), "song_key": song_key(value)}
     if field == "artist":
-        return {"artist": value, "sort_artist": fold(value), "main_artist": main_artist(value)}
+        return {"artist": value, "sort_artist": fold(value), "main_artist": main_artist(value), "own_artist": None}
     if field == COVER:
         return {"cover_edit": value, "has_cover": 1}
     return {field: value}
+
+
+def _own(row: sqlite3.Row, field: str):
+    """Wartość pola bez wspólnej pisowni wykonawcy (artists.py)."""
+    return row["own_artist"] if field == "artist" and row["own_artist"] else row[field]
 
 
 def _original(row: sqlite3.Row, field: str, file_value) -> dict:
@@ -83,6 +88,8 @@ def overlay(conn: sqlite3.Connection, track_id: int, *, scanned: bool = False) -
                          [(row["has_cover"] if f == COVER else row[f], track_id, f) for f in edits if f != "genre"])
     columns: dict = {}
     for field, edit in edits.items():
+        if field == "artist" and not scanned:
+            continue   # po skanie bez zmian: ma już pisownię po scaleniu
         columns |= _columns(field, edit["value"])
     _write(conn, track_id, columns)
 
@@ -122,7 +129,7 @@ def save(conn: sqlite3.Connection, track_id: int, changes: dict, reset: set[str]
             elif old:
                 file_value = old["file_value"]
             else:
-                file_value = row["has_cover"] if field == COVER else row[field]
+                file_value = row["has_cover"] if field == COVER else _own(row, field)
             if field in reset or (field != COVER and _same(file_value, changes[field])):
                 if old:
                     conn.execute("DELETE FROM track_edits WHERE track_id = ? AND field = ?", (track_id, field))
@@ -136,6 +143,8 @@ def save(conn: sqlite3.Connection, track_id: int, changes: dict, reset: set[str]
         _write(conn, track_id, columns)
         if "main_artist" in columns:
             _follow(conn, row["main_artist"] or row["artist"], columns["main_artist"])
+            for name in {row["main_artist"] or row["artist"], columns["main_artist"]}:
+                artists.unify(conn, name)
         search.index_track(conn, track_id)
         return row["cover_edit"] if "cover_edit" in columns else None
 
@@ -156,7 +165,7 @@ def describe(conn: sqlite3.Connection, track_id: int) -> dict | None:
     if row is None:
         return None
     edits = _rows(conn, track_id)
-    file = {f: edits[f]["file_value"] if f in edits else row[f] for f in FIELDS} | {"genre": _file_genre(row)}
+    file = {f: edits[f]["file_value"] if f in edits else _own(row, f) for f in FIELDS} | {"genre": _file_genre(row)}
     has_file_cover = bool(edits[COVER]["file_value"] if COVER in edits else row["has_cover"])
     return {"id": track_id, "fields": {f: {"value": row[f], "file": file[f], "edited": f in edits} for f in FIELDS},
             "genre_source": "navidrome" if row["nav_genre"] else "file",
