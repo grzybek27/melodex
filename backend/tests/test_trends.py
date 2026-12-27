@@ -10,16 +10,17 @@ from datetime import date, timedelta
 import pytest
 
 from melodex import db, trends
-from test_accounts import ADMIN, EWA, OLA, admin, make_user, other, sign_in  # noqa: F401 — fixtures
+from test_accounts import ADMIN, OLA, admin, make_user, other, sign_in  # noqa: F401 — fixtures
 from test_api import by_title, client, library  # noqa: F401 — fixtures
+from test_panel import EWA
 
 URL, STATS = "/api/settings/trends", "/api/settings/stats"
-TODAY = date(2026, 12, 27)
+TODAY = date.today()  # aktywność kont czyta prawdziwy zegar
 
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
-    """Dla `trends` jest 27.12.2026; `clock(d)` przestawia dzień."""
+    """Dla `trends` dzień się nie zmienia w trakcie testu; `clock(d)` przestawia dzień."""
     now = [TODAY]
     monkeypatch.setattr(trends, "today", lambda: now[0])
     return lambda d: now.__setitem__(0, d)
@@ -40,12 +41,12 @@ def ago(n, today=TODAY):
     return (today - timedelta(days=n)).isoformat()
 
 
-def fill(c, days, plays=0, downloads=0, demos=0, track=1, new=0, active=0):
+def fill(c, days, plays=0, downloads=0, demos=0, track=1, new=0, active=0, today=TODAY):
     """Dni sprzed `days` (numery wstecz od dzisiaj) z podanym ruchem."""
     with db.closing(db.connect(c.app_settings.db_path)) as conn, db.transaction(conn):
         for n in days:
-            conn.execute("INSERT OR REPLACE INTO daily_totals VALUES(?, ?, ?)", (ago(n), new, active))
-            conn.execute("INSERT OR REPLACE INTO daily_tracks VALUES(?, ?, ?, ?, ?)", (ago(n), track, plays, demos, downloads))
+            conn.execute("INSERT OR REPLACE INTO daily_totals VALUES(?, ?, ?)", (ago(n, today), new, active))
+            conn.execute("INSERT OR REPLACE INTO daily_tracks VALUES(?, ?, ?, ?, ?)", (ago(n, today), track, plays, demos, downloads))
 
 
 def values(r, kind):
@@ -122,9 +123,10 @@ def test_periods_and_comparison(admin):
     assert [p["plays"] for p in r["series"]] == [None] * 16 + [1] * 7 + [2] * 7 and r["days_with_data"] == 14
 
 
-def test_twelve_months(admin):
+def test_twelve_months(admin, clock):
+    clock(date(2026, 12, 27))
     run(admin, "DELETE FROM daily_totals")
-    fill(admin, range(0, 800), plays=1, active=2)
+    fill(admin, range(0, 800), plays=1, active=2, today=date(2026, 12, 27))
     r = report(admin, "12m")
     assert (r["from"], r["to"], len(r["series"])) == ("2026-01-01", "2026-12-27", 12)
     assert [p["plays"] for p in r["series"]] == [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 27]
@@ -206,16 +208,17 @@ def table(r):
     return list(csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
 
 
-def test_csv(admin):
+def test_csv(admin, clock):
     t = by_title(admin, "Boten Anna")
     run(admin, "DELETE FROM daily_totals")
     fill(admin, range(3), plays=2, demos=1, downloads=1, track=t["id"], new=1, active=5)
     run(admin, "UPDATE tracks SET title = '=1+1' WHERE id = ?", t["id"])
     days = table(admin.get(f"{URL}/csv", params={"kind": "days", "period": "7"}))
     assert days[0][0] == "Dzień" and days[1] == [ago(6), "", "", "", "", ""] and days[-1] == [ago(0), "2", "1", "1", "1", "5"] and len(days) == 8
-    assert len(table(admin.get(f"{URL}/csv", params={"kind": "days", "period": "12m"}))) == 1 + 361
     assert table(admin.get(f"{URL}/csv", params={"kind": "tracks"}))[1] == [t["artist"], "'=1+1", "6", "3", "3"]
     assert admin.get(f"{URL}/csv", params={"kind": "konta"}).status_code == 422
+    clock(date(2026, 12, 27))
+    assert len(table(admin.get(f"{URL}/csv", params={"kind": "days", "period": "12m"}))) == 1 + 361
 
 
 def test_migration(admin):
