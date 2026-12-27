@@ -2,6 +2,7 @@
 // pauza, gdy karta jest ukryta albo nic nie gra; przy prefers-reduced-motion rzadkie, wygładzone klatki.
 import { player } from './player.js';
 import { reducedMotion } from './util.js';
+import { canvasColors } from './theme.js';
 
 const active = new Set();
 let raf = 0;
@@ -22,6 +23,7 @@ export function createVisualizer(canvas, { mode = 'bars', bars = 64, anchor, fil
   };
   v.ro = new ResizeObserver(() => resize(v));
   v.ro.observe(canvas);
+  canvas.addEventListener('melodex:theme', () => { if (active.has(v)) drawOne(v); });
   v.destroy = () => { v.stop(); v.ro.disconnect(); };
   return v;
 }
@@ -89,8 +91,9 @@ function bandLevels(v, n) {
 
 function gradient(ctx, x0, y0, x1, y1) {
   const g = ctx.createLinearGradient(x0, y0, x1, y1);
-  g.addColorStop(0, '#a78bfa');
-  g.addColorStop(1, '#2dd4bf');
+  const { from, to } = canvasColors();
+  g.addColorStop(0, from);
+  g.addColorStop(1, to);
   return g;
 }
 
@@ -145,6 +148,7 @@ function drawBars(v) {
 function drawRadial(v) {
   const { ctx, w, h } = v;
   const n = 96;
+  const { light } = canvasColors();
   const moving = bandLevels(v, n);
   const a = v.anchor?.() || { x: w / 2, y: h / 2, r: Math.min(w, h) * 0.2 };
   const inner = a.r + 14;
@@ -157,7 +161,7 @@ function drawRadial(v) {
     const ang = (i / n) * Math.PI * 2 - Math.PI / 2;
     const len = 3 + lvl * maxL;
     const cos = Math.cos(ang), sin = Math.sin(ang);
-    ctx.strokeStyle = `hsl(${262 - (i < n / 2 ? i : n - i) * 2.2} 85% 72%)`;
+    ctx.strokeStyle = `hsl(${262 - (i < n / 2 ? i : n - i) * 2.2} 85% ${light})`;
     ctx.globalAlpha = 0.5 + lvl * 0.5;
     ctx.beginPath();
     ctx.moveTo(a.x + cos * inner, a.y + sin * inner);

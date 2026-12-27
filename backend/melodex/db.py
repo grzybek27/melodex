@@ -215,6 +215,15 @@ CREATE TABLE IF NOT EXISTS sonic_similar (
     at       TEXT NOT NULL
 );
 
+-- v13: co administratorzy zrobili z kontami (users.py). Nazwy jako tekst, żeby wpis przeżył usunięcie konta; bez adresów e-mail i IP.
+CREATE TABLE IF NOT EXISTS account_log (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    at     TEXT NOT NULL,
+    actor  TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL
+);
+
 -- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
 -- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
 CREATE TABLE IF NOT EXISTS track_edits (
@@ -280,6 +289,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE list_items ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE list_items SET position = id")
     _migrate_v9(conn)
+    if "last_active" not in {r["name"] for r in conn.execute("PRAGMA table_info(users)")}:  # v13: NULL = nikt się jeszcze nie zalogował
+        conn.execute("ALTER TABLE users ADD COLUMN last_active TEXT")
+        # Dotąd każde konto zaczynało się od zalogowania, więc bez żywej sesji ostatnia pewna data to założenie konta.
+        conn.execute("UPDATE users SET last_active = COALESCE((SELECT MAX(COALESCE(s.last_seen, s.created_at)) FROM sessions s "
+                     "WHERE s.user_id = users.id), created_at)")
     if "cover_edit" not in cols:  # v14: nazwa okładki przesłanej przez administratora, kopia z track_edits
         conn.execute("ALTER TABLE tracks ADD COLUMN cover_edit TEXT")
 

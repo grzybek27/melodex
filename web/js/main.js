@@ -23,6 +23,7 @@ import { listView, sharedView, inviteView, publicListsView } from './views/list.
 import { accountButton } from './components/avatar.js';
 import { session } from './session.js';
 import { initListened } from './listened.js';
+import { themeMenu } from './theme.js';
 import { errorView, notFoundView } from './views/common.js';
 
 const $ = (id) => document.getElementById(id);
@@ -157,7 +158,7 @@ function initNews() {
 function initTopbar() {
   const main = $('main'), bar = $('topbar');
   main.addEventListener('scroll', () => bar.classList.toggle('scrolled', main.scrollTop > 8), { passive: true });
-  bar.append(accountButton());
+  bar.append(themeMenu(), accountButton());
   $('btn-back').addEventListener('click', () => history.back());
   $('btn-fwd').addEventListener('click', () => history.forward());
 }

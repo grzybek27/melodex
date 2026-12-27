@@ -4,23 +4,45 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StrictBool, StrictInt
 
-from . import db, demo, pitch, processing
+from . import db, demo, demo_variants, pitch, processing
 from .config import Settings
 
 log = logging.getLogger(__name__)
+
+
+VARIANT = f"^({'|'.join(demo.VARIANTS)})?$"
 
 
 def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1e9
 
 
+Level = Literal["off", "full", "all"]
+
+
+class DemoOrder(BaseModel):
+    semitones: StrictInt = Field(0, ge=pitch.MIN_SEMITONES, le=pitch.MAX_SEMITONES)
+    variant: Literal["", "instrumental", "vocals"] = ""
+
+
+class VariantSettings(BaseModel):
+    """Pola pominięte zostają bez zmian; limit `null` = bez limitu."""
+    keys: Level | None = None
+    instrumental: Level | None = None
+    vocals: StrictBool | None = None
+    daily_keys: StrictInt | None = Field(None, ge=1, le=demo_variants.MAX_DAILY)
+    daily_instrumental: StrictInt | None = Field(None, ge=1, le=demo_variants.MAX_DAILY)
+
+
 def register(app: FastAPI) -> None:
-    from .main import get_conn, load_track, require_admin, serve_file  # main importuje ten moduł
+    from .main import (  # main importuje ten moduł
+        current_user, get_conn, has_full_access, is_admin, load_track, require_admin, require_user, serve_file)
 
     S: Settings = app.state.settings
     with db.closing(db.connect(S.db_path)) as conn:
@@ -28,6 +50,7 @@ def register(app: FastAPI) -> None:
         saved = db.get_setting(conn, "demo", {})
     default_mb = int(os.environ.get("MELODEX_DEMO_CACHE_MB", "1024"))
     D = app.state.demo = demo.DemoService(S.data_dir / "cache" / "demo", lambda: db.connect(S.db_path), saved.get("limit_mb", default_mb))
+    V = app.state.demo_variants = demo_variants.StemDemos(D, app.state.stems)
 
     def check_semitones(n: int) -> None:
         if not pitch.MIN_SEMITONES <= n <= pitch.MAX_SEMITONES:
@@ -40,18 +63,30 @@ def register(app: FastAPI) -> None:
             raise HTTPException(404, "Nie znaleziono utworu")
         return track, D.plan(track, D.settings(conn)["duration"])
 
-    def allowed(conn, semitones: int) -> None:
+    def rights(request: Request, conn) -> set[str]:
+        return demo_variants.rights(conn, full=has_full_access(request, conn), signed_in=current_user(request, conn) is not None)
+
+    def allowed(request: Request, conn, semitones: int, variant: str = "") -> None:
         on = processing.features(conn)
         if not on["demo"]:
             raise HTTPException(403, "Odsłuch dem jest wyłączony")
         if semitones and not on["pitch"]:
             raise HTTPException(404, "Zmiana tonacji jest wyłączona")
+        if variant and not on["stems"]:
+            raise HTTPException(404, "Separacja jest wyłączona")
+        needed = ({"demo-keys"} if semitones else set()) | ({f"demo-{variant}"} if variant else set())
+        if needed and needed - rights(request, conn):
+            if current_user(request, conn) is None:
+                raise HTTPException(401, "Zaloguj się, żeby posłuchać innej wersji dema")
+            raise HTTPException(403, "Ta wersja dema jest niedostępna dla Twojego konta")
 
-    def info(conn, track_id: int, semitones: int = 0) -> dict:
+    def info(conn, track_id: int, semitones: int = 0, variant: str = "") -> dict:
         track, plan = load(conn, track_id)
-        job = D.job(track_id, semitones)
-        if D.ready(track, plan, semitones):
+        job = V.job(track_id, semitones, variant) if variant else D.job(track_id, semitones)
+        if D.ready(track, plan, semitones, variant):
             status = "ready"
+        elif variant and job:
+            status = job.status
         elif job and job.status != "error":
             status = "processing"
         else:
@@ -59,19 +94,48 @@ def register(app: FastAPI) -> None:
         return {"status": status, "start": plan.start, "duration": plan.duration, "source": plan.source,
                 "confidence": plan.confidence}
 
-    def serve_demo(request: Request, conn, track_id: int, semitones: int = 0) -> Response:
-        allowed(conn, semitones)
+    def order(request: Request, conn, track_id: int, semitones: int, variant: str = "", retry: bool = False):
+        """Zleca brakującą wersję. Limity konta obejmują tylko nowe zlecenia: trwające zadanie jest wspólne dla wszystkich."""
+        if not semitones and not variant:
+            return D.request(track_id, 0)
+        user, kind = current_user(request, conn), "instrumental" if variant else "keys"
+        old = V.job(track_id, semitones, variant) if variant else D.job(track_id, semitones)
+        free = user is None or is_admin(request, conn) or (not variant and has_full_access(request, conn))
+        entry = None if free else (user["id"], kind, track_id, 0 if variant else semitones)
+        paid = False
+        try:
+            paid = bool(entry) and (old is None or old.status == "error") and demo_variants.charge(conn, *entry)
+            if variant:
+                job = V.request(track_id, semitones, variant, user["id"], limited=not free)
+            else:
+                job = D.request(track_id, semitones, user=None if free else user["id"], retry=retry)
+        except demo_variants.LimitReached:
+            raise HTTPException(429, f"Dzienny limit nowych {'instrumentali' if variant else 'tonacji'} jest wykorzystany. Gotowe wersje nadal działają.")
+        except (pitch.TooBusy, demo.UserBusy) as exc:
+            if paid:
+                demo_variants.refund(conn, *entry)
+            if isinstance(exc, demo.UserBusy):
+                raise HTTPException(429, "Poczekaj, aż będą gotowe Twoje poprzednie zlecenia.")
+            raise
+        if paid and job.status == "error":  # tej wersji ostatnio nie dało się zrobić i jeszcze jej nie ponawiamy
+            demo_variants.refund(conn, *entry)
+        return job
+
+    def serve_demo(request: Request, conn, track_id: int, semitones: int = 0, variant: str = "") -> Response:
+        allowed(request, conn, semitones, variant)
         track, plan = load(conn, track_id)
-        if plan.source != "manual":  # refren z tekstu jest pewniejszy: brakujący tekst rozpozna się w tle, a demo poprawi samo
+        if not variant and plan.source != "manual":  # refren z tekstu jest pewniejszy: brakujący tekst rozpozna się w tle, a demo poprawi samo
             app.state.processing.listened(conn, track_id, demo=True)
-        if path := D.ready(track, plan, semitones):
+        if path := D.ready(track, plan, semitones, variant):
             try:
                 os.utime(path)  # ostatnio używany: sprzątanie usunie go później
                 return serve_file(request, path, "audio/mpeg", None)
             except FileNotFoundError:  # usunięty przez sprzątanie w tej samej chwili
                 pass
+        if variant:  # separacja jest droga, więc zleca ją tylko świadomy POST
+            raise HTTPException(409, "Ta wersja nie jest jeszcze gotowa")
         try:
-            job = D.request(track_id, semitones)
+            job = order(request, conn, track_id, semitones)
         except pitch.TooBusy:
             raise HTTPException(429, "Serwer przygotowuje już inne dema. Spróbuj za chwilę.")
         if job.status == "error":
@@ -81,15 +145,59 @@ def register(app: FastAPI) -> None:
     app.state.serve_demo = serve_demo  # to samo oddaje /stream osobom bez pełnego dostępu (main.py)
 
     @app.api_route("/api/tracks/{track_id}/demo", methods=["GET", "HEAD"])
-    def get_demo(track_id: int, request: Request, semitones: int = Query(0), conn=Depends(get_conn)):
+    def get_demo(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), conn=Depends(get_conn)):
         check_semitones(semitones)
-        return serve_demo(request, conn, track_id, semitones)
+        return serve_demo(request, conn, track_id, semitones, variant)
+
+    @app.post("/api/tracks/{track_id}/demo", dependencies=[Depends(require_user)])
+    def order_demo(track_id: int, body: DemoOrder, request: Request, conn=Depends(get_conn)):
+        """Inna tonacja, instrumental albo jedno i drugie; dźwięk oddaje potem GET."""
+        if not body.semitones and not body.variant:
+            raise HTTPException(422, "Wybierz inną tonację albo wersję")
+        allowed(request, conn, body.semitones, body.variant)
+        track, plan = load(conn, track_id)
+        if not D.ready(track, plan, body.semitones, body.variant):
+            if body.variant and not V.available():
+                raise HTTPException(503, demo_variants.OFFLINE)
+            try:
+                job = order(request, conn, track_id, body.semitones, body.variant, retry=True)
+            except pitch.TooBusy:
+                raise HTTPException(429, "Serwer przygotowuje już inne dema. Spróbuj za chwilę.")
+            if job.status == "error":
+                raise HTTPException(422, "Nie udało się przygotować tej wersji. Spróbuj za kilkanaście minut.")
+        out = info(conn, track_id, body.semitones, body.variant)
+        return JSONResponse(out, status_code=200 if out["status"] == "ready" else 202)
+
+    @app.get("/api/tracks/{track_id}/demo/variants")
+    def demo_versions(track_id: int, request: Request, user=Depends(require_user), conn=Depends(get_conn)):
+        """Co to konto może zrobić z demem tego utworu oraz gotowe i przygotowywane wersje; nieudane widzi ten, kto je zlecił."""
+        can = rights(request, conn)
+        track, plan = load(conn, track_id)
+        variants = [v for v in demo.VARIANTS if f"demo-{v}" in can]
+        items = []
+        for variant in ("", *variants):
+            for n in range(pitch.MAX_SEMITONES, pitch.MIN_SEMITONES - 1, -1) if "demo-keys" in can else (0,):
+                if not n and not variant:
+                    continue
+                job = V.job(track_id, n, variant) if variant else D.job(track_id, n)  # przed ready(): inaczej właśnie skończone zadanie by zniknęło
+                if D.ready(track, plan, n, variant):
+                    status = "ready"
+                else:
+                    if job is None or (job.status == "error" and user["id"] not in (job.users if variant else (job.user,))):
+                        continue
+                    status = job.status
+                items.append({"semitones": n, "variant": variant, "status": status, "error": job.error if status == "error" and variant else None})
+        limit = lambda kind, free: None if free else demo_variants.left(conn, user["id"], kind)  # noqa: E731
+        admin = is_admin(request, conn)
+        return JSONResponse({"keys": "demo-keys" in can, "variants": variants, "available": bool(variants) and V.available(),
+                             "left": {"keys": limit("keys", has_full_access(request, conn)), "instrumental": limit("instrumental", admin)},
+                             "items": items}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/tracks/{track_id}/demo/info")
-    def demo_info(track_id: int, semitones: int = Query(0), conn=Depends(get_conn)):
+    def demo_info(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), conn=Depends(get_conn)):
         check_semitones(semitones)
-        allowed(conn, semitones)
-        return info(conn, track_id, semitones)
+        allowed(request, conn, semitones, variant)
+        return info(conn, track_id, semitones, variant)
 
     def changed(conn, track_id: int) -> dict:
         """Nowe demo robi się od razu; pełna kolejka nie szkodzi, bo zrobi się przy pierwszym odsłuchu."""
@@ -158,3 +266,21 @@ def register(app: FastAPI) -> None:
             D.set_limit(body["limit_mb"])
         D.poke()
         return settings_out(conn)
+
+    # --- inne wersje dema: kto i ile (administrator) ---------------------------------------
+
+    def variants_out(conn) -> dict:
+        on = processing.features(conn)
+        return {**demo_variants.config(conn), "max_daily": demo_variants.MAX_DAILY,
+                "features": {k: on[k] for k in ("demo", "pitch", "stems")}, "stems_online": V.available()}
+
+    @app.get("/api/settings/demo/variants", dependencies=[Depends(require_admin)])
+    def get_variant_settings(conn=Depends(get_conn)):
+        return variants_out(conn)
+
+    @app.put("/api/settings/demo/variants", dependencies=[Depends(require_admin)])
+    def put_variant_settings(body: VariantSettings, conn=Depends(get_conn)):
+        changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k.startswith("daily_")}
+        with db.transaction(conn):
+            db.set_setting(conn, demo_variants.SETTING, {**demo_variants.config(conn), **changes})
+        return variants_out(conn)

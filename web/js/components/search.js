@@ -162,7 +162,7 @@ function filterPanel({ host, btn, get, set }) {
   btn.setAttribute('aria-controls', el.id);
 
   const sync = () => { if (!el.hidden) syncs.forEach((fn) => fn(get())); };
-  const outside = (e) => { if (!host.contains(e.target) && !e.target.closest?.('#search-chips')) close({ focus: false }); };
+  const outside = (e) => { if ((!host.contains(e.target) || e.target.closest('.look')) && !e.target.closest?.('#search-chips')) close({ focus: false }); };
 
   function open() {
     el.hidden = false;

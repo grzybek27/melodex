@@ -363,25 +363,27 @@ def test_settings_list(peja):
 
 # --- migracja -----------------------------------------------------------------------------------
 
-V13 = """CREATE TABLE account_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);
-    INSERT INTO account_log(at, actor, action, target) VALUES('2026-12-01T00:00:00Z', 'Szef', 'created', 'Ola');
-    ALTER TABLE users ADD COLUMN last_active TEXT; UPDATE users SET last_active = '2026-12-01T00:00:00Z';"""
+OLD = {12: "DROP TABLE account_log; ALTER TABLE users DROP COLUMN last_active;",
+       13: "INSERT INTO account_log(at, actor, action, target) VALUES('2026-12-01T00:00:00Z', 'Szef', 'created', 'Ola');"}
 
 
 @pytest.mark.parametrize("version", [12, 13])
 def test_migration(peja, version):
-    """Baza v12 i v13 (konta z innej gałęzi): dochodzą tylko nowe rzeczy, a powtórzenie i równoległy start są bezpieczne."""
+    """Baza v12 dostaje to, co z v13 i v14, a v13 tylko nowe rzeczy. Powtórzenie i równoległy start są bezpieczne."""
     path = peja.app_settings.db_path
-    dump = lambda conn: {t: conn.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in ("users", "settings", "lyrics", "gone_tracks")  # noqa: E731
-                         + (("account_log",) if version == 13 else ())} | {"tracks": conn.execute("SELECT id, path, title, genre, plays FROM tracks ORDER BY id").fetchall()}
+    dump = lambda conn: {t: conn.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in ("settings", "lyrics", "gone_tracks")  # noqa: E731
+                         + (("account_log",) if version == 13 else ())} | {"users": conn.execute("SELECT id, email, name, role FROM users").fetchall(),
+                                                                         "tracks": conn.execute("SELECT id, path, title, genre, plays FROM tracks ORDER BY id").fetchall()}
     with db.closing(sqlite3.connect(path)) as conn:
-        conn.executescript("DROP TABLE track_edits; ALTER TABLE tracks DROP COLUMN cover_edit;" + (V13 if version == 13 else "")
+        conn.executescript("DROP TABLE track_edits; ALTER TABLE tracks DROP COLUMN cover_edit;" + OLD[version]
                            + f"PRAGMA user_version = {version};")
         before = dump(conn)
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(lambda _: db.init(path), range(3)))
     with db.closing(sqlite3.connect(path)) as conn:
         assert dump(conn) == before and conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION >= 14
+        assert conn.execute("SELECT last_active FROM users").fetchone()[0]
+        conn.execute("SELECT actor FROM account_log")
     patch(peja, peja.track["id"], title="Po migracji")
     db.init(path)
     assert rows(peja) == {"title": ("Po migracji", PEJA)} and get(peja, peja.track["id"])["title"] == "Po migracji"

@@ -312,7 +312,7 @@ def test_users_only_for_admin(admin):
 def test_users_list_and_update(admin):
     ola = make_user(admin, {**OLA, "name": "Ola Żółć"})
     r = admin.get("/api/users").json()
-    assert r["total"] == 2 and [set(u) for u in r["items"]] == [USER_KEYS | {"blocked"}] * 2
+    assert r["total"] == 2 and [set(u) for u in r["items"]] == [USER_KEYS | {"blocked", "last_active"}] * 2
     assert [u["name"] for u in admin.get("/api/users", params={"q": "zolc"}).json()["items"]] == ["Ola Żółć"]
     assert admin.get("/api/users", params={"q": "@example", "limit": 1, "offset": 1}).json()["items"][0]["name"] == "Ola Żółć"
     url = f"/api/users/{ola.user['id']}"
@@ -348,10 +348,13 @@ def test_last_active_admin_stays(admin):
     ola = make_user(admin, role="admin", blocked=True)
     for call in (lambda: admin.patch(url, json={"role": "user"}), lambda: admin.patch(url, json={"blocked": True}), lambda: admin.delete(url)):
         r = call()
-        assert r.status_code == 409 and "administrator" in r.json()["detail"]  # drugi jest zablokowany, więc się nie liczy
+        assert r.status_code == 409 and "administrator" in r.json()["detail"]
+    r = admin.request("DELETE", "/api/me", json={"password": PASSWORD})
+    assert r.status_code == 409 and "administrator" in r.json()["detail"]  # drugi jest zablokowany, więc się nie liczy
     assert me(admin)["user"]["role"] == "admin"  # razem z odmową cofa się cała zmiana, także koniec sesji
     assert admin.patch(f"/api/users/{ola.user['id']}", json={"blocked": False}).status_code == 200
-    assert admin.delete(url).status_code == 204
+    assert admin.delete(url).status_code == 409  # własnego konta nie usuwa się przez panel użytkowników
+    assert sign_in(ola, OLA).status_code == 200 and ola.delete(url).status_code == 204
 
 
 def test_admins_cannot_remove_each_other_at_once(admin):

@@ -59,21 +59,22 @@ export function confirmDialog({ title, text, label, run }) {
   const m = openModal({ title, body: [h('p', { text }), err], footer: [no, yes], testid: 'confirm-dialog' });
 }
 
-export function addToListDialog(tracks, { onAdded = null } = {}) {
+/** `skip`: id listy, z której pochodzą utwory; nie ma po co jej proponować. */
+export function addToListDialog(tracks, { onAdded = null, skip = null } = {}) {
   const ids = tracks.map((t) => t.id);
   const what = tracks.length === 1 ? trackLabel(tracks[0]) : nTracks(tracks.length);
 
   async function add(l) {
     const { added } = await accounts.addToList(l.id, ids);
+    if (added) await session.refreshLibrary().catch(() => {}); // przed zamknięciem: okno otwarte zaraz potem zna już nową listę
     m.close();
     const many = tracks.length > 1;
     toast(added ? `Dodano ${many ? `${nTracks(added)} ` : ''}do listy „${l.name}”${added < tracks.length ? ' (reszta już na niej jest)' : ''}`
       : `Lista „${l.name}” ma już ${many ? 'wszystkie te utwory' : 'ten utwór'}`, { type: added ? 'ok' : 'info' });
     onAdded?.();
-    if (added) await session.refreshLibrary();
   }
 
-  const editable = session.lists.filter((l) => l.role !== 'viewer');
+  const editable = session.lists.filter((l) => l.role !== 'viewer' && l.id !== skip);
   const rows = editable.map((l) => {
     const b = h('button.list-pick', { type: 'button', testid: 'list-pick' }, h('span.list-pick-cover', listCover(l, 64)),
       h('span.t-text', h('span.t-title', { text: l.name }), h('span.t-sub', { text: nTracks(l.track_count) })), icon('plus'));

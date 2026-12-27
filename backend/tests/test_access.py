@@ -40,15 +40,17 @@ ROUTES = {
              f"PUT {T}/rating", f"DELETE {T}/rating", f"POST {T}/comments", "POST /api/shared/{token}/comments",
              "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report",
              "GET /api/requests/matches", "POST /api/requests", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
-             "GET /api/me/requests", "POST /api/me/requests/seen"],
+             "GET /api/me/requests", "POST /api/me/requests/seen", f"POST {T}/demo", f"GET {T}/demo/variants"],
     "admin": ["PUT /api/admin/password", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
               "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
               "POST /api/settings/stems/queue/{kind}/{key}/first", "DELETE /api/settings/stems/queue/{kind}/{key}", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
               f"GET {T}/lyrics", f"POST {T}/lyrics", f"PUT {T}/lyrics", f"DELETE {T}/lyrics", "GET /api/settings/lyrics", "PUT /api/settings/lyrics",
-              f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo", "GET /api/settings/processing", "PUT /api/settings/processing",
-              "POST /api/settings/processing/run", "DELETE /api/settings/processing/run", "GET /api/users", "PATCH /api/users/{user_id}",
+              f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo",
+              "GET /api/settings/demo/variants", "PUT /api/settings/demo/variants", "GET /api/settings/processing", "PUT /api/settings/processing",
+              "POST /api/settings/processing/run", "DELETE /api/settings/processing/run", "GET /api/users", "POST /api/users", "GET /api/users/summary",
+              "GET /api/users/log", "POST /api/users/bulk", "GET /api/users/{user_id}", "DELETE /api/users/{user_id}/sessions", "PATCH /api/users/{user_id}",
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
               "GET /api/settings/update", "GET /api/settings/update/log", "PUT /api/settings/update", "POST /api/settings/update/run",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
@@ -149,6 +151,50 @@ def test_head_and_range_describe_only_the_demo(shop):
     assert guest.get(url, headers={"Range": f"bytes={len(DEMO)}-"}).status_code == 416
     for path in ("download", "pitch/2/stream", "pitch/2/download", "stems/vocals/stream", "stems/vocals/download"):
         assert guest.head(f"/api/tracks/{shop.track['id']}/{path}").status_code == 403
+
+
+def test_other_versions_are_only_the_fragment(shop, monkeypatch):
+    """Na serwerze leżą cała tonacja +2 i cała ścieżka; konto bez dostępu dostaje najwyżej osobny plik fragmentu."""
+    user, guest, tid = make_user(shop), other(shop), shop.track["id"]
+    url, headers = f"/api/tracks/{tid}/demo", ({}, {"Range": "bytes=0-"}, {"Range": "bytes=100-200"}, {"Range": "bytes=-300"})
+    monkeypatch.setattr(shop.app.state.demo, "request", lambda track_id, n, **kw: demo.Job(track_id, n))
+    asked = [{"semitones": 2}, {"variant": "instrumental"}, {"semitones": 2, "variant": "instrumental"}, {"variant": "vocals"}]
+
+    def everything(c):
+        for method, params, h, tail in product(("GET", "HEAD"), asked, headers, ("", "/info")):
+            r = c.request(method, url + tail, params=params, headers=h)
+            assert not leaks(shop, r.content), (method, params, h, tail)
+            yield method, params, tail, r
+        for body in asked:
+            r = c.post(url, json=body)
+            assert not leaks(shop, r.content) and r.headers["content-type"] == "application/json", body
+        assert not leaks(shop, c.get(f"{url}/variants").content)
+
+    for method, params, tail, r in everything(user):  # niczego jeszcze nie przygotowano: ani bajta dźwięku zamiast tego
+        assert not r.headers.get("content-type", "").startswith("audio/"), (method, params, tail)
+        if not tail and "variant" in params:
+            assert r.status_code == (403 if params["variant"] == "vocals" else 409)
+    for method, params, tail, r in everything(guest):
+        assert r.status_code in (401, 405), (method, params, tail)
+
+    state, files = shop.app.state, {}
+    with accounts.db.closing(accounts.db.connect(shop.app_settings.db_path)) as conn:
+        track = state.demo.load(conn, tid)
+    plan = state.demo.plan(track, 30)
+    for n, variant in ((2, ""), (0, "instrumental"), (2, "instrumental")):
+        files[n, variant] = f"fragment {n} {variant} ".encode() * 60
+        state.demo.path_for(track, plan, n, variant).write_bytes(files[n, variant])
+    for method, params, tail, r in everything(user):
+        if tail or params.get("variant") == "vocals":
+            continue
+        part = files[params.get("semitones", 0), params.get("variant", "")]
+        assert r.status_code in (200, 206) and r.content in part and "content-disposition" not in r.headers
+        total = r.headers["content-range"].split("/")[1] if r.status_code == 206 else r.headers["content-length"]
+        assert int(total) == len(part)
+    for method, params, tail, r in everything(guest):
+        assert r.status_code in (401, 405)
+    for path in ("pitch/2/stream", "pitch/2/download", "stems/instrumental/stream", "stems/instrumental/download"):
+        assert user.get(f"/api/tracks/{tid}/{path}").status_code == 403
 
 
 def test_stream_without_ready_demo_waits_instead_of_playing_all(shop):
