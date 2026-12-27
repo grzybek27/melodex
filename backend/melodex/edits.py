@@ -224,7 +224,7 @@ def sweep(conn: sqlite3.Connection, folder: Path, cache: Path) -> int:
     found = [(p, p.stem) for p in folder.glob("*") if p.is_file()] if folder.is_dir() else []
     found += [(p, m[1]) for p in cache.glob("*_e*.jpg") if (m := _VARIANT.fullmatch(p.name))]
     # Lista plików przed odczytem bazy: okładka zapisana w tej chwili jest albo poza listą, albo za młoda.
-    used = {r[0] for r in conn.execute("SELECT value FROM track_edits WHERE field = ?", (COVER,))}
+    used = {r[0] for r in conn.execute("SELECT value FROM track_edits WHERE field = ? UNION SELECT cover FROM packs WHERE cover IS NOT NULL", (COVER,))}
     limit, removed = time.time() - UNUSED_AFTER, 0
     for path, name in found:
         try:

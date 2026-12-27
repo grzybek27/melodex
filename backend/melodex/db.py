@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 27
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -277,6 +277,38 @@ CREATE TABLE IF NOT EXISTS account_groups (
     dl_limit     INTEGER,
     dl_period    TEXT,
     visible      INTEGER NOT NULL DEFAULT 0    -- czy członek widzi nazwę grupy
+);
+
+-- v26: paczki utworów (packs.py). track_id bez klucza obcego z tego samego powodu co na listach.
+CREATE TABLE IF NOT EXISTS packs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    cover       TEXT,                          -- nazwa okładki jak w edits.store_cover(), NULL = mozaika z utworów
+    visible     INTEGER NOT NULL DEFAULT 0,    -- 0 = szkic, widzi go tylko administrator
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pack_items (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    pack_id  INTEGER NOT NULL REFERENCES packs(id) ON DELETE CASCADE,
+    track_id INTEGER NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (pack_id, track_id)
+);
+
+-- v27: własne podstrony sklepu (pages.py), np. regulamin. `body` to tekst z prostym formatowaniem, nigdy HTML.
+CREATE TABLE IF NOT EXISTS pages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug       TEXT NOT NULL UNIQUE,
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL DEFAULT '',
+    visible    INTEGER NOT NULL DEFAULT 0,
+    footer     INTEGER NOT NULL DEFAULT 1,     -- link w stopce
+    signup     INTEGER NOT NULL DEFAULT 0,     -- link przy zakładaniu konta
+    position   INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
 );
 
 -- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,

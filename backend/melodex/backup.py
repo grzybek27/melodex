@@ -186,11 +186,10 @@ def _intact(path: Path) -> bool:
 
 def _cover_files(database: Path, covers: Path) -> list[Path]:
     """Okładki przesłane przez administratora, których używa ta baza. Brakujący plik pomijamy: widać wtedy okładkę z utworu."""
-    try:
-        with db.closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as conn:
-            names = [r[0] for r in conn.execute("SELECT DISTINCT value FROM track_edits WHERE field = 'cover' ORDER BY value")]
-    except sqlite3.Error:   # baza sprzed tej tabeli albo uszkodzona, którą i tak trzeba zachować
-        return []
+    names = []
+    for query in ("SELECT DISTINCT value FROM track_edits WHERE field = 'cover' ORDER BY value", "SELECT cover FROM packs WHERE cover IS NOT NULL ORDER BY cover"):
+        with suppress(sqlite3.Error), db.closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as conn:   # baza sprzed tej tabeli albo uszkodzona, którą i tak trzeba zachować
+            names += [r[0] for r in conn.execute(query)]
     return [p for n in names if isinstance(n, str) and _COVER.fullmatch(n) and (p := covers / f"{n}.jpg").is_file()]
 
 
@@ -349,7 +348,8 @@ def _prepare(path: Path, model: sqlite3.Connection, settings: Settings, mark: st
         for row in conn.execute("SELECT value FROM settings"):
             json.loads(row[0])
         # Nazwa okładki staje się ścieżką pliku.
-        names = conn.execute("SELECT value FROM track_edits WHERE field = 'cover' UNION SELECT cover_edit FROM tracks WHERE cover_edit IS NOT NULL")
+        names = conn.execute("SELECT value FROM track_edits WHERE field = 'cover' UNION SELECT cover_edit FROM tracks WHERE cover_edit IS NOT NULL "
+                             "UNION SELECT cover FROM packs WHERE cover IS NOT NULL")
         if any(not isinstance(r[0], str) or not _COVER.fullmatch(r[0]) for r in names):
             raise ValueError("nazwa okładki")
         dirs = db.get_setting(conn, "library_dirs", [])
