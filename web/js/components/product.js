@@ -8,7 +8,7 @@ import { onDownloadClick } from './actions.js';
 import { ratingBadge } from './rating.js';
 import { trackActions } from './track-actions.js';
 import { selectable } from './select.js';
-import { contentBadge } from './content-mark.js';
+import { contentTile } from './content-mark.js';
 import { downloadLock, demoBadge } from './access.js';
 import { session } from '../session.js';
 import { playsDemo } from '../demo.js';
@@ -104,7 +104,6 @@ export const productHref = (t) => `#/t/${t.id}`;
 // ---------- kafel produktu ----------
 /** Kafel: okładka z ▶ (odsłuch), tytuł (link do strony produktu — rozciągnięty na cały kafel), wykonawca, jakość, CTA. */
 export function productCard(t, { note = null } = {}) {
-  const mark = contentBadge(t), artist = h('a.pc-artist', { href: artistHref(t), text: t.artist, title: t.artist });
   const heard = previewOf(t), key = keyOf(heard);
   const card = h('article.product', { testid: 'product-card', dataset: { cardKey: key, trackId: String(t.id) } },
     h('div.pc-cover', trackCover(t, 300),
@@ -114,7 +113,8 @@ export function productCard(t, { note = null } = {}) {
       h('span.eq.pc-eq', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))),
     h('div.pc-body',
       h('a.pc-title', { href: productHref(t), text: t.title, title: t.title, testid: 'product-link' }),
-      mark ? h('div.pc-by', mark, artist) : artist,
+      h('a.pc-artist', { href: artistHref(t), text: t.artist, title: t.artist }),
+      contentTile(t),
       note ? h('div.pc-note', { text: note }) : null,
       t.match ? matchNote(t.match) : null,
       h('div.pc-foot',
