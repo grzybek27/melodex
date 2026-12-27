@@ -42,7 +42,7 @@ ROUTES = {
              "POST /api/me/following/seen", "GET /api/me/prefs", "PUT /api/me/prefs", "DELETE /api/me/prefs", "POST /api/me/prefs/hint", "GET /api/me/genres/new", "GET /api/me/recommended", "PUT /api/me/keys/{track_id}", "DELETE /api/me/keys/{track_id}",
              f"PUT {T}/rating", f"DELETE {T}/rating", f"POST {T}/comments", "POST /api/shared/{token}/comments",
              "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report",
-             "GET /api/requests/matches", "POST /api/requests", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
+             "GET /api/requests/matches", "POST /api/requests", "POST /api/requests/link", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
              "GET /api/me/requests", "POST /api/me/requests/seen", f"POST {T}/demo", f"GET {T}/demo/variants"],
     "admin": ["PUT /api/admin/password", "GET /api/settings/dashboard", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",

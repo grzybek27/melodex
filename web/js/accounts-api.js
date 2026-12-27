@@ -93,6 +93,8 @@ export const accounts = {
   // ---------- zgłoszenia brakujących utworów ----------
   /** 201 = nowe, 200 = głos na istniejące (created: false), 409 = utwór jest już w katalogu. */
   requestTrack: (d) => req('/api/requests', json('POST', d)),
+  /** {url, title, state: ok | unknown, same}; 422 z wyjaśnieniem, gdy link jest zły. */
+  checkLink: (url, title) => req('/api/requests/link', json('POST', { url, title })),
   matchingRequests: (title, artist, signal) => req(`/api/requests/matches?${new URLSearchParams({ title, artist })}`, { signal }),
   voteRequest: (id, on) => req(`/api/requests/${id}/vote`, { method: on ? 'PUT' : 'DELETE' }),
   myRequests: (signal) => req('/api/me/requests', { signal }),

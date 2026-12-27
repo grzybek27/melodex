@@ -97,7 +97,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/logout` | `204`, kończy sesję także na serwerze |
 | PUT | `/api/auth/password` | `{current_password, new_password}` -> `204` i nowe ciasteczko, pozostałe sesje i link do resetu przestają działać; `403` złe obecne hasło |
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
-| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
+| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
 `User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
@@ -191,18 +191,20 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST | `/api/requests` | `{title, artist?, note?}` -> `Request` + `created`; `201` nowe, `200` głos na istniejące, `409` utwór jest już w katalogu, `422` złe dane albo ponad 200 zgłoszeń konta, `429` ponad 10 na minutę |
+| POST | `/api/requests/link` | `{url, title?}` -> `Spotify`: sprawdza link przed wysłaniem. `422`: to nie jest link do utworu albo Spotify go nie zna, `403`: linki wyłączone, `429`: ponad 20 na minutę |
+| POST | `/api/requests` | `{title, artist?, note?, spotify?}` -> `Request` + `created`; `201` nowe, `200` głos na istniejące, `409` utwór jest już w katalogu, `422` złe dane albo ponad 200 zgłoszeń konta, `429` ponad 10 na minutę |
 | GET | `/api/requests/matches?title=&artist=` | `{"items": [Request]}`: do 5 podobnych, bez odrzuconych |
 | PUT, DELETE | `/api/requests/{id}/vote` | dołączenie do zgłoszenia i wycofanie głosu, `204` |
 | GET | `/api/me/requests` | `{"items": [Request + "note", "voted_at", "news"]}`; `news`: nowy status, utwór albo odpowiedź, których ta osoba jeszcze nie widziała |
 | POST | `/api/me/requests/seen` | `204`, wszystkie odpowiedzi obejrzane |
 | GET 🔒 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. `voters`: do 50 osób `{name, note, at}` |
 | GET 🔒 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
-| PATCH 🔒 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply}` -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
+| PATCH 🔒 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply, spotify}` (pusty `spotify` usuwa link) -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
 | POST 🔒 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
 | DELETE 🔒 | `/api/requests/{id}` | `204` |
 
-`Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, reply, created_at, updated_at}`.
+`Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, spotify: Spotify|null, reply, created_at, updated_at}`.
+`Spotify = {url, title, state: "ok"|"unknown"|"missing", same: true|false|null}`: `title` podało Spotify, `same` mówi, czy pasuje do tytułu zgłoszenia. `unknown`: Spotify nie odpowiedziało, link sprawdzi się ponownie przy otwarciu listy przez administratora. Zgłoszenie trzyma pierwszy działający link. Wyłącznik: `request_links` w `/api/settings/accounts`, w `features` jako `request-links`.
 Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko administrator. Głosy zablokowanych kont się nie liczą.
 
 ### Udostępnianie list

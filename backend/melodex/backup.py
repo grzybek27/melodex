@@ -59,7 +59,7 @@ TICK, START_DELAY = 30.0, 60.0
 TIME = "%Y-%m-%dT%H:%M:%S"
 
 REQUIRED = frozenset({"tracks", "settings", "users", "sessions", "password_resets", "favorites", "lists", "list_items", "gone_tracks"})
-_COVER = re.compile(r"\d{1,16}-[0-9a-f]{16}", re.ASCII)       # nazwy z edits.store_cover()
+_COVER = re.compile(r"(?:\d{1,16}|w)-[0-9a-f]{16}", re.ASCII)       # nazwy z edits.store_cover()
 _COVER_ENTRY = re.compile(r"covers/(\d{1,16}-[0-9a-f]{16}\.jpg)", re.ASCII)
 _HASH = re.compile(r"pbkdf2_sha256\$[1-9]\d{0,6}\$(?:[0-9a-f]{2})+\$[0-9a-f]{64}")
 BAD = "To nie jest poprawna kopia zapasowa Melodexa albo plik jest uszkodzony"

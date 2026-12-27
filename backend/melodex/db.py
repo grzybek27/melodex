@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 30
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -385,6 +385,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _add_columns(conn, "account_log", {"detail": "TEXT"})     # v16: np. „do 31.12.2026”
     _add_columns(conn, "users", {"group_id": "INTEGER REFERENCES account_groups(id) ON DELETE SET NULL",  # v20
                                  "group_since": "TEXT"})      # dzień przypisania do grupy
+    _add_columns(conn, "requests", {"spotify_id": "TEXT",     # v30: link do utworu w Spotify (spotify.py)
+                                    "spotify_title": "TEXT",  # tytuł, który podało Spotify
+                                    "spotify_state": "TEXT"})  # ok | unknown (nie odpowiedziało) | missing (nie ma takiego utworu)
     conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
 
 

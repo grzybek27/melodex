@@ -5,6 +5,7 @@ import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
 import { confirmDialog } from '../components/lists.js';
 import { requestDialog, requestName, statusBadge, nVotes } from '../components/request-track.js';
+import { spotifyLine } from '../components/spotify-link.js';
 import { actionFailed } from '../components/track-actions.js';
 import { productHref } from '../components/product.js';
 import { session } from '../session.js';
@@ -23,6 +24,7 @@ export async function requests(body, signal) {
   const row = (r) => h('li.request', { testid: 'my-request' },
     h('div.request-main', h('div.request-name', h('b', { text: r.title }), statusBadge(r.status), r.news ? h('span.badge.new', { testid: 'request-news', text: 'Nowa odpowiedź' }) : null), r.artist ? h('div', { text: r.artist }) : null,
       h('div.muted', { title: fmtDate(r.voted_at, true), text: `${['new', 'talks'].includes(r.status) ? `${nVotes(r.votes)} · ` : ''}zgłoszone ${fmtAgo(r.voted_at)}` }),
+      spotifyLine(r),
       r.note ? h('p.muted', { text: `Twoja uwaga: ${r.note}` }) : null,
       r.reply ? h('p.request-reply', { testid: 'request-reply' }, h('b', { text: 'Odpowiedź: ' }), r.reply) : null),
     h('div.request-actions', r.track ? h('a.btn.sm.primary', { href: productHref(r.track), testid: 'request-listen', text: 'Posłuchaj' }) : null,
