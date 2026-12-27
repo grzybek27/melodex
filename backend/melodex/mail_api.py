@@ -101,8 +101,9 @@ def register(app: FastAPI) -> None:
         if not cfg["host"]:
             raise HTTPException(422, "Najpierw zapisz ustawienia poczty")
         try:
-            mail.send(cfg, user["email"], "Próbna wiadomość z Melodex",
-                      f"Poczta działa. Linki w wiadomościach będą prowadzić do: {cfg['site_url']}\n")
+            shop = mail.shop_name(conn)
+            mail.send(cfg, user["email"], f"{shop}: próbna wiadomość",
+                      f"Poczta działa. Linki w wiadomościach będą prowadzić do: {cfg['site_url']}\n", shop)
         except mail.MailError as exc:
             raise HTTPException(422, str(exc))
         return {"to": user["email"]}

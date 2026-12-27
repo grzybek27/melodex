@@ -1,2 +1,3 @@
 # LF takze na Windowsie: CRLF psuje skrypty w kontenerze
 * text=auto eol=lf
+*.safetensors binary

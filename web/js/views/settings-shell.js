@@ -3,12 +3,12 @@
 import { h, plural, reducedMotion } from '../util.js';
 import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
-import { CATEGORIES, searchSettings } from './settings-index.js';
+import { CATEGORIES, SETTINGS, searchSettings } from './settings-index.js';
 
 const HIT_MS = 2400;
 const byId = (root, id) => root.querySelector(`[data-testid="${id}"]`);
 
-/** `sections`: {id kategorii: [karty]}. Zwraca {el, update({cat}), setUnsaved(bool)}. */
+/** `sections`: {id kategorii: [karty]}. Zwraca {el, update({cat}), setUnsaved(bool), reveal(target)}. */
 export function settingsShell(sections, cat) {
   let current = null;
   let unsaved = false; // dotyczy Biblioteki, tylko ona ma wspólny pasek zapisu
@@ -119,5 +119,6 @@ export function settingsShell(sections, cat) {
       if (s) setTimeout(() => reveal(s)); // po przywróceniu pozycji przewinięcia przez router
     },
     setUnsaved(on) { unsaved = on; drawDot(); },
+    reveal(target) { open(SETTINGS.find((s) => s.target === target)); },
   };
 }

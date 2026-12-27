@@ -33,8 +33,8 @@ FILTERS = {
 SORTS = {"oldest": "id", "newest": "id DESC", "name": "fold(name), id", "active": "last_active DESC, id DESC"}  # NULL na końcu
 
 
-def _since() -> str:
-    return accounts.iso(time.time() - ACTIVE_DAYS * 24 * 3600)
+def _since(days: int = ACTIVE_DAYS) -> str:
+    return accounts.iso(time.time() - days * 24 * 3600)
 
 
 def page(conn: sqlite3.Connection, q: str, filters: dict, sort: str, limit: int, offset: int) -> tuple[int, list[sqlite3.Row]]:
@@ -53,10 +53,10 @@ def page(conn: sqlite3.Connection, q: str, filters: dict, sort: str, limit: int,
     return total, conn.execute(f"SELECT * FROM users WHERE {where} ORDER BY {SORTS[sort]} LIMIT :limit OFFSET :offset", params).fetchall()
 
 
-def summary(conn: sqlite3.Connection) -> dict[str, int]:
-    """Każda liczba zgadza się z odpowiednim filtrem listy."""
+def summary(conn: sqlite3.Connection, days: int = ACTIVE_DAYS) -> dict[str, int]:
+    """Każda liczba zgadza się z odpowiednim filtrem listy; `days`: okres dla `new` i `active`."""
     row = conn.execute(f"SELECT COUNT(*), SUM(created_at >= :since), SUM(last_active >= :since), SUM({_FULL}), SUM(blocked) FROM users",
-                       {"since": _since()}).fetchone()
+                       {"since": _since(days)}).fetchone()
     return dict(zip(("total", "new", "active", "full", "blocked"), (n or 0 for n in row)))
 
 

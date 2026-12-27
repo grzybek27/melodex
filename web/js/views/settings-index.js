@@ -3,6 +3,7 @@ import { fold } from './artists.js';
 import { session } from '../session.js';
 
 export const CATEGORIES = [
+  { id: 'pulpit', name: 'Pulpit', icon: 'home' },
   { id: 'biblioteka', name: 'Biblioteka', icon: 'folder' },
   { id: 'dzwiek', name: 'Dźwięk', icon: 'wave' },
   { id: 'kolejka', name: 'Kolejka', icon: 'queue' },
@@ -10,12 +11,15 @@ export const CATEGORIES = [
   { id: 'statystyki', name: 'Statystyki', icon: 'chart' },
   { id: 'zgloszenia', name: 'Zgłoszenia', icon: 'listAdd' },
   { id: 'uzytkownicy', name: 'Użytkownicy', icon: 'user' },
+  { id: 'sklep', name: 'Wygląd sklepu', icon: 'star' },
   { id: 'system', name: 'System', icon: 'refresh' },
   { id: 'konto', name: 'Konto', icon: 'lock' },
 ];
 
 /** `section` i `target` to testid karty i kontrolki, `words` to synonimy i etykiety, których nie ma w tytule ani opisie. */
 export const SETTINGS = [
+  { cat: 'pulpit', section: 'settings-dashboard', title: 'Pulpit', text: 'Co wymaga działania i co dzieje się teraz.', words: 'dashboard przegląd sprawy zrobienia' },
+
   { cat: 'biblioteka', section: 'settings-library', target: 'add-folder', title: 'Foldery biblioteki', text: 'Skąd Melodex bierze muzykę.', words: 'katalog ścieżka dodaj usuń folder pliki utwory montowanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-interval', title: 'Automatyczne skanowanie', text: 'Jak często szukać nowych, zmienionych i usuniętych plików.', words: 'interwał harmonogram godzina minut odświeżanie wykrywanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-now', title: 'Skanuj teraz', text: 'Sprawdza foldery od razu i pokazuje wynik ostatniego skanowania.', words: 'skanowanie odśwież aktualizuj ręcznie postęp' },
@@ -66,9 +70,19 @@ export const SETTINGS = [
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-export', title: 'Eksport kont do CSV', text: 'Lista kont jako plik do arkusza.', words: 'excel pobierz użytkownicy kopia' },
   { cat: 'uzytkownicy', section: 'settings-users-log', title: 'Zmiany na kontach', text: 'Kto komu zmienił rolę, dostęp albo zablokował konto.', words: 'dziennik historia log administrator zdarzenia użytkownicy' },
 
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-name', title: 'Nazwa sklepu', text: 'Widać ją na pasku, w karcie przeglądarki, przy logowaniu i w e-mailach.', words: 'marka tytuł firma własna branding' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-logo-pick', title: 'Logo', text: 'Własny obrazek na pasku, przy logowaniu i na karcie przeglądarki.', words: 'marka ikona favicon obraz grafika znak wgraj png jpeg webp' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-color', title: 'Kolor sklepu', text: 'Kolor przycisków i wyróżnień dla wszystkich odwiedzających.', words: 'marka barwa przewodni odcień motyw akcent' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-title', title: 'Powitanie na stronie głównej', text: 'Tytuł i krótki opis nad kategoriami.', words: 'tekst powitalny opis baner witaj' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-reset', title: 'Domyślny wygląd sklepu', text: 'Usuwa własną nazwę, logo, kolor i powitanie.', words: 'przywróć marka' },
+
   { cat: 'system', section: 'settings-update', target: 'update-enabled', title: 'Automatyczne aktualizacje', text: 'Melodex i kontener separacji same instalują nowe zmiany w nocy.', words: 'aktualizacja aktualizuj automatycznie wersja update stems kontener włącz wyłącz' },
   { cat: 'system', section: 'settings-update', target: 'update-run', title: 'Aktualizuj teraz', text: 'Od razu instaluje nowe zmiany w obu kontenerach.', words: 'aktualizacja wersja update nowa ręcznie sprawdź' },
   { cat: 'system', section: 'settings-update', target: 'update-log-toggle', title: 'Przebieg aktualizacji', text: 'Podgląd tego, co robi aktualizacja, i komunikaty błędów.', words: 'konsola dziennik log logi błąd update aktualizacja podgląd' },
+  { cat: 'system', section: 'settings-backup', target: 'backup-create', title: 'Kopia zapasowa', text: 'Konta, listy i ustawienia w jednym pliku, który możesz pobrać i przywrócić.', words: 'backup archiwum utwórz pobierz przywróć przywracanie odzyskaj usuń baza dane zapis eksport' },
+  { cat: 'system', section: 'settings-backup', target: 'backup-upload', title: 'Przywróć kopię z pliku', text: 'Wczytuje kopię zapisaną wcześniej na komputerze.', words: 'backup przywracanie odzyskaj wgraj import przeniesienie nowy serwer awaria' },
+  { cat: 'system', section: 'settings-backup', target: 'backup-enabled', title: 'Kopia zapasowa co noc', text: 'Czy i o której godzinie kopia ma powstawać sama.', words: 'backup nocna automatycznie automatyczna harmonogram włącz wyłącz codziennie' },
+  { cat: 'system', section: 'settings-backup', target: 'backup-keep', title: 'Ile nocnych kopii trzymać', text: 'Starsze nocne kopie znikają same.', words: 'backup liczba rotacja zapasowa stare miejsce dysk' },
 
   { cat: 'konto', section: 'settings-comments', target: 'comments-enabled', needs: 'ratings', title: 'Komentarze', text: 'Włączanie komentarzy i przegląd zgłoszonych.', words: 'zgłoszenia moderacja opinie usuń spam wyłącz' },
   { cat: 'konto', section: 'settings-mail', target: 'mail-host', needs: 'mail', title: 'Poczta (SMTP)', text: 'Serwer poczty do odzyskiwania haseł.', words: 'email e-mail smtp wiadomości reset hasło nadawca serwer próbna' },

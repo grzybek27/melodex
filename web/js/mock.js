@@ -5,6 +5,7 @@
 // Dodatkowe przełączniki QA (wymagają ?mock=1):
 //   &empty=1           → biblioteka z 0 utworów (pusty stan)
 //   &fail=stats,tracks → endpointy, których ścieżka zawiera któreś słowo, zwracają HTTP 500
+//   &todo=none | all   → pulpit bez spraw albo ze wszystkimi rodzajami naraz
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
 //   &queue=many        → stan kolejki separacji, lista w queue-mock.js
 
@@ -13,8 +14,11 @@ import { fold } from './util.js';
 
 import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
+import { dashboard } from './dashboard-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { queueFetch } from './queue-mock.js';
+import { backupFetch } from './backup-mock.js';
+import { brandFetch, BRAND_PATHS } from './brand-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -528,6 +532,7 @@ export async function mockFetch(input, init = {}) {
   let m;
   const needAuth = () => (isAdmin() ? null : err(401, 'Wymagane zalogowanie administratora.'));
 
+  if (BRAND_PATHS.test(path)) return (path.startsWith('/api/settings/') && needAuth()) || brandFetch({ path, method, body, url: u, json, err });
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
   // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 12 s na utwór) ----
@@ -661,6 +666,13 @@ export async function mockFetch(input, init = {}) {
     const b = state.statsBackup;
     return json({ ...sum(visibleTracks()), undo: b ? { at: b.at, ...sum(b.items) } : null });
   }
+  if (path.startsWith('/api/settings/backup')) {
+    const a = needAuth(); if (a) return a;
+    const r = backupFetch({ path, method, body, json, err, password: adminPassword(), limited: tooManyFails, failed: () => state.loginFails.push(Date.now()),
+      logout: () => accountsFetch(new URL('/api/auth/logout', location.href), 'POST', null, { json, err, empty }) });
+    if (r) return r;
+  }
+  if (path === '/api/settings/dashboard') return needAuth() || json(await dashboard(mockFetch));
   if (path.startsWith('/api/settings/update')) {
     const a = needAuth(); if (a) return a;
     const s = (state.updates ||= { enabled: false, start: 0 });

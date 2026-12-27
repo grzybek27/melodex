@@ -73,7 +73,7 @@ def _claim(page, q):
     expect(q.tid(page, "claim-password-error")).to_have_text("Nieprawidłowe obecne hasło.")
     q.tid(page, "claim-password").fill("admin")
     q.tid(page, "claim-submit").click()
-    expect(q.tid(page, "settings-library")).to_be_visible()
+    expect(q.tid(page, "settings-dashboard")).to_be_visible()
 
 
 def _user(page, q):

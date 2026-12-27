@@ -68,7 +68,7 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | GET | `/api/suggest?q=` | `{"suggestion": {"q": "coldplay", "total": 3} \| null}`: poprawka literówek, gdy wyszukiwanie nic nie dało. `null` dla zapytań z filtrami i gdy poprawiona fraza też nic nie znajduje |
 | GET | `/api/genres` | `{"items":[{"name","track_count"}]}`, bez nazw bez treści („Other”, „Unknown”) |
 | GET | `/api/stats` | statystyki biblioteki do wizualizacji, patrz niżej |
-| GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0,"with_lyrics":12}`. Od założenia konta administratora tylko dla niego (`401`, `403`), bo zawiera m.in. ścieżki z błędów |
+| GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0,"errors":0,"missing":0,"last_error":null,"with_lyrics":12}`; `missing`: niedostępne foldery biblioteki. Od założenia konta administratora tylko dla niego (`401`, `403`), bo zawiera m.in. ścieżki z błędów |
 | POST | `/api/scan` | uruchamia ponowne skanowanie, `202`; `409` gdy już trwa |
 
 ### Konta i logowanie
@@ -385,6 +385,52 @@ PitchSettings = {
 
 `MELODEX_PITCH_CACHE_MB` to tylko wartość początkowa, dopóki limitu nie zmieniono w panelu.
 
+### Wygląd sklepu
+
+Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasność i kontrast każdy wybiera osobno w swojej przeglądarce.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/brand` | `Brand` |
+| GET | `/api/brand/logo?v=` | PNG; `404` bez własnego logo |
+| GET | `/api/brand/icon/{kind}?v=` | kwadratowa ikona PNG z logo; `kind`: `tab` (64 px), `192`, `512`, `apple` (180 px), `maskable` (512 px); `404` bez logo |
+| GET | `/api/brand/style.css?v=` | zmienne CSS z kolorem sklepu; puste przy kolorze domyślnym |
+| PUT 🔒 | `/api/settings/brand` | `{name, color, welcome_title, welcome_text}` -> `Brand`; pola pominięte zostają bez zmian, `color: null` = domyślny. `422`: nazwa 1–40 znaków, tytuł do 80, opis do 500, kolor `#rrggbb` |
+| DELETE 🔒 | `/api/settings/brand` | przywraca wszystko, co domyślne, i usuwa logo -> `Brand` |
+| GET 🔒 | `/api/settings/brand/palette?color=%23rrggbb` | podgląd: `{dark: {"--accent-soft": "#…", …}, light: {…}}`; bez `color` domyślne odcienie |
+| POST 🔒 | `/api/settings/brand/logo` | sprawdza plik i zwraca `Logo` z adresem `data:`, niczego nie zapisuje |
+| PUT 🔒 | `/api/settings/brand/logo` | treść to plik PNG, JPEG albo WebP (do 2 MB i 16 mln pikseli, boki najwyżej 8:1) -> `Brand`; `413` za duży, `422` inny plik, także SVG |
+| DELETE 🔒 | `/api/settings/brand/logo` | -> `Brand` |
+
+- `Brand = {name, color, welcome_title, welcome_text, logo: Logo | null, icon, touch_icon, style}`; trzy ostatnie to gotowe adresy albo `null`.
+- `Logo = {url, width, height, plate: "light" | "dark" | null, wide}`. `plate`: przezroczyste logo potrzebuje jasnej podkładki w ciemnym motywie albo ciemnej w jasnym. `wide`: logo zastępuje nazwę na pasku.
+- Teksty są zwykłe, UI wstawia je jako tekst. Adresy zawierają wersję (`v`), więc wolno je długo buforować.
+- Serwer wpisuje te same dane w `index.html` (nazwa, logo, arkusz koloru, `<meta name="melodex-brand">`) i w `manifest.webmanifest`; `ETag` obu zmienia się po zmianie ustawień.
+- Odcienie liczy `backend/melodex/brand.py`: osobno dla jasnego i ciemnego motywu, z kontrastem tekstu co najmniej 4,5:1. Duży kontrast ma własne kolory.
+- Logo leży w `<katalog danych>/brand/logo-<wersja>.png`, a jego zapis także w bazie, więc wchodzi do kopii zapasowej. Reszta jest w bazie (tabela `settings`, klucz `brand`).
+- Nazwa sklepu trafia też do nadawcy i treści e-maili oraz do nazwy pobieranego pliku ZIP.
+
+### Pulpit
+
+`GET /api/settings/dashboard` 🔒: sprawy do załatwienia i skrót tego, co się dzieje. Zbiera dane z pozostałych modułów, `Cache-Control: no-store`.
+
+```json
+{
+  "todo": [{"kind": "requests", "count": 3}],       // tylko to, co wymaga działania, w kolejności pokazywania
+  "unavailable": ["queue"],                         // źródła, których nie dało się odczytać; ich część ma null
+  "accounts": {"total": 60, "new": 2, "latest": [{"name": "Ola", "created_at": "…"}]},          // new: ostatnie 7 dni
+  "library": {"tracks": 621, "scan": {"running": false, "processed": 621, "total": 621, "last_scan": "…"}},
+  "processing": {"run": {"scanning": false, "done": 40, "left": 60, "seconds": 3600, "finish": "2026-12-27T05:10"}, "next": null, "last_failed": 0, "lyrics_failed": 0},
+  "queue": {"state": "online", "paused": false, "waiting": 3, "failed": 0, "now": [{"kind": "stems", "title": "…", "artist": "…", "progress": 0.4}]},
+  "server": {"ok": false, "problems": 2}            // tylko gdy działa moduł „Stan serwera”
+}
+```
+
+- `kind`: `folders` (niedostępne foldery), `scan_errors` (nieodczytane pliki), `scan`, `update`, `update_stems`, `queue` (nieudane zadania), `processing` (błędy ostatniego
+  przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `requests`, `comments`, `mail` (poczta wyłączona).
+- `queue` bez zainstalowanego kontenera to `{"state": "not_installed"}`. Na odpowiedź kontenera czeka się razem najwyżej 2 s, potem źródło jest niedostępne.
+- `run` jest `null`, gdy nic nie trwa; `done` i `left` to suma prac, `finish` to czas serwera, a `seconds` i `finish` są `null`, dopóki nie wiadomo.
+
 ### Aktualizacje
 
 | Metoda | Ścieżka | Opis |
@@ -396,6 +442,39 @@ PitchSettings = {
 
 `Part = {state: online|offline|not_installed, version, commit, supported, pending, busy, last: {state: waiting|running|ok|error, at, message} | null}`.
 Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpierw na koniec zleconych zadań (najwyżej 6 godzin).
+
+### Kopia zapasowa
+
+Baza w jednym pliku ZIP: `manifest.json` (wersja aplikacji i schematu, data, suma SHA-256) i `melodex.db` ze zdjęciami profilowymi. Bez muzyki, dem, tonacji,
+okładek i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
+od kopii bazy, które robi `update` (`<dane>/backups/*.db`).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/backup` | Backup |
+| PUT 🔒 | `/api/settings/backup` | `{enabled, at: "GG:MM", keep: 1–60}` → Backup. Kopia nocna, domyślnie włączona, 03:00, 7 sztuk |
+| POST 🔒 | `/api/settings/backup` | tworzy kopię → `201` Backup; `409` trwa inna operacja albo jest już 20 ręcznych, `500` nie udało się (powód także w `error`) |
+| POST 🔒 | `/api/settings/backup/upload` | surowa treść pliku (do 1 GB) → `{created_at, version, size}`. Tylko sprawdza archiwum i odkłada je na godzinę; `413` za duży, `422` to nie jest kopia |
+| POST 🔒 | `/api/settings/backup/{name}/link` | `{password}` → `{url}`: adres jednego pobrania, ważny 60 s i tylko dla tego konta |
+| GET 🔒 | `/api/settings/backup/download/{token}` | plik; `404`, gdy żeton jest zużyty albo wygasł |
+| POST 🔒 | `/api/settings/backup/{name}/delete` | `{password}` → Backup |
+| POST 🔒 | `/api/settings/backup/{name}/restore` | `{password}` → `202 {created_at}`; `name` = `upload` przywraca przysłany plik. `422` z powodem, gdy kopia nie przejdzie sprawdzenia (nic się wtedy nie zmienia) |
+
+```json
+Backup = {
+  "enabled": true, "at": "03:00", "keep": 7, "max_keep": 60, "max_manual": 20, "next": "2026-12-28T03:00",
+  "busy": false, "restoring": false,
+  "items": [{"name": "melodex-1.3.0-20261227-030012-nocna.zip", "kind": "manual|nightly|before_restore", "created_at": "2026-12-27T02:00:12Z", "size": 9400000}],
+  "last": null,      // najnowsza pozycja z items
+  "error": null,     // {at, message}, gdy ostatnia próba się nie udała
+  "restore": null    // {at, ok, error, created_at}: wynik ostatniego przywracania, przez 7 dni
+}
+```
+
+Hasło to hasło zalogowanego administratora: `403` złe, `429` wspólnie z logowaniem. Po `202` usługa startuje od nowa: zapisuje obecny stan jako
+kopię `before_restore`, podmienia bazę jedną transakcją i migruje ją zwykłą drogą. Sesje, linki do hasła i klucz ciasteczek z kopii nie wracają,
+więc udane przywrócenie to `401` na `GET /api/settings/backup`. Gdy sesja nadal działa i `restoring` jest `false`, wróciła poprzednia baza, a powód jest w `restore`.
+Odrzucane są kopie z nowszego schematu, z obcymi wyzwalaczami lub widokami, bez aktywnego administratora i z folderami muzyki spoza dozwolonych.
 
 ### Gatunki z Navidrome
 

@@ -27,7 +27,7 @@ export async function req(url, opts = {}) {
     r = await doFetch(url, { credentials: 'same-origin', ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
-    throw new ApiError(0, 'Brak połączenia z serwerem Melodex');
+    throw new ApiError(0, 'Brak połączenia z serwerem');
   }
   if (r.status === 403) window.dispatchEvent(new Event('melodex:forbidden')); // dostęp mógł się zmienić, patrz main.js
   if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
@@ -174,6 +174,7 @@ export const api = {
   /** {action: 'first'|'remove'|'retry', items: [{kind, key}]} albo {action, failed: true} → {done, skipped, message}. */
   stemsQueueBatch: (d) => req('/api/settings/stems/queue/batch', json('POST', d)),
   stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
+  dashboard: (signal) => req('/api/settings/dashboard', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
   saveUpdates: (enabled) => req('/api/settings/update', json('PUT', { enabled })),
