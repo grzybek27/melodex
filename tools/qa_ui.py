@@ -847,7 +847,7 @@ def settings_search(browser):
     check(tid(page, "settings-search").count() == 0 and tid(page, "settings-login").count() == 1, "niezalogowany widzi tylko zachętę do logowania")
     tid(page, "settings-login").click(); fill_login(page, "admin@example.com", "admin")
     expect(tid(page, "settings-users")).to_be_visible()
-    cards = {"biblioteka": ["settings-library", "settings-scan", "settings-quality", "settings-edits"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-keys", "settings-stems", "settings-lyrics"],
+    cards = {"biblioteka": ["settings-library", "settings-scan", "settings-edits", "settings-quality"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-keys", "settings-stems", "settings-lyrics"],
              "statystyki": ["settings-overview", "settings-stats"], "zgloszenia": ["settings-requests", "settings-requests-list"],
              "uzytkownicy": ["settings-users-summary", "settings-users", "settings-users-log"], "system": ["settings-status", "settings-update"], "konto": ["settings-account"]}
     every = [c for group in cards.values() for c in group]

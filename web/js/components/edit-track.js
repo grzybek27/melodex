@@ -24,8 +24,10 @@ export function editTrackButton(t) {
     b.disabled = true;
     try {
       const info = await api.trackEdits(t.id);
-      b.disabled = false; // przed otwarciem okna: tu wróci fokus
-      if (b.isConnected) editDialog(t, info);
+      b.disabled = false;
+      if (!b.isConnected) return;
+      b.focus({ preventScroll: true }); // wyłączony przycisk stracił fokus, a po zamknięciu okna ma tu wrócić
+      editDialog(t, info);
     } catch (e) { b.disabled = false; actionFailed(e, 'Nie udało się wczytać opisu'); }
   });
   return b;
@@ -59,7 +61,7 @@ function editDialog(t, first) {
   const file = h('input', { type: 'file', accept: TYPES.join(','), hidden: true, tabindex: '-1', testid: 'edit-cover-file' });
   const pick = h('button.btn', { type: 'button', testid: 'edit-cover-pick', text: 'Wybierz obraz', on: { click: () => file.click() } });
   const back = h('button.btn', { type: 'button', testid: 'edit-cover-back' }, icon('refresh'), 'Przywróć z pliku');
-  const forget = () => { if (picked?.url) URL.revokeObjectURL(picked.url); picked = null; };
+  const forget = () => { const old = picked?.url; if (old) setTimeout(() => URL.revokeObjectURL(old), 10000); picked = null; }; // obrazek może się jeszcze wczytywać
   function drawCover() {
     const { edited, file: inFile, file_url: url } = info.cover;
     const plain = { size: 300, seed: t.artist, label: t.artist };

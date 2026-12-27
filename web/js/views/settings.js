@@ -162,8 +162,8 @@ async function adminPanel(root, signal, cat) {
       h('div.scan-box', scanText, bar, scanSummary),
       h('p.note', { testid: 'lyrics-note', tabindex: '-1' }, icon('info'), h('span', { text: 'Aby szukać po słowach piosenki, połóż obok utworu plik .lrc lub .txt o tej samej nazwie i uruchom skanowanie.' }))),
     ...(session.features.has('navidrome') ? [navidromeSettings(signal, expired)] : []),
-    qualitySettings(signal, expired),
     editsSettings(signal, expired),
+    qualitySettings(signal, expired), // na końcu: lista wczytuje się później i zsunęłaby kartę pod sobą
     saveBar,
   ];
   const shell = settingsShell({
