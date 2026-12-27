@@ -20,6 +20,8 @@ class Session extends EventTarget {
   ratings = new Map();
   /** Czego jeszcze nie widział: nowe utwory obserwowanych i odpowiedzi na zgłoszenia. */
   news = { followed: 0, requests: 0 };
+  /** Wielkość kafli i strona startowa (prefs.js); {} dla gościa. */
+  prefs = {};
   /** Poważny problem z serwerem; wie o nim tylko administrator. */
   alert = false;
   favorites = new Set();
@@ -42,6 +44,7 @@ class Session extends EventTarget {
     this.quota = me.quota || null;
     this.features = new Set(me.features);
     this.mail = !!me.mail;
+    this.prefs = me.prefs || {};
     this.#setNews(me.news);
     this.setAlert(me.server_alert);
     if (this.user) await this.refreshLibrary();
@@ -57,6 +60,7 @@ class Session extends EventTarget {
       const answered = (me.news?.requests || 0) > this.news.requests;
       this.#setNews(me.news);
       this.setAlert(me.server_alert);
+      if (JSON.stringify(me.prefs || {}) !== JSON.stringify(this.prefs)) this.setPrefs(me.prefs || {}); // zmienione na innym urządzeniu
       if (answered) this.dispatchEvent(new Event('answered'));
     }
     if (me.user?.id === this.user?.id && me.user?.role === this.user?.role && me.setup === this.setup && (me.access === 'full') === this.canDownload) return false;
@@ -98,6 +102,11 @@ class Session extends EventTarget {
     this.#changed();
   }
 
+  setPrefs(prefs) {
+    this.prefs = prefs;
+    this.#changed();
+  }
+
   async logout() {
     await accounts.logout();
     this.expire();
@@ -106,6 +115,7 @@ class Session extends EventTarget {
   /** Sesja skończyła się na serwerze (401) albo użytkownik się wylogował. */
   expire() {
     this.user = null;
+    this.prefs = {};
     this.canDownload = false;
     this.quota = null;
     this.#clear();

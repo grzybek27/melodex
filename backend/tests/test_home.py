@@ -32,7 +32,7 @@ def new_list(c, name, ids) -> int:
 
 
 def test_default_looks_like_before(admin):
-    assert shop(other(admin)) == {"sections": DEFAULT, "picked": None, "notice": None}
+    assert shop(other(admin)) == {"sections": DEFAULT, "picked": None, "notice": None, "hint": False}
     s = admin.get(URL).json()
     assert [x["id"] for x in s["sections"]] == list(home.SECTIONS) and s["notice"] is None and s["title"] == home.TITLE
 

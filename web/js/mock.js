@@ -21,6 +21,8 @@ import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
 import { homeFetch } from './home-mock.js';
+import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
+import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
@@ -491,7 +493,7 @@ function stemJob(t) {
   const flac = STEMS_WORKER.config.output === 'flac';
   return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0,
     mix_url: status === 'ready' ? `${base}/mix/stream` : null,
-    stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład']].map(([id, label]) => (
+    stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład'], ...(STEMS_WORKER.config.level ? [['instrumental_level', 'Podkład wyrównany']] : [])].map(([id, label]) => (
       { id, label, size: flac ? 26000000 : 9600000, format: flac ? 'flac' : 'mp3', stream_url: `${base}/${id}/stream`, download_url: `${base}/${id}/download` })) };
 }
 function pitchLabel(n) {
@@ -539,6 +541,7 @@ export async function mockFetch(input, init = {}) {
   if (init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
+  if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
   const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
     keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')) });
   if (forAccounts) return forAccounts;
@@ -694,6 +697,7 @@ export async function mockFetch(input, init = {}) {
     return json({ limit_mb: s.limit_mb, location: s.location, path: s.location ? `${s.location}/melodex-tonacje` : def, default_path: def, min_limit_mb: 100, max_limit_mb: 1048576,
       warning: null, files: 14, used_bytes: 152e6, free_bytes: 6.9e9, moving: Date.now() - s.movedAt < 2000 });
   }
+  if (path.startsWith('/api/settings/trends')) return needAuth() || trendsFetch({ path, method, body, params: u.searchParams, json, err, tracks: visibleTracks(), cleared: state.statsBackup });
   if (path.startsWith('/api/settings/stats')) {
     const a = needAuth(); if (a) return a;
     const sum = (list) => ({ plays: list.reduce((n, x) => n + x.plays, 0), downloads: list.reduce((n, x) => n + x.downloads, 0) });

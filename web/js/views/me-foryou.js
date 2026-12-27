@@ -8,7 +8,7 @@ import { followButton } from '../components/follow.js';
 import { toastError } from '../components/toast.js';
 import { session } from '../session.js';
 
-export const WHY = { artist: (n) => `Bo słuchasz: ${n}`, genre: (n) => `Bo lubisz: ${n}`, similar: (n) => `Brzmi podobnie do: ${n}`, popular: () => 'Popularne w bibliotece' };
+export const WHY = { artist: (n) => `Bo słuchasz: ${n}`, genre: (n) => `Bo lubisz: ${n}`, chosen: (n) => `Twój gatunek: ${n}`, similar: (n) => `Brzmi podobnie do: ${n}`, popular: () => 'Popularne w bibliotece' };
 const NEW = 12;
 
 export async function forYou(body, signal) {
@@ -24,7 +24,7 @@ export async function forYou(body, signal) {
   if (rec.items.length) {
     const onlyPopular = rec.items.every((r) => r.reason.kind === 'popular');
     body.append(section(onlyPopular ? 'Na dobry początek' : 'Polecane dla Ciebie', h('div.pgrid', rec.items.map((r) => productCard(r.track, { note: WHY[r.reason.kind]?.(r.reason.name) }))), { testid: 'recommended' }));
-    if (onlyPopular) body.querySelector('[data-testid="recommended"] .section-head').after(h('p.muted.section-note', { text: 'Dodaj kilka ulubionych i posłuchaj paru utworów, a pokażemy coś bliżej Twojego gustu.' }));
+    if (onlyPopular) body.querySelector('[data-testid="recommended"] .section-head').after(h('p.muted.section-note', { text: 'Dodaj kilka ulubionych i posłuchaj paru utworów, a pokażemy coś bliżej Twojego gustu.' }, can('prefs') ? [' Możesz też od razu ', h('a', { href: '#/me/personalizacja', testid: 'foryou-genres', text: 'wybrać ulubione gatunki' }), '.'] : null));
   } else if (can('recommend')) body.append(emptyState('heart', 'Nie mamy jeszcze czego polecić', 'Dodaj kilka utworów do ulubionych, a coś dobierzemy.'));
 
   if (can('follow')) {

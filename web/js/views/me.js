@@ -16,6 +16,7 @@ import { forYou } from './me-foryou.js';
 import { history } from './me-history.js';
 import { requests } from './me-requests.js';
 import { account } from './me-account.js';
+import { personal } from './me-prefs.js';
 
 /** Zakładka -> rodzaj nowości z session.news. */
 const NEWS = { 'dla-ciebie': 'followed', zgloszenia: 'requests' };
@@ -24,7 +25,7 @@ function tabNews(id) {
   return n ? h('b.news-badge', { testid: `news-${id}`, title: `Nowe: ${n}`, 'aria-label': `, nowe: ${n}`, text: n > 99 ? '99+' : String(n) }) : null;
 }
 
-/** [adres, nazwa, ikona, widok, wymagane funkcje serwera (wystarczy jedna)] */
+/** [adres, nazwa, ikona, widok, wymagane funkcje serwera (wystarczy jedna), zakładka nadrzędna] */
 const TABS = [
   ['dla-ciebie', 'Dla Ciebie', 'star', forYou, ['recommend', 'follow']],
   ['ulubione', 'Ulubione', 'heart', favorites],
@@ -32,6 +33,7 @@ const TABS = [
   ['historia', 'Historia', 'clock', history, ['history']],
   ['zgloszenia', 'Zgłoszenia', 'listAdd', requests, ['requests']],
   ['konto', 'Konto', 'user', account],
+  ['personalizacja', null, null, personal, ['prefs'], 'konto'], // podstrona zakładki, bez własnej w pasku
 ];
 
 export function guest(root) {
@@ -55,13 +57,13 @@ export async function meView(root, { params, signal }) {
   setTitle('Moja muzyka');
   if (!session.user) { guest(root); return undefined; }
   const tabs = TABS.filter(([, , , , needs]) => !needs || needs.some((f) => session.features.has(f)));
-  const [tab, , , view] = tabs.find(([id]) => id === params.tab) || tabs[0];
+  const [tab, , , view, , parent] = tabs.find(([id]) => id === params.tab) || tabs[0];
   const body = h('div', { testid: `me-${tab}` });
   const cleanup = await load(root, async () => view(body, signal));
   if (!session.user) return undefined;
   root.append(
     h('header.me-head', avatar(session.user, 'big'), h('div', h('h1', { text: session.user.name }), h('div.muted', { text: session.user.email }))),
-    h('nav.tabs', { 'aria-label': 'Moja muzyka' }, tabs.map(([id, label, ic]) => h('a.tab', { href: `#/me/${id}`, testid: `me-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label }), id === tab ? null : tabNews(id)))),
+    h('nav.tabs', { 'aria-label': 'Moja muzyka' }, tabs.filter((t) => t[1]).map(([id, label, ic]) => h('a.tab', { href: `#/me/${id}`, testid: `me-tab-${id}`, 'aria-current': id === (parent || tab) ? 'page' : null }, icon(ic), h('span', { text: label }), id === tab ? null : tabNews(id)))),
     body);
   return cleanup || undefined;
 }

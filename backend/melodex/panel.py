@@ -7,7 +7,7 @@ import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from . import categories, db, sonic
+from . import categories, db, prefs, sonic
 from .accounts import iso, utcnow
 from .metadata import UNKNOWN_ARTIST
 
@@ -206,7 +206,7 @@ def _sounding_alike(conn: sqlite3.Connection, liked: dict[int, float]) -> tuple[
 
 
 def recommended(conn: sqlite3.Connection, user_id: int, limit: int) -> tuple[list[tuple[int, str, str | None]], list[int]]:
-    """([(id utworu, "similar" | "artist" | "genre" | "popular", nazwa)], utwory do dopytania w Navidrome).
+    """([(id utworu, "similar" | "artist" | "chosen" | "genre" | "popular", nazwa)], utwory do dopytania w Navidrome).
 
     Bez losowości: ta sama historia daje te same polecane.
     """
@@ -220,6 +220,9 @@ def recommended(conn: sqlite3.Connection, user_id: int, limit: int) -> tuple[lis
             genres[r["genre"]] += r["weight"]
     for r in conn.execute("SELECT artist FROM follows WHERE user_id = ?", (user_id,)):
         artists[r["artist"]] += 5
+    chosen = set(prefs.genres(conn, user_id))  # wskazane wprost, więc działają też na koncie bez historii
+    for name in chosen:
+        genres[name] += 5
     artists.pop(UNKNOWN_ARTIST, None)
 
     def scaled(weights: dict) -> dict:
@@ -240,7 +243,7 @@ def recommended(conn: sqlite3.Connection, user_id: int, limit: int) -> tuple[lis
         a, g = by_artist.get(r["artist"], 0.0), by_genre.get(r["genre"], 0.0)
         popular = 0.3 * math.log1p(r["uses"]) / top_uses + 0.1 * ((r["rating_score"] or 3.5) - 3.5)
         s, liked_title = alike.get(r["id"], (0.0, None))
-        reason = ("similar", liked_title) if s > 0 and a >= 0 else ("artist", r["artist"]) if a > 0 else ("genre", r["genre"]) if g > 0 else ("popular", None)
+        reason = ("similar", liked_title) if s > 0 and a >= 0 else ("artist", r["artist"]) if a > 0 else ("chosen" if r["genre"] in chosen else "genre", r["genre"]) if g > 0 else ("popular", None)
         scored.append((-(2.5 * s + 2 * a + g + popular), r["id"], r, reason))
     scored.sort(key=lambda s: s[:2])
 

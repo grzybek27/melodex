@@ -157,7 +157,8 @@ def test_order_uploads_file_and_serves_result(client):
     Handler.state["ready"] = True
     client.post("/api/admin/logout")  # gotowe ścieżki są dla wszystkich
     d = client.get(url).json()
-    assert [s["id"] for s in d["stems"]] == ["vocals", "instrumental"] and d["stems"][1]["label"] == "Podkład"
+    assert [s["id"] for s in d["stems"]] == ["vocals", "instrumental", "instrumental_level"]
+    assert [s["label"] for s in d["stems"]] == ["Wokal", "Podkład", "Podkład wyrównany"]
     part = client.get(d["stems"][0]["stream_url"], headers={"Range": "bytes=5-9"})
     assert part.status_code == 206 and part.content == AUDIO[5:10] and part.headers["content-range"].endswith(str(len(AUDIO)))
     client.get(d["stems"][0]["stream_url"], headers={"Range": "bytes=5-9", "If-Range": '"abc"'})

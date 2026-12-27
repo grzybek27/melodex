@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlencode
 
-STEMS = {"vocals": "wokal", "instrumental": "podkład"}
+PARTS = ("vocals", "instrumental")   # razem dają oryginał; z nich powstaje mikser
+STEMS = {"vocals": "wokal", "instrumental": "podkład", "instrumental_level": "podkład wyrównany"}   # ostatnia jest opcjonalna
 ACCESS = ("admin", "everyone")
 DEFAULTS = {"enabled": True, "access": "admin", "max_minutes": 15}
 CHUNK = 256 * 1024

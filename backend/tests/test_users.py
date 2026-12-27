@@ -13,7 +13,7 @@ from test_lists import ids, new_list, ola  # noqa: F401 — fixtures
 from test_panel import EWA
 
 NEW = {"email": "nowy@example.com", "name": "Nowy Żółw"}
-USER = USER_KEYS | {"blocked", "last_active"}
+USER = USER_KEYS | {"blocked", "last_active", "group"}
 
 
 def execute(c, sql, *params):

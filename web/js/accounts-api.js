@@ -71,6 +71,13 @@ export const accounts = {
   newFromFollowed: ({ limit = 12, offset = 0 } = {}, signal) => req(`/api/me/following/new?${new URLSearchParams({ limit, offset })}`, { signal }),
   followingSeen: () => req('/api/me/following/seen', { method: 'POST' }),
   recommended: (limit, signal) => req(`/api/me/recommended?limit=${limit}`, { signal }),
+  // ---------- personalizacja ----------
+  prefs: (signal) => req('/api/me/prefs', { signal }),
+  /** Podzbiór {sections, genres, tiles, start}; 409 = administrator właśnie to wyłączył. */
+  savePrefs: (d) => req('/api/me/prefs', json('PUT', d)),
+  resetPrefs: () => req('/api/me/prefs', { method: 'DELETE' }),
+  closePrefsHint: () => req('/api/me/prefs/hint', { method: 'POST' }),
+  newFromGenres: (limit, signal) => req(`/api/me/genres/new?limit=${limit}`, { signal }),
   rememberKey: (id, semitones) => req(`/api/me/keys/${id}`, semitones ? json('PUT', { semitones }) : { method: 'DELETE' }),
 
   // ---------- etap 4: oceny, komentarze, poczta ----------
@@ -117,6 +124,10 @@ export const accounts = {
   updateUser: (id, d) => req(`/api/users/${id}`, json('PATCH', d)),
   deleteUser: (id) => req(`/api/users/${id}`, { method: 'DELETE' }),
   resetLink: (id) => req(`/api/users/${id}/reset-link`, { method: 'POST' }),
+  groups: (signal) => req('/api/settings/groups', { signal }),
+  /** Bez id tworzy nową. Zwraca wszystkie grupy. */
+  saveGroup: (id, d) => req(`/api/settings/groups${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),
+  deleteGroup: (id) => req(`/api/settings/groups/${id}`, { method: 'DELETE' }),
   settings: () => req('/api/settings/accounts'),
   saveSettings: (d) => req('/api/settings/accounts', json('PUT', d)),
 };

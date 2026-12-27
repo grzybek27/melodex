@@ -17,3 +17,16 @@
   .access-form .field, .notices-form .field { font-size: 16px; }
   .card-panel.row > .btn, .access-form .btn, .notices-form .btn, [data-testid="settings-notices"] .btn { min-height: 44px; }
 }
+
+/* Grupy kont */
+.groups-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: grid; }
+.groups-list li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.groups-list .t-text { flex: 1; min-width: 0; }
+.groups-list .t-sub { white-space: normal; overflow-wrap: anywhere; }
+.groups-list .actions-inline { flex: none; flex-wrap: nowrap; margin: 0; }
+.dialog-form > .access-form { max-width: none; }
+
+@media (max-width: 767px) {
+  .groups-list li { align-items: stretch; flex-direction: column; gap: var(--s-2); }
+  [data-testid="settings-groups"] .btn { min-height: 44px; }
+}

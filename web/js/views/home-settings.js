@@ -8,9 +8,11 @@ import { field, bindForm, required } from '../components/form.js';
 import { confirmDialog } from '../components/lists.js';
 import { reorderable } from '../components/reorder.js';
 import { noticeBox } from '../components/notice.js';
+import { accounts } from '../accounts-api.js';
+import { groupField } from './groups.js';
 import { HOME_SECTIONS, loadHome } from '../home.js';
 
-const AUDIENCE = [['all', 'Wszyscy'], ['guests', 'Goście bez konta'], ['users', 'Zalogowani'], ['limited', 'Zalogowani bez pełnego dostępu']];
+const AUDIENCE = [['all', 'Wszyscy'], ['guests', 'Goście bez konta'], ['users', 'Zalogowani'], ['limited', 'Zalogowani bez pełnego dostępu'], ['group', 'Jedna grupa kont']];
 const select = (id, label, options, value) => {
   const input = h('select.field', { id, testid: id }, options.map(([v, text]) => h('option', { value: String(v), text })));
   input.value = String(value);
@@ -22,7 +24,8 @@ export function homeSettings(signal, onUnauthorized) {
   const layoutBody = h('div', spinner('Wczytywanie…')), noticeBody = h('div', spinner('Wczytywanie…'));
   const stop = (e) => { if (e.status === 401) onUnauthorized(); };
   const saved = (msg) => { toast(msg, { type: 'ok' }); loadHome(true).catch(() => {}); };
-  let order = null;
+  let order = null, groups = [], groupsChanged = () => {};
+  document.addEventListener('melodex:groups', (e) => { groups = e.detail; groupsChanged(); }, { signal });
   signal.addEventListener('abort', () => order?.destroy());
 
   // ---------- układ ----------
@@ -83,9 +86,15 @@ export function homeSettings(signal, onUnauthorized) {
     const label = field('notice-label', 'Napis na przycisku', { value: n.label, maxlength: 30, placeholder: 'Zobacz', autocomplete: 'off' });
     const until = field('notice-until', 'Ostatni dzień (opcjonalnie)', { type: 'date', value: n.until || '', hint: 'Bez daty ogłoszenie zostaje, dopóki go nie usuniesz.' });
     const who = select('notice-audience', 'Kto je zobaczy', AUDIENCE, n.audience);
+    const group = groupField('notice-group', { label: 'Która grupa', none: 'Wybierz grupę', hint: 'Grupy tworzysz w zakładce „Użytkownicy”.' });
+    group.set(groups, n.group_id ?? null);
+    groupsChanged = () => group.set(groups);
+    const pickGroup = () => { group.el.hidden = who.input.value !== 'group'; };
+    who.input.addEventListener('change', pickGroup);
+    pickGroup();
     const important = h('input', { type: 'checkbox', checked: n.kind === 'important', testid: 'notice-important' });
     const preview = h('div', { testid: 'notice-preview' });
-    const draft = () => ({ text: text.value.trim(), kind: important.checked ? 'important' : 'info', link: link.value.trim(), label: label.value.trim(), audience: who.input.value, until: until.value || null });
+    const draft = () => ({ text: text.value.trim(), kind: important.checked ? 'important' : 'info', link: link.value.trim(), label: label.value.trim(), audience: who.input.value, until: until.value || null, group_id: who.input.value === 'group' ? group.read() : null });
     const show = () => {
       const d = draft();
       label.el.hidden = !d.link;
@@ -102,7 +111,7 @@ export function homeSettings(signal, onUnauthorized) {
     }) } }, icon('trash'), 'Usuń');
     const form = h('form', { testid: 'notice-form', novalidate: true }, h('p.muted', { testid: 'notice-state', role: 'status', text: state }), text.el,
       h('label.check-row', important, h('span', h('b', { text: 'Ważne' }), h('span.muted', { text: 'Mocniejszy kolor, na przykład przy przerwie w działaniu sklepu.' }))),
-      h('div.home-two', link.el, label.el, who.el, until.el), preview, h('div.actions-inline', save, drop));
+      h('div.home-two', link.el, label.el, who.el, group.el, until.el), preview, h('div.actions-inline', save, drop));
     bindForm(form, save, {
       check: () => [required(text, 'Wpisz treść ogłoszenia.')],
       send: async () => {
@@ -112,13 +121,13 @@ export function homeSettings(signal, onUnauthorized) {
         drawNotice(next);
         noticeBody.querySelector('[data-testid="notice-save"]').focus({ preventScroll: true });
       },
-      onError: (e) => { stop(e); return e.status !== 422 ? null : /^Adres/.test(e.message) ? [link, e.message] : /dat/i.test(e.message) ? [until, e.message] : /^Treść/.test(e.message) ? [text, e.message] : null; },
+      onError: (e) => { stop(e); return e.status !== 422 ? null : /^Adres/.test(e.message) ? [link, e.message] : /dat/i.test(e.message) ? [until, e.message] : /grup/.test(e.message) ? [group, e.message] : /^Treść/.test(e.message) ? [text, e.message] : null; },
     });
     show();
     noticeBody.replaceChildren(form);
   }
 
-  api.homeSettings(signal).then((s) => { if (!signal.aborted) { drawLayout(s); drawNotice(s); } }).catch((e) => {
+  Promise.all([api.homeSettings(signal), accounts.groups(signal)]).then(([s, g]) => { if (!signal.aborted) { groups = g.items; drawLayout(s); drawNotice(s); } }).catch((e) => {
     if (signal.aborted) return;
     stop(e);
     for (const box of [layoutBody, noticeBody]) box.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
