@@ -110,6 +110,9 @@ export const SETTINGS = [
 
   { cat: 'konto', section: 'settings-comments', target: 'comments-enabled', needs: 'ratings', title: 'Komentarze', text: 'Włączanie komentarzy i przegląd zgłoszonych.', words: 'zgłoszenia moderacja opinie usuń spam wyłącz' },
   { cat: 'konto', section: 'settings-mail', target: 'mail-host', needs: 'mail', title: 'Poczta (SMTP)', text: 'Serwer poczty do odzyskiwania haseł i powiadomień.', words: 'email e-mail smtp wiadomości reset hasło nadawca serwer próbna' },
+  { cat: 'konto', section: 'settings-inbox', target: 'inbox-on', needs: 'mail', title: 'Powiadomienia pod dzwonkiem', text: 'O czym dzwonek na górze strony mówi klientom.', words: 'dzwonek powiadom klienci użytkownicy obserwowani zgłoszenia koniec dostępu włącz wyłącz ikona' },
+  { cat: 'konto', section: 'settings-digest', target: 'digest-enabled', needs: 'mail', title: 'E-mail z nowościami', text: 'Nowe utwory raz w tygodniu albo w miesiącu, tylko dla zapisanych.', words: 'newsletter biuletyn mailing email wiadomości nowe utwory tydzień miesiąc klienci subskrypcja włącz wyłącz' },
+  { cat: 'konto', section: 'settings-digest', target: 'digest-weekday', needs: 'mail', title: 'Kiedy wysyłać nowości', text: 'Dzień i godzina, liczba utworów i własny wstęp.', words: 'newsletter termin harmonogram godzina dzień wstęp próbna podgląd' },
   { cat: 'konto', section: 'settings-account', target: 'logout', title: 'Wyloguj', text: 'Kończy sesję administratora w tej przeglądarce.', words: 'wylogowanie konto' },
   { cat: 'konto', section: 'settings-account', title: 'Wersja serwera', text: 'Numer zainstalowanej wersji Melodexa.', words: 'aktualizacja informacje program' },
 ];

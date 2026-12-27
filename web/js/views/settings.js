@@ -26,6 +26,7 @@ import { usersSettings } from './users.js';
 import { commentsSettings } from './comments-settings.js';
 import { requestsSettings } from './requests-settings.js';
 import { mailSettings } from './mail-settings.js';
+import { inboxSettings, digestSettings } from './inbox-settings.js';
 import { updateSettings } from './update-settings.js';
 import { backupSettings } from './backup-settings.js';
 import { brandSettings } from './brand-settings.js';
@@ -185,7 +186,7 @@ async function adminPanel(root, signal, cat) {
     system: [serverStatus(signal, expired, (target) => shell.reveal(target)), ...(session.features.has('mail') ? [noticesSettings(signal, expired, (target) => shell.reveal(target))] : []), updateSettings(signal, expired), backupSettings(signal, expired)],
     konto: [
       ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji
-      ...(session.features.has('mail') ? [mailSettings(signal, expired)] : []),
+      ...(session.features.has('mail') ? [mailSettings(signal, expired), inboxSettings(signal, expired), digestSettings(signal, expired, (target) => shell.reveal(target))] : []),
       h('section.card-panel.row', { testid: 'settings-account' },
         h('div', h('h2', { text: 'Administrator' }), h('p.muted', { text: `Zalogowano. Wersja serwera: ${health?.version || '—'}` })), logoutBtn),
     ],

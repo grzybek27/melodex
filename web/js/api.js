@@ -206,6 +206,12 @@ export const api = {
   /** {action: 'first'|'remove'|'retry', items: [{kind, key}]} albo {action, failed: true} → {done, skipped, message}. */
   stemsQueueBatch: (d) => req('/api/settings/stems/queue/batch', json('POST', d)),
   stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
+  inboxSwitches: (signal) => req('/api/settings/inbox', { signal }),
+  saveInboxSwitches: (d) => req('/api/settings/inbox', json('PUT', d)),
+  digestSettings: (signal) => req('/api/settings/digest', { signal }),
+  saveDigestSettings: (d) => req('/api/settings/digest', json('PUT', d)),
+  digestPreview: () => req('/api/settings/digest/preview'),
+  testDigest: () => req('/api/settings/digest/test', { method: 'POST' }),
   personal: (signal) => req('/api/settings/personal', { signal }),
   savePersonal: (d) => req('/api/settings/personal', json('PUT', d)),
   home: () => req('/api/home'),

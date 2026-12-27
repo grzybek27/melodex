@@ -67,6 +67,18 @@ export const accounts = {
   newFromFollowed: ({ limit = 12, offset = 0 } = {}, signal) => req(`/api/me/following/new?${new URLSearchParams({ limit, offset })}`, { signal }),
   followingSeen: () => req('/api/me/following/seen', { method: 'POST' }),
   recommended: (limit, signal) => req(`/api/me/recommended?limit=${limit}`, { signal }),
+  // ---------- powiadomienia ----------
+  inbox: (signal) => req('/api/me/inbox', { signal }),
+  /** Bez id: wszystkie. */
+  readInbox: (id) => req('/api/me/inbox/read', json('POST', id ? { id } : {})),
+  deleteInbox: (id) => req(`/api/me/inbox${id ? `/${id}` : ''}`, { method: 'DELETE' }),
+  inboxChoices: (signal) => req('/api/me/inbox/settings', { signal }),
+  saveInboxChoices: (d) => req('/api/me/inbox/settings', json('PUT', d)),
+  digest: (signal) => req('/api/me/digest', { signal }),
+  /** every: 'week' | 'month' | null */
+  saveDigest: (every) => req('/api/me/digest', json('PUT', { every })),
+  unsubscribe: (token) => req(`/api/digest/unsubscribe/${encodeURIComponent(token)}`, { method: 'POST' }),
+
   // ---------- personalizacja ----------
   prefs: (signal) => req('/api/me/prefs', { signal }),
   /** Podzbiór {sections, genres, tiles, start}; 409 = administrator właśnie to wyłączył. */

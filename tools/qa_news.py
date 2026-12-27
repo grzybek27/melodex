@@ -61,6 +61,8 @@ def _recent(page, q, name):
 def _news(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     q.check(not tid("nav-news").is_visible(), f"{name}: gość nie ma licznika nowości")
+    # Bez dzwonka licznik jest przy „Moja muzyka”; z dzwonkiem sprawdza to qa_inbox.py.
+    q.mock_as(page, "admin"); page.evaluate(CALL, ["PUT", "/api/settings/inbox", {"on": False}])
     q.mock_as(page, "full")
     q.go(page, "/?mock=1#/artists", 400)
     before = int(tid("nav-news").locator("span").first.inner_text())

@@ -19,6 +19,7 @@ from urllib.parse import quote
 from . import access, accounts, brand, db, mail, panel, prefs
 
 log = logging.getLogger(__name__)
+monotonic = time.monotonic   # osobna nazwa, żeby testy mogły przesuwać tylko ten zegar
 
 SETTING, STATE = "digest", "digest_state"
 DEFAULTS = {"enabled": False, "weekday": 4, "hour": 17, "count": 8, "intro": "", "since": ""}   # 4 = piątek; since: od kiedy obowiązuje ten termin
@@ -238,7 +239,7 @@ class DigestService:
 
     def check(self) -> None:
         """Wysyła wszystko, czego termin minął. Między osobami sprawdza od nowa ustawienia, zapis i konto."""
-        if time.monotonic() < self._retry:
+        if monotonic() < self._retry:
             return
         while not self._stop.is_set():
             with db.closing(db.connect(self.db_path)) as conn:
@@ -253,7 +254,7 @@ class DigestService:
             with db.closing(db.connect(self.db_path)) as conn:
                 self._note(conn, job, result, error)
             if result == "down":
-                self._retry = time.monotonic() + RETRY
+                self._retry = monotonic() + RETRY
                 log.warning("E-maile z nowościami: poczta nie działa, następna próba za %s min", RETRY // 60)
                 break
             if job["mail"] and self._stop.wait(self.pause):
@@ -271,7 +272,7 @@ class DigestService:
         for every, slot in slots.items():
             source = "FROM digest_subs s JOIN users u ON u.id = s.user_id AND NOT u.blocked WHERE s.every = ? AND s.slot < ?"
             waiting += conn.execute(f"SELECT COUNT(*) {source}", (every, slot)).fetchone()[0]
-            later = [user_id for (at, user_id), (_, when) in self._tries.items() if at == slot and when > time.monotonic()]
+            later = [user_id for (at, user_id), (_, when) in self._tries.items() if at == slot and when > monotonic()]
             row = row or conn.execute(f"SELECT s.*, u.name, u.email, ? AS due {source} AND s.user_id NOT IN (SELECT value FROM json_each(?)) ORDER BY s.user_id LIMIT 1",
                                       (slot, every, slot, str(later))).fetchone()
         if row is None:
@@ -298,7 +299,7 @@ class DigestService:
             if not exc.person:
                 return "down", str(exc)
             tries = self._tries.get(key, (0, 0))[0] + 1
-            self._tries[key] = tries, time.monotonic() + AGAIN
+            self._tries[key] = tries, monotonic() + AGAIN
             return "again" if tries < TRIES else "failed", str(exc)
         except Exception as exc:  # jedna zła wiadomość nie zatrzymuje reszty
             log.exception("Nie wysłano e-maila z nowościami (konto %s)", job["user_id"])

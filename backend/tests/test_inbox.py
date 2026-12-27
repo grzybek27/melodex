@@ -103,9 +103,9 @@ def test_read_all_and_unfollow(admin, ola, band):
 def test_answer_to_a_request(admin, ola):
     rid = ask(ola)["id"]
     assert box(ola)["items"] == []
-    admin.patch(f"/api/requests/{rid}", json={"status": "planned", "reply": "Szukamy"})
+    admin.patch(f"/api/requests/{rid}", json={"status": "talks", "reply": "Szukamy"})
     entry = box(ola)["items"][0]
-    assert entry["kind"] == "request" and entry["data"] == {"id": rid, "title": "Zażółć gęślą jaźń", "artist": "Kapela Żółw", "status": "planned", "reply": "Szukamy"}
+    assert entry["kind"] == "request" and entry["data"] == {"id": rid, "title": "Zażółć gęślą jaźń", "artist": "Kapela Żółw", "status": "talks", "reply": "Szukamy"}
     assert me(ola)["news"]["requests"] == 1 and read(ola, entry["id"])["unread"] == 0 and me(ola)["news"]["requests"] == 0
     admin.patch(f"/api/requests/{rid}", json={"status": "rejected"})
     assert kinds(ola) == [("request", False)]

@@ -22,7 +22,7 @@ class Clock:
     def __init__(self, c, monkeypatch):
         self.c, self.now, self.mono = c, FRIDAY - timedelta(days=3), 1000.0
         monkeypatch.setattr(access, "now", lambda: self.now)
-        monkeypatch.setattr(digest.time, "monotonic", lambda: self.mono)
+        monkeypatch.setattr(digest, "monotonic", lambda: self.mono)
         self.restart()
 
     def restart(self):
@@ -40,7 +40,6 @@ class Clock:
 
 @pytest.fixture()
 def clock(admin, smtp, monkeypatch):
-    monkeypatch.setattr(accounts.time, "time", accounts.time.time)
     run(admin, "DELETE FROM tracks")
     c = Clock(admin, monkeypatch)
     assert admin.put(MAIL, json=settings(smtp)).status_code == 200 and admin.put(SET, json={"enabled": True}).status_code == 200
@@ -56,6 +55,7 @@ def sub(c, every="week", status=200):
 def fresh(c, *songs):
     """Utwory dodane po ostatniej wysyłce."""
     ids = add_tracks(c, [(s, a, g, 0) for s, a, g in songs])
+    run(c, "UPDATE tracks SET added_at = ? WHERE id >= ?", accounts.utcnow(), ids[0])
     run(c, "UPDATE digest_subs SET since = '2020-01-01T00:00:00Z'")
     return ids
 
@@ -173,8 +173,6 @@ def test_content(admin, ola, smtp, clock):
     ola.put("/api/me/following", json={"artist": "Kapela"})
     sub(ola)
     ids = fresh(admin, ("Nowa & <b>", "Kapela", "Disco"), ("Taniec", "Ktoś", "Disco"), ("Inna", "Ktoś", "Other"))
-    run(admin, "UPDATE digest_subs SET since = '2025-01-01T00:00:00Z'")
-    run(admin, "UPDATE tracks SET added_at = '2020-01-01T00:00:00Z' WHERE title = 'Stara'")
     assert ola.put("/api/me/prefs", json={"genres": ["Disco"]}).status_code == 200
     admin.put(SET, json={"intro": "Hej!\n\nMiłego   słuchania <3"})
     clock.at(FRIDAY)
@@ -184,7 +182,7 @@ def test_content(admin, ola, smtp, clock):
     order = [plain.index(x) for x in ("Miłego słuchania <3", "W sklepie Melodex są 3 nowe utwory.", "OD OBSERWOWANYCH", "Nowa & <b>", "GATUNEK: DISCO", "Taniec", "INNE NOWE", "Inna")]
     assert order == sorted(order) and plain.count("Nowa & <b>") == 1 and "Stara" not in plain + html
     assert "Nowa &amp; &lt;b&gt;" in html and "słuchania &lt;3" in html and "<b><b>" not in html
-    assert f"https://muzyka.example.com/#/t/{ids[0] if isinstance(ids, list) else query(admin, 'SELECT id FROM tracks WHERE title LIKE ?', 'Nowa%')[0][0]}" in plain
+    assert f"https://muzyka.example.com/#/t/{ids[0]}" in plain
     assert "<img" not in html and "http-equiv" not in html and set(re.findall(r'(?:src|href)="(https?://[^/"]+)', html)) == {"https://muzyka.example.com"}
 
 
@@ -298,8 +296,9 @@ def test_admin_settings_preview_and_test(admin, ola, smtp, clock):
         assert admin.put(SET, json=bad).status_code == 422, bad
     assert admin.get(f"{SET}/preview").json()["empty"] is True and admin.post(f"{SET}/test").status_code == 409
     add_tracks(admin, [("Nowa", "Kapela", "Rock", 0)])
+    run(admin, "UPDATE tracks SET added_at = ?", accounts.utcnow())
     p = admin.get(f"{SET}/preview").json()
-    assert set(p) == {"subject", "text", "html", "recent", "empty"} and "Nowa" in p["html"] and not p["empty"]
+    assert set(p) == {"subject", "text", "html", "recent", "empty"} and "Nowa" in p["html"] and p["recent"] and not p["empty"]
     run(admin, "UPDATE tracks SET added_at = '2020-01-01T00:00:00Z'")
     assert admin.get(f"{SET}/preview").json()["recent"] is False and "Nowa" in admin.get(f"{SET}/preview").json()["text"]
     assert admin.post(f"{SET}/test").json() == {"to": ADMIN["email"]} and to(smtp) == [ADMIN["email"]] and got(smtp)[0]["List-Unsubscribe"] is None

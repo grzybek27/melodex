@@ -1009,6 +1009,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 /* ---------- Wygląd: ikona w górnym pasku i karta na koncie (kolory dużego kontrastu: contrast.css) ---------- */
 .look { position: relative; flex: none; margin-left: auto; }
 .look + .account-btn { margin-left: 0; }
+.look + .look { margin-left: 0; }
 .look .icon-btn { width: 40px; height: 40px; }
 .look .icon-btn[aria-expanded="true"] { color: var(--text); }
 .look-menu { position: absolute; z-index: 31; top: calc(100% + 8px); right: 0; width: 320px; max-height: calc(100dvh - var(--topbar-h) - 32px); padding: var(--s-4); overflow-y: auto; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow); animation: pop .15s var(--ease); }
@@ -1017,6 +1018,34 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .look-menu .theme-pick.segmented { display: flex; }
 .look-menu .theme-pick.segmented button { flex: 1; padding: 6px var(--s-1); }
 .look-menu p { margin: 0; font-size: 13px; }
+/* Dzwonek: ten sam panel co „Wygląd”, z listą powiadomień */
+.bell .icon-btn { position: relative; }
+.bell-count { position: absolute; top: 1px; right: -1px; min-width: 18px; padding: 0 4px; border-radius: var(--pill); background: var(--accent-2-soft); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.bell-menu { width: 380px; padding: var(--s-3); }
+.bell-head, .bell-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.bell-head { padding-left: var(--s-2); }
+.bell-head h2 { margin: 0; font-size: 17px; }
+.bell-head h2:focus { outline: none; }
+.bell-foot { margin-top: var(--s-2); padding-top: var(--s-2); border-top: 1px solid var(--line); }
+.bell-state { padding: 0 var(--s-2); }
+.bell-state:not(:empty) { padding-block: var(--s-3); }
+.bell-list { display: grid; gap: 2px; margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.bell-list li { display: flex; align-items: center; min-width: 0; border-radius: var(--radius-sm); }
+.bell-list li:hover { background: var(--surface-3); }
+.bell-item { display: flex; flex: 1; gap: var(--s-3); min-width: 0; padding: var(--s-2); border-radius: var(--radius-sm); color: var(--text); text-decoration: none; }
+.bell-item:focus-visible { box-shadow: var(--focus); outline: none; }
+.bell-item > .ico { flex: none; margin-top: 1px; color: var(--text-2); }
+.bell-list .new .bell-item > .ico { color: var(--accent-2-soft); }
+.bell-text { display: grid; gap: 1px; min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.bell-text b { font-weight: 500; }
+.bell-list .new .bell-text b { font-weight: 700; }
+.bell-text .muted { font-size: 13px; }
+/* E-mail z nowościami (ustawienia i strona wypisania) */
+.digest-info p { margin: var(--s-1) 0 0; }
+.digest-info { margin: var(--s-3) 0; }
+.digest-when { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-3); }
+.digest-frame { display: block; width: 100%; height: min(56vh, 560px); margin-top: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: #fff; }
+.unsubscribe h1:focus { outline: none; }
 /* Pola bez wyraźnego tła potrzebują na jasnym mocniejszego obrysu; :where nie przebija stanów :hover i :focus. */
 :where(:root[data-theme="light"]) :is(.search-box, .side-filter, .filter-input) { border-color: var(--line-control); }
 :where(:root[data-theme="light"]) .search-box:hover:not(:focus-within) { border-color: var(--line-hover); }
@@ -1031,6 +1060,8 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .filter-btn { width: 44px; }
   .look { position: static; } /* panel na całą szerokość, liczony od górnego paska */
   .look .icon-btn { width: 44px; height: 44px; }
+  .bell-menu { width: auto; }
+  .bell-menu .btn { min-height: 44px; }
   .look-menu { top: calc(100% - 4px); left: var(--s-2); right: var(--s-2); width: auto; max-height: calc(100dvh - var(--topbar-h) - 72px); }
   .theme-pick.segmented { display: flex; }
   .theme-pick.segmented button { flex: 1; min-height: 44px; padding: 6px var(--s-1); }

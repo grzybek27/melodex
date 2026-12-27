@@ -23,9 +23,11 @@ import { listView, sharedView, inviteView, publicListsView } from './views/list.
 import { initPrefs } from './prefs.js';
 import { initNotice } from './components/notice.js';
 import { accountButton } from './components/avatar.js';
+import { bell } from './components/bell.js';
 import { session } from './session.js';
 import { initListened } from './listened.js';
 import { themeMenu } from './theme.js';
+import { unsubscribeView } from './views/unsubscribe.js';
 import { errorView, notFoundView } from './views/common.js';
 
 const $ = (id) => document.getElementById(id);
@@ -64,6 +66,7 @@ async function boot() {
   route('/register', registerView, 'login');
   route('/forgot', forgotView, 'login');
   route('/reset/:token', resetView, 'login');
+  route('/unsubscribe/:token', unsubscribeView, 'login');
   route('/me', meView, 'me');
   route('/me/:tab', meView, 'me');
   route('/list/:id', listView, 'me');
@@ -146,12 +149,14 @@ function initAccess() {
 }
 
 // ---------- Nowości przy „Moja muzyka” ----------
+// Tylko te, których nie liczy już dzwonek: ta sama nowość nie świeci w dwóch miejscach naraz.
 function initNews() {
   const link = document.querySelector('#nav a[data-route="me"]');
   const badge = h('span.news-badge', { testid: 'nav-news', hidden: true });
   link.append(badge);
   const draw = () => {
-    const n = session.news.followed + session.news.requests;
+    const under = (kind) => session.inbox?.kinds.includes(kind);
+    const n = (under('followed') ? 0 : session.news.followed) + (under('request') ? 0 : session.news.requests);
     badge.hidden = !n;
     badge.replaceChildren(h('span', { 'aria-hidden': 'true', text: n > 99 ? '99+' : String(n) }), h('span.sr-only', { text: `, ${plural(n, 'nowość', 'nowości', 'nowości')}` }));
   };
@@ -175,7 +180,7 @@ function initAlert() {
 function initTopbar() {
   const main = $('main'), bar = $('topbar');
   main.addEventListener('scroll', () => bar.classList.toggle('scrolled', main.scrollTop > 8), { passive: true });
-  bar.append(themeMenu(), accountButton());
+  bar.append(themeMenu(), bell(), accountButton());
   $('btn-back').addEventListener('click', () => history.back());
   $('btn-fwd').addEventListener('click', () => history.forward());
 }

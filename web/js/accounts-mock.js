@@ -5,6 +5,7 @@
 //   &users=60 → tyle dodatkowych kont do panelu użytkowników
 //   &stage=1 → serwer bez etapów 2–4    &stage=2 → bez etapów 3 i 4
 import { serverAlert } from './status-mock.js';
+import { inboxBadge, inboxFeatures } from './inbox-mock.js';
 import { newsOf, seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FEATURES, PANEL_PATHS } from './panel-mock.js';
 import { usersFetch, manyUsers, fullAccess } from './users-mock.js';
 import { noticesFetch } from './notices-mock.js';
@@ -46,6 +47,8 @@ export const isAdmin = () => me()?.role === 'admin';
 export const adminPassword = () => (isAdmin() ? me().password : null);
 export const signedIn = () => !!me();
 export const userId = () => me()?.id ?? null;
+/** Dla atrap w innych plikach: stan, zalogowana osoba i zapis. */
+export const mockState = () => ({ db, me: me(), save, full: me() && fullAccess(me()) });
 export const myGroup = () => me()?.group_id || null;
 export const canDownload = () => !!me() && fullAccess(me());
 const limitName = (l) => `${l.count} na ${l.period === 'day' ? 'dzień' : 'miesiąc'}`;
@@ -70,7 +73,7 @@ export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); }
 export const switches = { demo: true, pitch: true, tempo: true, mixer: true, karaoke: false, mixdown: true };
 const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
 export const offered = (f) => isAdmin() || (canDownload() && switches[f]);
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) : switches[k])), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) : switches[k])), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
 
@@ -100,7 +103,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null } : {}), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks), prefs: prefsLook() } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null } : {}), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks), prefs: prefsLook(), ...inboxBadge(allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {

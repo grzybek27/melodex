@@ -42,10 +42,13 @@ export function logTo(db, user, kind, track) {
   mine.unshift({ id: db.nextId++, kind, track_id: track.id, at: ago(0), seconds: 0 });
 }
 
+/** Do kiedy ta osoba widziała nowości wykonawcy: w „Dla Ciebie” (wszyscy naraz) albo pod dzwonkiem (jeden). */
+export const seenAt = (p, u, artist) => [p.following[u.id]?.[artist], p.seen[u.id], p.seenBy?.[u.id]?.[artist]].filter(Boolean).sort().pop();
+
 export function newsOf(db, u, allTracks) {
   const p = db.panel, fol = p.following[u.id] || {};
   const main = (t) => t.main_artist || t.artist;
-  return { requests: (p.requests?.news?.[u.id] || []).length, followed: allTracks().filter((t) => fol[main(t)] && t.added_at > (p.seen[u.id] || fol[main(t)])).length };
+  return { requests: (p.requests?.news?.[u.id] || []).length, followed: allTracks().filter((t) => fol[main(t)] && t.added_at > seenAt(p, u, main(t))).length };
 }
 
 export const libraryExtras = (db, u) => ({
@@ -171,7 +174,7 @@ export function panelFetch({ path, method, body, url, u, db, done, json, err, em
   const fol = p.following[u.id] ||= {};
   const byArtist = (a) => allTracks().filter((t) => t.main_artist === a);
   const fresh = (a, since) => byArtist(a).filter((t) => t.added_at > since);
-  if (at('GET', '/api/me/following')) return json({ items: Object.keys(fol).sort().map((a) => { const t = byArtist(a); return { artist: a, track_count: t.length, new_count: fresh(a, p.seen[u.id] || fol[a]).length, cover_track_ids: t.filter((x) => x.has_cover).slice(0, 4).map((x) => x.id) }; }) });
+  if (at('GET', '/api/me/following')) return json({ items: Object.keys(fol).sort().map((a) => { const t = byArtist(a); return { artist: a, track_count: t.length, new_count: fresh(a, seenAt(p, u, a)).length, cover_track_ids: t.filter((x) => x.has_cover).slice(0, 4).map((x) => x.id) }; }) });
   if (path === '/api/me/following') { const a = url.searchParams.get('artist'); if (method === 'PUT') fol[a] ||= ago(0); else delete fol[a]; return done(empty()); }
   if (at('GET', '/api/me/following/new')) { const all = Object.entries(fol).flatMap(([a, since]) => fresh(a, since)).sort((a, b) => b.added_at.localeCompare(a.added_at)); return json({ total: all.length, items: page(all) }); }
   if (at('POST', '/api/me/following/seen')) { p.seen[u.id] = ago(0); return done(empty()); }

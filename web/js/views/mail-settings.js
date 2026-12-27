@@ -16,6 +16,7 @@ export function mailSettings(signal, onUnauthorized) {
 
   function draw(s) {
     session.mail = s.enabled;
+    window.dispatchEvent(new Event('melodex:mail'));
     const host = field('mail-host', 'Serwer SMTP', { value: s.host || '', placeholder: 'smtp.example.com', autocapitalize: 'none', spellcheck: 'false', autocomplete: 'off', maxlength: 255 });
     const security = h('select.field', { id: 'mail-security', testid: 'mail-security' }, Object.entries(SECURITY).map(([v, [text]]) => h('option', { value: v, text })));
     security.value = s.security || 'starttls';

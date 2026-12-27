@@ -17,6 +17,7 @@ import { history } from './me-history.js';
 import { requests } from './me-requests.js';
 import { account } from './me-account.js';
 import { personal } from './me-prefs.js';
+import { notify } from './me-notify.js';
 
 /** Zakładka -> rodzaj nowości z session.news. */
 const NEWS = { 'dla-ciebie': 'followed', zgloszenia: 'requests' };
@@ -34,6 +35,7 @@ const TABS = [
   ['zgloszenia', 'Zgłoszenia', 'listAdd', requests, ['requests']],
   ['konto', 'Konto', 'user', account],
   ['personalizacja', null, null, personal, ['prefs'], 'konto'], // podstrona zakładki, bez własnej w pasku
+  ['powiadomienia', null, null, notify, ['inbox', 'digest'], 'konto'],
 ];
 
 export function guest(root) {

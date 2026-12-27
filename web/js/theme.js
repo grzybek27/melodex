@@ -1,5 +1,6 @@
 // Wygląd: motyw (Systemowy / Ciemny / Jasny), duży kontrast i kolory dla płócien. Samo ustawianie: theme-boot.js.
 import { h, store } from './util.js';
+import { popover } from './components/popover.js';
 import { icon } from './components/icons.js';
 
 const MODES = [['system', 'Systemowy'], ['dark', 'Ciemny'], ['light', 'Jasny']];
@@ -43,26 +44,9 @@ function themeControls(signal) {
 
 /** Ikona „Wygląd” w górnym pasku z rozwijanym panelem; dla każdego, także bez konta. */
 export function themeMenu() {
-  const menu = h('div.look-menu', { id: 'look-menu', role: 'group', 'aria-label': 'Wygląd', testid: 'theme-menu', hidden: true }, themeControls());
-  const btn = h('button.icon-btn.round', { type: 'button', testid: 'theme-open', title: 'Wygląd: motyw i kontrast', 'aria-label': 'Wygląd: motyw i kontrast', 'aria-expanded': 'false', 'aria-controls': menu.id }, icon('contrast'));
-  const host = h('div.look', btn, menu);
-  const outside = (e) => { if (!host.contains(e.target)) show(false); };
-  const escape = (e) => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    show(false);
-    btn.focus();
-  };
-  function show(on) {
-    menu.hidden = !on;
-    btn.setAttribute('aria-expanded', String(on));
-    const listen = on ? 'addEventListener' : 'removeEventListener';
-    document[listen]('pointerdown', outside);
-    document[listen]('keydown', escape, true); // także gdy po kliknięciu w opis nic nie ma fokusu
-  }
-  btn.addEventListener('click', () => show(menu.hidden));
-  host.addEventListener('focusout', (e) => { if (e.relatedTarget && !host.contains(e.relatedTarget)) show(false); }); // Tab poza panel
-  return host;
+  const menu = h('div.look-menu', { id: 'look-menu', role: 'group', 'aria-label': 'Wygląd', testid: 'theme-menu' }, themeControls());
+  const btn = h('button.icon-btn.round', { type: 'button', testid: 'theme-open', title: 'Wygląd: motyw i kontrast', 'aria-label': 'Wygląd: motyw i kontrast' }, icon('contrast'));
+  return popover(btn, menu).el;
 }
 
 /** Karta „Wygląd” na stronie konta. */

@@ -20,6 +20,8 @@ class Session extends EventTarget {
   ratings = new Map();
   /** Czego jeszcze nie widział: nowe utwory obserwowanych i odpowiedzi na zgłoszenia. */
   news = { followed: 0, requests: 0 };
+  /** Dzwonek: {unread, kinds}; null, gdy administrator go wyłączył albo nikt się nie zalogował. */
+  inbox = null;
   /** Wielkość kafli i strona startowa (prefs.js); {} dla gościa. */
   prefs = {};
   /** Poważny problem z serwerem; wie o nim tylko administrator. */
@@ -46,6 +48,7 @@ class Session extends EventTarget {
     this.mail = !!me.mail;
     this.prefs = me.prefs || {};
     this.#setNews(me.news);
+    this.setInbox(me.inbox);
     this.setAlert(me.server_alert);
     if (this.user) await this.refreshLibrary();
     else this.#clear();
@@ -59,6 +62,7 @@ class Session extends EventTarget {
     if (me.user && me.user.id === this.user?.id) {
       const answered = (me.news?.requests || 0) > this.news.requests;
       this.#setNews(me.news);
+      this.setInbox(me.inbox);
       this.setAlert(me.server_alert);
       if (JSON.stringify(me.prefs || {}) !== JSON.stringify(this.prefs)) this.setPrefs(me.prefs || {}); // zmienione na innym urządzeniu
       if (answered) this.dispatchEvent(new Event('answered'));
@@ -81,7 +85,25 @@ class Session extends EventTarget {
   }
 
   /** Po obejrzeniu; `kind`: followed | requests. */
-  seenNews(kind) { this.#setNews({ ...this.news, [kind]: 0 }); }
+  seenNews(kind) {
+    this.#setNews({ ...this.news, [kind]: 0 });
+    if (this.inbox?.unread) this.syncNews().catch(() => {}); // to samo gaśnie pod dzwonkiem
+  }
+
+  /** Same liczniki, po zmianie pod dzwonkiem albo w „Mojej muzyce”. */
+  async syncNews() {
+    const me = await accounts.me();
+    if (me.user?.id !== this.user?.id) return;
+    this.#setNews(me.news);
+    this.setInbox(me.inbox);
+  }
+
+  setInbox(inbox) {
+    const next = inbox ? { unread: inbox.unread, kinds: inbox.kinds } : null;
+    if (JSON.stringify(next) === JSON.stringify(this.inbox)) return;
+    this.inbox = next;
+    this.dispatchEvent(new Event('news'));
+  }
 
   #setNews(news) {
     const next = { followed: news?.followed || 0, requests: news?.requests || 0 };
@@ -138,6 +160,7 @@ class Session extends EventTarget {
 
   #clear() {
     this.#setNews(null);
+    this.setInbox(null);
     this.setAlert(false);
     this.favorites = new Set();
     this.lists = [];
