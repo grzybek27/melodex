@@ -44,7 +44,7 @@ def _page(page, q, name):
 
     sort = tid("artist-sort")
     sort.scroll_into_view_if_needed(); before = page.evaluate("document.getElementById('main').scrollTop")
-    sort.select_option("duration:desc"); page.wait_for_timeout(700)
+    sort.focus(); sort.select_option("duration:desc"); page.wait_for_timeout(700)
     want = page.evaluate(IDS, {"artist": "ItaloBrothers", "sort": "duration", "order": "desc"})
     q.check(_ids(grid) == want and "sort=duration" in page.url, f"{name}: sortowanie utworów wykonawcy")
     after = page.evaluate("document.getElementById('main').scrollTop")

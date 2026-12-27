@@ -20,6 +20,7 @@ def users(browser, q, mobile=False):
 
 
 def _look(page, q, name, what, shot, root=".set-layout"):
+    page.wait_for_function("() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity)")  # okno otwiera się lekko pomniejszone
     q.check(q.overflow(page) <= 1 and not q.unnamed(page), f"{name}: {what}: bez poziomego przewijania, kontrolki mają nazwy {q.unnamed(page)[:3]}")
     if name == "telefon":
         small = page.evaluate("""root => [...document.querySelectorAll(`${root} :is(button, a.btn, select, input)`)].filter(e => e.getClientRects().length)
