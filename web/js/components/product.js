@@ -10,6 +10,7 @@ import { trackActions } from './track-actions.js';
 import { selectable } from './select.js';
 import { downloadLock, demoBadge } from './access.js';
 import { session } from '../session.js';
+import { playsDemo } from '../demo.js';
 import { player } from '../player.js';
 import { previewOf, isPreview } from '../demo.js';
 
@@ -19,8 +20,10 @@ export const keyOf = (t) => (t && (t._key || String(t.id))) || '';
 export const isCurrent = (t) => !!player.current && keyOf(player.current) === keyOf(t);
 
 export function togglePreview(t) {
-  if (isCurrent(t)) player.toggle();
-  else player.playTrack(t);
+  if (isCurrent(t)) { player.toggle(); return; }
+  // Inna wersja tego samego utworu (tonacja, wokal, mikser) gra dalej od tej samej chwili.
+  const same = player.current?.id === t.id && !player.demo && !playsDemo(t) && !player.audio.ended;
+  player.playTrack(t, same ? player.time : 0);
 }
 
 /** Przycisk ▶/⏸ dla utworu; stan aktualizuje się sam (syncPlayState). */

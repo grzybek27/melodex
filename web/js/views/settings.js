@@ -11,12 +11,14 @@ import { render } from '../router.js';
 import { dashboardSettings } from './dashboard.js';
 import { pitchSettings } from './pitch-settings.js';
 import { keysSettings } from './keys-settings.js';
+import { qualitySettings } from './quality-settings.js';
 import { stemsSettings } from './stems.js';
 import { queueSettings } from './stems-queue.js';
 import { lyricsSettings } from './lyrics-asr.js';
 import { processingSettings } from './processing-settings.js';
 import { demoSettings } from './demo-settings.js';
 import { demoVersionsSettings } from './demo-versions-settings.js';
+import { editsSettings } from './edits-settings.js';
 import { navidromeSettings } from './navidrome-settings.js';
 import { statsSettings } from './stats-settings.js';
 import { claimCard } from './auth.js';
@@ -27,6 +29,7 @@ import { mailSettings } from './mail-settings.js';
 import { updateSettings } from './update-settings.js';
 import { backupSettings } from './backup-settings.js';
 import { brandSettings } from './brand-settings.js';
+import { serverStatus } from './server-status.js';
 import { loginHref } from '../components/track-actions.js';
 import { session } from '../session.js';
 import { settingsShell } from './settings-shell.js';
@@ -162,6 +165,8 @@ async function adminPanel(root, signal, cat) {
       h('div.scan-box', scanText, bar, scanSummary),
       h('p.note', { testid: 'lyrics-note', tabindex: '-1' }, icon('info'), h('span', { text: 'Aby szukać po słowach piosenki, połóż obok utworu plik .lrc lub .txt o tej samej nazwie i uruchom skanowanie.' }))),
     ...(session.features.has('navidrome') ? [navidromeSettings(signal, expired)] : []),
+    editsSettings(signal, expired),
+    qualitySettings(signal, expired), // na końcu: lista wczytuje się później i zsunęłaby kartę pod sobą
     saveBar,
   ];
   const shell = settingsShell({
@@ -174,7 +179,7 @@ async function adminPanel(root, signal, cat) {
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
     uzytkownicy: usersSettings(signal, expired),
     sklep: [brandSettings(signal, expired)],
-    system: [updateSettings(signal, expired), backupSettings(signal, expired)],
+    system: [serverStatus(signal, expired, (target) => shell.reveal(target)), updateSettings(signal, expired), backupSettings(signal, expired)],
     konto: [
       ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji
       ...(session.features.has('mail') ? [mailSettings(signal, expired)] : []),
@@ -184,7 +189,10 @@ async function adminPanel(root, signal, cat) {
   }, cat);
   root.append(shell.el);
   drawDirs();
-  return Object.assign(() => unsub(), { update: shell.update });
+  const drawAlert = () => shell.setAlert(session.alert);
+  session.addEventListener('alert', drawAlert);
+  drawAlert();
+  return Object.assign(() => { unsub(); session.removeEventListener('alert', drawAlert); }, { update: shell.update });
 }
 
 const stat = (label, n, warn = false) => h('div.scan-stat', { class: warn ? 'warn' : '' }, h('b', { text: fmtNum(n) }), h('span', { text: label }));

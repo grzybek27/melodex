@@ -5,10 +5,11 @@ import os
 from itertools import product
 
 import pytest
+from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
 from melodex import access, demo
-from test_accounts import accounts, admin, make_user, me, other  # noqa: F401 — fixtures
+from test_accounts import OLA, accounts, admin, make_user, me, other  # noqa: F401 — fixtures
 from test_api import PASSWORD, by_title, client, library, tracks  # noqa: F401 — fixtures
 
 # Nowa trasa zatrzyma test_every_route_is_classified. Zanim dopiszesz ją tutaj, sprawdź, czy może oddać dźwięk albo plik utworu:
@@ -26,7 +27,8 @@ ROUTES = {
              "GET /api/brand", "GET /api/brand/logo", "GET /api/brand/icon/{kind}", "GET /api/brand/style.css"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
-             f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download"],
+             f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
+             f"GET {T}/stems/mix/stream", f"GET {T}/karaoke"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
              "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",
              "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items",
@@ -53,6 +55,7 @@ ROUTES = {
               "POST /api/settings/processing/run", "DELETE /api/settings/processing/run", "GET /api/users", "POST /api/users", "GET /api/users/summary",
               "GET /api/users/log", "POST /api/users/bulk", "GET /api/users/{user_id}", "DELETE /api/users/{user_id}/sessions", "PATCH /api/users/{user_id}",
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
+              "GET /api/settings/status",
               "GET /api/settings/update", "GET /api/settings/update/log", "PUT /api/settings/update", "POST /api/settings/update/run",
               "GET /api/settings/backup", "PUT /api/settings/backup", "POST /api/settings/backup", "POST /api/settings/backup/upload",
               "POST /api/settings/backup/{name}/link", "GET /api/settings/backup/download/{token}", "POST /api/settings/backup/{name}/delete",
@@ -60,8 +63,11 @@ ROUTES = {
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
               "PUT /api/settings/brand", "DELETE /api/settings/brand", "GET /api/settings/brand/palette",
               "POST /api/settings/brand/logo", "PUT /api/settings/brand/logo", "DELETE /api/settings/brand/logo",
+              f"GET {T}/edits", f"PATCH {T}/edits", f"DELETE {T}/edits", f"GET {T}/edits/cover", f"PUT {T}/cover", f"DELETE {T}/cover", "GET /api/settings/edits",
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
-              "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
+              "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}",
+              "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",
+              "GET /api/settings/quality/csv", "GET /api/settings/quality/check", "POST /api/settings/quality/check", "DELETE /api/settings/quality/check"],
 }
 DEMO = b"ID3 to jest tylko krotkie demo" * 50
 STEM = b"cala sciezka wokalu" * 100
@@ -329,3 +335,27 @@ def test_shared_list_gives_no_more_than_the_shop(shop):
     assert track == guest.get("/api/tracks", params={"q": "boten"}).json()["items"][0]
     assert guest.get(track["stream_url"]).content == DEMO and guest.get(track["download_url"]).status_code == 403
     assert guest.post("/api/download/zip", json={"ids": [track["id"]]}).status_code == 403
+
+
+def test_listener_features_follow_admin_switches(shop):
+    """Mikser, karaoke, pętla i tempo: administrator zawsze, konto z pełnym dostępem według przełącznika, reszta nigdy."""
+    tid, names = shop.track["id"], {"mixer", "karaoke", "tempo"}
+    with accounts.db.closing(accounts.db.connect(shop.app_settings.db_path)) as conn:
+        conn.execute("INSERT OR REPLACE INTO lyrics(track_id, text, lines, source, updated_at) VALUES(?, 'la la', ?, 'manual', '2026')",
+                     (tid, '[{"start": 1.0, "end": 2.0, "text": "la la", "unsure": [0]}]'))
+    full, demo_only, guest = make_user(shop, can_download=True), make_user(shop, {**OLA, "email": "druga@example.com"}), TestClient(shop.app)
+    mix, text = f"/api/tracks/{tid}/stems/mix/stream", f"/api/tracks/{tid}/karaoke"
+    have = lambda c: names & set(me(c)["features"])  # noqa: E731
+    codes = lambda c: [c.get(mix).status_code, c.get(text).status_code]  # noqa: E731
+    switch = lambda **f: shop.put("/api/settings/processing", json={"features": f}).status_code  # noqa: E731
+    assert have(shop) == names and codes(shop) == [200, 200]
+    assert shop.get(text).json() == {"lines": [{"start": 1.0, "end": 2.0, "text": "la la"}]}
+    assert have(full) == {"mixer", "tempo"} and codes(full) == [200, 403]          # karaoke domyślnie wyłączone
+    assert switch(karaoke=True, mixer=False) == 200
+    assert have(full) == {"karaoke", "tempo"} and codes(full) == [200, 200]        # karaoke też potrzebuje pliku miksera
+    assert switch(karaoke=False, tempo=False) == 200
+    assert have(full) == set() and codes(full) == [403, 403]
+    assert switch(karaoke=True, mixer=True, tempo=True) == 200
+    for c in (demo_only, guest):
+        assert have(c) == set() and codes(c) == [403, 403]
+    assert have(shop) == names

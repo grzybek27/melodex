@@ -18,6 +18,8 @@ class Session extends EventTarget {
   ratings = new Map();
   /** Czego jeszcze nie widział: nowe utwory obserwowanych i odpowiedzi na zgłoszenia. */
   news = { followed: 0, requests: 0 };
+  /** Poważny problem z serwerem; wie o nim tylko administrator. */
+  alert = false;
   favorites = new Set();
   lists = [];
   #pending = new Set();
@@ -38,6 +40,7 @@ class Session extends EventTarget {
     this.features = new Set(me.features);
     this.mail = !!me.mail;
     this.#setNews(me.news);
+    this.setAlert(me.server_alert);
     if (this.user) await this.refreshLibrary();
     else this.#clear();
   }
@@ -49,6 +52,7 @@ class Session extends EventTarget {
     if (me.user && me.user.id === this.user?.id) {
       const answered = (me.news?.requests || 0) > this.news.requests;
       this.#setNews(me.news);
+      this.setAlert(me.server_alert);
       if (answered) this.dispatchEvent(new Event('answered'));
     }
     if (me.user?.id === this.user?.id && me.user?.role === this.user?.role && me.setup === this.setup && (me.access === 'full') === this.canDownload) return false;
@@ -76,6 +80,12 @@ class Session extends EventTarget {
     if (next.followed === this.news.followed && next.requests === this.news.requests) return;
     this.news = next;
     this.dispatchEvent(new Event('news'));
+  }
+
+  setAlert(on) {
+    if (!!on === this.alert) return;
+    this.alert = !!on;
+    this.dispatchEvent(new Event('alert'));
   }
 
   /** Nowa nazwa, e-mail albo avatar. */
@@ -113,6 +123,7 @@ class Session extends EventTarget {
 
   #clear() {
     this.#setNews(null);
+    this.setAlert(false);
     this.favorites = new Set();
     this.lists = [];
     this.following = new Set();

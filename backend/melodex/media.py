@@ -37,12 +37,22 @@ def snap_size(size: int) -> int:
     return COVER_SIZES[-1]
 
 
-def cover_jpeg(track: dict, size: int, cache_dir: Path) -> bytes | None:
+def cover_version(track) -> str:
+    """Zmienia się razem z okładką: część adresu, więc przeglądarka może ją trzymać długo."""
+    return track["cover_edit"] or str(int(track["mtime"]))
+
+
+def cover_jpeg(track: dict, size: int, cache_dir: Path, edits_dir: Path | None = None) -> bytes | None:
+    """Okładka utworu. Przesłana przez administratora leży w `edits_dir`; gdy jej pliku brakuje, zostaje ta z utworu."""
     size = snap_size(size)
-    cached = cache_dir / f"{track['id']}_{int(track['mtime'])}_{size}.jpg"
+    sent = edits_dir / f"{track['cover_edit']}.jpg" if edits_dir and track["cover_edit"] else None
+    if sent and not sent.is_file():
+        log.warning("Brak pliku okładki %s", sent)
+        sent = None
+    cached = cache_dir / f"{track['id']}_{'e' + track['cover_edit'] if sent else int(track['mtime'])}_{size}.jpg"
     if cached.is_file():
         return cached.read_bytes()
-    raw = metadata.cover_bytes(Path(track["path"]))
+    raw = sent.read_bytes() if sent else metadata.cover_bytes(Path(track["path"]))
     if not raw:
         return None
     try:

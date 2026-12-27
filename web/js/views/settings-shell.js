@@ -8,7 +8,7 @@ import { CATEGORIES, SETTINGS, searchSettings } from './settings-index.js';
 const HIT_MS = 2400;
 const byId = (root, id) => root.querySelector(`[data-testid="${id}"]`);
 
-/** `sections`: {id kategorii: [karty]}. Zwraca {el, update({cat}), setUnsaved(bool), reveal(target)}. */
+/** `sections`: {id kategorii: [karty]}. Zwraca {el, update({cat}), setUnsaved(bool), setAlert(bool), reveal(target)}. */
 export function settingsShell(sections, cat) {
   let current = null;
   let unsaved = false; // dotyczy Biblioteki, tylko ona ma wspólny pasek zapisu
@@ -19,8 +19,10 @@ export function settingsShell(sections, cat) {
   const count = h('div.set-count', { role: 'status', testid: 'settings-count' });
   const results = h('div.set-results', { testid: 'settings-results' });
   const dot = h('span.set-dot', { title: 'Niezapisane zmiany', testid: 'settings-unsaved', hidden: true }, h('span.sr-only', { text: ' (niezapisane zmiany)' }));
+  const alert = h('span.set-dot', { title: 'Problem z serwerem', testid: 'settings-alert', hidden: true }, h('span.sr-only', { text: ' (problem z serwerem)' }));
+  const marks = { biblioteka: dot, system: alert };
   const links = CATEGORIES.map((c) => h('a.set-cat', { href: `#/settings/${c.id}`, testid: `settings-cat-${c.id}`, on: { click: (e) => leaveSearch(e, c.id) } },
-    icon(c.icon), h('span', { text: c.name }), c.id === 'biblioteka' ? dot : null));
+    icon(c.icon), h('span', { text: c.name }), marks[c.id]));
   const panels = CATEGORIES.map((c) => h('div', { testid: `settings-panel-${c.id}` }, sections[c.id]));
   const el = h('div.set-layout',
     h('div.set-search', { role: 'search' }, h('label.label', { for: 'settings-search', text: 'Szukaj w ustawieniach' }),
@@ -123,6 +125,7 @@ export function settingsShell(sections, cat) {
       if (s) setTimeout(() => reveal(s)); // po przywróceniu pozycji przewinięcia przez router
     },
     setUnsaved(on) { unsaved = on; drawDot(); },
+    setAlert(on) { alert.hidden = !on; },
     reveal(target) { open(SETTINGS.find((s) => s.target === target)); },
   };
 }

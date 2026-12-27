@@ -45,8 +45,13 @@ def tag_keys(artist: str, title: str) -> list[tuple[str, str]]:
 
 
 class Library:
-    def __init__(self, conn: sqlite3.Connection):
-        self.rows = conn.execute("SELECT id, path, title, artist, size, duration, format FROM tracks ORDER BY id").fetchall()
+    """Utwory do dopasowania. Opis poprawiony przez administratora pasuje pierwszy, potem ten z pliku; `corrected=False`: tylko z pliku."""
+
+    def __init__(self, conn: sqlite3.Connection, *, corrected: bool = True):
+        self.rows = conn.execute(
+            "SELECT t.id, t.path, t.title, t.artist, t.size, t.duration, t.format, COALESCE(et.file_value, t.title) AS file_title, "
+            "COALESCE(ea.file_value, t.artist) AS file_artist FROM tracks t LEFT JOIN track_edits et ON et.track_id = t.id AND et.field = 'title' "
+            "LEFT JOIN track_edits ea ON ea.track_id = t.id AND ea.field = 'artist' ORDER BY t.id").fetchall()
         self.by_id = {r["id"]: r for r in self.rows}
         self.files: dict[str, list[tuple[int, tuple[str, ...]]]] = {}
         self.tags: dict[tuple[str, str], list[int]] = {}
@@ -54,9 +59,17 @@ class Library:
         for r in self.rows:
             parts = path_parts(r["path"])
             self.files.setdefault(parts[0], []).append((r["id"], parts))
-            for key in tag_keys(r["artist"], r["title"]):
-                self.tags.setdefault(key, []).append(r["id"])
-            self.titles.setdefault(_key(r["title"]), []).append(r["id"])
+        if corrected:
+            for r in self.rows:
+                self._add(r["id"], r["artist"], r["title"])
+        for r in self.rows:
+            if not corrected or (r["artist"], r["title"]) != (r["file_artist"], r["file_title"]):
+                self._add(r["id"], r["file_artist"], r["file_title"])
+
+    def _add(self, track_id: int, artist: str, title: str) -> None:
+        for found in (*(self.tags.setdefault(key, []) for key in tag_keys(artist, title)), self.titles.setdefault(_key(title), [])):
+            if track_id not in found[-1:]:
+                found.append(track_id)
 
     def by_file(self, path: str) -> tuple[list[int], int]:
         """(utwory o tej samej nazwie pliku i najdłuższym wspólnym końcu ścieżki, liczba wspólnych części)."""

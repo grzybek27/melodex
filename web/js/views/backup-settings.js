@@ -241,7 +241,7 @@ export function backupSettings(signal, onUnauthorized) {
 
   load().catch((e) => { if (!lost(e)) body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message })); });
   return h('section.card-panel', { testid: 'settings-backup' }, h('h2', { text: 'Kopia zapasowa' }),
-    h('p.muted', { text: 'Konta, hasła, zdjęcia profilowe, listy, ulubione, oceny, liczniki, teksty piosenek i ustawienia w jednym pliku.' }),
+    h('p.muted', { text: 'Konta, hasła, zdjęcia profilowe, listy, ulubione, oceny, liczniki, teksty piosenek, poprawione opisy z okładkami i ustawienia w jednym pliku.' }),
     h('p.muted', { text: 'Bez muzyki, dem, plików zmienionych tonacji i ścieżek z separacji: muzyka zostaje w swoich folderach, a resztę Melodex przygotuje ponownie.' }),
     h('p.note.warn', { testid: 'backup-disk' }, icon('info'), h('span', { text: 'Kopie leżą na tym samym dysku co Melodex, więc przy awarii dysku przepadną razem z nim. Pobierz kopię i trzymaj ją na innym urządzeniu.' })),
     body);

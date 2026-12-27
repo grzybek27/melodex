@@ -1,0 +1,236 @@
+"""Poprawki opisów utworów. Trafiają tylko do bazy, plików z muzyką nigdy nie zmieniamy. Kontrakt: docs/API.md.
+
+`track_edits` pamięta poprawione pola, a przy każdym wartość z pliku (`file_value`). Kolumny w `tracks` to opis obowiązujący,
+więc reszta Melodexa nie musi wiedzieć o poprawkach. Kto zapisuje do `tracks` wartości z pliku (skaner, gatunki z Navidrome),
+woła potem overlay().
+"""
+from __future__ import annotations
+
+import io
+import logging
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from contextlib import suppress
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+from . import db, search
+from .accounts import clean, utcnow
+from .media import _atomic_write
+from .metadata import UNKNOWN_ARTIST
+from .text import fold, main_artist, song_key
+
+log = logging.getLogger(__name__)
+
+FIELDS = ("title", "artist", "album", "year", "genre")
+COVER = "cover"
+LIMITS = {"title": 300, "artist": 300, "album": 300, "genre": 100}
+LABELS = {"title": "Tytuł", "artist": "Wykonawca", "album": "Album", "genre": "Gatunek"}
+
+COVER_BYTES, COVER_PIXELS, COVER_SIDE = 10 * 1024 * 1024, 24_000_000, 1400
+UNUSED_AFTER = 3600   # młodszy plik okładki może należeć do zapisu, który jeszcze trwa
+_VARIANT = re.compile(r"\d+_e(.+)_\d+\.jpg")
+_decoding = threading.Lock()   # rozkodowany obraz zajmuje do 100 MB, więc najwyżej jeden naraz
+
+
+# --- pola ------------------------------------------------------------------------
+
+def _columns(field: str, value) -> dict:
+    """Kolumny `tracks`, które wynikają z poprawionego pola."""
+    if field == "title":
+        return {"title": value, "sort_title": fold(value), "song_key": song_key(value)}
+    if field == "artist":
+        return {"artist": value, "sort_artist": fold(value), "main_artist": main_artist(value)}
+    if field == COVER:
+        return {"cover_edit": value, "has_cover": 1}
+    return {field: value}
+
+
+def _original(row: sqlite3.Row, field: str, file_value) -> dict:
+    """Kolumny `tracks` po powrocie do wartości z pliku. Gatunek z Navidrome jest ważniejszy niż ten z pliku."""
+    if field == "genre":
+        return {"genre": _file_genre(row)}
+    if field == COVER:
+        return {"cover_edit": None, "has_cover": int(file_value or 0)}
+    return _columns(field, file_value)
+
+
+def _file_genre(row: sqlite3.Row) -> str | None:
+    return row["nav_genre"] or row["file_genre"]
+
+
+def _write(conn: sqlite3.Connection, track_id: int, columns: dict) -> None:
+    if columns:
+        conn.execute(f"UPDATE tracks SET {', '.join(f'{c} = :{c}' for c in columns)} WHERE id = :id", {**columns, "id": track_id})
+
+
+def _rows(conn: sqlite3.Connection, track_id: int) -> dict[str, sqlite3.Row]:
+    return {r["field"]: r for r in conn.execute("SELECT * FROM track_edits WHERE track_id = ?", (track_id,))}
+
+
+def overlay(conn: sqlite3.Connection, track_id: int, *, scanned: bool = False) -> None:
+    """Nakłada poprawki po zapisie do `tracks`. `scanned`: wiersz ma właśnie komplet wartości z pliku, więc zapamiętujemy je."""
+    edits = _rows(conn, track_id)
+    if not edits:
+        return
+    if scanned:
+        row = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+        conn.executemany("UPDATE track_edits SET file_value = ? WHERE track_id = ? AND field = ?",
+                         [(row["has_cover"] if f == COVER else row[f], track_id, f) for f in edits if f != "genre"])
+    columns: dict = {}
+    for field, edit in edits.items():
+        columns |= _columns(field, edit["value"])
+    _write(conn, track_id, columns)
+
+
+def normalize(field: str, value) -> tuple[object, str | None]:
+    """(wartość do zapisania, błąd). Pusty tekst to brak wartości; tytuł i wykonawca są wymagane."""
+    if field == "year":
+        return value, None if value is None or 1000 <= value <= 2999 else "Rok musi mieć cztery cyfry, od 1000 do 2999"
+    text = clean(value or "")
+    if text is None:
+        return None, f"{LABELS[field]}: usuń znaki sterujące"
+    if len(text) > LIMITS[field]:
+        return None, f"{LABELS[field]} może mieć najwyżej {LIMITS[field]} znaków"
+    if not text and field in ("title", "artist"):
+        return None, f"{LABELS[field]} nie może być pusty"
+    return text or None, None
+
+
+def _same(file_value, value) -> bool:
+    return value == (clean(file_value) or None if isinstance(file_value, str) else file_value)
+
+
+def save(conn: sqlite3.Connection, track_id: int, changes: dict, reset: set[str] = frozenset()) -> str | None:
+    """Zapisuje znormalizowane `changes` i cofa pola z `reset`. KeyError, gdy nie ma utworu. Zwraca okładkę, która wyszła z użycia.
+
+    Wartość taka sama jak w pliku nie jest poprawką: pole znowu idzie za plikiem.
+    """
+    with db.transaction(conn):
+        row = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+        if row is None:
+            raise KeyError(track_id)
+        edits, now, columns = _rows(conn, track_id), utcnow(), {}
+        for field in {**changes, **dict.fromkeys(reset)}:
+            old = edits.get(field)
+            if field == "genre":
+                file_value = _file_genre(row)
+            elif old:
+                file_value = old["file_value"]
+            else:
+                file_value = row["has_cover"] if field == COVER else row[field]
+            if field in reset or (field != COVER and _same(file_value, changes[field])):
+                if old:
+                    conn.execute("DELETE FROM track_edits WHERE track_id = ? AND field = ?", (track_id, field))
+                    columns |= _original(row, field, file_value)
+            elif old is None or old["value"] != changes[field]:
+                conn.execute("INSERT OR REPLACE INTO track_edits(track_id, field, value, file_value, at) VALUES(?, ?, ?, ?, ?)",
+                             (track_id, field, changes[field], None if field == "genre" else file_value, now))
+                columns |= _columns(field, changes[field])
+        if not columns:
+            return None
+        _write(conn, track_id, columns)
+        if "main_artist" in columns:
+            _follow(conn, row["main_artist"] or row["artist"], columns["main_artist"])
+        search.index_track(conn, track_id)
+        return row["cover_edit"] if "cover_edit" in columns else None
+
+
+def _follow(conn: sqlite3.Connection, old: str, new: str) -> None:
+    """Gdy poprawka usunęła ostatni utwór pod starą nazwą, obserwujący dostają nową. Stara zostaje, na wypadek cofnięcia."""
+    if old == new or UNKNOWN_ARTIST in (old, new) \
+            or conn.execute("SELECT 1 FROM tracks WHERE COALESCE(main_artist, artist) = ? LIMIT 1", (old,)).fetchone():
+        return
+    conn.execute("INSERT OR IGNORE INTO follows(user_id, artist, since, seen) SELECT user_id, ?, since, seen FROM follows WHERE artist = ?", (new, old))
+
+
+# --- odczyt ----------------------------------------------------------------------
+
+def describe(conn: sqlite3.Connection, track_id: int) -> dict | None:
+    """Obowiązująca wartość każdego pola i ta z pliku. None, gdy nie ma utworu."""
+    row = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+    if row is None:
+        return None
+    edits = _rows(conn, track_id)
+    file = {f: edits[f]["file_value"] if f in edits else row[f] for f in FIELDS} | {"genre": _file_genre(row)}
+    has_file_cover = bool(edits[COVER]["file_value"] if COVER in edits else row["has_cover"])
+    return {"id": track_id, "fields": {f: {"value": row[f], "file": file[f], "edited": f in edits} for f in FIELDS},
+            "genre_source": "navidrome" if row["nav_genre"] else "file",
+            "cover": {"edited": COVER in edits, "file": has_file_cover,
+                      "file_url": f"/api/tracks/{track_id}/edits/cover?v={int(row['mtime'])}" if has_file_cover else None}}
+
+
+def edited(conn: sqlite3.Connection, limit: int, offset: int) -> tuple[int, list[tuple[int, str, list[dict]]]]:
+    """(liczba poprawionych utworów, [(id, kiedy, pola)]), ostatnio poprawione pierwsze. Bez tych, których plik zniknął."""
+    total = conn.execute("SELECT COUNT(DISTINCT e.track_id) FROM track_edits e JOIN tracks t ON t.id = e.track_id").fetchone()[0]
+    out = []
+    for r in conn.execute("SELECT e.track_id, MAX(e.at) AS at FROM track_edits e JOIN tracks t ON t.id = e.track_id "
+                          "GROUP BY e.track_id ORDER BY at DESC, e.track_id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall():
+        d = describe(conn, r["track_id"])
+        fields = [{"field": f, "value": v["value"], "file": v["file"]} for f, v in d["fields"].items() if v["edited"]]
+        if d["cover"]["edited"]:
+            fields.append({"field": COVER, "value": True, "file": d["cover"]["file"]})
+        out.append((r["track_id"], r["at"], fields))
+    return total, out
+
+
+# --- okładki ---------------------------------------------------------------------
+
+def make_cover(raw: bytes) -> bytes | None:
+    """Obraz zapisany od nowa jako JPEG: bez danych EXIF i bez niczego, co tylko udaje obraz. None dla innego pliku."""
+    try:
+        with _decoding, Image.open(io.BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as im:
+            if im.width * im.height > COVER_PIXELS:  # wymiary są w nagłówku: niczego jeszcze nie rozkodowaliśmy
+                return None
+            im.draft("RGB", (COVER_SIDE, COVER_SIDE))  # duży JPEG od razu w mniejszej skali
+            if im.mode not in ("RGB", "RGBA", "L"):  # np. paleta barw, której nie da się gładko zmniejszyć
+                im = im.convert("RGBA")
+            im.thumbnail((COVER_SIDE, COVER_SIDE), Image.LANCZOS)
+            im = ImageOps.exif_transpose(im).convert("RGBA")
+            flat = Image.new("RGB", im.size, "white")  # JPEG nie ma przezroczystości
+            flat.paste(im, mask=im.getchannel("A"))
+        out = io.BytesIO()
+        flat.save(out, "JPEG", quality=92, optimize=True)
+        return out.getvalue()
+    except Exception:  # Pillow zgłasza przy uszkodzonych plikach bardzo różne wyjątki
+        return None
+
+
+def cover_path(folder: Path, name: str) -> Path:
+    return folder / f"{name}.jpg"
+
+
+def store_cover(folder: Path, track_id: int, data: bytes) -> str:
+    """Nazwa zapisanej okładki. Każde przesłanie ma nową, więc służy też za wersję w adresie."""
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{track_id}-{secrets.token_hex(8)}"
+    _atomic_write(cover_path(folder, name), data)
+    return name
+
+
+def drop_cover(folder: Path, cache: Path, name: str | None) -> None:
+    if name:
+        for path in (cover_path(folder, name), *cache.glob(f"*_e{name}_*.jpg")):
+            with suppress(OSError):  # dokończy sweep()
+                path.unlink(missing_ok=True)
+
+
+def sweep(conn: sqlite3.Connection, folder: Path, cache: Path) -> int:
+    """Usuwa okładki bez poprawki, np. po przerwanym zapisie albo po przywróceniu kopii bazy. Zwraca liczbę usuniętych plików."""
+    found = [(p, p.stem) for p in folder.glob("*") if p.is_file()] if folder.is_dir() else []
+    found += [(p, m[1]) for p in cache.glob("*_e*.jpg") if (m := _VARIANT.fullmatch(p.name))]
+    # Lista plików przed odczytem bazy: okładka zapisana w tej chwili jest albo poza listą, albo za młoda.
+    used = {r[0] for r in conn.execute("SELECT value FROM track_edits WHERE field = ?", (COVER,))}
+    limit, removed = time.time() - UNUSED_AFTER, 0
+    for path, name in found:
+        try:
+            if name not in used and path.stat().st_mtime < limit:
+                path.unlink()
+                removed += 1
+        except OSError as exc:
+            log.warning("Nieużywana okładka %s: %s", path.name, exc)
+    return removed

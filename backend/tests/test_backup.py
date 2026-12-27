@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from melodex import accounts, backup, db, main
 from test_accounts import ADMIN, OLA, PASSWORD, admin, make_user, me, other, query, sign_in  # noqa: F401 — fixtures
@@ -242,6 +243,34 @@ def test_restore_from_file(boss):
     assert emails(reboot(boss)) == [ADMIN["email"]]
 
 
+def test_uploaded_covers_come_back(boss):
+    jpeg = io.BytesIO()
+    Image.new("RGB", (40, 40), "red").save(jpeg, "JPEG")
+    track = query(boss, "SELECT id FROM tracks ORDER BY id")[0][0]
+    covers = boss.app_settings.cover_edits
+    assert boss.put(f"/api/tracks/{track}/cover", content=jpeg.getvalue()).status_code == 200
+    kept_file = next(covers.iterdir())
+    content = kept_file.read_bytes()
+    (covers / f"{track}-{'0' * 16}.jpg").write_bytes(b"nieuzywana")
+    name = make(boss)
+    with zipfile.ZipFile(folder(boss) / name) as z:
+        assert set(z.namelist()) == {"manifest.json", "melodex.db", f"covers/{kept_file.name}"}
+    assert boss.delete(f"/api/tracks/{track}/cover").status_code == 200 and not kept_file.exists()
+    assert restore(boss, name).status_code == 202 and not kept_file.exists()   # do ponownego startu nic się nie zmienia
+    x = reboot(boss)
+    assert kept_file.read_bytes() == content and sign_in(x, ADMIN).status_code == 200
+    assert x.get(f"/api/tracks/{track}/edits").json()["fields"] and x.get(f"/api/tracks/{track}/edits").json()["cover"]["edited"] is True
+    assert x.get(f"/api/tracks/{track}/cover").status_code == 200
+
+    # Podmieniona treść okładki i nazwa, która wyprowadza z folderu, są odrzucane.
+    raw = database((folder(x) / name).read_bytes())
+    good = {"melodex.db": {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}}
+    entry = f"covers/{track}-{'a' * 16}.jpg"
+    assert upload(x, forge(raw, manifest={"files": {**good, entry: {"size": 3, "sha256": "0" * 64}}}, extra={entry: b"abc"})).status_code == 422
+    evil = "covers/../../zly.jpg"
+    assert upload(x, forge(raw, manifest={"files": {**good, evil: {"size": 3, "sha256": hashlib.sha256(b"abc").hexdigest()}}}, extra={evil: b"abc"})).status_code == 422
+
+
 def test_older_schema_is_migrated(boss, tmp_path):
     raw = database((folder(boss) / make(boss)).read_bytes())
     old = altered(tmp_path, raw, "ALTER TABLE users DROP COLUMN last_active", "DROP TABLE account_log", "PRAGMA user_version = 12")
@@ -279,6 +308,7 @@ BAD = {
     "zablokowany administrator": lambda raw, tmp: forge(altered(tmp, raw, "UPDATE users SET blocked = 1")),
     "administrator bez hasla": lambda raw, tmp: forge(altered(tmp, raw, "UPDATE users SET password_hash = ''")),
     "obcy folder": lambda raw, tmp: forge(altered(tmp, raw, "UPDATE settings SET value = '[\"/etc\"]' WHERE key = 'library_dirs'")),
+    "okladka spoza folderu": lambda raw, tmp: forge(altered(tmp, raw, "UPDATE tracks SET cover_edit = '../../cache/x' WHERE id = (SELECT MIN(id) FROM tracks)")),
     "zle ustawienie": lambda raw, tmp: forge(altered(tmp, raw, "UPDATE settings SET value = '{' WHERE key = 'scan_interval'")),
 }
 

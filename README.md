@@ -11,7 +11,9 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport), role i zgoda na pełne utwory
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
+- **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
+- Tytuł, wykonawcę, album, rok, gatunek i okładkę administrator poprawi na stronie utworu; poprawki zostają w Melodexie, a pliki się nie zmieniają
 
 ## Instalacja
 
@@ -63,7 +65,7 @@ a w konsoli kontenera po wpisaniu `update --log`, także wtedy, gdy strona nie d
 
 ### Kopia zapasowa z panelu
 
-Ustawienia → System → „Kopia zapasowa” zapisuje w jednym pliku ZIP konta, zdjęcia profilowe, listy, liczniki, teksty i ustawienia.
+Ustawienia → System → „Kopia zapasowa” zapisuje w jednym pliku ZIP konta, zdjęcia profilowe, listy, liczniki, teksty, poprawione opisy z okładkami i ustawienia.
 Powstaje na żądanie i co noc o 3:00 (zostaje 7 ostatnich; godzinę i liczbę można zmienić), w `/opt/melodex/data/archives`.
 Nie ma w niej muzyki, dem, plików tonacji ani ścieżek z separacji. Przywrócenie sprawdza cały plik, zapisuje obecny stan jako osobną kopię
 i uruchamia usługę od nowa; gdy coś się nie uda, wraca poprzedni stan. Potem logujesz się hasłem, które obowiązywało w dniu kopii.

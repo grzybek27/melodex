@@ -19,6 +19,9 @@ class Features(BaseModel):
     pitch: bool | None = None
     stems: bool | None = None
     lyrics: bool | None = None
+    mixer: bool | None = None
+    karaoke: bool | None = None
+    tempo: bool | None = None
 
 
 class Schedule(BaseModel):

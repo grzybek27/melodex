@@ -95,7 +95,26 @@ export const api = {
   /** Rozpoznana tonacja: processing = odpytuj dalej. Zapis (administrator) poprawia ją dla wszystkich, null przywraca automat. */
   trackKey: (id, signal) => req(`/api/tracks/${id}/key`, { signal }),
   unsureKeys: (p, signal) => req(`/api/settings/keys?${qs(p)}`, { signal }),
+  /** Duplikaty i jakość plików (administrator). `list`: duplicates | damaged | low. Sprawdzanie uszkodzeń trwa w tle. */
+  qualitySummary: (below, signal) => req(`/api/settings/quality?${qs({ below })}`, { signal }),
+  quality: (list, p, signal) => req(`/api/settings/quality/${list}?${qs(p)}`, { signal }),
+  qualityCheck: (signal) => req('/api/settings/quality/check', { signal }),
+  qualityStart: (full) => req('/api/settings/quality/check', json('POST', { full })),
+  qualityStop: () => req('/api/settings/quality/check', { method: 'DELETE' }),
+  async qualityCsv(kind, below) {
+    const r = await doFetch(`/api/settings/quality/csv?${qs({ kind, below })}`, { credentials: 'same-origin' });
+    if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
+    saveBlob(await r.blob(), { duplicates: 'melodex-duplikaty.csv', damaged: 'melodex-uszkodzone.csv', low: 'melodex-niski-bitrate.csv' }[kind]);
+  },
   saveTrackKey: (id, key) => req(`/api/tracks/${id}/key`, json('PUT', { key })),
+  /** Poprawki opisu (administrator): wartość obowiązująca i z pliku. `d`: zmienione pola i `reset: [pole]`. Pliku z muzyką nie zmieniają. */
+  trackEdits: (id, signal) => req(`/api/tracks/${id}/edits`, { signal }),
+  saveTrackEdits: (id, d) => req(`/api/tracks/${id}/edits`, json('PATCH', d)),
+  resetTrackEdits: (id) => req(`/api/tracks/${id}/edits`, { method: 'DELETE' }),
+  saveTrackCover: (id, blob) => req(`/api/tracks/${id}/cover`, { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob }),
+  editedTracks: (p, signal) => req(`/api/settings/edits?${qs(p)}`, { signal }),
+  /** Kafle, wykonawcy i listy znają tylko id utworu, więc ich okładka nie ma wersji w adresie: podmieniamy ją w pamięci przeglądarki. */
+  refreshCover: (id) => (mock ? null : Promise.allSettled([64, 150, 300, 400].map((size) => fetch(`/api/tracks/${id}/cover?size=${size}`, { cache: 'reload' })))),
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
   demoInfo: (id, semitones = 0, variant = '') => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant })}`),
   orderDemo: (id, semitones = 0) => req(`/api/tracks/${id}/demo?${qs({ semitones })}`, { headers: { Range: 'bytes=0-0' } }),
@@ -122,6 +141,7 @@ export const api = {
   /** Separacja wokal/podkład (osobny kontener melodex-stems). Trwa minuty: odpytywać co kilka sekund. */
   stems: (signal) => req('/api/stems', { signal }),
   stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
+  karaoke: (id, signal) => req(`/api/tracks/${id}/karaoke`, { signal }),
   stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
   /** Przy literówce: {suggestion: {q, total} | null}. */
   suggest: (q, signal) => req(`/api/suggest?${qs({ q })}`, { signal }),
@@ -175,6 +195,7 @@ export const api = {
   stemsQueueBatch: (d) => req('/api/settings/stems/queue/batch', json('POST', d)),
   stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
   dashboard: (signal) => req('/api/settings/dashboard', { signal }),
+  serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
   saveUpdates: (enabled) => req('/api/settings/update', json('PUT', { enabled })),

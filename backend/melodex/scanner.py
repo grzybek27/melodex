@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import db, lyrics, metadata, search
+from . import db, edits, lyrics, metadata, search
 from .config import AUDIO_EXTENSIONS, SKIP_DIRS, Settings
 from .text import fold, main_artist, song_key
 
@@ -186,7 +186,10 @@ class Scanner:
                 # jego utworów, bo stracilibyśmy liczniki. Usunięty z ustawień -> kasujemy.
                 missing = [d for d in dirs if not d.is_dir()]
                 vanished = {p: row for p, row in known.items() if p not in present and not _inside(p, missing)}
-                gone = {r["path"]: r for r in conn.execute("SELECT * FROM gone_tracks ORDER BY id")} \
+                gone = {r["path"]: r for r in conn.execute(
+                    "SELECT g.id, g.path, g.fingerprint, COALESCE(t.file_value, g.title) AS title, COALESCE(a.file_value, g.artist) AS artist "
+                    "FROM gone_tracks g LEFT JOIN track_edits t ON t.track_id = g.id AND t.field = 'title' "
+                    "LEFT JOIN track_edits a ON a.track_id = g.id AND a.field = 'artist' ORDER BY g.id")} \
                     if any(p not in known for p in present) else {}
                 moved, marks = self._recognize([p for p in files if str(p) not in known], vanished, gone)
                 kept = set(moved.values())
@@ -352,6 +355,7 @@ class Scanner:
                     sets = ", ".join(f"{k}=:{k}" if k != "genre" else "genre=COALESCE(nav_genre, :genre)" for k in values)
                     conn.execute(f"UPDATE tracks SET {sets} WHERE id=:id", {**values, "id": track_id})
                     updated += 1
+                edits.overlay(conn, track_id, scanned=True)
                 if not self._store_lyrics(conn, track_id, found):  # zapis tekstu sam odświeża indeks
                     search.index_track(conn, track_id)
         with self.state._lock:

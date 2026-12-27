@@ -1,6 +1,6 @@
-"""Kopia zapasowa z panelu: baza (konta, zdjęcia profilowe, listy, liczniki, ustawienia) w jednym pliku ZIP z manifestem.
+"""Kopia zapasowa z panelu: baza (konta, zdjęcia profilowe, listy, liczniki, ustawienia) i przesłane okładki w jednym pliku ZIP z manifestem.
 
-Bez muzyki, dem, tonacji, okładek i ścieżek: to da się odtworzyć. Kopie bazy sprzed aktualizacji robi osobno
+Bez muzyki, dem, tonacji, okładek z plików i ścieżek: to da się odtworzyć. Kopie bazy sprzed aktualizacji robi osobno
 install/update.sh (<dane>/backups, *.db); te tutaj leżą w <dane>/archives i żadna strona nie sprząta plików drugiej.
 
 Przywracanie nie podmienia bazy pod działającą usługą. Skaner i wątki tła trzymają w pamięci identyfikatory utworów
@@ -48,7 +48,7 @@ UPLOAD = "upload"             # zamiast nazwy: plik przysłany z komputera
 
 FORMAT, MANIFEST, DATABASE = 1, "manifest.json", "melodex.db"
 MB = 1024 * 1024
-MAX_ARCHIVE, MAX_DATABASE, MAX_MANIFEST = 1024 * MB, 4096 * MB, 64 * 1024
+MAX_ARCHIVE, MAX_DATABASE, MAX_MANIFEST, MAX_COVER = 1024 * MB, 4096 * MB, 8 * MB, 10 * MB
 RESERVE = 100 * MB            # tyle ma zostać wolne po każdej operacji
 CHUNK = MB
 BUSY_SECONDS = 60
@@ -59,6 +59,8 @@ TICK, START_DELAY = 30.0, 60.0
 TIME = "%Y-%m-%dT%H:%M:%S"
 
 REQUIRED = frozenset({"tracks", "settings", "users", "sessions", "password_resets", "favorites", "lists", "list_items", "gone_tracks"})
+_COVER = re.compile(r"\d{1,16}-[0-9a-f]{16}", re.ASCII)       # nazwy z edits.store_cover()
+_COVER_ENTRY = re.compile(r"covers/(\d{1,16}-[0-9a-f]{16}\.jpg)", re.ASCII)
 _HASH = re.compile(r"pbkdf2_sha256\$[1-9]\d{0,6}\$(?:[0-9a-f]{2})+\$[0-9a-f]{64}")
 BAD = "To nie jest poprawna kopia zapasowa Melodexa albo plik jest uszkodzony"
 NEWER = "Kopia pochodzi z nowszej wersji Melodexa. Najpierw zaktualizuj Melodexa"
@@ -182,7 +184,17 @@ def _intact(path: Path) -> bool:
 
 # --- archiwum ---------------------------------------------------------------------------
 
-def _pack(database: Path, folder: Path, kind: str) -> Path:
+def _cover_files(database: Path, covers: Path) -> list[Path]:
+    """Okładki przesłane przez administratora, których używa ta baza. Brakujący plik pomijamy: widać wtedy okładkę z utworu."""
+    try:
+        with db.closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as conn:
+            names = [r[0] for r in conn.execute("SELECT DISTINCT value FROM track_edits WHERE field = 'cover' ORDER BY value")]
+    except sqlite3.Error:   # baza sprzed tej tabeli albo uszkodzona, którą i tak trzeba zachować
+        return []
+    return [p for n in names if isinstance(n, str) and _COVER.fullmatch(n) and (p := covers / f"{n}.jpg").is_file()]
+
+
+def _pack(database: Path, folder: Path, kind: str, covers: Path) -> Path:
     """Gotowy plik kopii: zapisany obok, odczytany z powrotem i dopiero wtedy nazwany."""
     with db.closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as conn:
         schema = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -191,6 +203,7 @@ def _pack(database: Path, folder: Path, kind: str) -> Path:
         raise BackupError("Baza jest za duża na kopię z panelu")
     manifest = {"app": "melodex", "format": FORMAT, "version": VERSION, "schema": schema, "kind": KINDS[kind], "created_at": accounts.iso(now),
                 "files": {DATABASE: {"size": size, "sha256": _digest(database)}}}
+    pictures = _cover_files(database, covers)
     part = folder / ".kopia.zip"
     _drop(part)
     try:
@@ -200,6 +213,12 @@ def _pack(database: Path, folder: Path, kind: str) -> Path:
                     info = zipfile.ZipInfo(name, time.localtime(now)[:6])
                     info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, (stat.S_IFREG | 0o600) << 16
                     return info
+                for picture in pictures:
+                    with suppress(FileNotFoundError):   # administrator zmienił ją w tej chwili
+                        data = picture.read_bytes()
+                        name = f"covers/{picture.name}"
+                        z.writestr(entry(name), data, compress_type=zipfile.ZIP_STORED)   # JPEG już się nie zmniejszy
+                        manifest["files"][name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                 z.writestr(entry(MANIFEST), json.dumps(manifest, ensure_ascii=False, indent=2))
                 with open(database, "rb") as src, z.open(entry(DATABASE), "w", force_zip64=True) as dst:
                     shutil.copyfileobj(src, dst, CHUNK)
@@ -223,22 +242,23 @@ def _manifest(raw: bytes) -> dict:
         raise ValueError("manifest")
     if m["format"] > FORMAT or m["schema"] > db.SCHEMA_VERSION:
         raise BackupError(NEWER)
-    file = m["files"][DATABASE]
-    if type(file["size"]) is not int or not re.fullmatch(r"[0-9a-f]{64}", file["sha256"]):
-        raise ValueError("manifest")
+    m["files"][DATABASE]
+    for name, file in m["files"].items():
+        if (name != DATABASE and not _COVER_ENTRY.fullmatch(name)) or type(file["size"]) is not int or not re.fullmatch(r"[0-9a-f]{64}", file["sha256"]):
+            raise ValueError("manifest")
     datetime.strptime(m["created_at"], "%Y-%m-%dT%H:%M:%SZ")
     return m
 
 
-def unpack(archive: Path, target: Path | None) -> dict:
-    """Sprawdza archiwum i zapisuje z niego bazę do `target` (None = samo sprawdzenie). Zwraca manifest.
+def unpack(archive: Path, target: Path | None, covers: Path | None = None) -> dict:
+    """Sprawdza archiwum i zapisuje z niego bazę do `target`, a okładki do `covers` (None = samo sprawdzenie). Zwraca manifest.
 
-    Nazwy z archiwum nigdy nie są ścieżkami: muszą być dokładnie dwie znane pozycje, a zapis idzie zawsze pod nasz adres.
+    Nazwy z archiwum nigdy nie są ścieżkami: muszą to być manifest i dokładnie te pozycje, które wymienia, o znanych nazwach. Zapis idzie zawsze pod nasz adres.
     """
     try:
         with zipfile.ZipFile(archive) as z:
             items = {i.filename: i for i in z.infolist()}
-            if len(z.infolist()) != 2 or set(items) != {MANIFEST, DATABASE}:
+            if len(z.infolist()) != len(items) or not {MANIFEST, DATABASE} <= set(items):
                 raise ValueError("zawartość")
             for i in items.values():
                 if stat.S_IFMT(i.external_attr >> 16) not in (0, stat.S_IFREG) or i.flag_bits & 1 \
@@ -248,13 +268,16 @@ def unpack(archive: Path, target: Path | None) -> dict:
                 raise ValueError("manifest")
             with z.open(items[MANIFEST]) as f:
                 manifest = _manifest(f.read(MAX_MANIFEST + 1))
-            want = manifest["files"][DATABASE]
-            if want["size"] != items[DATABASE].file_size:
+            files = manifest["files"]
+            if set(items) != {MANIFEST, *files}:
+                raise ValueError("zawartość")
+            if any(f["size"] != items[n].file_size or (n != DATABASE and f["size"] > MAX_COVER) for n, f in files.items()):
                 raise ValueError("rozmiar")
+            want = files[DATABASE]
             if want["size"] > MAX_DATABASE:
                 raise BackupError("Baza w tej kopii jest za duża")
             if target is not None:
-                _need(target.parent, want["size"])
+                _need(target.parent, sum(f["size"] for f in files.values()))
             digest, size = hashlib.sha256(), 0
             with z.open(items[DATABASE]) as src, (_create(target) if target else open(os.devnull, "wb")) as dst:
                 while data := src.read(CHUNK):
@@ -268,6 +291,15 @@ def unpack(archive: Path, target: Path | None) -> dict:
                     os.fsync(dst.fileno())
             if size != want["size"] or digest.hexdigest() != want["sha256"]:
                 raise ValueError("suma kontrolna")
+            for name in files:
+                if picture := _COVER_ENTRY.fullmatch(name):
+                    with z.open(items[name]) as src:
+                        data = src.read(files[name]["size"] + 1)
+                    if len(data) != files[name]["size"] or hashlib.sha256(data).hexdigest() != files[name]["sha256"]:
+                        raise ValueError("okładka")
+                    if covers is not None:
+                        with _create(_folder(covers) / picture[1]) as dst:
+                            dst.write(data)
             return manifest
     except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, RecursionError) as exc:
         log.info("Odrzucona kopia: %s", exc)
@@ -316,6 +348,10 @@ def _prepare(path: Path, model: sqlite3.Connection, settings: Settings, mark: st
                 raise ValueError(f"brak kolumn w {table}")
         for row in conn.execute("SELECT value FROM settings"):
             json.loads(row[0])
+        # Nazwa okładki staje się ścieżką pliku.
+        names = conn.execute("SELECT value FROM track_edits WHERE field = 'cover' UNION SELECT cover_edit FROM tracks WHERE cover_edit IS NOT NULL")
+        if any(not isinstance(r[0], str) or not _COVER.fullmatch(r[0]) for r in names):
+            raise ValueError("nazwa okładki")
         dirs = db.get_setting(conn, "library_dirs", [])
         if not isinstance(dirs, list) or not all(isinstance(d, str) for d in dirs):
             raise ValueError("foldery")
@@ -379,6 +415,15 @@ def _landed(settings: Settings, job: dict) -> bool:
         return True
 
 
+def _place_covers(source: Path, target: Path) -> None:
+    """Każda okładka ma niepowtarzalną nazwę, więc obecnych nie rusza. Po cofnięciu zbędne usunie edits.sweep()."""
+    for picture in source.iterdir() if source.is_dir() else ():
+        target.mkdir(parents=True, exist_ok=True)
+        part = target / f".{picture.stem}.tmp"
+        shutil.copyfile(picture, part)
+        os.replace(part, target / picture.name)
+
+
 def apply(settings: Settings) -> dict | None:
     """Wywołuje create_app(), zanim ktokolwiek otworzy bazę. None = nie było zlecenia; inaczej wynik dla finish()."""
     folder = _workdir(settings)
@@ -415,8 +460,9 @@ def apply(settings: Settings) -> dict | None:
         if not _intact(previous):   # przywracanie bywa ratunkiem właśnie dla takiej bazy
             log.warning("Obecna baza jest uszkodzona. Kopia sprzed przywrócenia zawiera ją w tym stanie")
         target = _folder(archives(settings.data_dir))
-        _pack(previous, target, "przed")
+        _pack(previous, target, "przed", settings.cover_edits)
         _prune(target, "przed", KEEP_BEFORE)
+        _place_covers(folder / "covers", settings.cover_edits)
         _write_job(folder, {**job, "phase": "swap"})
         swapping = True
         _load(staged, settings.db_path)
@@ -566,7 +612,8 @@ class BackupService:
             snapshot(self.settings.db_path, snap)
             if not _intact(snap):
                 raise BackupError("Baza jest uszkodzona, więc nie powstała nowa kopia. Przywróć ostatnią dobrą")
-            name = _pack(snap, folder, kind).name
+            _need(folder, snap.stat().st_size + sum(p.stat().st_size for p in _cover_files(snap, self.settings.cover_edits)))
+            name = _pack(snap, folder, kind, self.settings.cover_edits).name
         finally:
             _drop(snap)
         if kind == "nocna":   # dopiero po udanej, więc seria błędów nie zje starych kopii
@@ -633,13 +680,15 @@ class BackupService:
             if source is None or not source.is_file():
                 raise FileNotFoundError(name)
             folder = _folder(_workdir(self.settings))
-            staged, model_path = folder / "new.db", folder / "model.db"
+            staged, model_path, covers = folder / "new.db", folder / "model.db", folder / "covers"
             for left in (staged, model_path, folder / "previous.db"):
                 _drop(left)
+            shutil.rmtree(covers, ignore_errors=True)
             try:
-                manifest = unpack(source, staged)
+                manifest = unpack(source, staged, covers)
                 # Jeszcze: dziennik podmiany, obraz obecnej bazy i jej archiwum.
-                _need(folder, 2 * staged.stat().st_size + 2 * _db_size(self.settings.db_path))
+                pictures = sum(f["size"] for f in manifest["files"].values()) + sum(p.stat().st_size for p in _cover_files(self.settings.db_path, self.settings.cover_edits))
+                _need(folder, 2 * staged.stat().st_size + 2 * _db_size(self.settings.db_path) + pictures)
                 mark = secrets.token_hex(16)
                 try:
                     db.init(model_path)   # wzorzec: jak wygląda baza tej wersji
@@ -654,6 +703,7 @@ class BackupService:
                 _write_job(folder, {"id": mark, "phase": "ready", "at": time.time(), "sha256": _digest(staged), "created_at": manifest["created_at"]})
             except BaseException:
                 _drop(staged)
+                shutil.rmtree(covers, ignore_errors=True)
                 raise
             self.pending = True
             return manifest

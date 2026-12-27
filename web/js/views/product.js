@@ -10,10 +10,12 @@ import { trackActions } from '../components/track-actions.js';
 import { trackCover, applyGradient } from '../components/cover.js';
 import { soundsLike } from '../components/mix.js';
 import { shareTrackButton } from '../components/share-track.js';
+import { editTrackButton } from '../components/edit-track.js';
 import { remember } from '../components/recent.js';
 import { ratingPanel } from '../components/rating.js';
 import { commentsSection } from '../components/comments.js';
 import { demoPanel } from '../components/demo-panel.js';
+import { practicePanel } from '../components/practice.js';
 import { demoVersions } from '../components/demo-versions.js';
 import { playsDemo, isPreview } from '../demo.js';
 import { session } from '../session.js';
@@ -75,7 +77,7 @@ function hero(t) {
       session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
-        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions),
+        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null),
       h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' })));
   applyGradient(el, t.artist);
   return el;
@@ -136,14 +138,16 @@ function listen(t, cleanups, onMode) {
   const demo = demoPanel(t, {
     position: () => (mine() ? player.time + (player.demo && info ? info.start : 0) : 0),
     onRange: (r, draft) => { if (!draft) info = r; wave.setRange(r); drawTime(); }, // podgląd nie zmienia granego fragmentu
-    onMode: () => { drawTime(); onMode(); },
+    onMode: () => { drawTime(); tools?.refresh(); onMode(); },
   });
+  const tools = session.features.has('tempo') ? practicePanel(t, { onLoop: (r) => wave.setLoop(r), hidden: () => playsDemo(t) }) : null;
+  if (tools) cleanups.push(() => tools.destroy());
   cleanups.push(() => demo.destroy());
   onState();
   drawVolume();
 
   return h('section.listen', { 'aria-label': 'Odsłuch' }, viz,
-    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)), demo.el);
+    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)), demo.el, tools?.el);
 }
 
 // ---------- sekcje dodatkowe ----------

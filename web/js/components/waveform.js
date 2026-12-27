@@ -12,6 +12,7 @@ export class Waveform {
     this.ctx = this.canvas.getContext('2d');
     this.peaks = null;
     this.range = null;
+    this.loop = null;
     this.time = 0;
     this.duration = 0;
     this.hoverX = null;
@@ -73,11 +74,18 @@ export class Waveform {
     this.draw();
   }
 
+  /** Pętla: osobno od fragmentu demo i przed nim. */
+  setLoop(range) {
+    this.loop = range;
+    this.draw();
+  }
+
   _drawRange() {
-    if (!this.range || !this.duration) return;
+    const range = this.loop || this.range;
+    if (!range || !this.duration) return;
     const { ctx, w, h } = this;
-    const a = clamp(this.range.start / this.duration, 0, 1) * w;
-    const b = clamp((this.range.start + this.range.duration) / this.duration, 0, 1) * w;
+    const a = clamp(range.start / this.duration, 0, 1) * w;
+    const b = clamp((range.start + range.duration) / this.duration, 0, 1) * w;
     const color = canvasColors();
     ctx.fillStyle = color.range;
     ctx.fillRect(a, 0, b - a, h);

@@ -49,7 +49,7 @@ def user_out(u: sqlite3.Row) -> dict:
 
 def register(app: FastAPI) -> None:
     from .main import (  # main importuje ten moduł
-        check_new_password, client_info, client_ip, confirm_password, current_user, get_conn, has_full_access, require_admin, require_user, take_attempt)
+        check_new_password, client_info, client_ip, confirm_password, current_user, get_conn, has_full_access, is_admin, require_admin, require_user, take_attempt)
 
     # Osobne liczniki: zakładanie kont i linki nie blokują logowania.
     register_limiter = app.state.register_limiter = auth.LoginLimiter(limit=10, window=600)
@@ -86,9 +86,10 @@ def register(app: FastAPI) -> None:
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"])}} if user else {}),
+            **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
             "features": FEATURES + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
-            + [f for f in ("demo", "pitch") if switches[f]] + versions,
+            + [f for f in ("demo", "pitch") if switches[f]] + [f for f in processing.LISTENER if full and (switches[f] or is_admin(request, conn))] + versions,
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")

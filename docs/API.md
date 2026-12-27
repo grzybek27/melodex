@@ -28,7 +28,7 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "added_at": "2026-12-24T10:00:00Z",
   "plays": 3,
   "downloads": 1,
-  "cover_url": "/api/tracks/42/cover",      // null gdy has_cover=false -> UI rysuje placeholder
+  "cover_url": "/api/tracks/42/cover?v=1766570400",  // `v` zmienia się razem z okładką; null gdy has_cover=false -> UI rysuje placeholder
   "stream_url": "/api/tracks/42/stream",
   "download_url": "/api/tracks/42/download",
   "demo": { "start": 62.4, "duration": 30, "source": "lyrics" },  // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
@@ -39,6 +39,7 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
 `title`/`artist` są zawsze wypełnione: gdy brak tagów ID3, backend wyciąga je z nazwy pliku
 (`"Wykonawca - Tytuł (Official Video).mp3"` -> artist=`Wykonawca`, title=`Tytuł`; dopiski typu
 `(Official Video)`, `[HD]`, `www.xxx.pl` są usuwane). Gdy nie da się ustalić wykonawcy: `"Nieznany wykonawca"`.
+Poprawki administratora mają pierwszeństwo przed tym, co jest w pliku (niżej, „Poprawianie opisów”).
 
 ## Dostęp do pełnych utworów
 
@@ -60,7 +61,7 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | GET | `/api/tracks/{id}` | jeden `Track` |
 | GET | `/api/tracks/{id}/stream?seek=1` | audio, obsługuje `Range` (206) — do `<audio>` i przewijania. Z `seek=1` MP3 o zmiennym bitrate przychodzi jako `audio/mp4` z tymi samymi ramkami i dokładnym spisem położeń (przeglądarka przewija wtedy co do ramki); pozostałe pliki bez zmian |
 | GET | `/api/tracks/{id}/download` | plik jako załącznik, nazwa `Wykonawca - Tytuł.mp3`; zwiększa `downloads` |
-| GET | `/api/tracks/{id}/cover?size=300` | `image/jpeg` (size: 64–1000, domyślnie 300); 404 gdy brak okładki |
+| GET | `/api/tracks/{id}/cover?size=300` | `image/jpeg` (size: 64–1000, domyślnie 300); 404 gdy brak okładki. Z aktualnym `v` z `cover_url` przeglądarka trzyma ją dobę, bez `v` 5 minut, ze starym `v` pyta za każdym razem; `ETag` daje `304` |
 | GET | `/api/tracks/{id}/waveform` | `{"peaks":[0.0..1.0 × 200], "duration":203.4}` — liczone raz, potem z cache; pierwsze wywołanie może trwać ~1 s |
 | POST | `/api/tracks/{id}/play` | zlicza odtworzenie, `204` |
 | POST | `/api/download/zip` | body JSON `{"ids":[1,2,3]}` **lub** formularz `application/x-www-form-urlencoded` `ids=1,2,3` (max 200) -> `application/zip` jako załącznik `melodex-<n>-utworow.zip`. Formularz (`<form method=post>`) pozwala przeglądarce zapisywać ZIP strumieniowo na dysk, bez trzymania go w RAM. `422` przy złej liście, `404` gdy któryś utwór nie istnieje |
@@ -77,7 +78,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -445,8 +446,8 @@ Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpi
 
 ### Kopia zapasowa
 
-Baza w jednym pliku ZIP: `manifest.json` (wersja aplikacji i schematu, data, suma SHA-256) i `melodex.db` ze zdjęciami profilowymi. Bez muzyki, dem, tonacji,
-okładek i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
+Baza w jednym pliku ZIP: `manifest.json` (wersja aplikacji i schematu, data, suma SHA-256) i `melodex.db` ze zdjęciami profilowymi
+oraz okładki przesłane przez administratora (`covers/*.jpg`). Bez muzyki, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
 od kopii bazy, które robi `update` (`<dane>/backups/*.db`).
 
 | Metoda | Ścieżka | Opis |
@@ -475,6 +476,81 @@ Hasło to hasło zalogowanego administratora: `403` złe, `429` wspólnie z logo
 kopię `before_restore`, podmienia bazę jedną transakcją i migruje ją zwykłą drogą. Sesje, linki do hasła i klucz ciasteczek z kopii nie wracają,
 więc udane przywrócenie to `401` na `GET /api/settings/backup`. Gdy sesja nadal działa i `restoring` jest `false`, wróciła poprzednia baza, a powód jest w `restore`.
 Odrzucane są kopie z nowszego schematu, z obcymi wyzwalaczami lub widokami, bez aktywnego administratora i z folderami muzyki spoza dozwolonych.
+
+### Stan serwera
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/status` | ServerStatus: problemy i dane do karty „Stan serwera”. Tylko odczyt, `Cache-Control: no-store` |
+
+```json
+ServerStatus = {
+  "ok": false,
+  "problems": [{"id": "disk", "level": "error", "title": "…", "hint": "co zrobić", "target": "demo-limit"}],  // najpoważniejsze pierwsze; level: error | warn
+  "version": "1.3.0", "commit": "a1b2c3d", "started_at": "2026-12-26T10:00:00Z", "uptime": 86400,             // sekundy od startu usługi
+  "cpu": {"cpus": 2, "percent": 12},                 // cały kontener od poprzedniego odczytu; percent null = za mało odczytów
+  "memory": {"total": 1073741824, "available": 671088640, "source": "meminfo"},   // meminfo | cgroup
+  "disk": {"total": 8589934592, "used": 2791728742, "free": 5798205850},          // dysk z danymi Melodexa
+  "sizes": {"demo": 432013312, "pitch": 159383552, "covers": 100663296, "backups": 220200960}, "pitch_own_disk": false,
+  "database": {"bytes": 25165824, "backups": 10, "last_backup": "2026-12-24T03:07:00Z"},
+  "folders": [{"path": "/music", "state": "ok"}],    // ok | empty | missing | unreadable | timeout | null
+  "stems": {"enabled": true, "state": "online", "version": "1.2.2", "active": true, "queued": 3},   // state jak w /api/settings/stems albo null
+  "scan": {"running": false, "processed": 60, "total": 60, "last_scan": "…", "last_error": null},
+  "update": {"state": "ok", "at": "…", "message": "…"},                           // ostatnia z panelu albo null
+  "queues": {"pitch": 0, "demo": 0, "lyrics": 12},   // zlecenia czekające w Melodexie
+  "processing": {"run": {"source": "schedule", "started": "…", "done": 48, "failed": 1}, "next": null},
+  "log": {"errors": 0, "warnings": 1, "last": [{"at": "…", "level": "warning", "count": 1, "message": "…"}]}
+}
+```
+
+- Czego nie da się odczytać, to `null` (system bez cgroup, brak katalogu, pierwszy odczyt jeszcze trwa). Panel pisze wtedy „brak danych”.
+- Rozmiary katalogów i dostęp do folderów sprawdza osobny wątek, najwyżej raz na minutę, a kontener separacji najwyżej co 5 s. Odpowiedź czeka na nie do 50 ms,
+  więc pierwszy odczyt przy dużym cache może mieć `null`. Folder, który nie odpowiada 10 s, ma stan `timeout`.
+- `target` to pole `target` z `web/js/views/settings-index.js`: ustawienie, do którego prowadzi przycisk. `null`, gdy problem usuwa się poza Melodexem.
+- Pamięć pochodzi z `/proc/meminfo`, bo w LXC na Proxmoxie podstawia je lxcfs, a limit kontenera leży w grupie nadrzędnej i `memory.max` pokazuje `max`.
+  Limit z cgroup wygrywa, gdy jest niższy, czyli bez lxcfs. Bufory plików liczą się jako wolne. Użycie procesora pochodzi z cgroup, bo średnie obciążenie w LXC dotyczy zwykle całego hosta.
+
+| Problem | Ostrzeżenie (`warn`) | Poważny (`error`) |
+|---|---|---|
+| `disk` | wolne mniej niż 10% dysku (na dużym najwyżej 5 GB) albo mniej niż dwa razy próg obok | wolne mniej niż 512 MB (nie powstają nowe dema) albo mniej niż rozmiar bazy + 256 MB (nie zmieści się kopia przed aktualizacją) |
+| `memory` | wolne mniej niż 10% | wolne mniej niż 5% |
+| `folder` | – | folder nie istnieje, nie daje się odczytać, nie odpowiada albo jest pusty, choć w bibliotece są z niego utwory |
+| `no_folder`, `scan`, `update`, `errors` | brak folderów, nieudane skanowanie, nieudana aktualizacja, błędy usługi z ostatniej doby | – |
+| `stems`, `stems_model` | kontener separacji nie odpowiada albo nie ma modelu, a separacja lub teksty są włączone | – |
+
+`backups` i `last_backup` liczą razem kopie bazy sprzed aktualizacji i kopie zapasowe z panelu. `log` leży w pamięci (50 ostatnich różnych komunikatów, liczniki godzinowe z 24 godzin)
+i zaczyna się od nowa po restarcie usługi. Z komunikatów znikają e-maile, hasła, tokeny i adresy. Pełny dziennik: `journalctl -u melodex`.
+
+Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje administratorowi `server_alert: true` i „Ustawienia” w menu dostają znacznik. Inni nie dostają tego pola.
+
+### Poprawianie opisów 🔒
+
+Administrator poprawia tytuł, wykonawcę, album, rok, gatunek i okładkę. Zmiana trafia tylko do bazy (okładka do `covers/` w katalogu danych);
+**plik z muzyką nigdy się nie zmienia**, więc pobrany utwór ma nową nazwę, ale tagi w środku zostają oryginalne.
+Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, także gdy plik się zmieni; pozostałe pola dalej idą za plikiem.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/tracks/{id}/edits` | TrackEdits: wartość obowiązująca i ta z pliku |
+| PATCH 🔒 | `/api/tracks/{id}/edits` | dowolne z `{title, artist, album, genre, year, reset: ["album", "cover"]}` -> TrackEdits. `reset` przywraca wartość z pliku; wpisanie takiej samej jak w pliku działa tak samo. Puste `album`, `genre` i `year: null` znaczą „brak”; pusty tytuł lub wykonawca, rok spoza czterech cyfr i zbyt długi tekst (300 znaków, gatunek 100) dają `422` |
+| DELETE 🔒 | `/api/tracks/{id}/edits` | cofa wszystkie poprawki, także okładkę -> TrackEdits |
+| GET 🔒 | `/api/tracks/{id}/edits/cover?size=300` | okładka z pliku, także gdy obowiązuje przesłana |
+| PUT 🔒 | `/api/tracks/{id}/cover` | treść żądania to sam obraz JPG, PNG albo WebP -> TrackEdits. Najwyżej 10 MB (`413`) i 24 megapiksele (`422`); serwer zapisuje go od nowa jako JPEG o boku do 1400 px |
+| DELETE 🔒 | `/api/tracks/{id}/cover` | wraca okładka z pliku -> TrackEdits |
+| GET 🔒 | `/api/settings/edits?limit=20&offset=0` | `{"total": 2, "items": [{"track": Track, "at": "…", "fields": [{"field": "title", "value": "Yellow", "file": "yellow_final2"}]}]}`, ostatnio poprawione pierwsze. Dla `cover` `value` to `true`, a `file` mówi, czy okładkę ma plik |
+
+```json
+TrackEdits = {
+  "id": 42,
+  "fields": {"title": {"value": "Yellow", "file": "yellow_final2", "edited": true}, "artist": {…}, "album": {…}, "year": {…}, "genre": {…}},
+  "genre_source": "file",      // "navidrome": `file` przy gatunku to nazwa z Navidrome
+  "cover": {"edited": false, "file": true, "file_url": "/api/tracks/42/edits/cover?v=1766570400"}   // file_url: null bez okładki w pliku
+}
+```
+
+- Utwory w Navidrome są rozpoznawane po wartościach **z pliku**, bo Navidrome zna tylko plik. Import list rozpoznaje obie nazwy.
+- Po zmianie wykonawcy obserwujący dostają też nową nazwę, jeśli stara znika z biblioteki.
+- Kopia bazy robiona przy aktualizacji nie obejmuje folderu `covers/` (kopia zapasowa z panelu tak). Gdy brakuje pliku przesłanej okładki, widać tę z utworu.
 
 ### Gatunki z Navidrome
 
@@ -507,6 +583,37 @@ OpenSubsonic `sonicSimilarity` (Navidrome 0.62 lub nowsze, wtyczka 8 lub nowsza)
 | GET | `/api/tracks/{id}/path?to=<id>&count=25` | „Droga do…”, wymaga konta (`401`): `{"items": [Track], "total": 25}`, `count` 10–50. Utwory po kolei, od `{id}` do `to`, każdy bliższy brzmieniem celowi. `total` to długość drogi w Navidrome; `items` bywa krótsze, bo pomija utwory spoza tej biblioteki. `409` droga nieznana (utworu nie ma w Navidrome albo nie jest zanalizowany), `422` ten sam utwór, `404`, `503` jak wyżej |
 
 `GET /api/me/recommended` podaje wtedy także powód `{"kind": "similar", "name": "<tytuł lubianego utworu>"}`. Odpowiedzi Navidrome są pamiętane przez 7 dni.
+
+### Duplikaty i jakość plików
+
+Tylko odczyt: żaden z tych endpointów nie zmienia ani nie usuwa plików muzyki. `limit` 1–100 (domyślnie 20), `offset` od 0.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/quality?below=192` | `{"duplicates": {groups, files, bytes}, "low": 14, "check": QualityCheck}`; `bytes` = rozmiar kopii poza najlepszą |
+| GET 🔒 | `/api/settings/quality/duplicates?limit=&offset=` | `{total, items: [{match, bytes, files: [{track, path, best}]}]}`, pliki od najlepszego. `match`: `content` (identyczne pliki) albo `tags` (to samo nagranie) |
+| GET 🔒 | `/api/settings/quality/damaged?limit=&offset=` | `{total, items: [{track, path, problem, detail}]}`, `problem`: `unreadable`, `truncated`, `errors`, `header`; `detail` to gotowy opis po polsku |
+| GET 🔒 | `/api/settings/quality/low?below=192&limit=&offset=` | `{total, below, items: [{track, path}]}`: pliki stratne poniżej progu (32–512 kb/s), od najniższego |
+| GET 🔒 | `/api/settings/quality/csv?kind=duplicates\|damaged\|low&below=192` | cała lista jako CSV (UTF-8 z BOM, średniki). Komórki zaczynające się od `=`, `+`, `-`, `@` dostają apostrof, więc arkusz ich nie wykona |
+| GET 🔒 | `/api/settings/quality/check` | QualityCheck; w trakcie odpytuj co 2 s |
+| POST 🔒 | `/api/settings/quality/check` | body `{"full": false}` → `202` QualityCheck. Bez `full` pomija pliki już sprawdzone i niezmienione; `409`, gdy sprawdzanie trwa |
+| DELETE 🔒 | `/api/settings/quality/check` | zatrzymuje, wyniki zostają; `204`, także gdy nic nie trwa |
+
+```json
+QualityCheck = {
+  "running": true, "done": 120, "total": 4980,       // bieżący przebieg
+  "checked": 140, "tracks": 5000, "damaged": 3,      // ile plików ma aktualny wynik i ile jest na liście uszkodzonych
+  "last": {"finished": "2026-12-26T10:00:00Z", "reason": "done", "done": 5000, "skipped": 1}   // done | stopped | error; null = nigdy
+}
+```
+
+- Duplikat: ten sam wykonawca i tytuł bez wielkości liter, znaków diakrytycznych i interpunkcji oraz długości w granicach 2 s, albo identyczna
+  zawartość (rozmiar i skrót początku, środka i końca pliku). Dopisek wersji (remix, live, radio edit, remaster…) i różni goście „feat.” znaczą inne nagranie.
+  Utwory bez wykonawcy łączy tylko identyczna zawartość. To co innego niż `song_key`, które celowo łączy różne wersje.
+- `best`: bezstratny przed stratnym, potem częstotliwość i głębia albo bitrate; plik uszkodzony przegrywa. Gdy wszystkie są równe, nikt nie ma `best`.
+- Bez sprawdzania widać tylko pliki puste i takie, których długości nie odczytał skaner (`header`). Sprawdzanie dekoduje pliki przez ffmpeg:
+  jeden wątek, najniższy priorytet, tylko na polecenie. Po restarcie usługi trzeba je wznowić, ale wyniki zostają (`sprawdzone-pliki.json` w folderze danych).
+- MP3 bez nagłówka z długością i surowe AAC mają długość tylko szacowaną, więc przy nich nie zgłaszamy ucięcia. Uszkodzeń w WAV, które nie skracają pliku, nie da się wykryć.
 
 ### Czyszczenie statystyk
 
@@ -602,6 +709,8 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 | GET | `/api/tracks/{id}/stems` | StemsJob (`status:"none"`, gdy nikt jeszcze nie zlecił); `404` funkcja wyłączona, `503` |
 | DELETE 🔒 | `/api/tracks/{id}/stems` | przerywa zadanie lub usuwa gotowy wynik, `204` |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
+| GET | `/api/tracks/{id}/stems/mix/stream` | wokal i podkład w jednym pliku FLAC z 4 kanałami (0–1 wokal, 2–3 podkład), Range jak w `/stream`. Pierwsze użycie trwa kilka sekund. `403`, gdy `mixer` i `karaoke` są wyłączone |
+| GET | `/api/tracks/{id}/karaoke` | `{"lines":[{"start":12.0,"end":15.5,"text":"…"}]}`, puste bez tekstu z czasami; `403`, gdy `karaoke` jest wyłączone |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental}/download` | załącznik „Wykonawca - Tytuł (podkład).flac” (lub `.mp3`), zwiększa `downloads` |
 
 ```json
@@ -609,6 +718,7 @@ StemsJob = {
   "status": "processing",      // none | queued | processing | ready | error
   "progress": 0.42, "error": null,
   "queue_position": 0,         // 1 = następny w kolejce; 0 = w trakcie / gotowe
+  "mix_url": null,             // plik miksera, gdy gotowe i kontener separacji go obsługuje
   "stems": [                   // puste, dopóki status != ready
     {"id":"vocals","label":"Wokal","size":26000000,"format":"flac","stream_url":"…","download_url":"…"},
     {"id":"instrumental","label":"Podkład","size":26000000,"format":"flac","stream_url":"…","download_url":"…"}]
@@ -691,7 +801,9 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 
 ```json
 Processing = {
-  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true},   // demo i pitch są też w `features` z /api/auth/me
+  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "mixer": true, "karaoke": false, "tempo": true},
+               // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke i tempo dotyczą użytkowników z pełnym dostępem
+               // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
                "scope": "new",       // new = dodane od włączenia harmonogramu lub od ostatniego ukończonego przebiegu | all
