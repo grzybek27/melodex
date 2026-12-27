@@ -88,7 +88,7 @@ def _page(page, q, name):
         q.check(page.locator('[data-testid="select-remove"]:visible').count() == 0, f"{name}: zaznaczanie działa, bez usuwania z listy")
         tid("select-start").first.click() if tid("select-start").first.is_visible() else page.keyboard.press("Escape")
     page.evaluate("location.hash = '#/me/listy'"); page.wait_for_timeout(600)
-    q.check(tid("list-card").filter(has_text="Od osiemdziesiątych").filter(has_text="sama się uzupełnia").count() == 1, f"{name}: kafel mówi, że lista sama się uzupełnia")
+    q.check(tid("list-card").filter(has_text="Od osiemdziesiątych").filter(has_text="Sama się uzupełnia").count() == 1, f"{name}: kafel mówi, że lista sama się uzupełnia")
     _look(page, q, name, "moje-listy")
 
 
@@ -119,18 +119,19 @@ def _edit(page, q, name):
     tid("list-edit").click(); _ready(page)
     q.check(tid("live-name").input_value() == "Od osiemdziesiątych" and tid("live-limit").input_value() == "25", f"{name}: edycja zaczyna od zapisanych warunków")
     tid("live-q").fill("wykonawca:Basshunter LUB wykonawca:Avicii"); tid("live-sort").select_option("artist"); _ready(page)
-    q.check("Wykonawca: Basshunter lub Wykonawca: Avicii" in tid("live-rules").inner_text(), f"{name}: „LUB” jest opisane jednym warunkiem")
+    q.check("Wykonawca: Basshunter lub Wykonawca: Avicii" in tid("live-preview").inner_text(), f"{name}: „LUB” jest opisane jednym warunkiem")
     tid("live-save").click(); expect(tid("live-dialog")).to_have_count(0); page.wait_for_timeout(700)
+    want = page.evaluate(ASK, ["GET", "/api/tracks?q=wykonawca:Basshunter%20LUB%20wykonawca:Avicii", None])["body"]["total"]
     artists = set(_rows(page).locator(".t-sub").all_inner_texts())
-    q.check(_rows(page).count() == 8 != before and all(re.search("Basshunter|Avicii", a) for a in artists), f"{name}: po zmianie warunków są inne utwory: {_rows(page).count()}")
+    q.check(_rows(page).count() == want != before and all(re.search("Basshunter|Avicii", a) for a in artists), f"{name}: po zmianie warunków są inne utwory: {_rows(page).count()}")
 
 
 def _new(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     q.go(page, "/?mock=1#/me/listy", 600)
-    tid("new-list").click(); tid("list-name").fill("Tylko pop"); _look(page, q, name, "nowa", touch=".dialog-form .btn")
+    tid("new-list").click(); tid("list-name").fill("Popowe przeboje"); _look(page, q, name, "nowa", touch=".dialog-form .btn")
     tid("list-live").click(); expect(tid("live-dialog")).to_be_visible(); _ready(page)
-    q.check(tid("live-name").input_value() == "Tylko pop" and "Cały katalog" in tid("live-rules").inner_text(), f"{name}: okno nowej listy przechodzi do warunków z wpisaną nazwą")
+    q.check(tid("live-name").input_value() == "Popowe przeboje" and "Cały katalog" in tid("live-rules").inner_text(), f"{name}: okno nowej listy przechodzi do warunków z wpisaną nazwą")
     tid("live-category").select_option("genre:Pop"); _ready(page)
     tid("live-save").click(); expect(tid("live-note")).to_be_visible()
     q.check(tid("live-rules").locator("li").first.inner_text() == "Pop", f"{name}: sama kategoria wystarczy za warunek")
@@ -148,7 +149,7 @@ def _category(page, q, name):
 
 def _shared(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
-    _open(page, q, "Tylko pop")
+    _open(page, q, "Popowe przeboje")
     tid("list-share").click(); expect(tid("share-live")).to_be_visible()
     q.check(tid("invite-new").count() == 0, f"{name}: w udostępnianiu nie ma współtwórców")
     tid("visibility-public").check(); expect(tid("share-url")).to_be_visible(); page.wait_for_timeout(300)
@@ -176,6 +177,7 @@ def _admin(page, q, name):
     _as(page, ADMIN)
     made = page.evaluate(ASK, ["POST", "/api/live-lists", {"name": "Na witrynę", "rule": {"q": "", "category": None, "sort": "popular", "limit": 25}}])
     q.go(page, "/?mock=1#/settings/sklep", 900); expect(tid("live-on")).to_be_enabled()
+    tid("home-picked").check()
     page.locator("#home-list, [data-testid=home-list]").first.select_option(str(made["body"]["id"]))
     q.check("25" in page.locator("#home-list, [data-testid=home-list]").first.locator("option:checked").inner_text(), f"{name}: półkę sklepu można wypełnić taką listą")
     tid("live-per-user").fill("0"); tid("live-per-user").blur(); page.wait_for_timeout(300)
@@ -188,7 +190,7 @@ def _admin(page, q, name):
     tid("live-on").uncheck(); page.wait_for_timeout(800)
     q.check(tid("live-per-user").is_disabled(), f"{name}: po wyłączeniu limit jest nieczynny")
     _as(page, OLA)
-    _open(page, q, "Tylko pop")
+    _open(page, q, "Popowe przeboje")
     q.check(_rows(page).count() > 0 and "wyłączona przez administratora" in tid("live-note").inner_text(), f"{name}: po wyłączeniu lista działa dalej")
     tid("list-edit").click()
     q.check(tid("list-dialog").is_visible() and tid("live-dialog").count() == 0, f"{name}: można wtedy zmienić tylko nazwę i opis")

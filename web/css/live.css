@@ -15,7 +15,8 @@
 .live-sample li { display: flex; align-items: center; gap: var(--s-3); min-width: 0; padding: var(--s-1) 0; }
 .live-sample .t-text { min-width: 0; }
 .live-sample .t-title, .live-sample .t-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.new-live { justify-self: start; }
+.new-live-hint { margin: var(--s-4) 0 0; padding-top: var(--s-4); border-top: 1px solid var(--line); }
+.live-save { position: sticky; z-index: 1; bottom: 0; margin-bottom: calc(-1 * var(--s-5)); padding: var(--s-1) 0 var(--s-4); border-top: 1px solid var(--line); background: var(--surface-2); }
 .live-per-user { max-width: 420px; }
 .live-per-user .field { max-width: 140px; }
 .section-head .head-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: flex-end; }

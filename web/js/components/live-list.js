@@ -99,7 +99,7 @@ export function liveDialog({ list = null, rule = {}, name = '', onSaved }) {
 
   const form = h('form.dialog-form.live-form', { testid: 'live-form', novalidate: true },
     h('p.muted', { text: 'Utwory dobierają się same: nowe, które spełnią warunki, od razu są na liście.' }),
-    title.el, q.el, h('div.live-row', category.el, artist.el), h('div.live-row.four', from.el, to.el, sort.el, limit.el), seen, desc.el, save);
+    title.el, q.el, h('div.live-row', category.el, artist.el), h('div.live-row.four', from.el, to.el, sort.el, limit.el), desc.el, seen, h('div.live-save', save));
   bindForm(form, save, {
     check: () => [required(title, 'Wpisz nazwę listy.')],
     onError: (e) => (e.status === 422 && /tekstu|warunk/i.test(e.message) && !/limit/i.test(e.message) ? [q, e.message] : null),

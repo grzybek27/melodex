@@ -22,7 +22,7 @@ export function listCover(l, size = 300) {
 
 /** Kafel listy; przy cudzej podpisany właścicielem. */
 export const listCard = (l, href = listHref(l)) => h('a.card', { href, testid: 'list-card' }, listCover(l), h('div.card-title', { text: l.name }),
-  h('div.card-sub', { text: `${nTracks(l.track_count)}${l.live ? ' · sama się uzupełnia' : ''}${l.role === 'owner' ? '' : ` · ${l.owner.name}`}` }));
+  h('div.card-sub', { text: `${nTracks(l.track_count)}${l.role === 'owner' ? '' : ` · ${l.owner.name}`}` }), l.live ? h('div.card-sub', { text: 'Sama się uzupełnia' }) : null);
 
 const nameInput = (value = '') => field('list-name', 'Nazwa listy', { maxlength: 80, autocomplete: 'off', value });
 
