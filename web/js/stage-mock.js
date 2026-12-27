@@ -19,7 +19,7 @@ export function stageFetch({ path, method, body, url, u, db, mine, done, json, e
   const text = offered('stage_text'), sent = text && url.searchParams.get('text') !== 'false';
   return json({ id: l.id, name: l.name, text, items: l.items.map((i) => {
     const { track, title, artist } = outItem(i), k = track ? keyOf(track.id) : { status: 'error' };
-    return { item_id: i.item_id, track_id: i.track_id, title, artist, duration: track?.duration ?? null, ...stageFields(i), my_semitones: db.panel.keys[u.id]?.[i.track_id] || 0,
+    return { item_id: i.item_id, track_id: i.track_id, title, artist, duration: track?.duration ?? null, bpm: track?.bpm ?? null, ...stageFields(i), my_semitones: db.panel.keys[u.id]?.[i.track_id] || 0,
       key: k.key || null, key_sure: k.confidence >= 0.6, key_status: k.status, ...(sent ? { text: track ? textOf(track.id) : null } : {}) };
   }) });
 }
