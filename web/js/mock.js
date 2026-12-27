@@ -13,6 +13,7 @@ import { fold } from './util.js';
 import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { noSimilar } from './panel-mock.js';
+import { backupFetch } from './backup-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -660,6 +661,12 @@ export async function mockFetch(input, init = {}) {
     }
     const b = state.statsBackup;
     return json({ ...sum(visibleTracks()), undo: b ? { at: b.at, ...sum(b.items) } : null });
+  }
+  if (path.startsWith('/api/settings/backup')) {
+    const a = needAuth(); if (a) return a;
+    const r = backupFetch({ path, method, body, json, err, password: adminPassword(), limited: tooManyFails, failed: () => state.loginFails.push(Date.now()),
+      logout: () => accountsFetch(new URL('/api/auth/logout', location.href), 'POST', null, { json, err, empty }) });
+    if (r) return r;
   }
   if (path.startsWith('/api/settings/update')) {
     const a = needAuth(); if (a) return a;

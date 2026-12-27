@@ -1,0 +1,17 @@
+/* Ustawienia → System → Kopia zapasowa. Kolory tylko ze zmiennych (app.css). */
+[data-testid="settings-backup"] .scan-box p { margin: 0; }
+[data-testid="settings-backup"] > p.muted { margin: var(--s-2) 0 0; }
+[data-testid="backup-work"]:empty { display: none; }
+.backup-list { list-style: none; margin: var(--s-4) 0 0; padding: 0; }
+.backup-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.backup-what b, .backup-what .muted { display: block; }
+.backup-what .muted { font-size: 13px; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.backup-points { margin: var(--s-2) 0; padding-left: var(--s-5); }
+.backup-points li { margin: var(--s-1) 0; }
+
+@media (max-width: 767px) {
+  .backup-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .backup-actions .btn { min-width: 0; padding: 0 var(--s-1); }
+  [data-testid="backup-wait"] .btn { min-height: 44px; }
+}

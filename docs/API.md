@@ -397,6 +397,39 @@ PitchSettings = {
 `Part = {state: online|offline|not_installed, version, commit, supported, pending, busy, last: {state: waiting|running|ok|error, at, message} | null}`.
 Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpierw na koniec zleconych zadań (najwyżej 6 godzin).
 
+### Kopia zapasowa
+
+Baza w jednym pliku ZIP: `manifest.json` (wersja aplikacji i schematu, data, suma SHA-256) i `melodex.db` ze zdjęciami profilowymi. Bez muzyki, dem, tonacji,
+okładek i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
+od kopii bazy, które robi `update` (`<dane>/backups/*.db`).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/backup` | Backup |
+| PUT 🔒 | `/api/settings/backup` | `{enabled, at: "GG:MM", keep: 1–60}` → Backup. Kopia nocna, domyślnie włączona, 03:00, 7 sztuk |
+| POST 🔒 | `/api/settings/backup` | tworzy kopię → `201` Backup; `409` trwa inna operacja albo jest już 20 ręcznych, `500` nie udało się (powód także w `error`) |
+| POST 🔒 | `/api/settings/backup/upload` | surowa treść pliku (do 1 GB) → `{created_at, version, size}`. Tylko sprawdza archiwum i odkłada je na godzinę; `413` za duży, `422` to nie jest kopia |
+| POST 🔒 | `/api/settings/backup/{name}/link` | `{password}` → `{url}`: adres jednego pobrania, ważny 60 s i tylko dla tego konta |
+| GET 🔒 | `/api/settings/backup/download/{token}` | plik; `404`, gdy żeton jest zużyty albo wygasł |
+| POST 🔒 | `/api/settings/backup/{name}/delete` | `{password}` → Backup |
+| POST 🔒 | `/api/settings/backup/{name}/restore` | `{password}` → `202 {created_at}`; `name` = `upload` przywraca przysłany plik. `422` z powodem, gdy kopia nie przejdzie sprawdzenia (nic się wtedy nie zmienia) |
+
+```json
+Backup = {
+  "enabled": true, "at": "03:00", "keep": 7, "max_keep": 60, "max_manual": 20, "next": "2026-12-28T03:00",
+  "busy": false, "restoring": false,
+  "items": [{"name": "melodex-1.3.0-20261227-030012-nocna.zip", "kind": "manual|nightly|before_restore", "created_at": "2026-12-27T02:00:12Z", "size": 9400000}],
+  "last": null,      // najnowsza pozycja z items
+  "error": null,     // {at, message}, gdy ostatnia próba się nie udała
+  "restore": null    // {at, ok, error, created_at}: wynik ostatniego przywracania, przez 7 dni
+}
+```
+
+Hasło to hasło zalogowanego administratora: `403` złe, `429` wspólnie z logowaniem. Po `202` usługa startuje od nowa: zapisuje obecny stan jako
+kopię `before_restore`, podmienia bazę jedną transakcją i migruje ją zwykłą drogą. Sesje, linki do hasła i klucz ciasteczek z kopii nie wracają,
+więc udane przywrócenie to `401` na `GET /api/settings/backup`. Gdy sesja nadal działa i `restoring` jest `false`, wróciła poprzednia baza, a powód jest w `restore`.
+Odrzucane są kopie z nowszego schematu, z obcymi wyzwalaczami lub widokami, bez aktywnego administratora i z folderami muzyki spoza dozwolonych.
+
 ### Gatunki z Navidrome
 
 | Metoda | Ścieżka | Opis |

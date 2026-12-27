@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
                navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, requests_api, search, social_api, sonic, stats_api, stems, stems_api, stems_queue_api, text,
                update_api, users_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -76,6 +76,22 @@ class WebFiles(StaticFiles):
 
 def create_app(settings: Settings | None = None, *, background: bool = True) -> FastAPI:
     settings = settings or load_settings()
+    swap = backup.apply(settings)  # zlecone przywrócenie kopii: zanim ktokolwiek otworzy bazę
+    try:
+        app = _build(settings, background)
+        if swap:
+            backup.finish(settings, swap)
+    except Exception as exc:
+        if not (swap and swap["restored"]):
+            raise
+        log.exception("Usługa nie wystartowała z przywróconą kopią: wraca poprzednia baza")
+        swap = backup.undo(settings, swap, f"Melodex nie uruchomił się z tą kopią ({type(exc).__name__})")
+        app = _build(settings, background)
+        backup.finish(settings, swap)
+    return app
+
+
+def _build(settings: Settings, background: bool) -> FastAPI:
     db.init(settings.db_path)
     with db.closing(db.connect(settings.db_path)) as conn:
         if db.get_setting(conn, "library_dirs") is None:  # pierwszy start: wartości z instalatora
@@ -99,10 +115,12 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
             app.state.asr.start()
             app.state.keys.start()
             app.state.processing.start()
+            app.state.backup.start()
         yield
         scanner.stop()
         genres.stop()
         app.state.processing.stop()
+        app.state.backup.stop()
         similar.stop()
         app.state.demo_variants.stop()
         app.state.demo.stop()
@@ -123,6 +141,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     app.state.asr.init()
     app.state.limiter = auth.LoginLimiter()
     app.state.mail = mail.MailService(settings.db_path)
+    app.state.backup = backup.BackupService(settings)
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
@@ -148,6 +167,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     requests_api.register(app)
     mail_api.register(app)
     update_api.register(app)
+    backup_api.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", WebFiles(settings.web_dir), name="web")
