@@ -284,7 +284,7 @@ def test_connection_lost_after_handing_over(smtp):
     assert (e.value.person, e.value.unsure) == (True, False)
     smtp.answers = {}
     with pytest.MonkeyPatch.context() as mp, pytest.raises(mail.MailError) as e:
-        mp.setattr(smtplib.SMTP, "getreply", lambda self, real=smtplib.SMTP.getreply: (_ for _ in ()).throw(smtplib.SMTPServerDisconnected()) if smtp.got else real(self))
+        mp.setattr(smtplib.SMTP, "data", lambda self, msg: (_ for _ in ()).throw(smtplib.SMTPServerDisconnected()))
         mail.send(cfg, "b@example.com", "x", "y")
     assert (e.value.person, e.value.unsure) == (False, True)
 
