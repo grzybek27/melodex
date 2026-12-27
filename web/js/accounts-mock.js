@@ -75,7 +75,7 @@ const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
 export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices)(\/|$)/.test(path) && !PANEL_PATHS.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups)(\/|$)/.test(path) && !PANEL_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
