@@ -96,7 +96,7 @@ def _arrange(page, q, name):
     q.check(_rows(page)[:5] == [*before, title] and len(_rows(page)) == 7 and "7 utworów" in tid("pack-meta").inner_text(), f"{name}: dodane stoją na końcu {_rows(page)}")
     handle = page.locator("#view [data-testid=row-handle]").nth(4); handle.focus()
     for _ in range(4):
-        handle.press("ArrowUp")
+        page.keyboard.press("ArrowUp")
     page.wait_for_timeout(1200)
     want = _rows(page)
     q.check(want[0] == title, f"{name}: strzałki przenoszą utwór na początek")
@@ -144,6 +144,7 @@ def _from_selection(page, q, name):
     q.check(rows() == ["Druga", "Wesele"], f"{name}: nowa paczka stoi pierwsza {rows()}")
     tid("pack-row").first.locator("[data-testid=row-handle]").press("ArrowDown"); page.wait_for_timeout(700)
     tid("settings-packs").scroll_into_view_if_needed(); _look(page, q, name, "ustawienia")
+    q.check("null" not in tid("settings-packs").inner_text(), f"{name}: w wierszach ustawień nie ma śmieci w rodzaju null")
     q.go(page, "/?mock=1#/packs", 700)
     q.check(q.tid(page, "pack-card").locator(".card-title").all_inner_texts() == ["Wesele", "Druga"], f"{name}: kolejność w sklepie")
     _look(page, q, name, "wszystkie")

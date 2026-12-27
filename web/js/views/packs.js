@@ -114,7 +114,7 @@ export async function packView(root, { params, signal }) {
       pack.visible && pack.on ? shareButton(packHref(pack), { name: pack.name, title: 'Udostępnij paczkę', linkLabel: 'Link do paczki', testid: 'pack-share', linkTestid: 'pack-link' }) : null].filter(Boolean));
   }
 
-  const hero = h('header.hero.hero-slim', { testid: 'pack-hero' }, pic, h('div.hero-text', kicker, h('h1', { text: pack.name }), pack.description ? h('div.hero-desc.pack-desc', { testid: 'pack-desc', text: pack.description }) : null, meta));
+  const hero = h('header.hero.hero-slim.pack-hero', { testid: 'pack-hero' }, pic, h('div.hero-text', kicker, h('h1', { text: pack.name }), pack.description ? h('div.hero-desc.pack-desc', { testid: 'pack-desc', text: pack.description }) : null, meta));
   applyGradient(hero, pack.name);
   drawActions();
   draw();

@@ -1,4 +1,5 @@
 /* Paczki utworów */
+:root:not([data-theme="light"]) .pack-hero { --on-hero: #fff; --on-hero-2: #fff; } /* zielone i żółte tło jest jaśniejsze */
 .pack-shelf .card { margin: 0; padding: var(--s-2); }
 .pack-desc { white-space: pre-line; overflow-wrap: anywhere; max-width: 72ch; }
 .pack-draft { align-items: center; margin-top: var(--s-4); }

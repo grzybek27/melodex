@@ -44,7 +44,7 @@ export function pagesSettings(signal, onUnauthorized) {
       const where = [p.footer && 'w stopce', p.signup && 'przy zakładaniu konta'].filter(Boolean).join(', ');
       const li = h('li', { dataset: { id: String(p.id) }, testid: 'page-row' });
       li.append(order.handle(li, p.title), h('div.row-name', h('a', { href: pageHref(p.slug), testid: 'page-open', text: p.title }), h('span.muted', { text: p.visible ? (where ? `Link ${where}` : 'Tylko pod swoim adresem') : 'Klienci jej nie widzą' })),
-        p.visible ? null : h('span.badge.warn', { text: 'Szkic' }), h('button.btn.sm', { type: 'button', testid: 'page-edit', 'aria-label': `Edytuj: ${p.title}`, on: { click: () => drawForm(p) } }, icon('edit'), h('span', { text: 'Edytuj' })));
+        p.visible ? '' : h('span.badge.warn', { text: 'Szkic' }), h('button.btn.sm', { type: 'button', testid: 'page-edit', 'aria-label': `Edytuj: ${p.title}`, on: { click: () => drawForm(p) } }, icon('edit'), h('span', { text: 'Edytuj' })));
       return li;
     }));
     const used = new Set(state.items.map((p) => p.slug));

@@ -122,6 +122,7 @@ def _several(page, q, name):
     tid("page-row").nth(1).locator("[data-testid=row-handle]").press("ArrowUp"); page.wait_for_timeout(700)
     q.check(tid("foot-link").all_inner_texts() == ["Kontakt", "Regulamin"], f"{name}: kolejność w stopce jak na liście")
     tid("settings-pages").scroll_into_view_if_needed(); _look(page, q, name, "ustawienia")
+    q.check("null" not in tid("settings-pages").inner_text(), f"{name}: w wierszach ustawień nie ma śmieci w rodzaju null")
     tid("page-edit").first.click(); tid("page-footer").uncheck(); tid("page-save").click(); expect(tid("foot-link")).to_have_count(1)
     q.go(page, "/?mock=1#/strona/kontakt", 600); q.check("Napisz do nas." in tid("page-body").inner_text(), f"{name}: strona bez linku w stopce działa pod swoim adresem")
 
@@ -129,7 +130,8 @@ def _several(page, q, name):
 def _switch(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     _settings(page, q); tid("pages-on").uncheck(); expect(tid("toast").last).to_contain_text("wyłączone")
-    q.check(not page.locator("#shop-foot").is_visible() and tid("page-row").count() == 2, f"{name}: po wyłączeniu stopka znika, a strony zostają w ustawieniach")
+    expect(page.locator("#shop-foot")).to_be_hidden()
+    q.check(tid("page-row").count() == 2, f"{name}: po wyłączeniu stopka znika, a strony zostają w ustawieniach")
     page.evaluate(CALL, ["POST", "/api/auth/logout", None]); q.go(page, "/?mock=1#/strona/kontakt", 700)
     page.reload(wait_until="networkidle"); page.wait_for_timeout(500)
     q.check("Nie ma takiej strony" in page.locator("#view").inner_text(), f"{name}: wyłączonej strony klient nie otworzy")
@@ -140,4 +142,4 @@ def _switch(page, q, name):
 def _delete(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     tid("page-edit").nth(1).click(); tid("page-delete").click(); tid("confirm-yes").click(); expect(tid("page-row")).to_have_count(1)
-    q.check(not page.locator("#shop-foot").is_visible(), f"{name}: usunięta strona znika ze stopki")
+    expect(page.locator("#shop-foot")).to_be_hidden(); q.check(True, f"{name}: usunięta strona znika ze stopki")

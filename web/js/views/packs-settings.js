@@ -36,7 +36,7 @@ export function packsSettings(signal, onUnauthorized) {
       const li = h('li', { dataset: { id: String(p.id) }, testid: 'pack-row' });
       const about = [nTracks(p.track_count), p.missing && `bez pliku: ${p.missing}`, p.visible && !p.track_count && 'klienci jej teraz nie widzą'].filter(Boolean).join(' · ');
       li.append(order.handle(li, p.name), h('span.row-pic', packCover(p, 64)), h('div.row-name', h('a', { href: packHref(p), testid: 'pack-open', text: p.name }), h('span.muted', { text: about })),
-        p.visible ? null : h('span.badge.warn', { text: 'Szkic' }));
+        p.visible ? '' : h('span.badge.warn', { text: 'Szkic' }));
       return li;
     }));
     body.replaceChildren(...[items.length ? [list, order.live] : h('p.muted', { testid: 'packs-empty', text: 'Nie masz jeszcze żadnej paczki. Utworzysz ją tutaj albo z utworów zaznaczonych w sklepie.' }),
