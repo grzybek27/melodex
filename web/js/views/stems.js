@@ -10,7 +10,7 @@ import { createEta, withEta } from '../eta.js';
 
 const INSTALL_CMD = 'bash -c "$(curl -fsSL https://raw.githubusercontent.com/grzybek27/melodex-stems/main/ct/melodex-stems.sh)"';
 const POLL_MS = 3000;
-const TIME_FACTOR = 3.5; // czas separacji względem długości utworu, zmierzony na 4 rdzeniach
+const TIME_FACTOR = 4.7; // czas separacji względem długości utworu, zmierzony na 4 rdzeniach
 const GB = 1024 ** 3;
 const gb = (bytes) => `${fmtNum(Math.round((bytes / GB) * 10) / 10)} GB`;
 

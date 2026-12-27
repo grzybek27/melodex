@@ -83,12 +83,12 @@ export function settingsShell(sections, cat) {
     };
     if (!loading()) { land(find()); return; }
     land(null);
-    const held = document.activeElement; // karta ukryta do czasu wczytania nie przyjmie fokusu
     const wait = new MutationObserver(() => {
       if (my !== seq) { wait.disconnect(); return; }
       if (loading()) return;
       wait.disconnect();
-      if (document.activeElement === held) land(find()); // ktoś poszedł dalej: nie zabieramy fokusu
+      // Karta ukryta do czasu wczytania nie przyjmuje fokusu, zostaje on wtedy na <body>. Ktoś poszedł dalej: nie zabieramy fokusu.
+      if ([heading, document.body].includes(document.activeElement)) land(find());
     });
     wait.observe(panel, { childList: true, subtree: true });
   }
