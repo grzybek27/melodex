@@ -241,6 +241,8 @@ export const api = {
   home: () => req('/api/home'),
   homeSettings: (signal) => req('/api/settings/home', { signal }),
   saveHome: (layout) => req('/api/settings/home', json('PUT', layout)),
+  trackPage: (signal) => req('/api/settings/track-page', { signal }),
+  saveTrackPage: (sections) => req('/api/settings/track-page', json('PUT', { sections })),
   saveNotice: (notice) => req('/api/settings/notice', json('PUT', notice)),
   dropNotice: () => req('/api/settings/notice', { method: 'DELETE' }),
   /** Paczki utworów i własne podstrony (docs/API.md). Zmiany są tylko dla administratora i zwracają nowy stan. */

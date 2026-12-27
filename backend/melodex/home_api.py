@@ -23,6 +23,11 @@ class Layout(BaseModel):
     title: str = Field("", max_length=1000)
 
 
+class TrackPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sections: list[Annotated[str, Field(max_length=20)]] = Field(max_length=50)
+
+
 class Notice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=5000)
@@ -83,6 +88,21 @@ def register(app: FastAPI) -> None:
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         return settings_out(request, conn)
+
+    def track_page_out(conn) -> dict:
+        return {"sections": home.track_sections(conn), "default": list(home.TRACK_SECTIONS)}
+
+    @app.get("/api/settings/track-page", dependencies=admin)
+    def get_track_page(conn=Depends(get_conn)):
+        return track_page_out(conn)
+
+    @app.put("/api/settings/track-page", dependencies=admin)
+    def put_track_page(body: TrackPage, conn=Depends(get_conn)):
+        try:
+            home.save_track_sections(conn, body.sections)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        return track_page_out(conn)
 
     @app.put("/api/settings/notice", dependencies=admin)
     def put_notice(body: Notice, request: Request, conn=Depends(get_conn)):

@@ -134,3 +134,31 @@ def test_layout_and_notice_do_not_overwrite_each_other(admin):
     assert shop(admin)["notice"]["text"] == "Zostaje"
     admin.put(NOTICE, json={"text": "Nowe"})
     assert shop(admin)["sections"] == ["genre"]
+
+
+# ---------- strona utworu ----------
+TRACK_PAGE = "/api/settings/track-page"
+
+
+def test_track_page_order(admin):
+    tid = tracks(admin)["items"][0]["id"]
+    sections = lambda c: c.get(f"/api/tracks/{tid}").json()["sections"]  # noqa: E731
+    default, guest = list(home.TRACK_SECTIONS), other(admin)
+    assert admin.get(TRACK_PAGE).json() == {"sections": default, "default": default} and sections(guest) == default
+    mine = ["comments", *default[:-1]]
+    r = admin.put(TRACK_PAGE, json={"sections": mine})
+    assert r.status_code == 200 and r.json() == {"sections": mine, "default": default}
+    assert sections(guest) == mine == sections(admin)
+    for bad in (mine[1:], [*mine, "pitch"], ["obca", *mine[1:]], []):
+        assert admin.put(TRACK_PAGE, json={"sections": bad}).status_code == 422
+    assert guest.put(TRACK_PAGE, json={"sections": default}).status_code == 401
+    assert sections(guest) == mine
+    assert "sections" not in tracks(admin)["items"][0]   # tylko na stronie utworu
+
+
+def test_track_page_section_added_by_newer_version(admin):
+    default = list(home.TRACK_SECTIONS)
+    with db.closing(db.connect(admin.app_settings.db_path)) as conn:
+        db.set_setting(conn, home.TRACK_SETTING, ["comments", "usunieta", "pitch", *[s for s in default if s not in ("comments", "pitch", "stems", "listen")]])
+        got = home.track_sections(conn)
+    assert got[:4] == ["listen", "comments", "pitch", "stems"] and sorted(got) == sorted(default)

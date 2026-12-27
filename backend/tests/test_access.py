@@ -79,7 +79,7 @@ ROUTES = {
               "GET /api/settings/broadcasts", "PUT /api/settings/broadcasts", "GET /api/settings/broadcasts/audience",
               "GET /api/settings/broadcasts/sent", "POST /api/settings/broadcasts/sent", "DELETE /api/settings/broadcasts/sent/{broadcast_id}",
               "GET /api/settings/groups", "POST /api/settings/groups", "PUT /api/settings/groups/{group_id}", "DELETE /api/settings/groups/{group_id}",
-              "GET /api/settings/live-lists", "PUT /api/settings/live-lists", "GET /api/settings/personal", "PUT /api/settings/personal", "GET /api/settings/home", "PUT /api/settings/home", "PUT /api/settings/notice", "DELETE /api/settings/notice",
+              "GET /api/settings/live-lists", "PUT /api/settings/live-lists", "GET /api/settings/personal", "PUT /api/settings/personal", "GET /api/settings/home", "PUT /api/settings/home", "GET /api/settings/track-page", "PUT /api/settings/track-page", "PUT /api/settings/notice", "DELETE /api/settings/notice",
               "GET /api/settings/packs", "PUT /api/settings/packs", "PUT /api/settings/packs/order", "POST /api/packs", "PATCH /api/packs/{pack_id}", "DELETE /api/packs/{pack_id}",
               "POST /api/packs/{pack_id}/items", "DELETE /api/packs/{pack_id}/items", "PUT /api/packs/{pack_id}/order", "PUT /api/packs/{pack_id}/cover", "DELETE /api/packs/{pack_id}/cover",
               "GET /api/settings/pages", "PUT /api/settings/pages", "PUT /api/settings/pages/order", "POST /api/settings/pages", "PUT /api/settings/pages/{page_id}", "DELETE /api/settings/pages/{page_id}",
