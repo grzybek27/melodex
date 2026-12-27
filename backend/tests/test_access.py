@@ -20,7 +20,7 @@ T = "/api/tracks/{track_id}"
 ROUTES = {
     "open": ["GET /api/openapi.json", "GET /api/docs", "GET /docs/oauth2-redirect", "GET /api/health", "GET /api/tracks", "GET /api/categories",
              f"GET {T}", f"GET {T}/versions", f"GET {T}/similar", f"GET {T}/pitch", f"GET {T}/pitch/{{semitones}}", f"GET {T}/cover", f"GET {T}/waveform",
-             f"POST {T}/play", f"GET {T}/key", f"GET {T}/demo/info", f"GET {T}/stems", "GET /api/artists", "GET /api/suggest", "GET /api/genres", "GET /api/stats",
+             f"POST {T}/play", f"GET {T}/key", f"GET {T}/bpm", f"GET {T}/demo/info", f"GET {T}/stems", "GET /api/artists", "GET /api/suggest", "GET /api/genres", "GET /api/stats",
              "GET /api/shared", "GET /api/shared/{token}", "GET /api/invites/{token}", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",
              "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
@@ -28,7 +28,7 @@ ROUTES = {
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
              f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
-             f"GET {T}/stems/mix/stream", f"GET {T}/karaoke", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file"],
+             f"GET {T}/stems/mix/stream", f"GET {T}/stems/mix_level/stream", f"GET {T}/karaoke", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
              "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",
              "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items", "GET /api/lists/{list_id}/stage", "PATCH /api/lists/{list_id}/items/{item_id}",
@@ -42,11 +42,11 @@ ROUTES = {
              "POST /api/me/following/seen", "GET /api/me/prefs", "PUT /api/me/prefs", "DELETE /api/me/prefs", "POST /api/me/prefs/hint", "GET /api/me/genres/new", "GET /api/me/recommended", "PUT /api/me/keys/{track_id}", "DELETE /api/me/keys/{track_id}",
              f"PUT {T}/rating", f"DELETE {T}/rating", f"POST {T}/comments", "POST /api/shared/{token}/comments",
              "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report",
-             "GET /api/requests/matches", "POST /api/requests", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
+             "GET /api/requests/matches", "POST /api/requests", "POST /api/requests/link", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
              "GET /api/me/requests", "POST /api/me/requests/seen", "POST /api/me/access-request", "DELETE /api/me/access-request", "POST /api/me/code", f"POST {T}/demo", f"GET {T}/demo/variants"],
     "admin": ["PUT /api/admin/password", "GET /api/settings/dashboard", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
-              "PUT /api/settings/pitch", f"PUT {T}/key", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
+              "PUT /api/settings/pitch", f"PUT {T}/key", f"PUT {T}/bpm", "GET /api/settings/bpm", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
               "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "GET /api/settings/stems/queue/view", "POST /api/settings/stems/queue/batch", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
               "POST /api/settings/stems/queue/{kind}/{key}/first", "DELETE /api/settings/stems/queue/{kind}/{key}", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
               "GET /api/settings/trends", "GET /api/settings/trends/csv", "GET /api/settings/trends/settings", "PUT /api/settings/trends/settings",
@@ -359,7 +359,12 @@ def test_listener_features_follow_admin_switches(shop):
     full, demo_only, guest = make_user(shop, can_download=True), make_user(shop, {**OLA, "email": "druga@example.com"}), TestClient(shop.app)
     mix, text = f"/api/tracks/{tid}/stems/mix/stream", f"/api/tracks/{tid}/karaoke"
     have = lambda c: names & set(me(c)["features"])  # noqa: E731
-    codes = lambda c: [c.get(mix).status_code, c.get(text).status_code]  # noqa: E731
+
+    def codes(c):
+        plain, level = c.get(mix).status_code, c.get(mix.replace("/mix/", "/mix_level/")).status_code
+        assert plain == level  # wyrównany podkład to też cały utwór
+        return [plain, c.get(text).status_code]
+
     switch = lambda **f: shop.put("/api/settings/processing", json={"features": f}).status_code  # noqa: E731
     assert have(shop) == names and codes(shop) == [200, 200]
     assert shop.get(text).json() == {"lines": [{"start": 1.0, "end": 2.0, "text": "la la"}]}

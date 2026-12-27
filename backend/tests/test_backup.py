@@ -518,3 +518,19 @@ def test_abandoned_upload_is_removed(boss):
     os.utime(path, (0, 0))
     boss.app.state.backup.tick()
     assert not path.exists()
+
+
+def test_cover_shared_by_many_tracks_comes_back(boss):
+    """Okładka ustawiona wielu utworom naraz ma inną nazwę; kopia bez niej albo nie do przywrócenia byłaby bezużyteczna."""
+    jpeg = io.BytesIO()
+    Image.new("RGB", (40, 40), "blue").save(jpeg, "JPEG")
+    cover = boss.put("/api/edits/cover", content=jpeg.getvalue()).json()["cover"]
+    picked = [r[0] for r in query(boss, "SELECT id FROM tracks ORDER BY id LIMIT 2")]
+    assert boss.post("/api/edits", json={"ids": picked, "cover": cover}).status_code == 200
+    name = make(boss)
+    with zipfile.ZipFile(folder(boss) / name) as z:
+        assert f"covers/{cover}.jpg" in z.namelist()
+    (boss.app_settings.cover_edits / f"{cover}.jpg").unlink()
+    assert restore(boss, name).status_code == 202
+    x = reboot(boss)
+    assert (x.app_settings.cover_edits / f"{cover}.jpg").is_file() and x.get(f"/api/tracks/{picked[1]}/cover").status_code == 200

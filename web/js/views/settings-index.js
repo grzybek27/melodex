@@ -34,6 +34,8 @@ export const SETTINGS = [
   { cat: 'dzwiek', section: 'settings-features', target: 'demo-enabled', title: 'Odsłuch dem', text: 'Włącza krótkie fragmenty dla gości i kont bez pełnego dostępu.', words: 'refren próbka włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'pitch-enabled', title: 'Zmiana tonacji', text: 'Włącza zamawianie utworów w innej tonacji i rozpoznawanie tonacji.', words: 'pitch transpozycja półtony włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'tempo-enabled', title: 'Pętla i tempo dla użytkowników', text: 'Powtarzanie fragmentu i zmiana szybkości bez zmiany tonacji.', words: 'loop wolniej szybciej prędkość ćwiczenie włącz wyłącz funkcje' },
+  { cat: 'dzwiek', section: 'settings-features', target: 'bpm-enabled', title: 'Tempo utworów (BPM)', text: 'Rozpoznawanie uderzeń na minutę, pole i filtr w wyszukiwarce.', words: 'bpm rytm szybkość uderzenia metronom taniec dj włącz wyłącz funkcje' },
+  { cat: 'dzwiek', section: 'settings-bpm', needs: 'bpm', title: 'Postęp rozpoznawania tempa', text: 'Ile utworów ma już policzone BPM i które warto sprawdzić.', words: 'bpm rytm niepewne uderzenia metronom postęp' },
   { cat: 'dzwiek', section: 'settings-features', target: 'mixer-enabled', title: 'Mikser dla użytkowników', text: 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu.', words: 'głośność wokal podkład suwaki włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'karaoke-enabled', title: 'Karaoke dla użytkowników', text: 'Podkład i duży tekst na ekranie.', words: 'śpiewanie tekst słowa włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'mixdown-enabled', title: 'Pobieranie własnego miksu', text: 'Plik z głośnością i tonacją ustawionymi w mikserze.', words: 'mikser wokal podkład eksport instrumental włącz wyłącz funkcje' },
@@ -78,6 +80,7 @@ export const SETTINGS = [
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-undo', title: 'Cofnij czyszczenie statystyk', text: 'Przywraca liczniki sprzed ostatniego czyszczenia.', words: 'odzyskaj kopia' },
 
   { cat: 'zgloszenia', section: 'settings-requests', target: 'requests-enabled', needs: 'ratings', title: 'Zgłaszanie brakujących utworów', text: 'Czy użytkownicy mogą zgłaszać utwory, których nie znaleźli.', words: 'prośby życzenia zamówienia propozycje wyłącz' },
+  { cat: 'zgloszenia', section: 'settings-requests', target: 'request-links', needs: 'ratings', title: 'Linki do Spotify w zgłoszeniach', text: 'Pole na link i sprawdzanie, czy utwór istnieje.', words: 'spotify link adres sprawdzanie włącz wyłącz' },
   { cat: 'zgloszenia', section: 'settings-requests-list', target: 'requests-search', needs: 'ratings', title: 'Zgłoszone utwory', text: 'Na co i na jakich wykonawców czeka najwięcej osób.', words: 'brakujące głosy popyt status odrzuć połącz duplikaty rozmowy' },
 
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie urządzenia wyloguj' },

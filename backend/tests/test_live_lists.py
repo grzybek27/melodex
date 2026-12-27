@@ -50,7 +50,7 @@ def test_shape_and_same_results_as_search(ola, ids):
     assert lst["rule"] == {"q": "peja gatunek:Hip-Hop", "category": None, "category_name": None, "sort": "title", "limit": 100}
     full = opened(ola, lst)
     assert [i["track"]["id"] for i in full["items"]] == [t["id"] for t in tracks(ola, q="peja gatunek:Hip-Hop")["items"]] and len(full["items"]) == 1
-    assert set(full["items"][0]) == ITEM and set(full["items"][0]["track"]) == TRACK_KEYS and full["items"][0]["added_by"] is None
+    assert set(full["items"][0]) == ITEM | {"note", "semitones"} and full["items"][0]["note"] is None and set(full["items"][0]["track"]) == TRACK_KEYS and full["items"][0]["added_by"] is None
     assert full["track_count"] == 1 and full["cover_track_ids"] == [full["items"][0]["track"]["id"]] and full["total_duration"] > 0
     assert query(ola, "SELECT COUNT(*) FROM list_items")[0][0] == 0  # nic się nie kopiuje
     listed = ola.get("/api/me/library").json()["lists"]

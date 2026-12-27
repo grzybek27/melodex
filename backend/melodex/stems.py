@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlencode
 
-STEMS = {"vocals": "wokal", "instrumental": "podkład"}
+STEMS = {"vocals": "wokal", "instrumental": "podkład", "instrumental_level": "podkład wyrównany"}   # ostatnia jest opcjonalna
 ACCESS = ("admin", "everyone")
 DEFAULTS = {"enabled": True, "access": "admin", "max_minutes": 15}
 CHUNK = 256 * 1024
@@ -150,7 +150,7 @@ class StemsClient:
 
     def _file(self, key: str, stem: str, method: str, headers: dict) -> tuple[int, dict, Iterator[bytes]]:
         # Plik miksera powstaje przy pierwszym użyciu, więc odpowiedź może przyjść po kilku sekundach.
-        conn, resp = self._open(method, f"/jobs/{key}/{stem}", headers=headers, timeout=300 if stem == "mix" else 30)
+        conn, resp = self._open(method, f"/jobs/{key}/{stem}", headers=headers, timeout=300 if stem.startswith("mix") else 30)
         if resp.status >= 400 and resp.status != 416:
             resp.read()
             conn.close()

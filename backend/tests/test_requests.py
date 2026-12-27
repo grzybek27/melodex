@@ -241,3 +241,84 @@ def test_suggest(admin):
     assert get("coldplay qqqqqq") == {"q": "coldplay", "total": 2}  # nieznane słowo odpada, znane zostaje
     for q in ("", "qqqqqq", "coldplay", "xyz", "wykonawca:coldpaly", '"coldpaly"', "-coldpaly", "???"):
         assert get(q) is None, q
+
+
+# --- linki do Spotify ---------------------------------------------------------------------------
+REAL, OTHER, GONE = "4cOdK2wGLETKBW3PvgPWqT", "0" * 21 + "1", "0" * 22
+
+
+@pytest.fixture()
+def spot(monkeypatch):
+    """Spotify na niby; zwraca listę zapytań. Testy nigdy nie wychodzą do sieci."""
+    import json
+
+    from melodex import spotify
+    state = {"asked": [], "down": False}
+
+    def get(track):
+        state["asked"].append(track)
+        if state["down"]:
+            raise OSError("brak sieci")
+        titles = {REAL: "Zażółć gęślą jaźń - Remastered 2011", OTHER: "Zupełnie inna piosenka"}
+        return (200, json.dumps({"title": titles[track]}).encode()) if track in titles else (404, b"")
+    monkeypatch.setattr(spotify, "_get", get)
+    spotify._known.clear()
+    yield state
+    spotify._known.clear()
+
+
+def test_link_forms():
+    from melodex import spotify
+    for good in (f"https://open.spotify.com/track/{REAL}", f" https://open.spotify.com/intl-pl/track/{REAL}?si=abc&utm=x ", f"open.spotify.com/track/{REAL}/", f"spotify:track:{REAL}", f"https://open.spotify.com/embed/track/{REAL}"):
+        assert spotify.track_id(good) == REAL, good
+    for bad, why in ((f"https://open.spotify.com/album/{REAL}", "albumu"), (f"spotify:playlist:{REAL}", "playlisty"), ("https://spotify.link/abc", "skrócony"), (f"https://open.spotify.com.zly.pl/track/{REAL}", "nie jest"),
+                     (f"https://zly.pl/open.spotify.com/track/{REAL}", "nie jest"), (f"https://a@zly.pl/track/{REAL}", "nie jest"), (f"javascript:alert(1)//open.spotify.com/track/{REAL}", "nie jest"),
+                     ("https://open.spotify.com/track/krotki", "niepełny"), (f"https://open.spotify.com/track/{REAL}%0d%0aX", "niepełny"), ("https://[zle", "nie jest"), ("cokolwiek", "nie jest")):
+        with pytest.raises(spotify.Bad, match=why):
+            spotify.track_id(bad)
+
+
+def test_link_is_checked(admin, ola, ewa, spot):
+    look = lambda url, title="": ola.post("/api/requests/link", json={"url": url, "title": title})  # noqa: E731
+    r = look(f"https://open.spotify.com/track/{REAL}?si=1", SONG["title"])
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.json() == {"url": f"https://open.spotify.com/track/{REAL}", "title": "Zażółć gęślą jaźń - Remastered 2011", "state": "ok", "same": True}
+    assert look(f"spotify:track:{OTHER}", SONG["title"]).json()["same"] is False and look(f"spotify:track:{OTHER}").json()["same"] is None
+    assert look(f"spotify:track:{GONE}").status_code == 422 and "nie ma takiego utworu" in look(f"spotify:track:{GONE}").json()["detail"]
+    assert ola.post("/api/requests", json={**SONG, "spotify": f"spotify:track:{GONE}"}).status_code == 422 and page(admin)["total"] == 0  # zły link nie zostawia zgłoszenia
+    assert ask(ola, spotify=f"spotify:track:{REAL}")["spotify"]["same"] is True
+    assert spot["asked"].count(REAL) == 1  # formularz i zapis to jedno pytanie
+    assert ask(ewa, spotify=f"spotify:track:{OTHER}")["spotify"]["url"].endswith(REAL)  # pierwszy działający link zostaje
+    assert ola.get("/api/me/requests").json()["items"][0]["spotify"]["state"] == "ok"
+
+
+def test_link_when_spotify_is_down(admin, ola, ewa, spot):
+    spot["down"] = True
+    first, second = ask(ola, spotify=f"spotify:track:{REAL}"), ask(ola, "Inny tytuł", spotify=f"spotify:track:{GONE}")
+    assert first["spotify"] == {"url": f"https://open.spotify.com/track/{REAL}", "title": None, "state": "unknown", "same": None}
+    page(admin); assert {i["spotify"]["state"] for i in page(admin)["items"]} == {"unknown"}
+    spot["down"] = False
+    page(admin)  # otwarcie listy sprawdza zaległe
+    assert {i["id"]: i["spotify"]["state"] for i in page(admin)["items"]} == {first["id"]: "ok", second["id"]: "missing"}
+    assert ask(ewa, "Inny tytuł", spotify=f"spotify:track:{OTHER}")["spotify"]["state"] == "ok"  # niedziałający ustępuje
+
+
+def test_admin_changes_and_merges_links(admin, ola, spot):
+    a, b = ask(ola, spotify=f"spotify:track:{REAL}"), ask(ola, "Inny tytuł")
+    assert admin.post(f"/api/requests/{a['id']}/merge", json={"into": b["id"]}).status_code == 204
+    link = lambda: page(admin)["items"][0]["spotify"]  # noqa: E731
+    assert link()["url"].endswith(REAL) and link()["same"] is False
+    url = f"/api/requests/{b['id']}"
+    assert admin.patch(url, json={"spotify": "https://zly.pl"}).status_code == 422 and link()["url"].endswith(REAL)
+    assert admin.patch(url, json={"spotify": f"spotify:track:{OTHER}"}).status_code == 204 and link()["url"].endswith(OTHER)
+    assert admin.patch(url, json={"reply": "Hej"}).status_code == 204 and link() is not None
+    assert admin.patch(url, json={"spotify": ""}).status_code == 204 and link() is None
+
+
+def test_links_switch(admin, ola, spot):
+    assert "request-links" in me(ola)["features"]
+    assert admin.put("/api/settings/accounts", json={"request_links": False}).json()["request_links"] is False
+    assert "request-links" not in me(ola)["features"] and "requests" in me(ola)["features"]
+    assert ola.post("/api/requests/link", json={"url": f"spotify:track:{REAL}"}).status_code == 403
+    assert ola.post("/api/requests", json={**SONG, "spotify": f"spotify:track:{REAL}"}).status_code == 403
+    assert ask(ola)["spotify"] is None and spot["asked"] == []  # wyłączone znaczy: żadnego pytania do Spotify

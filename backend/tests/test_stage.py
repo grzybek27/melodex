@@ -79,7 +79,7 @@ def test_stage_keys(admin, ola, ids):
     got = stage(ola, lst)
     assert (got["id"], got["name"], got["text"]) == (lst["id"], "Koncert", False)
     first, second, third = got["items"]
-    assert set(first) == {"item_id", "track_id", "title", "artist", "duration", "note", "semitones", "my_semitones", "key", "key_sure", "key_status"}
+    assert set(first) == {"item_id", "track_id", "title", "artist", "duration", "note", "semitones", "my_semitones", "key", "key_sure", "key_status", "bpm"}
     assert (first["key"]["name"], first["key_sure"], first["my_semitones"], first["semitones"]) == ("a-moll (Am)", True, 2, None)
     assert (second["key"]["tonic"], second["key_sure"], second["my_semitones"]) == (0, False, 0)
     assert (third["key"], third["key_status"]) == (None, "processing") and admin.asked == [ids[2]]  # wynik starszego modelu liczymy od nowa
