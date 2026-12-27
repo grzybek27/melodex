@@ -43,7 +43,7 @@ def probe(tmp_path, data: bytes, ext: str) -> dict:
     """Tagi widziane przez ffprobe, czyli nie przez bibliotekę, która je zapisała."""
     path = tmp_path / f"sprawdz.{ext}"
     path.write_bytes(data)
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "flat=s=_", str(path)], capture_output=True, text=True).stdout
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "format_tags:stream_tags", "-of", "flat=s=_", str(path)], capture_output=True, text=True).stdout
     found = {}
     for line in out.splitlines():
         key, value = line.split("=", 1)

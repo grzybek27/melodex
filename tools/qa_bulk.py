@@ -89,12 +89,11 @@ def _dialog(page, q, name, before):
     expect(dialog).to_have_count(0); expect(tid("select-bar")).to_have_count(0)
     toast = page.locator(".toast", has_text="Poprawiono opis: 3 utwory")
     expect(toast).to_be_visible()
-    page.wait_for_timeout(400)
-    q.check(page.locator("[data-testid=product-card] img[src^='data:image/jpeg']").count() >= 3, f"{name}: nowe okładki widać od razu")
+    expect(page.locator("[data-testid=product-card] img[src^='data:image/jpeg']")).to_have_count(3)
     page.screenshot(path=q.OUT / f"edits-{name}-bulk-5-zapisane.png")
     toast.locator("button").click()
     expect(page.locator(".toast", has_text="Przywrócono poprzednie opisy")).to_be_visible()
-    page.wait_for_timeout(400)
+    expect(page.locator("[data-testid=product-card] img[src^='data:image/jpeg']")).to_have_count(0)  # strona odświeża się tuż po powiadomieniu
     now = _cards(page, q)
     q.check(now == before, f"{name}: „Cofnij” przywraca opisy i okładki {'' if now == before else [str(x)[:120] for x in (now, before)]}")
 

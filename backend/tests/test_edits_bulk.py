@@ -152,7 +152,8 @@ def test_preview_changes_nothing(many):
     out = many.post("/api/edits/preview", json={"ids": [peja, anna], "album": "Testowy", "year": 2012, "cover": True}).json()
     assert out["total"] == 2 and out["changed"] == 2 and out["cover"] == {"mixed": True, "track_id": None, "changes": 2}
     assert out["fields"]["album"] == {"mixed": False, "value": "Testowy", "distinct": 1, "examples": ["Testowy"], "changes": 0}
-    assert out["fields"]["year"] == {"mixed": True, "value": None, "distinct": 2, "examples": [2012, None], "changes": 1}
+    assert set(out["fields"]["year"].pop("examples")) == {2012, None}
+    assert out["fields"]["year"] == {"mixed": True, "value": None, "distinct": 2, "changes": 1}
     assert out["fields"]["artist"]["mixed"] and out["fields"]["artist"]["changes"] == 0
     assert state(many) == before
     assert send(many, [peja, anna], album="Testowy") == {"changed": 0, "undo": None}
