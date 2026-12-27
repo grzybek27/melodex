@@ -19,4 +19,6 @@
   .pack-draft { flex-wrap: wrap; }
   .pack-draft > span:not(.ico) { flex-basis: calc(100% - 40px); }
   .home-order .row-name a { display: block; padding: 2px 0; }
+  .pack-draft .btn, .pack-from .btn { min-height: 44px; }
+  [data-testid="pack-tracks-dialog"] .field { height: 44px; font-size: 16px; }
 }

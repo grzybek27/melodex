@@ -4,6 +4,8 @@ from playwright.sync_api import expect
 from qa_requests import CALL
 from qa_theme import CONTRAST
 
+expect.set_options(timeout=20000)  # kontener testowy bywa zajęty
+
 BODY = """## Zasady <script>alert(1)</script>
 
 Pierwszy akapit z **ważnym słowem**.
@@ -23,9 +25,22 @@ FOOT = """() => { const f = document.getElementById('shop-foot').getBoundingClie
     const a = document.querySelector('#shop-foot a'), r = a.getBoundingClientRect(), hit = document.elementFromPoint(r.left + 5, r.top + r.height / 2); return { bottom: g.bottom, nav: n.top, side: n.left, inside: hit === a, h: r.height }; }"""
 
 
+def _ready(page):
+    """Czeka, aż widok się wczyta: na zajętym kontenerze stała przerwa nie wystarcza."""
+    page.wait_for_function("() => document.querySelector('#view')?.children.length && ![...document.querySelectorAll('#view [role=status]')].some(e => /^(Ładowanie|Wczytywanie)…$/.test(e.textContent.trim()))")
+
+
+def _go(page, q, route, wait=500):
+    q.go(page, route, wait); _ready(page); page.wait_for_timeout(200)
+
+
+def _reload(page):
+    page.reload(wait_until="networkidle"); _ready(page)
+
+
 def pages(browser, q, mobile=False):
     ctx = q.new_ctx(browser, mobile)
-    page = ctx.new_page(); q.attach(page)
+    page = ctx.new_page(); q.attach(page); page.set_default_timeout(60000)
     name = "telefon" if mobile else "komputer"
     q.mock_as(page, "admin")
     for step in (_templates, _write, _reader, _signup, _several, _switch, _delete):
@@ -41,12 +56,12 @@ def _look(page, q, name, shot):
 
 
 def _settings(page, q):
-    q.go(page, "/?mock=1#/settings/sklep", 800); expect(q.tid(page, "page-new")).to_be_visible()
+    _go(page, q, "/?mock=1#/settings/sklep", 800); expect(q.tid(page, "page-new")).to_be_visible()
 
 
 def _templates(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
-    q.go(page, "/?mock=1#/", 700)
+    _go(page, q, "/?mock=1#/", 700)
     q.check(not page.locator("#shop-foot").is_visible(), f"{name}: bez podstron nie ma stopki")
     _settings(page, q)
     q.check(tid("pages-empty").is_visible() and tid("page-template").all_inner_texts() == ["Regulamin", "Polityka prywatności", "Kontakt", "O nas"], f"{name}: cztery gotowe tytuły")
@@ -90,26 +105,26 @@ def _reader(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     page.evaluate(CALL, ["POST", "/api/auth/logout", None])
     for route in ("#/", "#/t/5", "#/artists", "#/login"):
-        q.go(page, f"/?mock=1{route}", 800)
+        _go(page, q, f"/?mock=1{route}", 800)
         got = page.evaluate(FOOT)
         edge = got["nav"] if name == "telefon" else page.viewport_size["height"]
         q.check(got["inside"] and got["bottom"] <= edge + 1 and (name != "telefon" or got["h"] >= 43.5), f"{name}: {route}: stopka na dole strony, nic jej nie zasłania {got}")
-    q.go(page, "/?mock=1#/", 800); page.evaluate(FOOT); _look(page, q, name, "stopka")
+    _go(page, q, "/?mock=1#/", 800); page.evaluate(FOOT); _look(page, q, name, "stopka")
     tid("foot-link").click(); expect(tid("text-page")).to_be_visible(); page.wait_for_timeout(300)
     got = page.evaluate(SHAPE, "[data-testid=page-body]")
     q.check(page.url.endswith("#/strona/regulamin") and got["bad"] == 0 and got["tags"] == "H2 P UL OL H3 P" and page.title().startswith("Regulamin") and tid("page-hidden").count() == 0 and page.evaluate("document.getElementById('main').scrollTop") == 0,
             f"{name}: gość czyta stronę od góry {page.title()}")
     _look(page, q, name, "strona")
-    q.go(page, "/?mock=1#/strona/nie-ma", 600); q.check("Nie ma takiej strony" in page.locator("#view").inner_text(), f"{name}: zły adres → komunikat")
+    _go(page, q, "/?mock=1#/strona/nie-ma", 600); q.check("Nie ma takiej strony" in page.locator("#view").inner_text(), f"{name}: zły adres → komunikat")
 
 
 def _signup(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
-    q.go(page, "/?mock=1#/register", 800)
+    _go(page, q, "/?mock=1#/register", 800)
     a = tid("register-pages").locator("a")
     q.check(a.count() == 1 and a.get_attribute("href") == "#/strona/regulamin" and a.get_attribute("target") == "_blank", f"{name}: regulamin przy zakładaniu konta, w nowej karcie")
     _look(page, q, name, "konto")
-    page.evaluate(CALL, ["POST", "/api/auth/login", {"email": "admin@example.com", "password": "admin"}]); page.reload(wait_until="networkidle")
+    page.evaluate(CALL, ["POST", "/api/auth/login", {"email": "admin@example.com", "password": "admin"}]); _reload(page)
 
 
 def _several(page, q, name):
@@ -124,7 +139,7 @@ def _several(page, q, name):
     tid("settings-pages").scroll_into_view_if_needed(); _look(page, q, name, "ustawienia")
     q.check("null" not in tid("settings-pages").inner_text(), f"{name}: w wierszach ustawień nie ma śmieci w rodzaju null")
     tid("page-edit").first.click(); tid("page-footer").uncheck(); tid("page-save").click(); expect(tid("foot-link")).to_have_count(1)
-    q.go(page, "/?mock=1#/strona/kontakt", 600); q.check("Napisz do nas." in tid("page-body").inner_text(), f"{name}: strona bez linku w stopce działa pod swoim adresem")
+    _go(page, q, "/?mock=1#/strona/kontakt", 600); q.check("Napisz do nas." in tid("page-body").inner_text(), f"{name}: strona bez linku w stopce działa pod swoim adresem")
 
 
 def _switch(page, q, name):
@@ -132,10 +147,10 @@ def _switch(page, q, name):
     _settings(page, q); tid("pages-on").uncheck(); expect(tid("toast").last).to_contain_text("wyłączone")
     expect(page.locator("#shop-foot")).to_be_hidden()
     q.check(tid("page-row").count() == 2, f"{name}: po wyłączeniu stopka znika, a strony zostają w ustawieniach")
-    page.evaluate(CALL, ["POST", "/api/auth/logout", None]); q.go(page, "/?mock=1#/strona/kontakt", 700)
-    page.reload(wait_until="networkidle"); page.wait_for_timeout(500)
+    page.evaluate(CALL, ["POST", "/api/auth/logout", None]); _go(page, q, "/?mock=1#/strona/kontakt", 700)
+    _reload(page); page.wait_for_timeout(500)
     q.check("Nie ma takiej strony" in page.locator("#view").inner_text(), f"{name}: wyłączonej strony klient nie otworzy")
-    page.evaluate(CALL, ["POST", "/api/auth/login", {"email": "admin@example.com", "password": "admin"}]); page.reload(wait_until="networkidle")
+    page.evaluate(CALL, ["POST", "/api/auth/login", {"email": "admin@example.com", "password": "admin"}]); _reload(page)
     _settings(page, q); tid("pages-on").check(); expect(tid("foot-link")).to_have_count(1)
 
 
