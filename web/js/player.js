@@ -4,6 +4,8 @@ import { api } from './api.js';
 import { playsDemo, prepareDemo } from './demo.js';
 import { store, clamp } from './util.js';
 
+const MP3_IN_MP4 = 'audio/mp4; codecs="mp3"';
+
 class Player extends EventTarget {
   constructor() {
     super();
@@ -15,6 +17,8 @@ class Player extends EventTarget {
     this._startAt = 0;
     this.demo = false; // gra demo, więc `time` liczy się od początku fragmentu
     this.preparing = false; // serwer dopiero przygotowuje demo
+    this._canExact = Boolean(this.audio.canPlayType(MP3_IN_MP4));
+    this._exact = false; // gra MP3 z dokładnym spisem ramek
     this._seq = 0; // rośnie przy każdym starcie i anulowaniu
 
     const a = this.audio;
@@ -34,6 +38,13 @@ class Player extends EventTarget {
     a.addEventListener('error', () => {
       const t = this.current;
       if (!t || !a.src) return;
+      if (this._exact) { // przeglądarka jednak nie radzi sobie ze spisem ramek: ten sam utwór wprost z pliku
+        this._exact = this._canExact = false;
+        this._startAt = this._startAt || a.currentTime;
+        a.src = api.streamSrc(t);
+        this.resume();
+        return;
+      }
       emit('state');
       emit('error', { message: `Nie można odtworzyć: ${t.artist} – ${t.title}`, track: t });
     });
@@ -75,7 +86,8 @@ class Player extends EventTarget {
       }
       this.preparing = false;
     }
-    this.audio.src = src || api.streamSrc(t);
+    this._exact = !src && t.format === 'mp3' && this._canExact;
+    this.audio.src = src || api.streamSrc(t, this._exact);
     this.emit('track', t);
     api.play(t.id); // jeden POST na start utworu
     await this.resume();
