@@ -10,8 +10,9 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, auth, db
+from . import accounts, auth, content, db
 from .accounts_api import user_out
+from .content_api import Kind
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 AVATAR_BYTES, AVATAR_PIXELS, AVATAR_SIDE = 512 * 1024, 16_000_000, 256
@@ -19,9 +20,10 @@ CHANGED = "Konto właśnie się zmieniło. Zaloguj się ponownie."
 
 
 class MeUpdate(BaseModel):
-    """Pola pominięte zostają bez zmian. `clean`: odtwarzaj bez wulgaryzmów."""
+    """Pola pominięte zostają bez zmian. `clean`: odtwarzaj bez wybranych treści; `clean_kinds`: których."""
     name: str | None = Field(None, max_length=1000)
     clean: StrictBool | None = None
+    clean_kinds: list[Kind] | None = Field(None, min_length=1, max_length=20)
 
 
 class EmailUpdate(BaseModel):
@@ -53,11 +55,12 @@ def register(app: FastAPI) -> None:
 
     @app.patch("/api/me")
     def update_me(body: MeUpdate, user=Depends(require_user), conn=Depends(get_conn)):
-        name = user["name"] if body.name is None and body.clean is not None else accounts.clean(body.name or "") or ""
+        name = user["name"] if body.name is None and (body.clean is not None or body.clean_kinds) else accounts.clean(body.name or "") or ""
         if error := accounts.profile_error(user["email"], name):
             raise HTTPException(422, error)
-        if body.clean is not None:
-            conn.execute("UPDATE users SET clean = ? WHERE id = ?", (body.clean, user["id"]))
+        if body.clean is not None or body.clean_kinds:      # w kolumnie są rodzaje (bity); 0 = wyłączone
+            wanted = content.mask(body.clean_kinds) if body.clean_kinds else user["clean"] or content.mask(["vulgar"])
+            conn.execute("UPDATE users SET clean = ? WHERE id = ?", (0 if body.clean is False else wanted, user["id"]))
         return saved(accounts.rename(conn, user["id"], name))
 
     def saved(user: sqlite3.Row | None) -> dict:

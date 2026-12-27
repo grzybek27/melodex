@@ -286,11 +286,32 @@ def test_one_order_does_every_step(shop, tmp_path):
     r = shop.get(j["url"], headers={"Range": "bytes=0-99"})
     assert r.status_code == 206 and "content-disposition" not in r.headers
     r = shop.get(j["download_url"])
-    assert "attachment" in r.headers["content-disposition"] and "wyciszone" in r.headers["content-disposition"]
+    assert "attachment" in r.headers["content-disposition"] and "(wyciszone wulgaryzmy)" in r.headers["content-disposition"]
     assert len(pcm(r.content, tmp_path)) == 2
     assert shop.post(url, json={}).status_code == 200                       # gotowe drugi raz się nie robi
     Handler.state["jobs"].clear()                                              # kontener usunął ścieżki: plik dalej działa
     assert shop.get(url).json()["status"] == "ready" and shop.get(j["url"]).status_code == 200
+
+
+def test_other_kinds_see_the_same_progress(shop):
+    """Rozpoznanie i rozdzielenie są wspólne: inny wybór rodzajów w trakcie nie pokazuje „Przygotuj”, tylko trwającą pracę."""
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
+    write(shop, "")
+    url, both = f"{shop.base}/clean", ["vulgar", "sex"]
+    full = make_user(shop, can_download=True)
+    shop.post(url, json={})
+    assert shop.get(url, params={"kinds": both}).json()["status"] == "queued"
+    turn(shop)
+    j = full.get(url, params={"kinds": both}).json()
+    assert (j["status"], j["step"]) == ("queued", "words") and "shared" not in j
+    assert full.post(url, json={"kinds": both}).status_code == 202 and len(sql(shop, "SELECT * FROM clean_jobs")) == 1    # bez prawa do separacji tylko patrzy
+    assert shop.post(url, json={"kinds": both}).status_code == 202 and len(sql(shop, "SELECT * FROM clean_jobs")) == 2
+    turn(shop, 3)
+    assert shop.get(url, params={"kinds": ["sex"]}).json()["step"] == "stems" and len(Handler.state["jobs"]) == 1 and Handler.state["asked"] == 1
+    Handler.state["ready"] = True
+    assert finish(shop, url)["muted"] == 1 and finish(shop, url, kinds=both)["muted"] == 2
+    j = full.get(url, params={"kinds": ["sex"]}).json()
+    assert (j["status"], j["missing"], j["can_order"]) == ("none", [], True)              # sam plik zrobi się przy odsłuchu
 
 
 def test_nothing_found_ends_without_separation(shop):
@@ -398,13 +419,20 @@ def test_rights_and_switches(shop):
     put(cleanmix=False)
     assert {"clean"} == {"clean", "cleanmix"} & set(me(full)["features"]) == {"clean", "cleanmix"} & set(me(poor)["features"])
     assert full.get(ready["url"]).status_code == 200 and full.get(ready["download_url"]).status_code == 403 and full.get(url).json()["download_url"] is None
-    assert full.get(url, params={"kinds": ["sex"]}).status_code == 403
+    more = full.get(url, params={"kinds": ["vulgar", "sex"]}).json()            # odsłuch bez dowolnych rodzajów nie wymaga zgody na pobieranie
+    assert more["url"] == ready["url"] and more["download_url"] is None and more["label"] == "wyciszone: wulgaryzmy"    # seksu tu nie ma: ten sam plik
+    assert full.get(f"{shop.base}/mixes/0v100i100c3/stream").status_code == 200 and full.get(f"{shop.base}/mixes/0v100i100c3/file").status_code == 403
     put(clean=False)
     assert full.get(url).status_code == 403 and full.get(ready["url"]).status_code == 403 and shop.get(url).status_code == 200
     put(clean=True, cleanmix=True)
 
     assert me(full)["user"]["clean"] is False and full.patch("/api/me", json={"clean": True}).json()["clean"] is True
     assert me(full)["user"]["clean"] and full.patch("/api/me", json={"name": "Nowa"}).json()["name"] == "Nowa" and me(full)["user"]["clean"]
+    assert me(full)["user"]["clean_kinds"] == ["vulgar"]
+    u = full.patch("/api/me", json={"clean": True, "clean_kinds": ["violence", "vulgar"]}).json()
+    assert u["clean"] is True and u["clean_kinds"] == ["vulgar", "violence"] and full.patch("/api/me", json={"clean": True}).json()["clean_kinds"] == u["clean_kinds"]
+    assert full.patch("/api/me", json={"clean": False, "clean_kinds": ["sex"]}).json()["clean"] is False and me(full)["user"]["clean_kinds"] == ["vulgar"]
+    assert full.patch("/api/me", json={"clean_kinds": ["inne"]}).status_code == 422 and full.patch("/api/me", json={"clean_kinds": []}).status_code == 422
     assert full.patch("/api/me", json={"clean": 1}).status_code == 422 and full.patch("/api/me", json={}).status_code == 422
 
 
@@ -447,6 +475,35 @@ def test_demo(shop, tmp_path):
     write(shop, "jedzie pociąg z daleka i na nikogo nie czeka", "manual")
     sql(shop, "UPDATE track_words SET lines = '[]'")
     assert shop.get(info, params={"clean": True}).json()["muted"] == 0 and shop.get(url, params={"clean": True}).content != r.content
+
+
+def test_listening_without_other_kinds(shop):
+    """Odsłuch bez wulgaryzmów i seksu: cały utwór i demo, bez pobierania. Zbędny rodzaj w wyborze nie robi drugiego pliku."""
+    Handler.state["ready"] = True
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
+    write(shop, "")
+    shop.put("/api/settings/processing", json={"features": {"cleanmix": False}})
+    url, both = f"{shop.base}/clean", ["vulgar", "sex"]
+    full = make_user(shop, can_download=True)
+    shop.post(url, json={"kinds": [*both, "drugs"]})                              # zlecone, zanim wiadomo, co jest w nagraniu
+    j = finish(shop, url, kinds=[*both, "drugs"])
+    assert j["name"] == "0v100i100c3" and j["muted"] == 2 and sql(shop, "SELECT * FROM clean_jobs") == []
+    assert full.get(url, params={"kinds": both}).json()["url"] == j["url"] and full.get(j["url"]).status_code == 200
+
+    demo, info = f"{shop.base}/demo", f"{shop.base}/demo/info"
+    shop.put(demo, json={"start": 0, "duration": LEN})
+    guest = type(shop)(shop.app)
+    heard = {}
+    for name, kinds in (("vulgar", []), ("both", both)):
+        for _ in range(150):
+            r = guest.get(demo, params={"clean": True, "kinds": kinds})
+            if r.status_code != 202:
+                break
+            time.sleep(0.1)
+        assert r.status_code == 200, r.text
+        heard[name] = guest.get(info, params={"clean": True, "kinds": kinds}).json()["muted"], r.content
+    assert heard["vulgar"][0] == 1 and heard["both"][0] == 2 and heard["vulgar"][1] != heard["both"][1]
+    assert guest.get(info, params={"clean": True, "kinds": ["drugs"]}).json()["muted"] == 0 and guest.get(info, params={"clean": True, "kinds": ["inne"]}).status_code == 422
 
 
 def test_queue_is_full_and_survives_restart(shop):

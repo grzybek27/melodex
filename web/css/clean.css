@@ -2,10 +2,12 @@
 .clean-panel { max-width: none; margin-top: var(--s-4); }
 .clean-panel .check-row { margin: var(--s-3) 0 0; }
 .clean-panel .btn { min-height: 44px; }
-.clean-state { margin: var(--s-2) 0 var(--s-4); }
+.clean-panel .set-actions { margin-top: var(--s-3); }
+.clean-panel .check-row a { text-decoration: underline; }
+.clean-card .content-kinds { margin-top: var(--s-4); }
+.clean-state { margin: var(--s-3) 0 0; }
 .clean-state p.muted:empty { display: none; }
 .clean-state .progress { height: 6px; margin-top: var(--s-2); }
-.clean-state .btn { margin-top: var(--s-3); }
 .clean-places summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
 .clean-places summary::before { content: "▸"; width: 1.2em; }
 .clean-places[open] > summary::before { content: "▾"; }

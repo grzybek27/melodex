@@ -787,7 +787,7 @@ export async function mockFetch(input, init = {}) {
     } else if (method === 'DELETE') demos.set(t.id, { readyAt: Date.now() + 700 });
     else if (!m[2] && !d.readyAt) { demos.set(t.id, { ...d, readyAt: Date.now() + 700 }); return json({ status: 'processing' }, 202); }
     const now = demos.get(t.id) || {};
-    if (m[2] && u.searchParams.get('clean') === 'true') { const no = cleanDemo(t, stemJobs); if (no) return json({ status: 'refused', start: null, duration: null, source: null, confidence: null, ...no }); }
+    if (m[2] && u.searchParams.get('clean') === 'true') { const no = cleanDemo(t, stemJobs, u.searchParams.getAll('kinds')); if (no) return json({ status: 'refused', start: null, duration: null, source: null, confidence: null, ...no }); }
     const status = !now.readyAt ? 'none' : now.readyAt > Date.now() ? 'processing' : 'ready';
     const range = now.manual || (status === 'none' ? { start: null, duration: null } : { start: Math.round(t.duration * 0.35), duration: 30 });
     return json({ status, ...range, source: now.manual ? 'manual' : range.start == null ? null : 'audio', confidence: now.manual ? 1 : 0.7, ...(u.searchParams.get('clean') === 'true' ? { muted: 0, unplaced: 0, message: null } : {}) });

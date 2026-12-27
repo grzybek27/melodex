@@ -100,7 +100,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
-`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean}`; `clean`: odtwarzaj bez wulgaryzmów; `avatar_url` to gotowy adres obrazu albo `null`.
+`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `clean`: odtwarzaj bez wybranych treści, `clean_kinds`: których (`["vulgar"]`, gdy wyłączone); `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
 
@@ -1127,15 +1127,18 @@ Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words
 {"status": "none",          // unchecked (nie wiemy, co jest w tekście) | clean (nic nie znaleziono: gra oryginał) | none | queued | processing | ready | error
  "step": null,              // w toku: words | stems | mix
  "progress": 0, "queue_position": 0,
- "found": ["vulgar"], "muted": 12, "unplaced": 1,
+ "found": ["vulgar"],        // z wybranych rodzajów
+ "present": ["vulgar", "violence"],   // wszystkie rodzaje, które są w tym utworze
+ "muted": 12, "unplaced": 1,
  "missing": ["words", "stems"], "can_order": true, "message": "…",
  "name": "0v100i100c1", "label": "wyciszone: wulgaryzmy",
  "url": null, "download_url": null}   // download_url tylko przy włączonym cleanmix; pobranie liczy się do limitu
 ```
 
 `POST /api/tracks/{id}/mixes` przyjmuje też `"remove": ["vulgar"]` i łączy wyciszenia z głośnością i tonacją; `409`, gdy brakuje czasów słów lub ścieżek. Nazwa pliku ma wtedy końcówkę `c<rodzaje>`.
-Demo: `/demo?clean=true` i `/demo/info?clean=true`. Info ma dodatkowo `muted`, `unplaced`, `message` i status `refused`, gdy nie wiadomo, co wyciszyć, albo nie ma jeszcze wersji (`409` przy pliku).
-Włączniki: `clean` (odtwarzanie, także dla gości) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze.
+`name` i `label` wymieniają tylko rodzaje, które w utworze są: zaznaczenie pozostałych niczego nie zmienia i nie robi osobnego pliku.
+Demo: `/demo?clean=true&kinds=vulgar&kinds=sex` i tak samo `/demo/info`; bez `kinds` chodzi o wulgaryzmy. Info ma dodatkowo `muted`, `unplaced`, `message` i status `refused`, gdy nie wiadomo, co wyciszyć, albo nie ma jeszcze wersji (`409` przy pliku).
+Włączniki: `clean` (odtwarzanie bez dowolnych rodzajów, także dla gości; nie wymaga pobierania) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze.
 
 ## Funkcje i przygotowywanie na zapas 🔒
 

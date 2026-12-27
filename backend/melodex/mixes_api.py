@@ -31,7 +31,7 @@ def register(app: FastAPI) -> None:
 
     def allowed(request: Request, conn, spec: mixes.Spec, play: bool = False) -> None:
         on = processing.features(conn)
-        if spec.clean and not is_admin(request, conn) and not (on["cleanmix"] or play and spec.clean == clean.VULGAR and on["clean"]):
+        if spec.clean and not is_admin(request, conn) and not (on["cleanmix"] or play and on["clean"]):
             raise HTTPException(403, "Wersje z wyciszonymi słowami są wyłączone")
         if not spec.clean and not {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}["enabled"]:
             raise HTTPException(404, "Separacja jest wyłączona")
@@ -71,8 +71,8 @@ def register(app: FastAPI) -> None:
 
     def clean_out(conn, track: dict, spec: mixes.Spec) -> dict:
         found = C.state(conn, track, spec, may_order=False)
-        url = f"/api/tracks/{track['id']}/mixes/{spec.name}/file" if found["status"] == "ready" else None
-        return {"name": spec.name, "label": spec.label, "status": found["status"], "progress": found["progress"], "url": url,
+        url = f"/api/tracks/{track['id']}/mixes/{found['name']}/file" if found["status"] == "ready" else None
+        return {"name": found["name"], "label": found["label"], "status": found["status"], "progress": found["progress"], "url": url,
                 "error": found["message"] if found["status"] in ("error", "none", "unchecked") else None, "muted": found["muted"], "unplaced": found["unplaced"]}
 
     @app.post("/api/tracks/{track_id}/mixes")
@@ -87,6 +87,7 @@ def register(app: FastAPI) -> None:
         r = dict(load_track(conn, track_id, S))
         if spec.clean:
             known = C.analysis(conn, r)
+            spec = clean.narrow(known, spec)
             if known.checked and not known.found(spec.clean):       # nie ma czego wyciszać: zwykły miks
                 spec = checked(replace(spec, clean=0))
                 allowed(request, conn, spec)
@@ -144,5 +145,5 @@ def register(app: FastAPI) -> None:
             return serve_file(request, job.out_path, MIME_TYPES[ext], None)
         changes, st = edits.for_download(conn, r, S.cover_edits, spec.label), job.out_path.stat()
         copy = tagcopy.make(tagcopy.FileSource(job.out_path, f"{job.out_path.name}-{st.st_ino}-{st.st_size}"), changes) if changes else None   # wersja jak w pitch_download
-        response = serve_file(request, job.out_path, MIME_TYPES[ext], f"{download_name(r).rsplit('.', 1)[0]} ({spec.label}).{ext}", copy=copy)
+        response = serve_file(request, job.out_path, MIME_TYPES[ext], f"{download_name(r).rsplit('.', 1)[0]} ({spec.label.replace(':', '')}).{ext}", copy=copy)
         return send_download(request, conn, response, item(track_id, spec), track_id)

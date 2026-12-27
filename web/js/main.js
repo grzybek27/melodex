@@ -136,7 +136,7 @@ function initPlayback() {
     note?.close();
     note = null;
     if (player.current) { refused?.close(); refused = null; }
-    if (player.preparing) wait = setTimeout(() => { note = toast(player.demo ? 'Przygotowuję demo…' : 'Przygotowuję wersję bez wulgaryzmów…', { spinner: true, timeout: 0 }); }, 1500);
+    if (player.preparing) wait = setTimeout(() => { note = toast(player.demo ? 'Przygotowuję demo…' : 'Przygotowuję wersję bez wybranych treści…', { spinner: true, timeout: 0 }); }, 1500);
   });
   onRendered(() => {
     // Nie ma globalnego odtwarzacza: dźwięk nie może grać bez widocznego przycisku pauzy.

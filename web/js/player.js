@@ -1,8 +1,8 @@
 // Odsłuch pojedynczego utworu: jeden wspólny <audio> + Web Audio AnalyserNode (wizualizer) + Media Session.
 // Bez kolejki: start innego utworu zastępuje poprzedni. Zdarzenia: track, state, time, volume, error, demo (znany fragment),
-// refused (nie ma wersji bez wulgaryzmów: {message, track, again}).
+// refused (nie ma wersji bez wybranych treści: {message, track, again}).
 import { api } from './api.js';
-import { cleanOn, prepareClean, Refused } from './clean.js';
+import { cleanKinds, cleanOn, prepareClean, Refused } from './clean.js';
 import { playsDemo, prepareDemo } from './demo.js';
 import { store, clamp } from './util.js';
 
@@ -25,7 +25,7 @@ class Player extends EventTarget {
     this.loop = null; // {start, end} w sekundach
     this._rate = 1;
     this._toolsId = null; // utwór, którego dotyczą pętla i tempo
-    this._anyway = null; // utwór, który ma grać mimo wulgaryzmów, dopóki nie zacznie się inny
+    this._anyway = null; // utwór, który ma grać w oryginale, dopóki nie zacznie się inny
     this._seq = 0; // rośnie przy każdym starcie i anulowaniu
 
     const a = this.audio;
@@ -59,6 +59,8 @@ class Player extends EventTarget {
   }
 
   get playing() { return !this.audio.paused && !this.audio.ended && !this.audio.error; }
+  /** Utwór puszczony w oryginale przyciskiem „Odtwórz mimo to”. */
+  get original() { return this._anyway; }
   /** Gra albo zaraz zacznie. */
   get active() { return this.playing || this.preparing; }
   get time() { return this.audio.currentTime || 0; }
@@ -67,16 +69,16 @@ class Player extends EventTarget {
     return Number.isFinite(d) && d > 0 ? d : this.current?.duration || 0;
   }
 
-  /** Odtwarza utwór od początku albo od sekundy `at`. `anyway`: oryginał, chociaż włączone jest „Bez wulgaryzmów”. */
+  /** Odtwarza utwór od początku albo od sekundy `at`. `anyway`: oryginał, chociaż włączony jest odsłuch bez wybranych treści. */
   async playTrack(t, at = 0, { anyway = false } = {}) {
     const my = ++this._seq;
     this._anyway = anyway || this._anyway === t.id ? t.id : null;
-    const clean = !this._anyway && cleanOn(t.id);
+    const clean = !this._anyway && cleanOn(t.id) ? cleanKinds(t.id) : null;
     this.current = t;
     this._startAt = at;
     if (t.id !== this._toolsId) this._resetTools(t.id);
     this.demo = playsDemo(t);
-    this.preparing = this.demo || clean;
+    this.preparing = this.demo || !!clean;
     this.audio.defaultPlaybackRate = this.audio.playbackRate = this.demo ? 1 : this._rate; // demo ma własny czas i tempo
     let src;
     if (this.preparing) {
@@ -86,7 +88,7 @@ class Player extends EventTarget {
       this.ctx?.resume().catch(() => {}); // jeszcze w trakcie gestu użytkownika
       try {
         const gone = () => my !== this._seq;
-        const ready = await (this.demo ? prepareDemo(t, gone, clean) : prepareClean(t, gone));
+        const ready = await (this.demo ? prepareDemo(t, gone, clean) : prepareClean(t, gone, clean));
         if (!ready) return;
         src = ready.src;
         if (this.demo) this.emit('demo', { id: t.id, info: ready.info });
@@ -113,7 +115,7 @@ class Player extends EventTarget {
     this.audio.load();
   }
 
-  /** Zmienił się przełącznik „Bez wulgaryzmów”: grający utwór przechodzi na właściwą wersję od tej samej chwili. */
+  /** Zmienił się odsłuch bez wybranych treści (przełącznik albo rodzaje): grający utwór przechodzi na właściwą wersję od tej samej chwili. */
   switchClean(id) {
     if (id == null || this._anyway === id) this._anyway = null;
     if (this.current && (id == null || this.current.id === id) && this.active) this.playTrack(this.current, this.time);

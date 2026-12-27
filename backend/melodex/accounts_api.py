@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, db, demo_variants, digest, groups, inbox, joining, live_lists, mail, missing, panel, prefs, processing, requests, social, sonic, support
+from . import access, accounts, auth, content, db, demo_variants, digest, groups, inbox, joining, live_lists, mail, missing, panel, prefs, processing, requests, social, sonic, support
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -65,7 +65,7 @@ def user_out(u: sqlite3.Row) -> dict:
     return {"id": u["id"], "name": u["name"], "email": u["email"], "role": u["role"],
             "can_download": access.full(u), "access_until": None if u["role"] == "admin" else u["access_until"],
             "download_limit": access.limit_of(u), "avatar_url": accounts.avatar_url(u["id"], u["avatar"]),
-            "created_at": u["created_at"], "clean": bool(u["clean"])}
+            "created_at": u["created_at"], "clean": bool(u["clean"]), "clean_kinds": content.names(u["clean"]) or ["vulgar"]}
 
 
 def register(app: FastAPI) -> None:

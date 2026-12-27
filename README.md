@@ -14,6 +14,7 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
 - **Tempo (BPM)** rozpoznawane samo, w tle: na stronie utworu, w wyszukiwarce (`bpm:120-130`) i na liście na występ; niepewny wynik jest oznaczony, a pomyłkę poprawisz przyciskiem „×2” lub „÷2”
 - **Oznaczanie treści** w tekstach (wulgaryzmy, seks, przemoc, narkotyki, alkohol, nienawiść, samobójstwo) po polsku i angielsku: automatyczne, lokalne, do poprawienia ręcznie; dobrze widzi wulgaryzmy, a treści opisane nie wprost często przeoczy
+- **Odsłuch bez wybranych treści**: na czas wulgaryzmów, przemocy i innych zaznaczonych treści cichnie sam wokal, a muzyka gra dalej. Działa bez pobierania, także w demie, a gotową wersję można też zapisać. Wymaga kontenera Melodex Stems; automat może coś przeoczyć, więc miejsca da się poprawić ręcznie
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
 - Tytuł, wykonawcę, album, rok, gatunek i okładkę administrator poprawi na stronie utworu albo wielu utworom naraz; pobrany plik ma poprawiony opis, a oryginały na dysku się nie zmieniają
 

@@ -23,7 +23,7 @@ function stateOf(t, kinds, tail, { stemJobs, may }) {
   const a = placesOf(t), places = a.places.filter((p) => kinds.includes(p.kind)), unplaced = a.unplaced.filter((x) => kinds.includes(x.kind)).length;
   const id = `${t.id}|${tail}|${JSON.stringify(places)}`, key = `${t.id}|${tail}`;
   const missing = [!past(words, t.id, WORDS_MS) && 'words', !past(stemJobs, t.id, STEMS_MS) && 'stems'].filter(Boolean);
-  const out = { status: 'none', step: null, progress: 0, queue_position: 0, found: [...new Set(places.map((p) => p.kind))], muted: places.length, unplaced, missing, can_order: may || !missing.length, message: null,
+  const out = { status: 'none', step: null, progress: 0, queue_position: 0, found: [...new Set(places.map((p) => p.kind))], present: [...new Set([...a.places, ...a.unplaced].map((p) => p.kind))], muted: places.length, unplaced, missing, can_order: may || !missing.length, message: null,
     label: `wyciszone: ${kinds.map((k) => NAMES[k]).join(', ')}` };
   const going = (step, start, ms) => { const p = Math.min(1, (Date.now() - start) / ms); return { ...out, status: p < 0.1 ? 'queued' : 'processing', step, progress: p }; };
   if (a.checked && !places.length && !unplaced) return { ...out, status: 'clean' };
@@ -49,7 +49,7 @@ export function cleanFetch({ t, places, method, body, params, offered, admin, fu
     return json(placesOf(t));
   }
   const kinds = body ? body.kinds || ['vulgar'] : params.getAll('kinds'), semitones = Number(body ? body.semitones || 0 : params.get('semitones') || 0), mixer = body ? !!body.mixer : params.get('mixer') === 'true', levelled = body ? !!body.levelled : params.get('levelled') === 'true';
-  if (!offered('cleanmix') && !(offered('clean') && kinds.join() === 'vulgar')) return err(403, 'Wersje z wyciszonymi słowami są wyłączone');
+  if (!offered('cleanmix') && !offered('clean')) return err(403, 'Wersje z wyciszonymi słowami są wyłączone');
   const may = admin || (full && everyone), tail = `${semitones}|${mixer}|${levelled}|${kinds.join()}`, look = () => stateOf(t, kinds, tail, { stemJobs, may });
   let s = look();
   if (method === 'POST' && ['none', 'unchecked', 'error'].includes(s.status)) {
@@ -61,10 +61,11 @@ export function cleanFetch({ t, places, method, body, params, offered, admin, fu
   return json({ ...s, name: 'c1', url: done ? `${base}/stream` : null, download_url: done && !mixer && offered('cleanmix') ? `${base}/file` : null }, method === 'POST' && s.status !== 'ready' ? 202 : 200);
 }
 
-/** Demo bez wulgaryzmów: powód odmowy albo null, gdy można grać. */
-export function cleanDemo(t, stemJobs) {
-  const a = placesOf(t), muted = a.places.filter((p) => p.kind === 'vulgar').length;
+/** Demo bez wybranych treści: powód odmowy albo null, gdy można grać. */
+export function cleanDemo(t, stemJobs, kinds) {
+  if (!kinds.length) kinds = ['vulgar'];
+  const a = placesOf(t), muted = a.places.filter((p) => kinds.includes(p.kind)).length;
   if (!a.checked) return { muted: 0, unplaced: 0, message: 'Nie wiemy, co jest w tekście: nie mamy tekstu tego utworu.' };
-  return muted && !ready(t, stemJobs) ? { muted, unplaced: 0, message: 'Wersja bez wulgaryzmów nie jest jeszcze przygotowana.' } : null;
+  return muted && !ready(t, stemJobs) ? { muted, unplaced: 0, message: 'Wersja bez wybranych treści nie jest jeszcze przygotowana.' } : null;
 }
 export function cleanMix(id, kinds) { return kinds.length > 0 && past(words, Number(id), WORDS_MS); }

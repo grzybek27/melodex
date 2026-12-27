@@ -214,6 +214,12 @@ def unknown(a: Analysis) -> str:
     return f"Nie wiemy, co jest w tekście: {REASON[a.reason]}."
 
 
+def narrow(a: Analysis, spec: mixes.Spec) -> mixes.Spec:
+    """Tylko rodzaje, które w tym utworze są. Zaznaczenie pozostałych niczego nie zmienia, więc nie ma z tego osobnego pliku ani nazwy."""
+    found = sum(rules.BITS[k] for k in a.found(spec.clean))
+    return replace(spec, clean=found) if found else spec
+
+
 class Problem(Exception):
     """Powód, dla którego pliku nie da się teraz przygotować; tekst dla ludzi."""
 
@@ -242,7 +248,8 @@ class CleanService:
                        self._marked(conn, "track_words", "lines", track), manual[0] if manual else None, self._marked(conn, "clean_edits", "places", track))
 
     def spec(self, conn: sqlite3.Connection, track, spec: mixes.Spec) -> mixes.Spec:
-        return replace(spec, spans=self.analysis(conn, track).spans(spec.clean, track["duration"]))
+        a = self.analysis(conn, track)
+        return replace(narrow(a, spec), spans=a.spans(spec.clean, track["duration"]))
 
     def edits(self, conn: sqlite3.Connection, track) -> dict:
         return {"add": [], "skip": [], "done": [], **json.loads(self._marked(conn, "clean_edits", "places", track) or "{}")}
@@ -305,8 +312,8 @@ class CleanService:
     def state(self, conn: sqlite3.Connection, track, spec: mixes.Spec, *, may_order: bool) -> dict:
         """status: unchecked | clean (nic nie znaleziono) | none | queued | processing | ready | error."""
         a, mask, key = self.analysis(conn, track), spec.clean, (track["id"], spec.name)
-        spec = replace(spec, spans=a.spans(mask, track["duration"]))
-        out = {"name": spec.name, "label": spec.label, "status": "none", "step": None, "progress": 0, "queue_position": 0, "found": a.found(mask),
+        spec = replace(narrow(a, spec), spans=a.spans(mask, track["duration"]))    # zlecenie zostaje pod nazwą, pod którą je złożono (key)
+        out = {"name": spec.name, "label": spec.label, "status": "none", "step": None, "progress": 0, "queue_position": 0, "found": a.found(mask), "present": a.found(rules.ALL),
                "muted": len(spec.spans), "unplaced": a.unplaced(mask), "missing": [], "can_order": False, "message": None}
         file = mixes.status(self.files, track, spec, None) if spec.spans else None
         if file and file.status == "ready":
@@ -316,6 +323,9 @@ class CleanService:
             return {**out, "status": file.status, "step": "mix", "progress": round(file.progress, 3)}
         if row and row["error"] is None:
             return {**out, "status": "queued", **self._steps.get(key, {})}
+        known = a.timed and a.checked and not out["found"]      # czasy słów już są i nic tu nie ma: cudze zlecenie tego nie zmieni
+        if not known and (step := self._shared(conn, track["id"])):
+            return {**out, "status": "queued", **step, "shared": True}
         if a.checked and not out["found"]:
             return {**out, "status": "clean"}
         out["status"] = "none" if a.checked else "unchecked"
@@ -332,6 +342,14 @@ class CleanService:
         if file or row:
             return {**out, "status": "error", "message": file.error if file else row["error"]}
         return out
+
+    def _shared(self, conn: sqlite3.Connection, track_id: int) -> dict | None:
+        """Postęp zlecenia innego wyboru rodzajów: czasy słów i rozdzielenie są wspólne dla całego utworu."""
+        for (name,) in conn.execute("SELECT name FROM clean_jobs WHERE track_id = ? AND error IS NULL", (track_id,)):
+            step = self._steps.get((track_id, name), {"step": "words"})
+            if step["step"] != "mix":
+                return step
+        return None
 
     def order(self, conn: sqlite3.Connection, track, spec: mixes.Spec) -> None:
         """Robi brakujące kroki po kolei; gdy brakuje tylko miksu, zleca go od razu. Wyjątki: Problem, Offline, TooBusy."""
@@ -453,11 +471,11 @@ class CleanService:
 
     # --- demo -----------------------------------------------------------------------------------
 
-    def demo(self, conn: sqlite3.Connection, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, *, order: bool) -> tuple[str, Path | None, dict]:
-        """Fragment demo bez wulgaryzmów. (status, plik, {muted, unplaced, message}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć."""
+    def demo(self, conn: sqlite3.Connection, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, mask: int = VULGAR, *, order: bool) -> tuple[str, Path | None, dict]:
+        """Fragment demo bez wybranych treści. (status, plik, {muted, unplaced, message}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć."""
         a = self.analysis(conn, track)
-        lost = a.unplaced(VULGAR)
-        spec = mixes.Spec(0, (100, 100), VULGAR, a.spans(VULGAR, track["duration"]))
+        lost = a.unplaced(mask)
+        spec = replace(narrow(a, mixes.Spec(0, (100, 100), mask)), spans=a.spans(mask, track["duration"]))
         inside = [s for s in spec.spans if s[1] > plan.start and s[0] < plan.start + plan.duration]
         info = {"muted": len(inside), "unplaced": lost, "message": None}
         if a.checked and not lost and not inside:
@@ -480,7 +498,7 @@ class CleanService:
         except (Problem, stems.Offline, stems.WorkerError):
             blocked = True
         if blocked:
-            return "refused", None, {**info, "message": "Wersja bez wulgaryzmów nie jest jeszcze przygotowana."}
+            return "refused", None, {**info, "message": "Wersja bez wybranych treści nie jest jeszcze przygotowana."}
         if order:
             return self._mix(conn, track, spec).status, None, info
         return "error" if file else "none", None, info

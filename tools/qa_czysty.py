@@ -1,4 +1,4 @@
-"""Bez wulgaryzmów na atrapie: przełącznik, odmowa z „Odtwórz mimo to”, przygotowanie, pobieranie, miejsca administratora, ustawienie konta i włączniki."""
+"""Bez wybranych treści na atrapie: wspólny wybór rodzajów, odsłuch bez pobierania, przełącznik, odmowa z „Odtwórz mimo to”, przygotowanie, pobieranie, miejsca administratora, ustawienie konta i włączniki."""
 from playwright.sync_api import expect
 
 from qa_edits import CALL
@@ -31,27 +31,39 @@ def czysty(browser, q, mobile=False):
 
     # gość: demo
     go("/")
-    rude, quiet, unknown = one("wulgaryzmy"), one("czysta"), one("niesprawdzona")
+    rude, quiet, unknown = one("wulgaryzmy%20tre%C5%9B%C4%87:przemoc"), one("czysta"), one("niesprawdzona")
     go(f"/t/{unknown['id']}")
     switch = tid("clean-switch")
-    q.check(not switch.is_checked() and tid("clean-download").count() == 0 and tid("clean-places-box").count() == 0, f"{name}: gość ma przełącznik, bez pobierania i bez listy miejsc")
+    q.check(not switch.is_checked() and tid("clean-play").is_enabled() and tid("clean-download").count() == 0 and tid("clean-places-box").count() == 0, f"{name}: gość ma przełącznik i „Posłuchaj”, bez pobierania i bez listy miejsc")
     switch.check(); expect(tid("clean-status")).to_contain_text("Nie wiemy, co jest w tekście")
     tid("product-play").click(); expect(toast()).to_contain_text("Nie wiemy, co jest w tekście")
     q.check(not state()["playing"], f"{name}: niesprawdzony utwór nie gra po cichu")
     look("odmowa z powodem", "1-odmowa", tid("clean-panel"))
     toast().get_by_role("button", name="Odtwórz mimo to").click(); page.wait_for_timeout(2200)
     s = state(); q.check(s["playing"] and s["demo"], f"{name}: „Odtwórz mimo to” gra demo")
+    go(f"/t/{rude['id']}")
+    q.check(not tid("clean-switch").is_checked(), f"{name}: przełącznik dotyczy tylko jednej strony")
+    q.check(tid("clean-kind-vulgar").is_checked() and tid("clean-kind-violence").is_checked() and not tid("clean-kind-sex").is_checked(), f"{name}: na starcie zaznaczone jest to, co jest w utworze")
+    tid("clean-kind-violence").uncheck(); tid("clean-always").check()
+    q.check(tid("clean-switch").is_checked(), f"{name}: „Tak samo dla wszystkich utworów” włącza też tę stronę")
     go(f"/t/{quiet['id']}")
-    q.check(tid("clean-switch").is_checked(), f"{name}: przeglądarka gościa pamięta wybór")
+    q.check(tid("clean-switch").is_checked() and tid("clean-always").is_checked(), f"{name}: przeglądarka gościa pamięta wybór")
     tid("product-play").click(); page.wait_for_timeout(2200)
     q.check(state()["playing"], f"{name}: sprawdzony utwór bez wulgaryzmów gra")
     expect(tid("clean-status")).to_contain_text("coś przeoczyć")
-    tid("clean-switch").uncheck()
+    look("gość", "1-gosc", tid("clean-panel"))
+    tid("clean-kind-sex").check(); page.wait_for_timeout(300); go(f"/t/{rude['id']}")
+    q.check(tid("clean-kind-sex").is_checked() and tid("clean-kind-vulgar").is_checked() and not tid("clean-kind-violence").is_checked(), f"{name}: przeglądarka gościa pamięta też rodzaje")
+    tid("clean-kind-sex").uncheck(); tid("clean-always").uncheck()
+    go(f"/t/{quiet['id']}"); q.check(not tid("clean-switch").is_checked(), f"{name}: wybór dla wszystkich utworów da się wyłączyć")
 
     # administrator: jedno przygotowanie robi wszystko
     q.mock_as(page, "admin")
     go(f"/t/{rude['id']}")
     expect(tid("clean-status")).to_contain_text("nie jest jeszcze przygotowana")
+    q.check(tid("clean-play").is_disabled() and tid("clean-download").is_disabled() and tid("clean-make").is_visible(), f"{name}: przed przygotowaniem działa tylko „Przygotuj”")
+    notes = tid("clean-panel").get_by_text("jest w tekście")
+    q.check([notes.nth(i).is_visible() for i in range(notes.count())] == [True, False, True, False, False, False, False], f"{name}: widać, które rodzaje są w utworze")
     tid("product-play").click(); page.wait_for_timeout(900)
     q.check(state()["playing"], f"{name}: bez przełącznika gra oryginał")
     tid("clean-switch").check(); expect(toast()).to_contain_text("nie jest jeszcze przygotowana")
@@ -63,7 +75,7 @@ def czysty(browser, q, mobile=False):
     look("postęp", "2-postep", tid("clean-panel"))
     expect(tid("clean-status")).to_contain_text("Wyciszono", timeout=30000)
     text = tid("clean-status").inner_text()
-    q.check("Wyciszono 2 miejsca" in text and "nie udało się znaleźć" in text and "mógł coś przeoczyć" in text, f"{name}: opis z liczbą i zastrzeżeniem: {text!r}")
+    q.check("Wyciszono 3 miejsca" in text and "nie udało się znaleźć" in text and "mógł coś przeoczyć" in text, f"{name}: opis z liczbą i zastrzeżeniem: {text!r}")
     kinds = page.evaluate("""async (id) => {
       const { prepareClean: p } = await import(performance.getEntriesByType('resource').find((e) => e.name.includes('/js/clean.js')).name), out = [];
       for (const key of ['#mixw', '#mix2w', '#mix-2', '#instrumental_level', '#vocals', '#nieznana', '*'])
@@ -75,19 +87,42 @@ def czysty(browser, q, mobile=False):
     tid("clean-switch").uncheck(); page.wait_for_timeout(900); tid("clean-switch").check(); page.wait_for_timeout(1200)
     s = state(); q.check(s["playing"] and before - 0.3 <= s["t"] < before + 6, f"{name}: przełączanie zachowuje chwilę ({before:.1f} → {s['t']:.1f})")
 
+    # odsłuch bez pobierania
+    files = []
+    page.on("download", lambda d: files.append(d))
+    q.check(tid("clean-play").inner_text().strip() == "Wstrzymaj", f"{name}: przycisk pokazuje, że gra")
+    tid("clean-play").click(); page.wait_for_timeout(400)
+    q.check(not state()["playing"] and tid("clean-play").inner_text().strip() == "Posłuchaj", f"{name}: wstrzymanie")
+    at = state()["t"]; tid("clean-play").click(); page.wait_for_timeout(500)
+    q.check(state()["playing"] and state()["t"] >= at - 0.2, f"{name}: wznowienie od tej samej chwili")
+    tid("clean-switch").uncheck(); page.wait_for_timeout(600)
+    q.check(state()["playing"] and tid("clean-play").inner_text().strip() == "Posłuchaj", f"{name}: oryginał gra, a panel dalej proponuje wersję bez treści")
+    tid("clean-play").click(); expect(tid("clean-play")).to_have_text("Wstrzymaj")
+    q.check(tid("clean-switch").is_checked(), f"{name}: „Posłuchaj” włącza przełącznik")
+    tid("clean-kind-violence").uncheck(); expect(tid("clean-status")).to_contain_text("Wyciszono 2 miejsca", timeout=9000); page.wait_for_timeout(500)
+    q.check(state()["playing"], f"{name}: rodzaj odznaczony w trakcie grania")
+    q.check(not files, f"{name}: odsłuch niczego nie pobiera")
+    tid("clean-kind-vulgar").uncheck(); page.wait_for_timeout(1200)
+    q.check(state()["playing"] and "/clean" not in state()["src"], f"{name}: gdy nic nie jest zaznaczone, gra dalej ta sama wersja"); tid("clean-kind-vulgar").check(); page.wait_for_timeout(1500)
+    look("odsłuch", "3-odsluch", tid("clean-panel"))
+
     # pobieranie wybranych rodzajów
-    panel = tid("clean-panel")
+    expect(tid("clean-status")).to_contain_text("Wyciszono")
     with page.expect_download(timeout=15000):
         tid("clean-download").click()
     q.check(True, f"{name}: pobranie gotowego pliku")
-    tid("clean-kind-vulgar").uncheck(); expect(tid("clean-download")).to_be_disabled()
-    q.check("Zaznacz" in tid("clean-file-status").inner_text(), f"{name}: bez wyboru nie ma czego pobierać")
-    tid("clean-kind-selfharm").check(); expect(tid("clean-file-status")).to_contain_text("Wyciszono" if "selfharm" in rude["content"]["kinds"] else "nie znalazł")
-    tid("clean-kind-selfharm").uncheck(); tid("clean-kind-vulgar").check(); tid("clean-kind-violence").check(); page.wait_for_timeout(600)
+    tid("clean-kind-vulgar").uncheck(); expect(tid("clean-download")).to_be_disabled(); expect(tid("clean-play")).to_be_disabled()
+    q.check("Zaznacz" in tid("clean-status").inner_text(), f"{name}: bez wyboru nie ma czego słuchać ani pobierać")
+    tid("clean-kind-selfharm").check(); expect(tid("clean-status")).to_contain_text("nic nie znalazł")
+    q.check(tid("clean-download").is_disabled() and tid("clean-play").is_enabled(), f"{name}: nic do wyciszenia: słuchać można, pliku nie ma")
+    tid("clean-switch").uncheck()
+    tid("clean-kind-selfharm").uncheck(); tid("clean-kind-vulgar").check(); tid("clean-kind-hate").check(); page.wait_for_timeout(900)
     with page.expect_download(timeout=20000):
         tid("clean-download").click()
-    q.check("Wyciszono" in tid("clean-file-status").inner_text(), f"{name}: dwa rodzaje przygotowane i pobrane jednym przyciskiem")
+    expect(tid("clean-status")).to_contain_text("Wyciszono")
+    q.check(True, f"{name}: dwa rodzaje przygotowane i pobrane jednym przyciskiem")
     look("wybór rodzajów", "3-pobieranie", tid("clean-download"))
+    tid("clean-kind-hate").uncheck(); page.wait_for_timeout(500); tid("clean-switch").check()
 
     # lista miejsc
     tid("clean-places-box").locator("summary").click(); expect(tid("clean-place").first).to_be_visible()
@@ -97,7 +132,7 @@ def czysty(browser, q, mobile=False):
     q.check(state()["playing"] and 0.9 < state()["t"] < 4, f"{name}: odsłuch tuż przed miejscem ({state()['t']:.1f})")
     tid("clean-remove").first.click(); expect(tid("clean-skipped")).to_have_count(1)
     q.check(tid("clean-place").count() == count - 1, f"{name}: usunięte miejsce trafia do pominiętych")
-    expect(tid("clean-status")).to_contain_text("nie jest jeszcze przygotowana")
+    expect(tid("clean-status")).to_contain_text("Możesz słuchać od razu")
     tid("clean-restore").click(); expect(tid("clean-skipped")).to_have_count(0)
     tid("clean-place-lost").click(); tid("clean-place-save").click()
     q.check("Wpisz czas" in tid("clean-from-error").inner_text(), f"{name}: brak czasu opisany przy polu")
@@ -115,12 +150,15 @@ def czysty(browser, q, mobile=False):
     # ustawienie konta
     go("/me/konto")
     box = tid("clean-default")
-    q.check(not box.is_checked(), f"{name}: domyślnie wyłączone")
-    box.check(); expect(toast()).to_contain_text("bez wulgaryzmów"); look("konto", "6-konto", tid("clean-card"))
+    q.check(not box.is_checked() and not tid("clean-default-kind-sex").is_visible(), f"{name}: domyślnie wyłączone, rodzaje schowane")
+    box.check(); expect(toast()).to_contain_text("bez wybranych treści"); tid("clean-default-kind-sex").check(); page.wait_for_timeout(500)
+    tid("clean-default-kind-sex").uncheck(); page.wait_for_timeout(400); tid("clean-default-kind-vulgar").click(); page.wait_for_timeout(400)
+    q.check(tid("clean-default-kind-vulgar").is_checked(), f"{name}: ostatniego rodzaju nie da się odznaczyć")
+    tid("clean-default-kind-sex").check(); page.wait_for_timeout(500); look("konto", "6-konto", tid("clean-card"))
     go(f"/t/{unknown['id']}")
-    q.check(tid("clean-switch").is_checked(), f"{name}: ustawienie konta działa na stronie utworu")
+    q.check(tid("clean-switch").is_checked() and tid("clean-kind-sex").is_checked(), f"{name}: ustawienie konta działa na stronie utworu, razem z rodzajami")
     go("/"); page.locator("[data-testid=card-play]").first.click(); page.wait_for_timeout(1500)
-    q.check(call("GET", "/api/auth/me")["user"]["clean"] is True, f"{name}: wybór zapisany na koncie")
+    q.check(call("GET", "/api/auth/me")["user"]["clean_kinds"] == ["vulgar", "sex"], f"{name}: wybór zapisany na koncie")
 
     # włączniki
     go("/settings/dzwiek")
