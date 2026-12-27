@@ -89,7 +89,7 @@ def attach(page):
         if r.status >= 400 and not (r.status == 401 and re.search(r"/api/(settings|admin|fs|auth/login)", r.url)) and not no_cover(r.url):
             bad_responses.append(f"{r.status} {r.request.method} {r.url}")
     page.on("response", on_resp)
-    page.on("request", lambda r: play_posts.append(r.url) if r.method == "POST" and r.url.endswith("/play") else None)
+    page.on("request", lambda r: play_posts.append(r.url) if r.method == "POST" and r.url.split("?")[0].endswith("/play") else None)
 
 
 def go(page, route, wait=500):
@@ -209,7 +209,7 @@ def desktop(browser):
     before = len(play_posts)
     tid(page, "card-play").nth(0).click(); a = playing(page)
     check(a and a["t"] > 1 and not a["paused"] and re.search(r"/demo\?", a["src"]), f"kafel puszcza demo także z pełnym dostępem: t={a and round(a['t'], 1)}")
-    check(len(play_posts) - before == 1, f"POST /play dokładnie raz ({len(play_posts) - before})")
+    check(len(play_posts) - before == 1 and play_posts[-1].endswith("?demo=true"), f"POST /play dokładnie raz, policzone jako demo ({play_posts[before:]})")
     check(page.locator(".product.is-playing").count() == 1, "gra dokładnie jeden kafel")
     prog = page.evaluate("getComputedStyle(document.querySelector('.product.is-current .pc-prog')).getPropertyValue('--prog')")
     check(float(prog.strip().rstrip('%') or 0) > 0, f"pasek postępu na kaflu: {prog.strip()}")
