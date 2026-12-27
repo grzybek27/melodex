@@ -22,7 +22,8 @@ ROUTES = {
              f"POST {T}/play", f"GET {T}/key", f"GET {T}/demo/info", f"GET {T}/stems", "GET /api/artists", "GET /api/suggest", "GET /api/genres", "GET /api/stats",
              "GET /api/shared", "GET /api/shared/{token}", "GET /api/invites/{token}", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",
-             "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments"],
+             "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
+             "GET /api/brand", "GET /api/brand/logo", "GET /api/brand/icon/{kind}", "GET /api/brand/style.css"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
              f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download"],
@@ -57,6 +58,8 @@ ROUTES = {
               "POST /api/settings/backup/{name}/link", "GET /api/settings/backup/download/{token}", "POST /api/settings/backup/{name}/delete",
               "POST /api/settings/backup/{name}/restore",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
+              "PUT /api/settings/brand", "DELETE /api/settings/brand", "GET /api/settings/brand/palette",
+              "POST /api/settings/brand/logo", "PUT /api/settings/brand/logo", "DELETE /api/settings/brand/logo",
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
               "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
 }

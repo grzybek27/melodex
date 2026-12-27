@@ -27,7 +27,7 @@ export async function req(url, opts = {}) {
     r = await doFetch(url, { credentials: 'same-origin', ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
-    throw new ApiError(0, 'Brak połączenia z serwerem Melodex');
+    throw new ApiError(0, 'Brak połączenia z serwerem');
   }
   if (r.status === 403) window.dispatchEvent(new Event('melodex:forbidden')); // dostęp mógł się zmienić, patrz main.js
   if (!r.ok) throw new ApiError(r.status, await errorDetail(r));

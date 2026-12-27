@@ -300,7 +300,7 @@ kbd { font: 11px var(--mono); padding: 2px 6px; border-radius: 5px; border: 1px 
 .play-btn:hover { transform: scale(1.06); }
 .play-btn:active { transform: scale(.96); }
 .play-btn .ico { width: 22px; height: 22px; }
-.play-btn.big { width: 56px; height: 56px; background: var(--grad); box-shadow: 0 8px 24px rgba(139, 92, 246, .35); }
+.play-btn.big { width: 56px; height: 56px; background: var(--grad); box-shadow: 0 8px 24px var(--play-shadow, rgba(139, 92, 246, .35)); }
 .play-btn.big .ico { width: 28px; height: 28px; }
 .play-btn.buffering { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .6; } }
@@ -865,8 +865,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 @media (max-width: 1000px) {
   .set-layout { grid-template-columns: minmax(0, 1fr); }
   .set-nav { position: static; grid-template-columns: repeat(12, minmax(0, 1fr)); padding: var(--s-1); border-radius: var(--radius); background: var(--surface-2); }
-  .set-cat { grid-column: span 3; position: relative; justify-content: center; gap: var(--s-2); padding: 0 var(--s-1); }
-  .set-cat:nth-child(n + 5) { grid-column: span 4; } /* siedem kategorii: cztery i trzy, bez pustego miejsca */
+  .set-cat { grid-column: span 3; position: relative; justify-content: center; text-align: center; gap: var(--s-2); padding: 0 var(--s-1); }
   .set-dot { position: absolute; top: 6px; right: 6px; }
 }
 @media (max-width: 767px) {

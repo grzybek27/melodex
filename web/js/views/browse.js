@@ -12,6 +12,7 @@ import { firstLimit, saveCount } from '../scroll.js';
 import { SEARCH_PAGE, showTotal } from '../components/search.js';
 import { chips, plainWords, plainText } from '../query.js';
 import { session } from '../session.js';
+import { welcome } from '../brand.js';
 import { accounts } from '../accounts-api.js';
 import { requestButton, requestHint } from '../components/request-track.js';
 import { WHY } from './me-foryou.js';
@@ -34,6 +35,8 @@ async function browseAll(root, { signal }) {
   const extra = [recentShelf(signal), forYouShelf(signal)].map((p) => p.catch((e) => { if (e.name === 'AbortError') throw e; return null; })); // dodatek: jego błąd nie psuje strony
   extra.forEach((p) => p.catch(() => {}));
   showTotal(health.tracks);
+  const hello = welcome();
+  if (hello) root.append(hello);
   if (!health.tracks) { root.append(emptyLibrary()); return; }
 
   root.append(h('div.page-head', h('div',
