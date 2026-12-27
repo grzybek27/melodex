@@ -268,6 +268,7 @@ def desktop(browser):
     check("Nie znaleziono" not in page.locator("main").inner_text() and tid(page, "product-card").count() >= 1, "link wykonawcy z „feat.” działa")
     page.screenshot(path=OUT / "06-artist.png")
     go(page, "/#/stats", 900)
+    expect(page.locator('[data-testid^="chart-"]').nth(2)).to_be_visible(timeout=15000)
     check(tid(page, "kpi").count() >= 4 and page.locator('[data-testid^="chart-"]').count() >= 3, "statystyki: KPI i wykresy")
     page.screenshot(path=OUT / "07-stats.png")
     ctx.close()
