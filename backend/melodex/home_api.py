@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from . import home, lists, search
+from . import home, lists, prefs, search
 
 
 class Section(BaseModel):
@@ -58,15 +58,16 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/home")
     def get_home(request: Request, conn=Depends(get_conn)):
-        saved = home.load(conn)
-        sections, shelf = [s["id"] for s in saved["sections"] if s["on"]], None
+        saved, user = home.load(conn), current_user(request, conn)
+        layout = prefs.layout(conn, user["id"], saved["sections"]) if user is not None else saved["sections"]
+        sections, shelf = [s["id"] for s in layout if s["on"]], None
         if "picked" in sections and saved["list_id"] is not None:
             ids, href = home.picked(conn, saved["list_id"])
             if ids:
                 shelf = {"title": saved["title"], "href": href, "items": tracks_out(app, conn, search.load_rows(conn, ids))}
-        notice = home.notice_for(saved["notice"], signed_in=(user := current_user(request, conn)) is not None, full=has_full_access(request, conn),
+        notice = home.notice_for(saved["notice"], signed_in=user is not None, full=has_full_access(request, conn),
                                  group_id=user["group_id"] if user is not None else None)
-        return JSONResponse({"sections": sections, "picked": shelf, "notice": notice}, headers={"Cache-Control": "no-store"})
+        return JSONResponse({"sections": sections, "picked": shelf, "notice": notice, "hint": user is not None and prefs.hint(conn, user["id"])}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/settings/home", dependencies=admin)
     def get_settings(request: Request, conn=Depends(get_conn)):

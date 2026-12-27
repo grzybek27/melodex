@@ -1,4 +1,5 @@
 // Atrapa etapów 3 i 4 (docs/KONTA.md): historia, profil, obserwowani, polecane, tonacje, oceny, komentarze i poczta. Woła ją accounts-mock.js.
+import { chosenGenres } from './prefs-mock.js';
 import { requestsFetch, seedRequests, REQUEST_PATHS } from './requests-mock.js';
 
 const DAY = 86400e3;
@@ -177,7 +178,8 @@ export function panelFetch({ path, method, body, url, u, db, done, json, err, em
   if (at('GET', '/api/me/recommended')) {
     const fav = (db.favorites[u.id] || []).map((i) => i.track_id), liked = fav.map(getTrack).filter(Boolean);
     const artists = new Set(liked.map((t) => t.main_artist)), genres = new Set(liked.map((t) => t.genre).filter(Boolean));
-    const why = (t) => (artists.has(t.main_artist) ? { kind: 'artist', name: t.main_artist } : genres.has(t.genre) ? (t.id % 2 && !noSimilar ? { kind: 'similar', name: liked.find((x) => x.genre === t.genre).title } : { kind: 'genre', name: t.genre }) : null);
+    const mine = new Set(chosenGenres());
+    const why = (t) => (artists.has(t.main_artist) ? { kind: 'artist', name: t.main_artist } : genres.has(t.genre) ? (t.id % 2 && !noSimilar ? { kind: 'similar', name: liked.find((x) => x.genre === t.genre).title } : { kind: 'genre', name: t.genre }) : mine.has(t.genre) ? { kind: 'chosen', name: t.genre } : null);
     let items = allTracks().filter((t) => !fav.includes(t.id)).map((track) => ({ track, reason: why(track) })).filter((x) => x.reason);
     if (!items.length) items = allTracks().slice(0, 12).map((track) => ({ track, reason: { kind: 'popular', name: null } }));
     return json({ items: items.sort((a, b) => a.reason.kind.localeCompare(b.reason.kind)).slice(0, num('limit', 24)) });

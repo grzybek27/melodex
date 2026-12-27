@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 22
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -150,6 +150,15 @@ CREATE TABLE IF NOT EXISTS history (
 );
 CREATE INDEX IF NOT EXISTS ix_history_user ON history(user_id, id);
 CREATE INDEX IF NOT EXISTS ix_history_track ON history(user_id, track_id, id);
+-- v22: personalizacja (prefs.py). Wiersz bez wyborów = zachęta już zamknięta
+CREATE TABLE IF NOT EXISTS user_prefs (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    sections   TEXT,                       -- JSON [{id, on}], NULL = układ sklepu
+    genres     TEXT NOT NULL DEFAULT '[]', -- JSON [nazwa]
+    tiles      TEXT NOT NULL DEFAULT 'normal' CHECK (tiles IN ('small', 'normal', 'large')),
+    start      TEXT NOT NULL DEFAULT 'home',
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS follows (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     artist  TEXT NOT NULL,                -- główny wykonawca, jak w GET /api/artists

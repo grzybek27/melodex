@@ -21,7 +21,7 @@ from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
 from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, edits_api, groups_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, notices_api,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text,
+               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text,
                update_api, users_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
@@ -194,6 +194,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     brand_api.register(app)
     home_api.register(app)
     groups_api.register(app)
+    prefs_api.register(app)
     dashboard_api.register(app)
     status_api.register(app)
     notices_api.register(app)

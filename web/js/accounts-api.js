@@ -67,6 +67,13 @@ export const accounts = {
   newFromFollowed: ({ limit = 12, offset = 0 } = {}, signal) => req(`/api/me/following/new?${new URLSearchParams({ limit, offset })}`, { signal }),
   followingSeen: () => req('/api/me/following/seen', { method: 'POST' }),
   recommended: (limit, signal) => req(`/api/me/recommended?limit=${limit}`, { signal }),
+  // ---------- personalizacja ----------
+  prefs: (signal) => req('/api/me/prefs', { signal }),
+  /** Podzbiór {sections, genres, tiles, start}; 409 = administrator właśnie to wyłączył. */
+  savePrefs: (d) => req('/api/me/prefs', json('PUT', d)),
+  resetPrefs: () => req('/api/me/prefs', { method: 'DELETE' }),
+  closePrefsHint: () => req('/api/me/prefs/hint', { method: 'POST' }),
+  newFromGenres: (limit, signal) => req(`/api/me/genres/new?limit=${limit}`, { signal }),
   rememberKey: (id, semitones) => req(`/api/me/keys/${id}`, semitones ? json('PUT', { semitones }) : { method: 'DELETE' }),
 
   // ---------- etap 4: oceny, komentarze, poczta ----------

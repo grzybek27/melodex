@@ -17,6 +17,7 @@ import { loadHome, HOME_DEFAULT } from '../home.js';
 import { accounts } from '../accounts-api.js';
 import { requestButton, requestHint } from '../components/request-track.js';
 import { WHY } from './me-foryou.js';
+import { prefsHint, PREFS_HREF } from './me-prefs.js';
 
 export const PAGE = SEARCH_PAGE;
 const GROUPS = { featured: 'Polecane', collection: 'Kolekcje', genre: 'Gatunki', decade: 'Dekady' };
@@ -37,6 +38,8 @@ async function browseAll(root, { signal }) {
     h('h1', { text: 'Przeglądaj' }),
     h('div.sub', { text: `${nTracks(health.tracks)} ${session.canDownload ? 'do odsłuchania i pobrania' : 'do odsłuchania'}` }))));
 
+  if (home.hint) root.append(prefsHint());
+
   const items = cats.items || [];
   const tiles = (kind) => { const group = items.filter((c) => c.kind === kind); return group.length ? section(GROUPS[kind], h('div.cat-grid', group.map(categoryTile)), { testid: `browse-${kind}` }) : null; };
   const shelf = async (id, title) => {
@@ -44,8 +47,11 @@ async function browseAll(root, { signal }) {
     const r = await api.tracks({ category: id, limit: 12 }, signal);
     return r.items.length ? section(title, productShelf(r.items), { href: categoryHref(id), testid: `browse-${id}` }) : null;
   };
+  const mine = async (id, title, found, link) => { const { items: list } = session.user ? await found() : { items: [] }; return list.length ? section(title, productShelf(list), { ...link, testid: `browse-${id}` }) : null; };
   const make = {
     new: () => shelf('new', 'Nowości'), popular: () => shelf('popular', 'Popularne'), recent: () => recentShelf(signal), foryou: () => forYouShelf(signal),
+    mygenres: () => (session.features.has('prefs') ? mine('mygenres', 'Twoje gatunki', () => accounts.newFromGenres(12, signal), { href: PREFS_HREF, linkLabel: 'Zmień gatunki' }) : null),
+    followed: () => (session.features.has('follow') ? mine('followed', 'Nowe u obserwowanych', () => accounts.newFromFollowed({ limit: 12 }, signal), { href: '#/me/dla-ciebie' }) : null),
     picked: () => home.picked && section(home.picked.title, productShelf(home.picked.items), { href: home.picked.href, testid: 'browse-picked' }),
   };
   // Sekcje ładują się naraz, a błąd jednej nie psuje strony.

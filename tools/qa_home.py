@@ -54,7 +54,8 @@ def _layout(page, q, name):
     tid("home-popular").check(); tid("home-decade").uncheck()
     q.check("niezapisane" in tid("home-unsaved").inner_text(), f"{name}: widać, że zmiany nie są zapisane")
     a, b = q.tid(tid("home-row-collection"), "row-handle"), tid("home-row-new")
-    a.scroll_into_view_if_needed(); s, t = a.bounding_box(), b.bounding_box()
+    tid("home-row-foryou").evaluate("e => e.scrollIntoView({block: 'center'})"); page.wait_for_timeout(200)  # oba wiersze na ekranie, z dala od krawędzi, przy których strona sama się przewija
+    s, t = a.bounding_box(), b.bounding_box()
     page.mouse.move(s["x"] + s["width"] / 2, s["y"] + s["height"] / 2); page.mouse.down()
     page.mouse.move(s["x"] + s["width"] / 2, t["y"] + 5, steps=8); page.mouse.up()
     ids = page.evaluate("[...document.querySelectorAll('[data-testid=home-order] li')].map(e => e.dataset.id)")

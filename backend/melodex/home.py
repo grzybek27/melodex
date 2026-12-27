@@ -10,7 +10,8 @@ from . import db, groups, lists
 
 SETTING = "home"
 # Domyślna kolejność; False = sekcja istnieje, ale administrator musi ją włączyć.
-SECTIONS = {"featured": True, "picked": False, "new": True, "popular": False, "recent": True, "foryou": True, "collection": True, "genre": True, "decade": True}
+SECTIONS = {"featured": True, "picked": False, "new": True, "popular": False, "recent": True, "foryou": True,
+            "mygenres": False, "followed": False, "collection": True, "genre": True, "decade": True}
 SHELF = 12
 TITLE, TITLE_MAX = "Wybrane przez nas", 60
 TEXT_MAX, LABEL_MAX, LINK_MAX = 300, 30, 500
