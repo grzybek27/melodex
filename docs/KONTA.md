@@ -65,7 +65,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 | POST 🔒 | `/api/users/{id}/reset-link` | `{token, path: "#/reset/<token>", expires_at}`; adres strony dokleja UI z `location.origin`. Użycie linku wylogowuje wszystkie sesje konta |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true}` |
 
-`GET /api/users?q=&limit=&offset=` -> `{total, items: [User + blocked]}`
+`GET /api/users?q=&limit=&offset=` -> `{total, items: [User + blocked]}`; pełny opis panelu użytkowników: [API.md](API.md), „Zarządzanie kontami”
 
 `User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`
 `ListSummary = {id, name, description, visibility, role: "owner"|"editor"|"viewer", owner: {id, name}, track_count, total_duration, cover_track_ids: [do 4], updated_at}`
@@ -73,9 +73,9 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 ### Demo i pełny dostęp
 
 - `can_download`: administrator zawsze `true`, nowe konto domyślnie `false`. Ogranicza serwer, UI tylko to pokazuje.
-- Bez `can_download`: `/stream` oddaje wyłącznie demo, a `403` zwracają pobieranie, ZIP oraz zlecanie i pobieranie tonacji i ścieżek separacji.
+- Bez `can_download`: `/stream` oddaje wyłącznie demo, a `403` zwracają pobieranie, ZIP oraz zlecanie i pobieranie całych tonacji i ścieżek separacji. Demo w innej tonacji i instrumental dema są dla kont, jeśli pozwala na to administrator.
 - `Track.demo`: `{"start": 62.4, "duration": 30, "source": "manual"|"lyrics"|"audio"}` albo `null` (jeszcze nieprzygotowane).
-- `GET /api/tracks/{id}/demo?semitones=n`: demo dla każdego, także w innej tonacji; `202`, gdy dopiero powstaje.
+- `GET /api/tracks/{id}/demo?semitones=n`: demo dla każdego; inna tonacja i `variant` wymagają konta (`401`) i zgody (`403`), szczegóły w API.md; `202`, gdy dopiero powstaje.
 - UI bez dostępu: odsłuch oznaczony „Demo”; zamiast „Pobierz” gość widzi napis „Tylko demo” (logowanie samo nie daje pobierania), a zalogowany „Poproś administratora o dostęp” (sama informacja, bez wysyłania próśb).
 - UI z pełnym dostępem: na stronie utworu przełącznik „Cały utwór | Demo” (domyślnie cały), także dla wybranej tonacji, i fragment demo zaznaczony na przebiegu. Kafle mają jeden przycisk: gra całość albo demo, zależnie od dostępu.
 - „Zmień fragment demo” widzi tylko administrator: `PUT 🔒 /api/tracks/{id}/demo` `{"start": s, "duration": d}` (`duration` opcjonalne) -> `Track.demo`, `422` poza długością utworu; `DELETE 🔒` wraca do automatu.

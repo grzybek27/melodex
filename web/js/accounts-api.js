@@ -99,7 +99,17 @@ export const accounts = {
   disableMail: () => req('/api/settings/mail', { method: 'DELETE' }),
   testMail: () => req('/api/settings/mail/test', { method: 'POST' }),
 
-  users: ({ q = '', limit = 50, offset = 0 } = {}, signal) => req(`/api/users?${new URLSearchParams({ q, limit, offset })}`, { signal }),
+  // ---------- panel użytkowników (administrator) ----------
+  /** Puste filtry {role, access, blocked, activity} znaczą „wszystkie”. */
+  users: ({ q = '', sort = 'newest', limit = 25, offset = 0, ...filters } = {}, signal) => req(`/api/users?${new URLSearchParams({ q, sort, limit, offset, ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) })}`, { signal }),
+  usersSummary: (signal) => req('/api/users/summary', { signal }),
+  usersLog: ({ limit = 10, offset = 0 } = {}, signal) => req(`/api/users/log?${new URLSearchParams({ limit, offset })}`, { signal }),
+  user: (id) => req(`/api/users/${id}`),
+  /** Zwraca {user, link}; hasło ustawia sobie właściciel konta. */
+  createUser: (d) => req('/api/users', json('POST', d)),
+  /** change: {can_download} albo {blocked}. Zwraca {changed, unchanged, failed: [{id, name, reason}]}. */
+  updateUsers: (ids, change) => req('/api/users/bulk', json('POST', { ids, ...change })),
+  endUserSessions: (id) => req(`/api/users/${id}/sessions`, { method: 'DELETE' }),
   updateUser: (id, d) => req(`/api/users/${id}`, json('PATCH', d)),
   deleteUser: (id) => req(`/api/users/${id}`, { method: 'DELETE' }),
   resetLink: (id) => req(`/api/users/${id}/reset-link`, { method: 'POST' }),

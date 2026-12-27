@@ -1,16 +1,16 @@
 // „Moja muzyka”: zakładki użytkownika. Większe mają własne pliki (me-*.js), strona listy: list.js.
 import { accounts } from '../accounts-api.js';
-import { h, nTracks } from '../util.js';
+import { h, fold, fmtNum, debounce, store } from '../util.js';
 import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
 import { avatar } from '../components/avatar.js';
-import { trackRows } from '../components/track-rows.js';
 import { listCard, listDialog, listHref } from '../components/lists.js';
 import { importDialog } from '../components/list-files.js';
 import { loginHref } from '../components/track-actions.js';
-import { downloadZip } from '../components/actions.js';
+import { toolFields, matcher, compare } from '../components/list-tools.js';
 import { navigate } from '../router.js';
 import { session } from '../session.js';
+import { favorites } from './me-favorites.js';
 import { forYou } from './me-foryou.js';
 import { history } from './me-history.js';
 import { requests } from './me-requests.js';
@@ -65,37 +65,32 @@ export async function meView(root, { params, signal }) {
   return cleanup || undefined;
 }
 
-/** Pasek „Odtwórz” i „ZIP” wspólny dla ulubionych i list. `items` to funkcja, bo wiersze można usuwać. */
-export function listActions(rows, items) {
-  const play = h('button.btn.primary', { type: 'button', testid: 'play-all', on: { click: () => rows.play() } }, icon('play'), 'Odtwórz');
-  const zip = h('button.btn', { type: 'button', testid: 'list-zip' }, icon('zip'), 'Pobierz (ZIP)');
-  zip.addEventListener('click', async () => {
-    zip.disabled = true;
-    try { await downloadZip(items().filter((i) => i.track).map((i) => i.track)); } finally { zip.disabled = false; }
-  });
-  const sync = () => {
-    play.hidden = !items().some((i) => i.track);
-    zip.hidden = play.hidden || !session.canDownload;
-  };
-  sync();
-  return { nodes: [play, zip], sync };
-}
+/** Według daty zmiany układa je już serwer. */
+const LIST_SORTS = [['', 'Ostatnio zmienione'], ['name', 'Nazwa (A–Z)'], ['size', 'Najwięcej utworów']];
+const LIST_ORDER = { name: (a, b) => compare(a.name, b.name), size: (a, b) => b.track_count - a.track_count };
+const MANY = 8;
 
-async function favorites(body, signal) {
-  let { items } = await accounts.favorites(signal);
-  const meta = h('p.muted', { testid: 'favorites-count' });
-  const box = h('div');
-  const rows = trackRows(items);
-  const { nodes, sync } = listActions(rows, () => items);
-  const draw = () => {
-    meta.textContent = items.length ? nTracks(items.length) : '';
-    box.replaceChildren(items.length ? rows.el : emptyState('heart', 'Nie masz jeszcze ulubionych', 'Kliknij serduszko przy utworze, a pojawi się tutaj.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
-    sync();
+/** Kafle list; przy dłuższym zbiorze także filtr i sortowanie. */
+function listGrid(all) {
+  const grid = h('div.grid');
+  const cards = new Map(all.map((l) => [l, listCard(l)]));
+  if (all.length <= MANY) { grid.append(...cards.values()); return [grid]; }
+  const names = new Map(all.map((l) => [l, fold(`${l.name} ${l.role === 'owner' ? '' : l.owner.name}`)]));
+  const { filter, sort } = toolFields('lists', 'Szukaj listy', LIST_SORTS);
+  const count = h('div.list-note.muted', { role: 'status', testid: 'lists-count' });
+  sort.value = store.get('listsSort', '');
+  if (sort.selectedIndex < 0) sort.value = '';
+  const order = () => grid.append(...(sort.value ? [...all].sort(LIST_ORDER[sort.value]) : all).map((l) => cards.get(l)));
+  const narrow = () => {
+    const match = matcher(filter.value);
+    let n = 0;
+    for (const [l, card] of cards) { card.hidden = !!match && !match(names.get(l)); if (!card.hidden) n++; }
+    count.textContent = match ? `${fmtNum(n)} z ${fmtNum(all.length)} list` : '';
   };
-  // Zdjęte serduszko zostawia wiersz do odświeżenia widoku, żeby pomyłkę dało się cofnąć jednym kliknięciem.
-  draw();
-  body.append(h('div.actions', nodes, meta), box);
-  return () => rows.destroy();
+  filter.addEventListener('input', debounce(narrow, 100));
+  sort.addEventListener('change', () => { store.set('listsSort', sort.value); order(); });
+  order();
+  return [h('div.list-tools', h('div.list-tools-row', filter, sort), count), grid];
 }
 
 async function lists(body) {
@@ -106,7 +101,7 @@ async function lists(body) {
   const imp = can('list-import') && h('button.btn', { type: 'button', testid: 'import-list', on: { click: () => importDialog((l) => navigate(listHref(l))) } }, icon('folderOpen'), 'Importuj z pliku');
   const way = can('similar') && h('a.btn.ghost', { href: '#/path', testid: 'path-link', text: 'Droga do…' });
   const others = can('list-share') && h('a.btn.ghost', { href: '#/lists', testid: 'public-lists', text: 'Publiczne listy' });
-  body.append(h('div.actions', add, imp || null, others || null, way || null), session.lists.length ? h('div.grid', session.lists.map((l) => listCard(l)))
-    : emptyState('queue', 'Nie masz jeszcze list', 'Utwórz pierwszą albo użyj przycisku „Dodaj do listy” przy dowolnym utworze.'));
+  body.append(h('div.actions', add, imp || null, others || null, way || null), ...(session.lists.length ? listGrid(session.lists)
+    : [emptyState('queue', 'Nie masz jeszcze list', 'Utwórz pierwszą albo użyj przycisku „Dodaj do listy” przy dowolnym utworze.')]));
 }
 

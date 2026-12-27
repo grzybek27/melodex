@@ -45,7 +45,8 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
 Pełny dostęp ma administrator i konto z `can_download`. Pozostali, także goście:
 
 - `/api/tracks/{id}/stream` oddaje im wyłącznie demo, dokładnie jak `GET /api/tracks/{id}/demo` (także `202`, gdy demo dopiero powstaje);
-- `403` zwracają: pobieranie, ZIP, zlecanie, odsłuch i pobieranie tonacji oraz ścieżek separacji.
+- `403` zwracają: pobieranie, ZIP, zlecanie, odsłuch i pobieranie całych utworów w innej tonacji oraz całych ścieżek separacji;
+- zalogowane konto może za to zamówić **demo** w innej tonacji i bez wokalu, jeśli pozwala na to administrator (niżej, „Inne wersje dema”). Dostaje wtedy zawsze tylko fragment.
 
 Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/setup`); do tego czasu pełny dostęp ma każdy, jak w wersji 1.0.
 `GET /api/auth/me` podaje wynik w polu `access`: `full` albo `demo`. Lista chronionych endpointów jest w `backend/melodex/access.py`.
@@ -76,21 +77,39 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
 | POST | `/api/auth/logout` | `204`, kończy sesję także na serwerze |
 | PUT | `/api/auth/password` | `{current_password, new_password}` -> `204` i nowe ciasteczko, pozostałe sesje i link do resetu przestają działać; `403` złe obecne hasło |
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
-| GET 🔒 | `/api/users?q=&limit=50&offset=0` | `{"total": 2, "items": [User + "blocked"]}`; `limit` do 200 |
-| PATCH 🔒 | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download}` -> User + `blocked`. Działa od razu, blokada kończy sesje. `409`, gdy nie zostałby żaden aktywny administrator |
-| DELETE 🔒 | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej |
-| POST 🔒 | `/api/users/{id}/reset-link` | `{token, path: "#/reset/<token>", expires_at}`; nowy link unieważnia poprzedni |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true}`; w PUT wystarczy jedno pole |
 
 `User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
+
+### Zarządzanie kontami 🔒
+
+Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache-Control: no-store`.
+`AdminUser = User + {blocked, last_active}`; `last_active` ma dokładność 5 minut i zostaje po wylogowaniu, `null` = nikt się jeszcze nie zalogował.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/users?q=&role=&access=&blocked=&activity=&sort=oldest&limit=50&offset=0` | `{"total": 2, "items": [AdminUser]}`. `q`: nazwa i e-mail, bez polskich znaków; `role`: `user`, `admin`; `access`: `full` (także każdy administrator), `demo`; `blocked`: `true`, `false`; `activity`: `active` (ostatnie 30 dni), `inactive` (dawniej), `never`; `sort`: `oldest`, `newest`, `name`, `active`; `limit` do 1000 |
+| GET | `/api/users/summary` | `{total, new, active, full, blocked}`; `new` i `active` z ostatnich 30 dni, `full` jak filtr `access=full` |
+| POST | `/api/users` | `{email, name, role?, can_download?}` -> `201` `{"user": AdminUser, "link": ResetLink}`. Działa też przy wyłączonej rejestracji. Hasła nie przyjmuje ani nie zwraca (`422`): ustawia je właściciel konta linkiem. `409` zajęty adres |
+| GET | `/api/users/{id}` | AdminUser + `counts: {favorites, lists, comments, requests}` i `sessions` jak w `GET /api/me/sessions`. Tylko liczby: treści list i historii słuchania administrator nie dostaje |
+| PATCH | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download}` -> AdminUser. Działa od razu, blokada kończy sesje. `409`: własna rola lub blokada albo nie zostałby żaden aktywny administrator |
+| DELETE | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej (własne konto usuwa się przez `DELETE /api/me`) |
+| DELETE | `/api/users/{id}/sessions` | wylogowuje ze wszystkich urządzeń, `204`; na własnym koncie poza bieżącym |
+| POST | `/api/users/{id}/reset-link` | `ResetLink = {token, path: "#/reset/<token>", expires_at}`; ważny 24 h, nowy unieważnia poprzedni |
+| POST | `/api/users/bulk` | `{ids: [1–500], can_download}` albo `{ids, blocked}` -> `{changed, unchanged, failed: [{id, name, reason}]}`. Odmowa (własne konto, zabranie dostępu administratorowi, nieistniejące konto) nie zatrzymuje pozostałych. Rola i usuwanie tylko pojedynczo |
+| GET | `/api/users/log?limit=20&offset=0` | `{total, items: [{id, at, actor, action, target}]}`, najnowsze pierwsze. `actor` i `target` to nazwy z chwili zmiany. `action`: `created`, `role_admin`, `role_user`, `access_on`, `access_off`, `blocked`, `unblocked`, `reset_link`, `sessions_ended`, `deleted` |
+
+- Aktywny administrator to taki, który nie jest zablokowany i choć raz się zalogował.
+- Dziennik trzyma 1000 ostatnich wpisów, bez adresów e-mail, IP, haseł i linków. Zmiana, która już obowiązywała, nie dodaje wpisu.
+- Dla kont sprzed wersji z `last_active` bez trwającej sesji jest to data założenia konta.
 
 ### Ulubione i listy (wymagają konta)
 
@@ -434,7 +453,7 @@ Fragment utworu z refrenem (domyślnie 30 s, MP3 192 kb/s). Osobny plik bez meta
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/tracks/{id}/demo?semitones=0` | `200`/`206` audio, Range jak w `/stream`; `202` `{"status":"processing"}`, gdy dopiero powstaje (zwykle kilka sekund). `semitones` −12…12. `404`, `422` zła tonacja lub nieczytelny plik, `429` kolejka pełna |
+| GET | `/api/tracks/{id}/demo?semitones=0` | `200`/`206` audio, Range jak w `/stream`; `202` `{"status":"processing"}`, gdy dopiero powstaje (zwykle kilka sekund). `semitones` −12…12 i `variant` wymagają konta, zob. „Inne wersje dema”. `404`, `422` zła tonacja lub nieczytelny plik, `429` kolejka pełna |
 | GET | `/api/tracks/{id}/demo/info?semitones=0` | DemoInfo; niczego nie zleca, więc nadaje się do odpytywania po `202` |
 | PUT 🔒 | `/api/tracks/{id}/demo` | `{"start":62.4,"duration":30}` → DemoInfo. Poprawka wygrywa z automatem i zostaje po ponownym skanie. Bez `duration` obowiązuje długość z ustawień |
 | DELETE 🔒 | `/api/tracks/{id}/demo` | powrót do automatu → DemoInfo |
@@ -459,6 +478,38 @@ Nowy lub zmieniony tekst utworu unieważnia wynik automatyczny. Odsłuch dema ut
 (ustawienie `auto` w `/api/settings/lyrics`): słuchacz od razu dostaje refren wykryty z dźwięku, a po rozpoznaniu demo samo powstaje od nowa.
 Wyłączona funkcja dem: `403`. `limit_mb` (bez zapisanego ustawienia: `MELODEX_DEMO_CACHE_MB`, domyślnie 1024) ogranicza miejsce; po zapełnieniu nowe dema
 zastępują najdawniej używane, a te powstają ponownie na żądanie. Przebieg całej biblioteki zapisuje pliki tylko do 80% limitu, przebieg nowych utworów zawsze.
+
+### Inne wersje dema
+
+Ten sam fragment w innej tonacji, bez wokalu (`instrumental`) albo sam wokal (`vocals`). Tylko dla zalogowanych: gość dostaje `401`, konto bez zgody `403`,
+a wyłączona zmiana tonacji lub separacja to `404`. Dźwięk oddaje zwykłe `GET /api/tracks/{id}/demo?semitones=2&variant=instrumental`, bez pobierania jako plik.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST (konto) | `/api/tracks/{id}/demo` | body `{"semitones":2,"variant":"instrumental"}` (co najmniej jedno). `200` gotowe, `202` w toku (DemoInfo ze statusem także `queued`); `422` zła wersja albo kilka błędów z rzędu, `429` limit konta lub pełna kolejka, `503` kontener separacji nie działa |
+| GET (konto) | `/api/tracks/{id}/demo/variants` | DemoVersions; odpytuj co 2 s, dopóki coś jest w toku |
+| GET, PUT 🔒 | `/api/settings/demo/variants` | DemoVersionSettings; PUT przyjmuje dowolny podzbiór pięciu pierwszych pól |
+
+```json
+DemoVersions = {
+  "keys": true, "variants": ["instrumental"],        // co wolno temu kontu
+  "available": true,                                 // kontener separacji odpowiada
+  "left": {"keys": 100, "instrumental": 9},          // ile nowych wersji można jeszcze dziś zlecić; null = bez limitu
+  "items": [{"semitones": 2, "variant": "", "status": "ready", "error": null}]   // queued | processing | ready | error
+}
+DemoVersionSettings = {
+  "keys": "all", "instrumental": "all",              // off | full (tylko pełny dostęp) | all (każde zalogowane konto)
+  "vocals": false,                                   // także sam wokal; obowiązuje poziom z instrumental
+  "daily_keys": 100, "daily_instrumental": 10,       // na konto, 1–1000; null = bez limitu
+  "max_daily": 1000, "features": {"demo": true, "pitch": true, "stems": true}, "stems_online": true
+}
+```
+
+- `GET` z `variant` niczego nie zleca: brak pliku to `409`. `GET` z samymi `semitones` zleca jak zwykłe demo i liczy się do limitu.
+- Limit obejmuje tylko nowe zlecenia. Gotowe wersje i dołączenie do trwającego zadania są bezpłatne, a instrumental utworu liczy się raz dziennie, także w kilku tonacjach.
+  Limitów nie ma administrator, a limitu tonacji także konto z pełnym dostępem. Naraz konto przygotowuje najwyżej 3 tonacje i 2 instrumentale.
+- Do kontenera separacji trafia sam fragment z 3 s zapasu po bokach, pod osobnym kluczem. Gdy cały utwór jest już rozdzielony, fragment wycina się z gotowej ścieżki.
+- Pliki leżą w pamięci dem i podlegają jej `limit_mb`.
 
 ## Separacja wokal / podkład — v1.2
 

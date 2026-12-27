@@ -2,8 +2,11 @@
 // Konta: admin@example.com / admin (administrator), ola@example.com / haslo-ola
 //   &setup=1 → świeża instalacja bez kont     &claim=1 → stara instalacja: samo hasło administratora „admin”
 
+//   &users=60 → tyle dodatkowych kont do panelu użytkowników
 //   &stage=1 → serwer bez etapów 2–4    &stage=2 → bez etapów 3 i 4
 import { newsOf, seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FEATURES, PANEL_PATHS } from './panel-mock.js';
+import { usersFetch, manyUsers } from './users-mock.js';
+import { versionRights } from './demo-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const STAGE = Number(qs.get('stage') || 4);
@@ -17,9 +20,10 @@ function seed() {
   const db = { nextId: 100, me: null, registration: true, fails: [], users: [], favorites: {}, lists: [], tokens: {}, claimPassword: claim ? 'admin' : null, panel: seedPanel() };
   if (fresh || claim) return db;
   db.users = [
-    { id: 1, email: 'admin@example.com', name: 'Anna', role: 'admin', can_download: true, password: 'admin', blocked: false, created_at: ago(90) },
-    { id: 2, email: 'ola@example.com', name: 'Ola', role: 'user', can_download: false, password: 'haslo-ola', blocked: false, created_at: ago(20) },
-    { id: 3, email: 'marek@example.com', name: 'Marek Zieliński', role: 'user', can_download: true, password: 'haslo-marek', blocked: true, created_at: ago(5) },
+    { id: 1, email: 'admin@example.com', name: 'Anna', role: 'admin', can_download: true, password: 'admin', blocked: false, created_at: ago(90), last_active: ago(0) },
+    { id: 2, email: 'ola@example.com', name: 'Ola', role: 'user', can_download: false, password: 'haslo-ola', blocked: false, created_at: ago(20), last_active: ago(1) },
+    { id: 3, email: 'marek@example.com', name: 'Marek Zieliński', role: 'user', can_download: true, password: 'haslo-marek', blocked: true, created_at: ago(5), last_active: ago(4) },
+    ...manyUsers(Number(qs.get('users') || 0)),
   ];
   const item = (item_id, track_id, saved = {}) => ({ item_id, track_id, added_by: 2, added_at: ago(3), ...saved });
   db.favorites = { 2: [item(1, 3), item(2, 8), item(3, 12)] };
@@ -37,12 +41,13 @@ const save = () => sessionStorage.setItem(KEY, JSON.stringify(db));
 const me = () => db.users.find((u) => u.id === db.me && !u.blocked) || null;
 export const isAdmin = () => me()?.role === 'admin';
 export const adminPassword = () => (isAdmin() ? me().password : null);
+export const signedIn = () => !!me();
 export const canDownload = () => isAdmin() || !!me()?.can_download;
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
 export const switches = { demo: true, pitch: true };
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => switches[k])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => switches[k]), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: u.role === 'admin' || u.can_download, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
 
@@ -63,7 +68,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
   };
   const byEmail = (e) => db.users.find((u) => u.email === String(e || '').trim().toLowerCase());
   const create = (d, role) => {
-    const u = { id: db.nextId++, email: d.email.trim().toLowerCase(), name: d.name.trim(), role, can_download: false, password: d.password, blocked: false, created_at: now() };
+    const u = { id: db.nextId++, email: d.email.trim().toLowerCase(), name: d.name.trim(), role, can_download: false, password: d.password, blocked: false, created_at: now(), last_active: now() };
     db.users.push(u);
     db.me = u.id;
     return u;
@@ -98,6 +103,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
     if (u.blocked) return err(403, 'To konto jest zablokowane');
     db.fails = [];
     db.me = u.id;
+    u.last_active = now();
     return done(json(pubUser(u)));
   }
   if (at('POST', '/api/auth/logout')) { db.me = null; return done(empty()); }
@@ -245,34 +251,5 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
     }
     return json({ registration: db.registration, comments: db.panel.commentsOn, requests: db.panel.requests.on });
   }
-  if (at('GET', '/api/users')) {
-    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
-    const off = +url.searchParams.get('offset') || 0, limit = +url.searchParams.get('limit') || 50;
-    const found = db.users.filter((x) => `${x.name} ${x.email}`.toLowerCase().includes(q));
-    return json({ total: found.length, items: found.slice(off, off + limit).map((x) => ({ ...pubUser(x), blocked: x.blocked })) });
-  }
-  if ((m = /^\/api\/users\/(\d+)(\/reset-link)?$/.exec(path))) {
-    const x = db.users.find((y) => y.id === +m[1]);
-    if (!x) return err(404, 'Nie znaleziono konta');
-    if (m[2] && method === 'POST') {
-      const token = `mock-${x.id}-${db.nextId++}`;
-      db.tokens[token] = x.id;
-      return done(json({ token, path: `#/reset/${token}`, expires_at: ago(-1) }));
-    }
-    const last = x.role === 'admin' && !x.blocked && db.users.filter((y) => y.role === 'admin' && !y.blocked).length === 1;
-    if (last && (method === 'DELETE' || body?.blocked || body?.role === 'user')) return err(409, 'Musi zostać co najmniej jeden aktywny administrator');
-    if (method === 'DELETE') {
-      db.users = db.users.filter((y) => y !== x);
-      db.lists = db.lists.filter((l) => l.owner !== x.id);
-      delete db.favorites[x.id];
-      return done(empty());
-    }
-    if (method === 'PATCH') {
-      if ('role' in body) x.role = body.role;
-      if ('can_download' in body) x.can_download = body.can_download;
-      if ('blocked' in body) x.blocked = body.blocked;
-      return done(json({ ...pubUser(x), blocked: x.blocked }));
-    }
-  }
-  return err(404, 'Nie znaleziono');
+  return usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser }) || err(404, 'Nie znaleziono');
 }

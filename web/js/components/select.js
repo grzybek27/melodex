@@ -1,4 +1,4 @@
-// Zaznaczanie wielu utworów na siatkach: przycisk „Zaznacz”, pola na kaflach i pasek akcji na dole.
+// Zaznaczanie wielu utworów na siatkach i listach: przycisk „Zaznacz”, pola na kaflach lub wierszach i pasek akcji na dole.
 import { h, nTracks, trackLabel } from '../util.js';
 import { icon } from './icons.js';
 import { toast, toastError } from './toast.js';
@@ -9,11 +9,14 @@ import { downloadZip } from './actions.js';
 
 /** Tyle utworów przyjmuje jedno dodanie do listy. */
 const MAX = 500;
-const picked = new Map(); // id -> utwór
-const cards = new WeakMap(); // kafel -> utwór
+const picked = new Map(); // id -> utwór albo pozycja listy {item_id, track, title, artist}
+const cards = new WeakMap(); // kafel lub wiersz -> to samo
 let bar = null; // istnieje tylko w trakcie zaznaczania
 let path = '';
 
+const idOf = (t) => t.item_id ?? t.id;
+/** Zaznaczone utwory; pozycja bez pliku w bibliotece ma track = null i da się ją tylko usunąć. */
+const pickedTracks = () => [...picked.values()].map((t) => ('item_id' in t ? t.track : t)).filter(Boolean);
 const canSelect = () => !!session.user || session.canDownload;
 
 /** Kafel zgłasza się przy budowie, więc doładowane w trakcie zaznaczania też mają pole wyboru. */
@@ -23,11 +26,14 @@ export function selectable(card, t) {
   return card;
 }
 
-/** Przycisk trybu zaznaczania; `loadAll(max)` zwraca utwory całej kategorii, także jeszcze niewczytane. null, gdy nie ma co z nimi zrobić. */
-export function selectButton(loadAll) {
+/**
+ * Przycisk trybu zaznaczania; `loadAll(max)` zwraca utwory całej kategorii, także jeszcze niewczytane. null, gdy nie ma co z nimi zrobić.
+ * Na liście: remove(pozycje) -> czy się udało, removeLabel to napis przycisku, skip to id tej listy.
+ */
+export function selectButton(loadAll, opts = {}) {
   if (!canSelect()) return null;
   const b = h('button.btn.select-start', { type: 'button', testid: 'select-start' }, icon('check'), 'Zaznacz');
-  b.addEventListener('click', () => (bar ? stop() : begin(loadAll, b)));
+  b.addEventListener('click', () => (bar ? stop() : begin(loadAll, b, opts)));
   return b;
 }
 
@@ -36,48 +42,68 @@ function addBox(card) {
   const t = cards.get(card);
   const box = h('button.pc-select', { type: 'button', role: 'checkbox', testid: 'select-box', 'aria-label': `Zaznacz: ${trackLabel(t)}` }, h('span.pc-check', icon('check')));
   box.addEventListener('click', () => {
-    if (picked.has(t.id)) { picked.delete(t.id); bar.full = false; }
+    if (picked.has(idOf(t))) { picked.delete(idOf(t)); bar.full = false; }
     else if (picked.size >= MAX) { toast(`Naraz można zaznaczyć najwyżej ${nTracks(MAX)}.`); return; }
-    else picked.set(t.id, t);
-    paint();
+    else picked.set(idOf(t), t);
+    paint('item_id' in t ? [card] : undefined); // lista ma tysiące wierszy, a na siatce ten sam utwór może być dwa razy
   });
   card.append(box);
   paintBox(card);
 }
 
 function paintBox(card) {
-  const on = picked.has(cards.get(card).id);
+  const on = picked.has(idOf(cards.get(card)));
   card.classList.toggle('is-picked', on);
   card.querySelector('.pc-select').setAttribute('aria-checked', String(on));
 }
 
-const visible = () => [...document.querySelectorAll('#view [data-testid="product-card"]')].filter((c) => cards.has(c));
+const visible = () => [...document.querySelectorAll('#view :is([data-testid="product-card"], [data-testid="track-row"])')].filter((c) => cards.has(c));
 
-function paint() {
-  visible().forEach((c) => c.querySelector('.pc-select') && paintBox(c));
-  bar.count.textContent = picked.size ? `Zaznaczono ${nTracks(picked.size)}` : 'Wybierz utwory';
-  bar.needPick.forEach((b) => { b.disabled = !picked.size; });
+function paint(changed = visible()) {
+  changed.forEach((c) => c.querySelector('.pc-select') && paintBox(c));
+  const away = document.querySelectorAll('#view .is-picked[hidden]').length; // wybrane przed wpisaniem filtra też się liczą
+  bar.count.textContent = picked.size ? `Zaznaczono ${nTracks(picked.size)}${away ? ` (poza filtrem: ${away})` : ''}` : 'Wybierz utwory';
+  const none = !pickedTracks().length;
+  bar.needTracks.forEach((b) => { b.disabled = none; });
+  if (bar.del) bar.del.disabled = !picked.size;
   bar.all.hidden = bar.full; // jeden przycisk na zmianę: „Wszystkie” albo „Odznacz”
   bar.none.hidden = !bar.full;
 }
 
-function begin(loadAll, opener) {
+/** Filtr listy pokazał inne wiersze: „Wszystkie” znów ma co dodać. */
+export function selectionChanged() {
+  if (!bar) return;
+  bar.full = false;
+  paint();
+}
+
+function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', skip = null }) {
   const count = h('span.sb-count', { role: 'status', testid: 'select-count' });
-  const btn = (cls, testid, ic, text, click) => h(`button.btn${cls}`, { type: 'button', testid, on: { click } }, ic && icon(ic), text);
-  const add = session.user && btn('.primary', 'select-add', 'listAdd', 'Dodaj do listy', () => addToListDialog([...picked.values()], { onAdded: stop }));
+  const btn = (cls, testid, ic, text, click, short = text) => h(`button.btn${cls}`, { type: 'button', testid, 'aria-label': remove && short !== text ? text : null, on: { click } }, ic && icon(ic),
+    remove && short !== text ? [h('span.sb-long', { text }), h('span.sb-short', { text: short })] : text); // trzy przyciski na telefonie mieszczą się tylko z krótkimi napisami
+  const add = session.user && btn('.primary', 'select-add', 'listAdd', 'Dodaj do listy', () => addToListDialog(pickedTracks(), { onAdded: stop, skip }), 'Dodaj');
   const zip = session.canDownload && btn(session.user ? '' : '.primary', 'select-zip', 'zip', 'Pobierz (ZIP)', async () => {
     zip.disabled = true;
-    const ok = await downloadZip([...picked.values()]);
+    const ok = await downloadZip(pickedTracks());
     if (ok) stop(); else if (bar) paint();
-  });
+  }, 'ZIP');
+  const del = remove && btn('', 'select-remove', 'trash', removeLabel, async () => {
+    const mine = bar;
+    el.inert = true;
+    const ok = await remove([...picked.values()]);
+    if (bar !== mine) return;
+    if (ok) { stop(); return; }
+    el.inert = false;
+    paint();
+  }, 'Usuń');
   const all = btn('.ghost', 'select-all', null, 'Wszystkie', async () => {
     const mine = bar;
     all.disabled = true;
     try {
       const tracks = await loadAll(MAX + 1);
       if (bar !== mine) return; // w międzyczasie wyszedł z zaznaczania
-      for (const t of tracks) if (picked.size < MAX) picked.set(t.id, t);
-      if (tracks.some((t) => !picked.has(t.id))) toast(`Naraz można zaznaczyć najwyżej ${nTracks(MAX)}, wybrano pierwsze.`, { timeout: 6000 });
+      for (const t of tracks) if (picked.size < MAX) picked.set(idOf(t), t);
+      if (tracks.some((t) => !picked.has(idOf(t)))) toast(`Naraz można zaznaczyć najwyżej ${nTracks(MAX)}, wybrano pierwsze.`, { timeout: 6000 });
       bar.full = true;
       const focused = document.activeElement === all || document.activeElement === document.body;
       paint();
@@ -87,8 +113,9 @@ function begin(loadAll, opener) {
   all.setAttribute('aria-label', 'Zaznacz wszystkie');
   const none = btn('.ghost', 'select-none', null, 'Odznacz', () => { picked.clear(); bar.full = false; paint(); all.focus(); });
   const close = h('button.icon-btn', { type: 'button', testid: 'select-cancel', title: 'Zakończ zaznaczanie', 'aria-label': 'Zakończ zaznaczanie', on: { click: stop } }, icon('close'));
-  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, zip));
-  bar = { el, count, all, none, full: false, opener, needPick: [add, zip].filter(Boolean) };
+  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, zip, del));
+  el.classList.toggle('has-remove', !!remove);
+  bar = { el, count, all, none, full: false, opener, del, needTracks: [add, zip].filter(Boolean) };
   path = location.hash;
   opener.setAttribute('aria-pressed', 'true');
   document.body.classList.add('selecting');
@@ -98,7 +125,7 @@ function begin(loadAll, opener) {
   paint();
 }
 
-function stop() {
+export function stop() {
   if (!bar) return;
   const { el, opener } = bar;
   bar = null;
@@ -109,9 +136,9 @@ function stop() {
   document.querySelectorAll('.is-picked').forEach((c) => c.classList.remove('is-picked'));
   opener.removeAttribute('aria-pressed');
   el.remove();
-  if (opener.isConnected) opener.focus();
+  if (opener.isConnected) opener.focus({ preventScroll: true }); // z dołu długiej listy strona nie skacze na górę
 }
 
-const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.backdrop')) stop(); };
+const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && e.target.type !== 'search' && !document.querySelector('.backdrop')) stop(); };
 // Inna strona, fraza albo sortowanie: zaznaczenie dotyczyło poprzedniej listy.
 onRoute(() => { if (bar && (location.hash !== path || !canSelect())) stop(); });

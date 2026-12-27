@@ -14,6 +14,7 @@ import { remember } from '../components/recent.js';
 import { ratingPanel } from '../components/rating.js';
 import { commentsSection } from '../components/comments.js';
 import { demoPanel } from '../components/demo-panel.js';
+import { demoVersions } from '../components/demo-versions.js';
 import { playsDemo } from '../demo.js';
 import { session } from '../session.js';
 import { Waveform } from '../components/waveform.js';
@@ -38,7 +39,9 @@ export async function productView(root, { params, signal }) {
   root.append(page);
 
   page.append(hero(t));
-  page.append(listen(t, cleanups));
+  const versions = demoVersions(t, signal, cleanups);
+  page.append(listen(t, cleanups, () => versions?.show(playsDemo(t))));
+  if (versions) page.append(versions.el);
   if (session.canDownload && session.offers('pitch')) page.append(pitchPanel(t, signal, cleanups));
 
   // Sekcje dodatkowe ładują się obok siebie i nie blokują strony produktu; błąd jednej nie psuje reszty.
@@ -78,7 +81,7 @@ function hero(t) {
 }
 
 // ---------- odsłuch ----------
-function listen(t, cleanups) {
+function listen(t, cleanups, onMode) {
   const cur = h('span.p-time', { text: '0:00' });
   const dur = h('span.p-time', { text: fmtTime(t.duration) });
   const waveEl = h('div.wave.product-wave', {
@@ -132,7 +135,7 @@ function listen(t, cleanups) {
   const demo = demoPanel(t, {
     position: () => (mine() ? player.time + (player.demo && info ? info.start : 0) : 0),
     onRange: (r, draft) => { if (!draft) info = r; wave.setRange(r); drawTime(); }, // podgląd nie zmienia granego fragmentu
-    onMode: drawTime,
+    onMode: () => { drawTime(); onMode(); },
   });
   cleanups.push(() => demo.destroy());
   onState();

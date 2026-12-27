@@ -44,7 +44,7 @@ export function demoPanel(t, { position, onRange, onMode }) {
         modes.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         const at = mode === 'full' ? position() : 0;
         preferDemo(mode === 'demo' ? t.id : null);
-        if (player.current?.id === t.id) { if (player.active) player.playTrack(player.current, at); else player.stop(); }
+        if (player.current?.id === t.id) { if (player.active) player.playTrack(player.current.demoOnly ? t : player.current, at); else player.stop(); }
         onMode();
       });
       return b;
