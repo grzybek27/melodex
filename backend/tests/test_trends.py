@@ -54,7 +54,7 @@ def values(r, kind):
 
 
 def test_what_is_counted(admin):
-    t, u = by_title(admin, "Boten Anna"), by_title(admin, "Alone")
+    t, u = by_title(admin, "Boten Anna"), by_title(admin, "Życie Nie Rozpieszcza")
     guest, ola, full = other(admin), make_user(admin), make_user(admin, EWA, can_download=True)
     for c, params in ((guest, {}), (ola, {}), (full, {}), (full, {"demo": "true"}), (admin, {})):
         assert c.post(f"/api/tracks/{t['id']}/play", params=params).status_code == 204

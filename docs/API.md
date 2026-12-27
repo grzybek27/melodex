@@ -647,6 +647,37 @@ StatsSettings = {
 
 Kopia jest jedna: kolejne czyszczenie ją zastępuje, chyba że wybrane liczniki są już zerowe (wtedy nic się nie zmienia).
 Obejmuje tylko wyczyszczone liczniki, a utwory usunięte z biblioteki z niej znikają.
+Czyszczenie i cofnięcie obejmują też statystyki w czasie (niżej). Liczby kont zostają.
+
+### Statystyki w czasie
+
+Dzienne liczniki całego sklepu, bez powiązania z kontem. Dzień liczy się w strefie serwera.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/trends?period=7\|30\|90\|12m` | Trends, domyślnie `30` |
+| GET 🔒 | `/api/settings/trends/csv?kind=days\|tracks&period=…` | plik CSV: dzień po dniu albo wszystkie utwory z okresu |
+| GET 🔒 | `/api/settings/trends/settings` | `{"enabled": true, "keep_months": 24}` |
+| PUT 🔒 | `/api/settings/trends/settings` | pominięte pola zostają; `keep_months`: 12, 24, 60 albo null (bez końca). Skrócenie od razu usuwa starsze dni |
+
+```json
+Trends = {
+  "period": "30", "from": "2026-11-28", "to": "2026-12-27", "enabled": true,
+  "since": "2026-10-01",                      // pierwszy dzień z danymi; null = nic jeszcze nie zebrano
+  "days": 30, "days_with_data": 30,
+  "cleared": null,                            // {"at", "day", "plays": bool, "downloads": bool}, gdy czyszczenie wypada w tym okresie
+  "series": [{"from": "2026-11-28", "to": "2026-11-28", "plays": 12, "demos": 9, "downloads": 1, "new_accounts": 0, "active_accounts": 4}],
+  "totals": {"plays": {"value": 340, "previous": 280}},                 // te same klucze co w series
+  "tracks": {"plays": [{"id": 5, "available": true, "title": "…", "artist": "…", "plays": 9, "demos": 4, "downloads": 1}], "downloads": []},
+  "artists": {"plays": [{"name": "…", "count": 30, "available": true}], "downloads": []}
+}
+```
+
+- `null` w liczbach znaczy brak danych (zbieranie wyłączone, serwer nie działał albo statystyki wyczyszczono), a nie zero.
+- `demos` to część `plays`. `active_accounts` to liczba kont z danego dnia, a w miesiącu i w `totals` średnia dzienna.
+- `12m` to miesiące kalendarzowe razem z bieżącym, porównane z tymi samymi dniami rok wcześniej. `previous` jest null, gdy któryś z okresów
+  ma dane z mniej niż 90% dni.
+- `available: false`: utworu nie ma już w bibliotece.
 
 ## Demo z refrenem
 

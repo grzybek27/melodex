@@ -65,8 +65,11 @@ export const SETTINGS = [
   { cat: 'kolejka', section: 'settings-queue-failed', target: 'queue-retry-all', title: 'Nieudane zadania', text: 'Dlaczego separacja lub tekst się nie udały i ponowna próba.', words: 'błąd błędy ponów spróbuj ponownie powód kolejka' },
   { cat: 'kolejka', section: 'settings-queue-recent', title: 'Ostatnio ukończone zadania', text: 'Kiedy się skończyły i ile trwały.', words: 'historia gotowe czas trwania kolejka separacja teksty' },
 
+  { cat: 'statystyki', section: 'settings-trends', title: 'Ruch w sklepie', text: 'Odsłuchy, pobrania i konta dzień po dniu, z porównaniem do poprzedniego okresu.', words: 'statystyki w czasie wykres trend tydzień miesiąc rok aktywne nowe konta popularne najpopularniejsze porównanie' },
+  { cat: 'statystyki', section: 'settings-trends', target: 'trends-csv-days', title: 'Eksport statystyk', text: 'Liczby dzień po dniu albo według utworów, do arkusza.', words: 'csv excel pobierz raport' },
   { cat: 'statystyki', section: 'settings-overview', title: 'Statystyki biblioteki', text: 'Rozmiar biblioteki, jakość plików i rankingi utworów.', words: 'wykresy podsumowanie odsłuchy pobrania liczniki najczęściej' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-clear', title: 'Wyczyść statystyki', text: 'Zeruje liczniki odsłuchów i pobrań.', words: 'reset resetuj zerowanie wyzeruj czyszczenie kasuj usuń ranking historia' },
+  { cat: 'statystyki', section: 'settings-trends-options', target: 'trends-keep', title: 'Zbieranie statystyk', text: 'Czy zapisywać dzienne liczby i jak długo je trzymać.', words: 'włącz wyłącz przechowywanie okres prywatność dni lata usuwanie' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-undo', title: 'Cofnij czyszczenie statystyk', text: 'Przywraca liczniki sprzed ostatniego czyszczenia.', words: 'odzyskaj kopia' },
 
   { cat: 'zgloszenia', section: 'settings-requests', target: 'requests-enabled', needs: 'ratings', title: 'Zgłaszanie brakujących utworów', text: 'Czy użytkownicy mogą zgłaszać utwory, których nie znaleźli.', words: 'prośby życzenia zamówienia propozycje wyłącz' },
