@@ -22,6 +22,6 @@ export function contentLine(t) {
   const by = c.source === 'manual' ? 'Sprawdził administrator.' : 'Sprawdzone automatycznie, może zawierać błędy.';
   const [mark, title, note] = !c.checked ? [icon('info'), 'Treść niesprawdzona', `${REASON[c.reason] || REASON.waiting}.`]
     : c.kinds.length ? [contentBadge(t) || icon('info'), kindNames(c.kinds), by]
-      : [icon('info'), 'Nie znaleziono kontrowersyjnych treści', by];
+      : [icon('info'), 'Nie znaleziono kontrowersyjnych treści', c.source === 'manual' ? by : 'Sprawdzone automatycznie, coś mogło umknąć.'];
   return h('div.content-line', { testid: 'content-line' }, mark, h('span', h('b', { text: title }), ` · ${note}`));
 }
