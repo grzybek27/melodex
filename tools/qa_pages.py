@@ -27,7 +27,7 @@ FOOT = """() => { const f = document.getElementById('shop-foot').getBoundingClie
 
 def _ready(page):
     """Czeka, aż widok się wczyta: na zajętym kontenerze stała przerwa nie wystarcza."""
-    page.wait_for_function("() => document.querySelector('#view')?.children.length && ![...document.querySelectorAll('#view [role=status]')].some(e => /^(Ładowanie|Wczytywanie)…$/.test(e.textContent.trim()))")
+    page.wait_for_function("() => document.querySelector('#view')?.children.length && ![...document.querySelectorAll('#view [role=status]')].some(e => e.offsetParent && /^(Ładowanie|Wczytywanie)…$/.test(e.textContent.trim()))")
 
 
 def _go(page, q, route, wait=500):

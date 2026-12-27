@@ -22,7 +22,7 @@ def png(w=80, h=50, color=(200, 40, 90)) -> bytes:
 
 def _ready(page):
     """Czeka, aż widok się wczyta: na zajętym kontenerze stała przerwa nie wystarcza."""
-    page.wait_for_function("() => document.querySelector('#view')?.children.length && ![...document.querySelectorAll('#view [role=status]')].some(e => /^(Ładowanie|Wczytywanie)…$/.test(e.textContent.trim()))")
+    page.wait_for_function("() => document.querySelector('#view')?.children.length && ![...document.querySelectorAll('#view [role=status]')].some(e => e.offsetParent && /^(Ładowanie|Wczytywanie)…$/.test(e.textContent.trim()))")
 
 
 def _go(page, q, route, wait=500):
