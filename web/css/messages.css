@@ -14,7 +14,7 @@
 .chat-open { font-weight: 650; }
 .request-main .chat-snippet, .chat-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 [data-testid="chat-track"] a, .track-report { text-decoration: underline; text-underline-offset: 3px; }
-.track-report { display: inline-flex; align-items: center; margin-top: var(--s-2); color: var(--text-2); font-size: 13px; }
+.track-report { position: relative; z-index: 1; /* nad wizualizacją, która zachodzi na nagłówek */ display: inline-flex; align-items: center; margin-top: var(--s-2); color: var(--text-2); font-size: 13px; }
 .track-report:hover { color: var(--text); }
 [data-testid="settings-support"] .segmented { margin: var(--s-2) 0 var(--s-3); }
 .bell-off { margin: 0 0 var(--s-4); }
@@ -28,7 +28,7 @@ button.bell-item { width: 100%; border: 0; background: none; font: inherit; text
 @media (max-width: 767px) {
   .chat li { max-width: 94%; }
   .chat-form .field { font-size: 16px; }
-  .chat-form .btn, [data-testid="settings-support"] :is(.btn, .segmented button), [data-testid="settings-broadcast"] .btn, .my-requests .section-head .btn, [data-testid="support-card"] .btn, .chat-open, .track-report { min-height: 44px; }
+  .chat-form .btn, [data-testid="settings-support"] :is(.btn, .segmented button), [data-testid="settings-broadcast"] .btn, .my-requests .section-head .btn, [data-testid="support-card"] .btn, [data-testid="support-new"], .shop-message + .btn, .chat-open, .track-report { min-height: 44px; }
   .chat-open { display: inline-flex; align-items: center; }
   [data-testid="settings-support"] .segmented { display: flex; }
   [data-testid="settings-support"] .segmented button { flex: 1; }
