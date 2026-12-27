@@ -13,7 +13,7 @@ const FEATURES = [
   ['stems', 'Separacja wokalu i podkładu', 'Rozdziela utwór na śpiew i muzykę. Wymaga kontenera separacji.'],
   ['lyrics', 'Rozpoznawanie tekstu', 'Zamienia śpiew na tekst do wyszukiwania i znajdowania refrenu. Wymaga kontenera separacji.'],
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
-  ['mixer', 'Mikser dla użytkowników', 'Wokal i podkład naraz, z osobną głośnością. Działa dla utworów już rozdzielonych.'],
+  ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],
 ];
 const TASKS = [['lyrics', 'Teksty piosenek', 'lyrics'], ['key', 'Tonacje', 'pitch'], ['demo', 'Dema z refrenem', 'demo']];
