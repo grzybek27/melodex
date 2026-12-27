@@ -63,7 +63,7 @@ def _list(page, q, name):
         page.set_viewport_size({"width": 390, "height": 844})
     else:
         page.set_viewport_size({"width": 800, "height": 900}); page.wait_for_timeout(200)
-        q.check(q.overflow(page) <= 1 and len(set(page.evaluate("() => [...document.querySelectorAll('.set-cat')].map(e => Math.round(e.getBoundingClientRect().top))"))) == 3, "tablet: dziewięć kategorii w trzech równych rzędach")
+        q.check(q.overflow(page) <= 1 and len(set(page.evaluate("() => [...document.querySelectorAll('.set-cat')].map(e => Math.round(e.getBoundingClientRect().top))"))) == 2, "tablet: kategorie w dwóch rzędach")
         page.screenshot(path=q.OUT / "users-tablet.png")
         page.set_viewport_size({"width": 1440, "height": 900})
 
