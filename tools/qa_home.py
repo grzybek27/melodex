@@ -98,7 +98,8 @@ def _notice(page, q, name):
     tid("notice-save").click(); expect(tid("notice-state")).to_contain_text("jest widoczne")
     _look(page, q, name, "ogloszenie")
     q.go(page, "/?mock=1#/", 900)
-    box = tid("notice"); expect(box).to_be_visible()
+    box = page.locator("#main [data-testid=notice]:not([data-testid=notice-preview] *)")  # sam pasek, bez podglądu w ustawieniach
+    expect(box).to_be_visible()
     q.check("important" in box.get_attribute("class") and "do niedzieli" in box.inner_text(), f"{name}: ogłoszenie na stronie głównej")
     q.check(name != "telefon" or not page.evaluate("[...document.querySelectorAll('.shop-notice :is(a, button)')].filter(e => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5; }).length"), f"{name}: pola dotyku co najmniej 44 px")
     _look(page, q, name, "pasek", False)
