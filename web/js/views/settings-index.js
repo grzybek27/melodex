@@ -5,6 +5,7 @@ import { session } from '../session.js';
 export const CATEGORIES = [
   { id: 'biblioteka', name: 'Biblioteka', icon: 'folder' },
   { id: 'dzwiek', name: 'Dźwięk', icon: 'wave' },
+  { id: 'kolejka', name: 'Kolejka', icon: 'queue' },
   { id: 'tonacje', name: 'Niepewne tonacje', icon: 'note' },
   { id: 'statystyki', name: 'Statystyki', icon: 'chart' },
   { id: 'zgloszenia', name: 'Zgłoszenia', icon: 'listAdd' },
@@ -21,7 +22,6 @@ export const SETTINGS = [
   { cat: 'biblioteka', section: 'settings-scan', target: 'lyrics-note', title: 'Teksty piosenek', text: 'Skąd biorą się słowa do wyszukiwania i ile utworów je ma.', words: 'lyrics lrc txt słowa napisy szukaj wyszukiwarka tekst' },
   { cat: 'biblioteka', section: 'settings-navidrome', target: 'navidrome-url', needs: 'navidrome', title: 'Navidrome', text: 'Adres i konto serwera, gatunki i podobne utwory.', words: 'subsonic gatunki gatunek audiomuse podobne miks połączenie serwer logowanie synchronizacja' },
 
-  { cat: 'dzwiek', section: 'settings-queue', target: 'queue-pause', title: 'Kolejka', text: 'Co kontener separacji liczy teraz i co czeka: kolejność, usuwanie, wstrzymanie.', words: 'melodex stems separacja teksty zadania oczekujące wstrzymaj wznów pauza przerwij anuluj postęp podgląd przetwarzanie' },
   { cat: 'dzwiek', section: 'settings-features', target: 'stems-enabled', title: 'Separacja wokalu i podkładu', text: 'Włącza rozdzielanie utworów na wokal i podkład.', words: 'uvr karaoke instrumental stems roformer model włączona wyłączona włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'demo-enabled', title: 'Odsłuch dem', text: 'Włącza krótkie fragmenty dla gości i kont bez pełnego dostępu.', words: 'refren próbka włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'pitch-enabled', title: 'Zmiana tonacji', text: 'Włącza zamawianie utworów w innej tonacji i rozpoznawanie tonacji.', words: 'pitch transpozycja półtony włącz wyłącz funkcje' },
@@ -47,6 +47,11 @@ export const SETTINGS = [
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-clear', title: 'Usuń gotowe ścieżki', text: 'Zwalnia miejsce zajęte przez wyniki separacji.', words: 'wyczyść czyszczenie kasuj cache dysk' },
   { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-auto', title: 'Rozpoznawanie tekstu przy odsłuchu', text: 'Kiedy tekst ma powstawać bez Twojego udziału.', words: 'słowa lyrics automatycznie na żądanie demo oszczędny' },
   { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-minutes', title: 'Najdłuższy utwór do rozpoznawania tekstu', text: 'Limit długości w minutach.', words: 'czas maksymalny słowa' },
+
+  { cat: 'kolejka', section: 'settings-queue', target: 'queue-pause', title: 'Kolejka', text: 'Co kontener separacji liczy teraz, ile to potrwa, i wstrzymanie pracy.', words: 'melodex stems separacja teksty zadania wstrzymaj wznów pauza przerwij anuluj wyczyść postęp podgląd przetwarzanie tempo czas procesor pamięć dysk' },
+  { cat: 'kolejka', section: 'settings-queue-waiting', target: 'queue-search', title: 'Co czeka w kolejce', text: 'Kolejność zadań, czas startu, przesuwanie na początek i usuwanie.', words: 'oczekujące następny kolejność szukaj filtr separacja teksty zaznacz melodex stems' },
+  { cat: 'kolejka', section: 'settings-queue-failed', target: 'queue-retry-all', title: 'Nieudane zadania', text: 'Dlaczego separacja lub tekst się nie udały i ponowna próba.', words: 'błąd błędy ponów spróbuj ponownie powód kolejka' },
+  { cat: 'kolejka', section: 'settings-queue-recent', title: 'Ostatnio ukończone zadania', text: 'Kiedy się skończyły i ile trwały.', words: 'historia gotowe czas trwania kolejka separacja teksty' },
 
   { cat: 'statystyki', section: 'settings-overview', title: 'Statystyki biblioteki', text: 'Rozmiar biblioteki, jakość plików i rankingi utworów.', words: 'wykresy podsumowanie odsłuchy pobrania liczniki najczęściej' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-clear', title: 'Wyczyść statystyki', text: 'Zeruje liczniki odsłuchów i pobrań.', words: 'reset resetuj zerowanie wyzeruj czyszczenie kasuj usuń ranking historia' },

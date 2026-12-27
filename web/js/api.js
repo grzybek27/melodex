@@ -170,6 +170,9 @@ export const api = {
   stemsQueuePause: (paused) => req('/api/settings/stems/queue', json('PUT', { paused })),
   stemsQueueFirst: (kind, key) => req(`/api/settings/stems/queue/${kind}/${key}/first`, { method: 'POST' }),
   stemsQueueRemove: (kind, key) => req(`/api/settings/stems/queue/${kind}/${key}`, { method: 'DELETE' }),
+  stemsQueueView: (p, signal) => req(`/api/settings/stems/queue/view?${qs(p)}`, { signal }),
+  /** {action: 'first'|'remove'|'retry', items: [{kind, key}]} albo {action, failed: true} → {done, skipped, message}. */
+  stemsQueueBatch: (d) => req('/api/settings/stems/queue/batch', json('POST', d)),
   stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
