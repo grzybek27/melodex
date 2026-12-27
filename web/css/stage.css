@@ -1,0 +1,99 @@
+/* Lista na występ: przygotowanie, widok na scenę i wydruk */
+
+/* ---------- Przygotowanie ---------- */
+.modal.stage-prep { width: min(860px, 100%); max-height: min(90vh, 900px); }
+.stage-rows { list-style: none; margin: 0 0 var(--s-3); padding: 0; }
+.stage-row { display: grid; grid-template-columns: 34px minmax(0, 1.1fr) minmax(0, 230px) minmax(0, 1.4fr); align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
+.stage-n { color: var(--text-2); text-align: right; }
+.stage-row .field { max-width: none; min-width: 0; text-overflow: ellipsis; }
+.stage-saved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-height: 32px; margin: var(--s-2) 0; color: var(--text-2); }
+.stage-saved .field-error { margin: 0; }
+
+/* ---------- Widok na scenę ---------- */
+.stage-back { padding: 0; }
+.modal.stage { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border: 0; border-radius: 0; background: var(--surface);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.stage .modal-head { padding: var(--s-2) var(--s-4); gap: var(--s-2); justify-content: flex-start; }
+.stage .modal-head h2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage .modal-head .field { flex: 1; height: 44px; min-width: 0; margin-left: auto; font-size: 16px; }
+.stage .modal-head .icon-btn { flex: none; width: 44px; height: 44px; }
+.stage-size { font-size: 18px; font-weight: 750; }
+.stage [aria-disabled="true"] { opacity: .45; }
+.stage .modal-body { display: flex; flex-direction: column; padding: 0; min-height: 0; overflow: hidden; }
+.stage-net { margin: 0; padding: var(--s-2) var(--s-5); background: var(--note-warn-bg); color: var(--text); text-align: center; }
+.stage-net:empty { display: none; }
+.stage-screen { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.stage-screen, .stage-info, .stage-text { touch-action: pan-y pinch-zoom; overscroll-behavior: contain; } /* w bok to gest zmiany utworu */
+.stage-info { flex: none; max-height: 55%; overflow-y: auto; padding: var(--s-2) var(--s-5) var(--s-4); overflow-wrap: anywhere; }
+.stage-title { margin: 0; font-size: clamp(24px, 4.4vw, 48px); line-height: 1.15; }
+.stage-artist { margin: 2px 0 var(--s-2); font-size: clamp(16px, 2vw, 22px); color: var(--text-2); }
+.stage-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-4); }
+.stage-key { font-size: clamp(34px, 6.4vw, 72px); line-height: 1.1; font-weight: 800; letter-spacing: -.02em; color: var(--accent-2-soft); }
+.stage-about { display: block; font-size: 15px; color: var(--text-2); }
+.stage .chord-btn { min-height: 44px; }
+.stage-note { margin: var(--s-3) 0 0; padding: var(--s-2) var(--s-4); border-left: 4px solid var(--accent-2-soft); background: var(--surface-3); font-size: clamp(18px, 2.6vw, 28px); font-weight: 650; line-height: 1.3; }
+.stage-text { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-4) var(--s-5) var(--s-7); border-top: 1px solid var(--line); font-size: var(--stage-size, 32px); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.stage-text:focus-visible { outline: 2px solid var(--accent-2-soft); outline-offset: -4px; box-shadow: none; }
+.stage-text p { margin: 0; }
+.stage-text.empty { font-size: 16px; font-weight: 400; }
+/* Bez tekstu cały ekran należy do tytułu, tonacji i notatki. */
+.stage-screen.no-text .stage-info { flex: 1; max-height: none; display: flex; flex-direction: column; justify-content: safe center; }
+.no-text .stage-title { font-size: clamp(32px, 7vw, 88px); }
+.no-text .stage-key { font-size: clamp(46px, 11vw, 150px); }
+.no-text .stage-note { font-size: clamp(22px, 4vw, 48px); }
+.stage .modal-foot { align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding: var(--s-3) var(--s-4); }
+.stage-next { order: 1; flex: 1; min-width: 0; margin: 0; text-align: center; font-size: clamp(16px, 2vw, 22px); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.stage .stage-go { flex: none; min-width: 180px; height: 72px; font-size: 20px; }
+.stage .stage-go .ico { width: 28px; height: 28px; }
+[data-testid="stage-forward"] { order: 2; }
+
+/* Szeroki ekran i telefon poziomo: opis obok tekstu */
+@media (min-width: 1000px), (orientation: landscape) and (max-height: 600px) {
+  .stage-screen:not(.no-text) { flex-direction: row; }
+  .stage-screen:not(.no-text) .stage-info { width: 38%; max-height: none; padding-block: var(--s-4); }
+  .stage-screen:not(.no-text) .stage-key { font-size: clamp(30px, 4vw, 60px); }
+  .stage-screen:not(.no-text) .stage-title { font-size: clamp(22px, 3vw, 44px); }
+  .stage-text { border-top: 0; border-left: 1px solid var(--line); }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .stage .modal-head { padding-block: 2px; }
+  .stage .modal-foot { padding-block: var(--s-2); }
+  .stage .stage-go { min-width: 130px; height: 52px; font-size: 17px; }
+  .no-text .stage-title { font-size: 34px; }
+  .no-text .stage-key { font-size: 52px; }
+  .no-text .stage-note { font-size: 22px; margin-top: var(--s-2); }
+}
+@media (max-width: 767px) {
+  .stage-row { grid-template-columns: 34px minmax(0, 1fr); }
+  .stage-row .field { grid-column: 2; min-height: 44px; font-size: 16px; }
+  .stage-saved .btn { min-height: 44px; }
+  .stage-prep .modal-foot .btn { flex: 1; padding-inline: var(--s-2); }
+  .stage-prep .btn { min-height: 44px; }
+}
+@media (max-width: 767px) and (orientation: portrait) {
+  .stage .modal-head { padding-inline: var(--s-3); gap: 0; }
+  .stage .modal-head h2 { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .stage-info { padding-inline: var(--s-4); }
+  .stage-text { padding-inline: var(--s-4); }
+  .stage .modal-foot { flex-wrap: wrap; }
+  .stage-next { order: 0; flex: 1 0 100%; -webkit-line-clamp: 1; }
+  .stage .stage-go { flex: 1; min-width: 0; }
+}
+
+/* ---------- Wydruk: zawsze czarne na białym, niezależnie od motywu ---------- */
+.print-sheet { display: none; }
+@media print {
+  body:has(> .print-sheet) { height: auto; overflow: visible; background: #fff; }
+  html:has(> body > .print-sheet) { height: auto; }
+  body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; color: #000; background: #fff; font-size: 13pt; line-height: 1.3; }
+  .print-sheet h1 { margin: 0 0 6mm; font-size: 20pt; }
+  .print-sheet table { width: 100%; border-collapse: collapse; }
+  .print-sheet tr { break-inside: avoid; }
+  .print-sheet :is(th, td) { padding: 2mm 3mm 2mm 0; border-bottom: 1px solid #000; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .print-sheet th { font-size: 10pt; }
+  .print-sheet td:nth-child(1) { width: 10mm; }
+  .print-sheet td:nth-child(3) { width: 38mm; font-weight: 700; }
+  .print-sheet td:nth-child(4) { width: 38%; }
+  .print-sheet td span { display: block; font-size: 10pt; }
+}

@@ -23,6 +23,8 @@ class Features(BaseModel):
     karaoke: bool | None = None
     mixdown: bool | None = None
     tempo: bool | None = None
+    stage: bool | None = None
+    stage_text: bool | None = None
 
 
 class Schedule(BaseModel):

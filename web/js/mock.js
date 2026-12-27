@@ -536,7 +536,8 @@ export async function mockFetch(input, init = {}) {
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
   if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
-  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub) });
+  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
+    keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')) });
   if (forAccounts) return forAccounts;
   if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');
   if (method === 'HEAD' && /\/(download|file)$/.test(path)) { const why = takeDownloads([path], true); return why ? err(429, why) : empty(200); }

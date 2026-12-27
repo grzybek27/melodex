@@ -110,7 +110,7 @@ def register(app: FastAPI) -> None:
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
             "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
-            + [f for f in ("demo", "pitch") if switches[f]] + [f for f in processing.LISTENER if full and (switches[f] or is_admin(request, conn))] + versions,
+            + [f for f in ("demo", "pitch") if switches[f]] + [f for f in processing.LISTENER if (user if f in processing.ANY_ACCOUNT else full) and (switches[f] or is_admin(request, conn))] + versions,
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")

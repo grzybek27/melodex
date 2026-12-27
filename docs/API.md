@@ -76,7 +76,7 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | GET | `/api/tracks/{id}/waveform` | `{"peaks":[0.0..1.0 × 200], "duration":203.4}` — liczone raz, potem z cache; pierwsze wywołanie może trwać ~1 s |
 | POST | `/api/tracks/{id}/play` | zlicza odtworzenie, `204`. `?demo=true`, gdy konto z pełnym dostępem słucha dema; bez pełnego dostępu to zawsze demo |
 | POST | `/api/download/zip` | body JSON `{"ids":[1,2,3]}` **lub** formularz `application/x-www-form-urlencoded` `ids=1,2,3` (max 200) -> `application/zip` jako załącznik `melodex-<n>-utworow.zip`. Formularz (`<form method=post>`) pozwala przeglądarce zapisywać ZIP strumieniowo na dysk, bez trzymania go w RAM. `422` przy złej liście, `404` gdy któryś utwór nie istnieje |
-| GET | `/api/artists` | `{"items":[{"name","track_count","total_duration","cover_track_id"}]}` — **grupowane po `main_artist`** (współprace „ft.” trafiają do głównego wykonawcy; „&”, „x”, „,” nie są dzielone), sort. po nazwie |
+| GET | `/api/artists` | `{"items":[{"name","track_count","total_duration","cover_track_id"}]}` — **grupowane po `main_artist`** (współprace „ft.” trafiają do głównego wykonawcy; „&”, „x”, „,” nie są dzielone), sort. po nazwie. Pisownie, które różnią się tylko znakami diakrytycznymi lub wielkością liter („Rybinski”, „Rybiński”), są jednym wykonawcą: wygrywa podana przez administratora, potem ta z polskimi znakami. Pliki zostają bez zmian |
 | GET | `/api/suggest?q=` | `{"suggestion": {"q": "coldplay", "total": 3} \| null}`: poprawka literówek, gdy wyszukiwanie nic nie dało. `null` dla zapytań z filtrami i gdy poprawiona fraza też nic nie znajduje |
 | GET | `/api/genres` | `{"items":[{"name","track_count"}]}`, bez nazw bez treści („Other”, „Unknown”) |
 | GET | `/api/stats` | statystyki biblioteki do wizualizacji, patrz niżej |
@@ -151,8 +151,10 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 | POST | `/api/lists` | `{name, description}` -> `201` ListSummary. Nazwa 1–80 znaków, opis do 300, najwyżej 200 list na konto |
 | GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]` i `share_token` (tylko dla `public`, inaczej `null`); cudza lista daje `404`, także administratorowi |
 | PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204`. Tylko właściciel, współtwórca dostaje `403` |
-| POST | `/api/lists/{id}/items` | `{track_ids: [1–500]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. Lista mieści 5000 pozycji (`422`) |
+| POST | `/api/lists/{id}/items` | `{track_ids: [1–500], stage?: [{track_id, note, semitones}]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. `stage` nadaje notatki i tonacje tylko nowym pozycjom (cofnięcie usunięcia, kopia, import). Lista mieści 5000 pozycji (`422`) |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [1–500]}` -> `204` |
+| GET | `/api/lists/{id}/stage` | Stage: wszystko na występ w jednej odpowiedzi. Właściciel i współtwórca, obcy `404`; `403`, gdy `stage` jest wyłączone. `?text=false` pomija teksty (dopytywanie o tonacje) |
+| PATCH | `/api/lists/{id}/items/{item_id}` | `{"note": "wejście po 4 taktach", "semitones": -2}`, pola pominięte zostają -> `{item_id, note, semitones}`. Notatka do 200 znaków, półtony −12…12; `null` czyści. Dostęp jak wyżej |
 | PUT | `/api/lists/{id}/order` | `{item_ids: [wszystkie pozycje w nowej kolejności]}` -> `204`; `409`, gdy zbiór pozycji jest inny niż na liście |
 | DELETE | `/api/lists/{id}/membership` | współtwórca opuszcza listę, `204`; właściciel `409` |
 | POST | `/api/lists/match` | import: `{entries: [{path, artist, title}]}` (1–500, pola opcjonalne) -> `{track_ids: [id\|null]}` w tej samej kolejności |
@@ -161,6 +163,11 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 ListSummary = {"id": 10, "name": "Na imprezę", "description": "", "visibility": "private", "role": "owner", "owner": {"id": 2, "name": "Ola"},
                "track_count": 5, "total_duration": 1012.4, "cover_track_ids": [12, 40], "updated_at": "2026-12-26T10:00:00Z"}
 ListItem = {"item_id": 11, "track": Track, "title": "Boten Anna", "artist": "Basshunter", "added_by": {"id": 2, "name": "Ola"}, "added_at": "…"}
+             // GET /api/lists/{id} dodaje "note" i "semitones" (także przy wyłączonym trybie występu); GET /api/shared/{token} nigdy ich nie podaje
+Stage = {"id": 10, "name": "Koncert", "text": true, "items": [{"item_id": 11, "track_id": 5, "title": "…", "artist": "…", "duration": 215.0,
+         "note": "wejście po 4 taktach", "semitones": null, "my_semitones": 2,   // null = domyślnie: tonacja pytającego (0 = nie ma), potem oryginał
+         "key": {"tonic": 9, "mode": "minor", "name": "a-moll (Am)"}, "key_sure": true, "key_status": "ready",   // tonacja oryginału; ready | processing | error
+         "text": "…"}]}   // text tylko, gdy "text": true, czyli dla administratora i kont z pełnym dostępem przy włączonym stage_text
 ```
 
 ### Panel użytkownika, oceny, komentarze i poczta
@@ -589,7 +596,7 @@ Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje adm
 ### Poprawianie opisów 🔒
 
 Administrator poprawia tytuł, wykonawcę, album, rok, gatunek i okładkę. Zmiana trafia tylko do bazy (okładka do `covers/` w katalogu danych);
-**plik z muzyką nigdy się nie zmienia**, więc pobrany utwór ma nową nazwę, ale tagi w środku zostają oryginalne.
+**plik z muzyką na dysku nigdy się nie zmienia**. Poprawiony opis dostaje pobierana kopia (niżej, „Pobierany plik”).
 Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, także gdy plik się zmieni; pozostałe pola dalej idą za plikiem.
 
 | Metoda | Ścieżka | Opis |
@@ -600,7 +607,11 @@ Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, 
 | GET 🔒 | `/api/tracks/{id}/edits/cover?size=300` | okładka z pliku, także gdy obowiązuje przesłana |
 | PUT 🔒 | `/api/tracks/{id}/cover` | treść żądania to sam obraz JPG, PNG albo WebP -> TrackEdits. Najwyżej 10 MB (`413`) i 24 megapiksele (`422`); serwer zapisuje go od nowa jako JPEG o boku do 1400 px |
 | DELETE 🔒 | `/api/tracks/{id}/cover` | wraca okładka z pliku -> TrackEdits |
-| GET 🔒 | `/api/settings/edits?limit=20&offset=0` | `{"total": 2, "items": [{"track": Track, "at": "…", "fields": [{"field": "title", "value": "Yellow", "file": "yellow_final2"}]}]}`, ostatnio poprawione pierwsze. Dla `cover` `value` to `true`, a `file` mówi, czy okładkę ma plik |
+| GET 🔒 | `/api/settings/edits?limit=20&offset=0` | `{"total": 2, "items": [{"track": Track, "at": "…", "fields": [{"field": "title", "value": "Yellow", "file": "yellow_final2"}]}]}`, ostatnio poprawione pierwsze. Dla `cover` `value` to `true`, a `file` mówi, czy okładkę ma plik. `last_bulk`: `{"id", "at", "tracks": 34, "fields": ["album"]}` ostatniej zmiany wielu naraz, dopóki da się ją cofnąć, albo `null` |
+| POST 🔒 | `/api/edits/preview` | `{ids, artist?, album?, year?, genre?, cover?: true}` -> `{"total": 15, "changed": 12, "fields": {"album": {"mixed": true, "value": null, "distinct": 3, "examples": ["A", null, "C"], "changes": 12}, …}, "cover": {"mixed": true, "track_id": null, "changes": 0}}`. Obecne wartości i to, ilu utworom coś zmieni zapis; sam niczego nie zapisuje |
+| PUT 🔒 | `/api/edits/cover` | obraz jak wyżej -> `{"cover": "w-…"}`, nazwa do `POST /api/edits`. Nieużyta okładka znika przy sprzątaniu po godzinie |
+| POST 🔒 | `/api/edits` | `{ids: 1–500, artist?, album?, year?, genre?, cover?: "w-…"}` -> `{"changed": 12, "undo": "…"}`. Zmieniają się tylko podane pola, `null` znaczy „brak”. Wszystko w jednej transakcji: `409`, gdy brakuje któregoś utworu lub okładki, i wtedy nic się nie zmienia. `undo` to `null`, gdy nie było czego zmieniać |
+| POST 🔒 | `/api/edits/undo` | `{id}` -> `{"restored": 12, "skipped": 0}`. Przywraca poprawki sprzed ostatniej zmiany wielu naraz, przez dobę; `409`, gdy już się nie da. Pola poprawione później zostają (`skipped` liczy takie utwory) |
 
 ```json
 TrackEdits = {
@@ -613,6 +624,11 @@ TrackEdits = {
 
 - Utwory w Navidrome są rozpoznawane po wartościach **z pliku**, bo Navidrome zna tylko plik. Import list rozpoznaje obie nazwy.
 - Po zmianie wykonawcy obserwujący dostają też nową nazwę, jeśli stara znika z biblioteki.
+- Okładka ustawiona wielu utworom naraz jest jednym plikiem. Znika dopiero, gdy nie używa jej żaden utwór ani czekające „Cofnij”.
+- **Pobierany plik.** Utwór bez poprawek idzie bajt w bajt z dysku. Z poprawkami ma nowe tagi i okładkę, a dźwięk i pozostałe tagi te same; celowo puste pole znika z tagów.
+  Dotyczy pojedynczego pobrania, ZIP, tonacji, wokalu i podkładu oraz własnego miksu. Kopia powstaje w locie (tagi w pamięci, dźwięk prosto z dysku), więc nie zajmuje miejsca.
+  Ma `ETag`, stały dla tej samej poprawki, a `If-Range` z innym `ETag` daje cały plik od nowa. Po zmianie tytułu lub wykonawcy oba pola są takie jak w katalogu.
+  Obsługiwane: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV i AAC. Pliku uszkodzonego albo nietypowego (np. M4A w kawałkach, WAV powyżej 4 GB) Melodex nie rusza: pobiera się oryginał, a w dzienniku jest powód.
 - Kopia bazy robiona przy aktualizacji nie obejmuje folderu `covers/` (kopia zapasowa z panelu tak). Gdy brakuje pliku przesłanej okładki, widać tę z utworu.
 
 ### Gatunki z Navidrome
@@ -898,8 +914,9 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 
 ```json
 Processing = {
-  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "mixer": true, "karaoke": false, "tempo": true, "mixdown": true},
-               // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke, tempo i mixdown dotyczą użytkowników z pełnym dostępem
+  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "mixer": true, "karaoke": false, "tempo": true,
+               "mixdown": true, "stage": true, "stage_text": false},
+               // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke, tempo, mixdown i stage_text dotyczą użytkowników z pełnym dostępem, a stage każdego konta
                // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
@@ -917,7 +934,7 @@ Processing = {
 
 ## Teksty piosenek 🔒
 
-Pełny tekst widzi tylko administrator; na zewnątrz wychodzi najwyżej krótki fragment w wynikach wyszukiwania. Pierwszeństwo:
+Pełny tekst widzi tylko administrator, a po włączeniu `karaoke` lub `stage_text` także konta z pełnym dostępem; na zewnątrz wychodzi najwyżej krótki fragment w wynikach wyszukiwania. Pierwszeństwo:
 ręczna poprawka (`manual`), potem plik (`file`), potem rozpoznanie (`asr`). Rozpoznaje kontener Melodex Stems, jeśli ma pobrany model.
 
 | Metoda | Ścieżka | Opis |

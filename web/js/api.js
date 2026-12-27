@@ -112,6 +112,11 @@ export const api = {
   saveTrackEdits: (id, d) => req(`/api/tracks/${id}/edits`, json('PATCH', d)),
   resetTrackEdits: (id) => req(`/api/tracks/${id}/edits`, { method: 'DELETE' }),
   saveTrackCover: (id, blob) => req(`/api/tracks/${id}/cover`, { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob }),
+  /** To samo dla wielu utworów. Podgląd liczy, ilu utworom coś się zmieni; okładkę wysyła się raz, a zapis podaje jej nazwę. */
+  previewEdits: (d) => req('/api/edits/preview', json('POST', d)),
+  sharedCover: (blob) => req('/api/edits/cover', { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob }),
+  saveManyEdits: (d) => req('/api/edits', json('POST', d)),
+  undoManyEdits: (id) => req('/api/edits/undo', json('POST', { id })),
   editedTracks: (p, signal) => req(`/api/settings/edits?${qs(p)}`, { signal }),
   /** Kafle, wykonawcy i listy znają tylko id utworu, więc ich okładka nie ma wersji w adresie: podmieniamy ją w pamięci przeglądarki. */
   refreshCover: (id) => (mock ? null : Promise.allSettled([64, 150, 300, 400].map((size) => fetch(`/api/tracks/${id}/cover?size=${size}`, { cache: 'reload' })))),

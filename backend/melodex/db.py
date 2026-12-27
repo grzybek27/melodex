@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -351,6 +351,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
                      "WHERE s.user_id = users.id), created_at)")
     if "cover_edit" not in cols:  # v14: nazwa okładki przesłanej przez administratora, kopia z track_edits
         conn.execute("ALTER TABLE tracks ADD COLUMN cover_edit TEXT")
+    if "note" not in {r["name"] for r in conn.execute("PRAGMA table_info(list_items)")}:  # v18: lista na występ (stage.py)
+        conn.execute("ALTER TABLE list_items ADD COLUMN note TEXT")
+        conn.execute("ALTER TABLE list_items ADD COLUMN semitones INTEGER")  # NULL = „Moja tonacja” oglądającego albo oryginał
+    if "own_artist" not in cols:  # v23: pisownia wykonawcy sprzed scalenia (artists.py), NULL = taka sama
+        conn.execute("ALTER TABLE tracks ADD COLUMN own_artist TEXT")
     _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca
                                  "dl_limit": "INTEGER",       # ile plików wolno pobrać w okresie, NULL = bez limitu
                                  "dl_period": "TEXT"})        # day | month
@@ -390,6 +395,8 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
 
 
 def init(db_path: Path) -> None:
+    from . import artists  # korzysta z tego modułu pośrednio
+
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(db_path)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -400,6 +407,7 @@ def init(db_path: Path) -> None:
             _migrate(conn)
             if conn.execute("PRAGMA user_version").fetchone()[0] < 6:
                 search.rebuild(conn)  # nowy układ indeksu: gatunek, teksty, krótkie prefiksy
+            artists.unify(conn)  # zaraz po aktualizacji i po przywróceniu kopii, bez czekania na skan
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 

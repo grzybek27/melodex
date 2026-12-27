@@ -10,12 +10,15 @@ import { listCover, listDialog, listHref, listCard, confirmDialog } from '../com
 import { shareDialog, VISIBILITY } from '../components/list-share.js';
 import { exportDialog, createWithTracks } from '../components/list-files.js';
 import { actionFailed, loginHref } from '../components/track-actions.js';
-import { navigate, render } from '../router.js';
+import { navigate, render, parseHash } from '../router.js';
 import { session } from '../session.js';
 import { setTitle } from '../brand.js';
 import { commentsSection } from '../components/comments.js';
 import { listActions, trackTools, itemKey, putBack, reuse, UNDO_MS } from '../components/list-tools.js';
 import { guest, load } from './me.js';
+import { stageDialog } from '../components/stage-prep.js';
+import { openStage } from '../components/stage.js';
+import { stageOf } from '../stage-data.js';
 
 const missing = (text) => emptyState('queue', 'Nie ma takiej listy', text, h('a.btn', { href: session.user ? '#/me/listy' : '#/', text: session.user ? 'Moje listy' : 'Przeglądaj utwory' }));
 
@@ -54,7 +57,7 @@ function listPage(root, list, signal) {
   const can = (feature) => session.features.has(feature);
   const meta = h('div.hero-meta', { testid: 'list-meta' });
   const box = h('div');
-  const here = location.hash;
+  const base = parseHash().path.replace(/\/stage$/, ''), here = `#${base}`;
 
   const changed = () => {
     list.updated_at = new Date().toISOString();
@@ -73,7 +76,7 @@ function listPage(root, list, signal) {
   /** Serwer dopisuje na końcu, więc dawne miejsca przywraca dopiero zapis kolejności. */
   async function restore(back, before, count) {
     try {
-      await accounts.addToList(list.id, back.map((i) => i.track.id));
+      await accounts.addToList(list.id, back.map((i) => i.track.id), stageOf(back));
       let { items } = await accounts.list(list.id), placed = false;
       if (can('list-order')) {
         const want = putBack(items, back, before);
@@ -142,7 +145,7 @@ function listPage(root, list, signal) {
     if (!session.user) { navigate(loginHref()); return; }
     b.disabled = true;
     try {
-      const mine = await createWithTracks({ name, description: list.description }, rows.items.filter((i) => i.track).map((i) => i.track.id), made);
+      const mine = await createWithTracks({ name, description: list.description }, rows.items.filter((i) => i.track).map((i) => i.track.id), made, stageOf(rows.items));
       toast(done, { type: 'ok' });
       navigate(listHref(mine));
     } catch (x) { b.disabled = false; actionFailed(x, 'Nie udało się zapisać'); }
@@ -157,12 +160,33 @@ function listPage(root, list, signal) {
     copy(e, made.list?.name || named(n), `To jest kopia listy „${list.name}”${lost ? `, bez utworów, których nie ma już w bibliotece: ${lost}` : ''}`);
   };
 
+  // ---------- występ: osobny adres nad tą samą stroną, więc „Wstecz” go zamyka, a lista pod spodem zostaje także bez internetu ----------
+  const canStage = canEdit && can('stage');
+  let stage = null, started = false;
+  function syncStage() {
+    if (!parseHash().path.endsWith('/stage')) { closeStage(); return; }
+    if (stage) return;
+    if (!canStage || !rows.items.length) { history.replaceState(history.state, '', here); return; }
+    stage = openStage(list, { onClose() {
+      if (!stage) return; // zamknęła go zmiana adresu
+      stage = null;
+      if (started) history.back(); else history.replaceState(history.state, '', here);
+      started = false;
+    } });
+  }
+  function closeStage() { const s = stage; stage = null; s?.close(); }
+  const prepare = () => stageDialog(list, {
+    onSaved: ({ item_id, note, semitones }) => { Object.assign(rows.items.find((i) => i.item_id === item_id) || {}, { note, semitones }); },
+    onStart: () => { started = true; navigate(`${here}/stage`); },
+  });
+
   const hero = h('header.hero.hero-slim', { testid: 'list-hero' }, h('div.hero-cover', listCover(list)),
     h('div.hero-text', h('div.hero-kicker', { testid: 'list-kicker', text: kicker(list) }), h('h1', { text: list.name }),
       list.description ? h('div.hero-desc', { text: list.description }) : null, meta));
   applyGradient(hero, list.name);
   draw();
   root.append(hero, h('div.actions', nodes,
+    canStage && list.items.length ? button('list-stage', 'mic', 'Występ', prepare) : null,
     isOwner && can('list-share') ? button('list-share', 'share', 'Udostępnij', share) : null,
     list.role === 'viewer' && list.items.length ? button('list-copy', 'listAdd', 'Zapisz jako moją listę', (e) => copy(e, list.name, 'Zapisano na Twoich listach')) : null,
     isOwner ? button('list-edit', null, 'Edytuj', () => listDialog({ list, onSaved: () => render() })) : null,
@@ -171,7 +195,11 @@ function listPage(root, list, signal) {
     isOwner ? button('list-delete', 'trash', 'Usuń listę', del, 'btn.ghost') : null,
     list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), tools.el, box);
   if (list.visibility === 'public' && list.share_token && can('comments')) root.append(commentsSection({ list: list.share_token }, signal));
-  return () => { tools.destroy(); rows.destroy(); };
+  syncStage();
+  return Object.assign(() => { closeStage(); tools.destroy(); rows.destroy(); }, {
+    accepts: () => parseHash().path.replace(/\/stage$/, '') === base, // inna lista buduje stronę od nowa
+    update() { setTitle(list.name); syncStage(); },
+  });
 }
 
 // ---------- zaproszenie ----------
