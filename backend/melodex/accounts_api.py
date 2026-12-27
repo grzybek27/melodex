@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import accounts, auth, db, demo_variants, mail, panel, processing, requests, social, sonic
+from . import access, accounts, auth, db, demo_variants, mail, panel, processing, requests, social, sonic
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -34,16 +35,34 @@ class PasswordReset(BaseModel):
     new_password: str = ""
 
 
+class DownloadLimit(BaseModel):
+    """Ile plików konto może pobrać w dniu albo miesiącu kalendarzowym."""
+    model_config = ConfigDict(extra="forbid")
+    count: StrictInt = Field(ge=1, le=100_000)
+    period: Literal["day", "month"]
+
+
+class NewAccess(BaseModel):
+    """Od czego zaczyna nowe konto. `days`: ile dni po dniu założenia trwa pełny dostęp, null = bez końca."""
+    model_config = ConfigDict(extra="forbid")
+    can_download: StrictBool = False
+    days: StrictInt | None = Field(None, ge=1, le=3650)
+    download_limit: DownloadLimit | None = None
+
+
 class AccountSettings(BaseModel):
     """Pola pominięte zostają bez zmian."""
     registration: StrictBool = True
     comments: StrictBool = True
     requests: StrictBool = True
+    new_access: NewAccess = NewAccess()
 
 
 def user_out(u: sqlite3.Row) -> dict:
+    """`can_download` mówi, jak jest teraz: po terminie jest false, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył."""
     return {"id": u["id"], "name": u["name"], "email": u["email"], "role": u["role"],
-            "can_download": u["role"] == "admin" or bool(u["can_download"]), "avatar_url": accounts.avatar_url(u["id"], u["avatar"]),
+            "can_download": access.full(u), "access_until": None if u["role"] == "admin" else u["access_until"],
+            "download_limit": access.limit_of(u), "avatar_url": accounts.avatar_url(u["id"], u["avatar"]),
             "created_at": u["created_at"]}
 
 
@@ -86,10 +105,11 @@ def register(app: FastAPI) -> None:
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"])}} if user else {}),
+            **({"quota": access.quota(conn, user)} if user else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
             "features": FEATURES + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
-            + [f for f in ("demo", "pitch") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in processing.LISTENER if full and (switches[f] or is_admin(request, conn))] + versions,
+            + [f for f in ("demo", "pitch") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in processing.LISTENER if (user if f in processing.ANY_ACCOUNT else full) and (switches[f] or is_admin(request, conn))] + versions,
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")
@@ -118,7 +138,7 @@ def register(app: FastAPI) -> None:
         check_new_password(body.password)
         if not register_limiter.take(client_ip(request)):  # liczy się każda próba, także udana
             raise HTTPException(429, "Za dużo prób założenia konta. Spróbuj za kilka minut.")
-        user_id = accounts.create(conn, email, name, body.password)
+        user_id = accounts.create(conn, email, name, body.password, access.new_account(conn))
         if user_id is None:
             raise HTTPException(409, "Ten adres ma już konto")
         return signed_in(request, conn, accounts.get(conn, user_id), 201)
@@ -168,7 +188,8 @@ def register(app: FastAPI) -> None:
     # --- administrator ----------------------------------------------------------------
 
     def account_settings(conn) -> dict:
-        return {"registration": accounts.registration(conn), "comments": social.comments_on(conn), "requests": requests.enabled(conn)}
+        return {"registration": accounts.registration(conn), "comments": social.comments_on(conn), "requests": requests.enabled(conn),
+                "new_access": {**access.NEW_ACCOUNT, **db.get_setting(conn, "accounts", {}).get("new_access", {})}}
 
     @app.get("/api/settings/accounts", dependencies=[Depends(require_admin)])
     def get_account_settings(conn=Depends(get_conn)):

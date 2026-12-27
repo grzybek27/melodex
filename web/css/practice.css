@@ -7,10 +7,26 @@
 .practice-value { min-width: 42px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .practice-text { font-size: 13px; color: var(--text-2); }
 .mixer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-4); padding-bottom: var(--s-4); border-bottom: 1px solid var(--line); }
-.mix-parts { flex: 1 0 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s-2) var(--s-6); }
+.mix-balance { flex: 1 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-1) var(--s-3); }
+.mix-end { font-size: 14px; font-weight: 600; }
+.mix-now { grid-column: 1 / -1; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+/* Pasek wypełnia się od środka w stronę głośniejszej ścieżki, a uchwyt widać zawsze. */
+.mix-range { --from: 50%; --to: 50%; --fill: linear-gradient(90deg, var(--track) var(--from), var(--accent-2-soft) var(--from) var(--to), var(--track) var(--to)); width: 100%; height: 44px; background: linear-gradient(var(--text-2), var(--text-2)) center / 2px 14px no-repeat; }
+.mix-range::-webkit-slider-runnable-track, .mix-range:hover::-webkit-slider-runnable-track, .mix-range:focus-visible::-webkit-slider-runnable-track { height: 6px; background: var(--fill); }
+.mix-range::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -7px; opacity: 1; }
+.mix-range::-moz-range-track { height: 6px; background: var(--fill); }
+.mix-range::-moz-range-progress { background: none; }
+.mix-range::-moz-range-thumb { width: 20px; height: 20px; }
 .mix-part { display: flex; align-items: center; gap: var(--s-3); }
 .mix-part .label { width: 62px; }
 .mix-part .range { flex: 1; min-width: 0; }
+.mix-panel { border-bottom: 1px solid var(--line); padding-bottom: var(--s-4); }
+.mix-panel .mixer { border-bottom: 0; }
+.mix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.mix-tools .label { margin: 0; }
+.mix-tools .field { width: auto; max-width: 100%; }
+.mix-note { margin: var(--s-2) 0 0; }
+.mix-note:empty { display: none; }
 .karaoke-back { padding: 0; }
 .modal.karaoke { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border: 0; border-radius: 0; background: var(--surface); }
 .karaoke .modal-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -26,7 +42,7 @@
 .karaoke .modal-foot .mix-part { width: 240px; }
 @media (max-width: 767px) {
   .practice .range { flex: 1; min-width: 120px; height: 44px; }
-  .practice .btn { min-height: 44px; }
+  .practice .btn, .mix-tools .btn, .mix-tools .field { min-height: 44px; }
   .practice-group { width: 100%; }
   .mix-part .range, .karaoke .range { height: 44px; }
   .karaoke .modal-foot .icon-btn, .karaoke .modal-foot .play-btn { width: 44px; height: 44px; }

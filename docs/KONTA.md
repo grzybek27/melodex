@@ -61,18 +61,19 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 | POST | `/api/lists/{id}/items` | `{track_ids: [...]}` (do 500) -> `{added, skipped}`; duplikaty są pomijane |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [...]}` |
 | GET 🔒 | `/api/users` | konta dla administratora, z wyszukiwaniem i stronami |
-| PATCH, DELETE 🔒 | `/api/users/{id}` | `{role, blocked, can_download}` |
+| PATCH, DELETE 🔒 | `/api/users/{id}` | `{role, blocked, can_download, access_until, download_limit}` |
 | POST 🔒 | `/api/users/{id}/reset-link` | `{token, path: "#/reset/<token>", expires_at}`; adres strony dokleja UI z `location.origin`. Użycie linku wylogowuje wszystkie sesje konta |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true}` |
 
 `GET /api/users?q=&limit=&offset=` -> `{total, items: [User + blocked]}`; pełny opis panelu użytkowników: [API.md](API.md), „Zarządzanie kontami”
 
-`User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`
+`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at}`
 `ListSummary = {id, name, description, visibility, role: "owner"|"editor"|"viewer", owner: {id, name}, track_count, total_duration, cover_track_ids: [do 4], updated_at}`
 
 ### Demo i pełny dostęp
 
 - `can_download`: administrator zawsze `true`, nowe konto domyślnie `false`. Ogranicza serwer, UI tylko to pokazuje.
+- Pełny dostęp może mieć ostatni dzień (`access_until`) i limit pobrań na dzień lub miesiąc (`download_limit`); zasady w [API.md](API.md), „Termin i limit pobrań”. O dostępie i limicie decyduje tylko `access.py`.
 - Bez `can_download`: `/stream` oddaje wyłącznie demo, a `403` zwracają pobieranie, ZIP oraz zlecanie i pobieranie całych tonacji i ścieżek separacji. Demo w innej tonacji i instrumental dema są dla kont, jeśli pozwala na to administrator.
 - `Track.demo`: `{"start": 62.4, "duration": 30, "source": "manual"|"lyrics"|"audio"}` albo `null` (jeszcze nieprzygotowane).
 - `GET /api/tracks/{id}/demo?semitones=n`: demo dla każdego; inna tonacja i `variant` wymagają konta (`401`) i zgody (`403`), szczegóły w API.md; `202`, gdy dopiero powstaje.
@@ -103,6 +104,10 @@ UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `GET /api/auth/me` (takż
 `ListShare = {visibility: "private"|"link"|"public", share_token, invite_token, members: [{id, name}]}`
 
 - `/api/me/library` i `/api/lists` zwracają też listy współtworzone (`role: "editor"`). Edytor zmienia pozycje; nazwę, usuwanie i udostępnianie ma właściciel.
+- **Lista na występ** (`stage`, `docs/API.md`): notatka i tonacja należą do pozycji listy. Widzą je i zmieniają właściciel oraz współtwórcy; wygrywa późniejszy zapis.
+  Link publiczny ich nie pokazuje, bo to robocze uwagi grających, a listy udostępnione wcześniej nie mogą zacząć ujawniać nowych danych. Kto ma je widzieć, dostaje zaproszenie.
+  Bez własnej wartości pozycji każdy widzi swoją zapamiętaną tonację. Zmiana kolejności i zniknięcie pliku notatki nie ruszają, usunięcie pozycji ją kasuje,
+  „Cofnij”, kopia listy oraz import CSV z eksportu (kolumny „Notatka” i „Półtony”) ją przenoszą, a zwykłe dodanie utworu zaczyna bez notatki.
 - Pliki importu czyta i eksport (CSV, M3U8) tworzy przeglądarka, więc serwer ich nie dostaje.
 - Demo i `can_download` obowiązują tak samo na listach udostępnionych.
 - Tokeny są losowe (192 bity). Leżą w bazie jawnie, bo właściciel ma móc zobaczyć swój link ponownie. Nowy link, wyłączone zaproszenie i `private`

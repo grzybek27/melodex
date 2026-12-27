@@ -37,7 +37,7 @@ def _mtime(client, t):
 
 def test_pitch_list_shows_pending_but_not_failed(client, monkeypatch):
     svc = client.app.state.pitch
-    monkeypatch.setattr(svc, "_run", lambda job, track: None)
+    monkeypatch.setattr(svc, "_run", lambda *a: None)
     t = by_title(client, "Boten Anna")
     for n in (1, 4):
         client.post(f"/api/tracks/{t['id']}/pitch", json={"semitones": n})

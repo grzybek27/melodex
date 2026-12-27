@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import db, demo, processing, stems, update_api
+from . import backup, db, demo, processing, stems, update_api
 from .config import VERSION, Settings
 from .scanner import utcnow
 
@@ -255,10 +255,12 @@ def _size(folder: Path) -> int:
     return total
 
 
-def _backups(folder: Path) -> dict:
-    """Kopie bazy robi `update` przed każdą zmianą."""
+def _backups(data: Path) -> dict:
+    """Kopie bazy robi `update` przed każdą zmianą, a pełne kopie (backup.py) administrator i harmonogram."""
+    folder, archives = data / "backups", backup.items(data)
     files = [p.stat() for p in folder.iterdir() if BACKUP_RE.fullmatch(p.name)] if folder.is_dir() else []
-    return {"bytes": sum(s.st_size for s in files), "count": len(files), "last": iso(max(s.st_mtime for s in files)) if files else None}
+    dates = [iso(s.st_mtime) for s in files] + [x["created_at"] for x in archives]
+    return {"bytes": sum(s.st_size for s in files) + sum(x["size"] for x in archives), "count": len(dates), "last": max(dates, default=None)}
 
 
 def _gb(n: int) -> str:
@@ -268,6 +270,11 @@ def _gb(n: int) -> str:
 def problem(id: str, level: str, title: str, hint: str, target: str | None = None) -> dict:
     """`target`: pole `target` z web/js/views/settings-index.js, do którego prowadzi przycisk."""
     return {"id": id, "level": level, "title": title, "hint": hint, "target": target}
+
+
+def failed_update(name: str, message: str) -> dict:
+    return problem("update", "warn", f"Ostatnia aktualizacja {name} się nie udała",
+                   f"{redact(str(message)).rstrip('.')}. Zobacz przebieg aktualizacji i spróbuj ponownie.", "update-log-toggle")
 
 
 # --- całość --------------------------------------------------------------------------
@@ -282,7 +289,7 @@ class StatusService:
             "demo": Probe(lambda: state.demo.usage()["used_bytes"], SIZES_TTL),
             "pitch": Probe(self._pitch, SIZES_TTL),
             "covers": Probe(lambda: _size(settings.cover_cache), SIZES_TTL),
-            "backups": Probe(lambda: _backups(data / "backups"), SIZES_TTL),
+            "backups": Probe(lambda: _backups(data), SIZES_TTL),
         }
         self.stems = Probe(self._stems, STEMS_TTL)
         self._folders: dict[str, Probe] = {}
@@ -302,15 +309,16 @@ class StatusService:
             return {"state": "offline"}
         jobs, last = s.get("jobs") or {}, (s.get("update") or {}).get("last") or {}
         return {"state": "online", "version": s.get("version"), "active": bool(jobs.get("active")), "queued": jobs.get("queued"),
-                "model_ready": (s.get("model") or {}).get("ready", True), "update_error": last.get("message") if last.get("state") == "error" else None}
+                "model_ready": (s.get("model") or {}).get("ready", True), "update_error": last.get("message") if last.get("state") == "error" else None,
+                "updating": last.get("state") == "running"}
 
     # --- części ---------------------------------------------------------------------
 
-    def folders(self, conn: sqlite3.Connection, others: tuple[Probe, ...] = ()) -> list[dict]:
+    def folders(self, conn: sqlite3.Connection, others: tuple[Probe, ...] = (), wait: float = WAIT) -> list[dict]:
         """`state`: ok | empty | missing | unreadable | timeout | None (jeszcze nie wiadomo). `others` odświeża w tym samym czasie."""
         paths = [str(p) for p in db.get_setting(conn, "library_dirs", [])]
         probes = self._folders = {p: self._folders.get(p) or Probe(lambda p=p: folder_state(p), SIZES_TTL) for p in paths}
-        refresh([*probes.values(), *others])
+        refresh([*probes.values(), *others], wait)
         out = []
         for path, probe in probes.items():
             state, tracks = "timeout" if probe.stuck else probe.value, False
@@ -371,6 +379,23 @@ class StatusService:
         self.cpu.read()   # świeży punkt odniesienia, gdy ktoś zaraz otworzy kartę
         return any(p["level"] == "error" for p in self.vital(self.disk(), memory(), self.folders(conn)))
 
+    def serious(self, conn: sqlite3.Connection) -> tuple[dict[str, dict], set[str]]:
+        """Dla powiadomień (notices.py): {klucz: problem}, czyli problemy poważne i nieudane aktualizacje, oraz klucze, o których teraz
+        nic nie wiadomo. Woła to osobny wątek, więc na wolny folder można poczekać, aż będzie jasne, że nie odpowiada."""
+        folders, disk, ram = self.folders(conn, (self.stems,), STUCK + 1), self.disk(), memory()
+        found = {p["id"]: p for p in self.vital(disk, ram, []) if p["level"] == "error"}
+        found |= {f"folder:{f['path']}": p for f in folders if f["lost"] for p in self.vital(None, None, [f])}
+        unknown = {f"folder:{f['path']}" for f in folders if f["state"] is None}
+        unknown |= {key for key, value in (("disk", disk), ("memory", ram)) if value is None}
+        update, worker = update_api.last() or {}, self.stems.value or {"state": "offline"}
+        for key, name, message, busy in (("melodex", "Melodexa", update.get("message") if update.get("state") == "error" else None, update.get("state") == "running"),
+                                         ("stems", "kontenera separacji", worker.get("update_error"), worker["state"] == "offline" or worker.get("updating"))):
+            if message:
+                found[f"update:{key}"] = failed_update(name, message)
+            elif busy:
+                unknown.add(f"update:{key}")
+        return found, unknown
+
     def snapshot(self, conn: sqlite3.Connection) -> dict:
         app, on = self.state, processing.features(conn)
         folders = self.folders(conn, (*self.sizes.values(), self.stems))
@@ -379,6 +404,7 @@ class StatusService:
         sizes = {"demo": self.sizes["demo"].value, "pitch": pitch.get("bytes"), "covers": self.sizes["covers"].value, "backups": backups.get("bytes")}
         worker = {"enabled": on["stems"] or on["lyrics"], "state": None, "version": None, "active": None, "queued": None, **(self.stems.value or {})}
         ready, stems_update = worker.pop("model_ready", True), worker.pop("update_error", None)
+        worker.pop("updating", None)
         scan, update, journal = app.scanner.state.snapshot(), update_api.last(), LOG.snapshot()
         scan = {k: scan[k] for k in ("running", "processed", "total", "last_scan", "last_error")}
         scan["last_error"] = scan["last_error"] and redact(scan["last_error"])
@@ -394,7 +420,7 @@ class StatusService:
                                  "Polecenie naprawy jest na karcie separacji.", "stems-access"))
         for name, message in (("Melodexa", update["message"] if update and update["state"] == "error" else None), ("kontenera separacji", stems_update)):
             if message:
-                found.append(problem("update", "warn", f"Ostatnia aktualizacja {name} się nie udała", f"{redact(str(message)).rstrip('.')}. Zobacz przebieg aktualizacji i spróbuj ponownie.", "update-log-toggle"))
+                found.append(failed_update(name, message))
         if scan["last_error"] and not scan["running"] and not any(f["lost"] for f in folders):
             found.append(problem("scan", "warn", "Ostatnie skanowanie biblioteki się nie udało", f"{scan['last_error'].rstrip('.')}. Uruchom je jeszcze raz.", "scan-now"))
         if journal["errors"]:

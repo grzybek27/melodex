@@ -8,13 +8,13 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Formaty: MP3, FLAC, M4A/AAC, OGG/Opus, WAV
 - Folder z muzyką montowany **tylko do odczytu**: Melodex nigdy nie zmienia Twoich plików
 - Wyszukiwanie bez polskich znaków (`zycie` znajdzie „Życie”), z filtrami i po słowach piosenki (z tagów albo z pliku `.lrc`/`.txt` obok utworu)
-- Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport), role i zgoda na pełne utwory
+- Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport, widok na występ z tonacją i notatkami), role i zgoda na pełne utwory
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
 - **Oznaczanie treści** w tekstach (wulgaryzmy, seks, przemoc, narkotyki, alkohol, nienawiść, samobójstwo) po polsku i angielsku: automatyczne, lokalne, do poprawienia ręcznie; dobrze widzi wulgaryzmy, a treści opisane nie wprost często przeoczy
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
-- Tytuł, wykonawcę, album, rok, gatunek i okładkę administrator poprawi na stronie utworu; poprawki zostają w Melodexie, a pliki się nie zmieniają
+- Tytuł, wykonawcę, album, rok, gatunek i okładkę administrator poprawi na stronie utworu albo wielu utworom naraz; pobrany plik ma poprawiony opis, a oryginały na dysku się nie zmieniają
 
 ## Instalacja
 
@@ -64,12 +64,20 @@ albo uruchamia ją od razu przyciskiem „Aktualizuj teraz”. Domyślnie jest w
 Nieudana aktualizacja wraca do poprzedniej wersji i czeka na następną zmianę. Przebieg widać na żywo po kliknięciu „Pokaż przebieg”,
 a w konsoli kontenera po wpisaniu `update --log`, także wtedy, gdy strona nie działa.
 
-### Kopie bazy
+### Kopia zapasowa z panelu
+
+Ustawienia → System → „Kopia zapasowa” zapisuje w jednym pliku ZIP konta, zdjęcia profilowe, listy, liczniki, teksty, poprawione opisy z okładkami i ustawienia.
+Powstaje na żądanie i co noc o 3:00 (zostaje 7 ostatnich; godzinę i liczbę można zmienić), w `/opt/melodex/data/archives`.
+Nie ma w niej muzyki, dem, plików tonacji ani ścieżek z separacji. Przywrócenie sprawdza cały plik, zapisuje obecny stan jako osobną kopię
+i uruchamia usługę od nowa; gdy coś się nie uda, wraca poprzedni stan. Potem logujesz się hasłem, które obowiązywało w dniu kopii.
+Pobraną kopię trzymaj na innym urządzeniu i w bezpiecznym miejscu: zawiera skróty haseł i dane poczty.
+
+### Kopie bazy przy aktualizacji
 
 Każda aktualizacja zapisuje przed zmianami kopię bazy (konta, listy, liczniki, ustawienia) w `/opt/melodex/data/backups`; zostaje 10 najnowszych.
 Gdy kopia się nie uda, aktualizacja się nie zacznie, a gdy nowa wersja nie wystartuje, wraca poprzednia razem z bazą.
 Ręcznie: `update --restore` w konsoli kontenera pokazuje listę kopii i przywraca wybraną, a obecny stan zapisuje jako kolejną kopię.
-Kopie leżą w kontenerze, więc przed jego utratą chroni dopiero kopia zapasowa Proxmoxa (Backup).
+Oba rodzaje kopii leżą w kontenerze, więc przed jego utratą chroni dopiero kopia pobrana z panelu albo kopia zapasowa Proxmoxa (Backup).
 
 ## Wokal i podkład (opcjonalnie)
 
@@ -80,7 +88,7 @@ Od wersji 1.1.0 dodatku Melodex może też rozpoznawać **tekst piosenki** ze ś
 ## Bezpieczeństwo
 
 - Katalog jest dostępny bez logowania, ale goście i zwykłe konta słyszą tylko **demo z refrenem**. Pełne utwory i pobieranie ma administrator
-  oraz konta, którym na to pozwoli. Po aktualizacji z wersji 1.0 lub 1.1 ograniczenie włącza się, gdy w Ustawieniach przejmiesz konto administratora (dotychczasowym hasłem).
+  oraz konta, którym na to pozwoli, także tylko do wybranego dnia i z limitem pobrań na dzień lub miesiąc. Po aktualizacji z wersji 1.0 lub 1.1 ograniczenie włącza się, gdy w Ustawieniach przejmiesz konto administratora (dotychczasowym hasłem).
 - Konto może założyć każdy; rejestrację wyłączysz w Ustawieniach. Ustawienia i zarządzanie kontami są tylko dla administratora.
 - Wystawiając Melodex do internetu, użyj reverse proxy z HTTPS (np. Nginx Proxy Manager) i rozważ ograniczenie dostępu.
   Adres proxy wpisz w `/opt/melodex/melodex.env` jako `FORWARDED_ALLOW_IPS=192.168.1.10`: bez tego limit prób logowania jest wspólny dla wszystkich, a ciasteczko nie ma znacznika Secure.

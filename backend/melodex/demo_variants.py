@@ -158,6 +158,20 @@ class StemDemos:
             self._cond.notify_all()
             return job
 
+    def failed(self) -> set[int]:
+        """Utwory, których instrumental albo wokal dema się nie udał."""
+        with self._cond:
+            return {j.track_id for j in self._jobs.values() if j.status == "error"}
+
+    def retry(self, track_id: int) -> bool:
+        """Administrator ponawia nieudane wersje dla tych samych osób, bez czekania i bez limitu prób."""
+        with self._cond:
+            again = [j for j in self._jobs.values() if j.track_id == track_id and j.status == "error"]
+            for j in again:
+                j.status, j.error, j.fails, j.sent, j.missing, j.retry_at, j.alive = "queued", None, 0, 0, 0, 0.0, time.monotonic()
+            self._cond.notify_all()
+            return bool(again)
+
     def stop(self) -> None:
         with self._cond:
             self._stopped = True

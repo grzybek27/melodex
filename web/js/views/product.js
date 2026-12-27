@@ -22,6 +22,7 @@ import { session } from '../session.js';
 import { Waveform } from '../components/waveform.js';
 import { createVisualizer } from '../visualizer.js';
 import { player } from '../player.js';
+import { setTitle } from '../brand.js';
 import { pitchPanel } from './pitch.js';
 import { loadStemsPanel } from './stems.js';
 import { loadLyricsPanel } from './lyrics-asr.js';
@@ -36,7 +37,7 @@ export async function productView(root, { params, signal }) {
     return;
   }
   remember(t.id);
-  document.title = `${t.title} · ${t.artist} — Melodex`;
+  setTitle(`${t.title} · ${t.artist}`);
 
   const cleanups = [];
   const page = h('div.product-page', { testid: 'product-page', dataset: { trackId: String(t.id) } });

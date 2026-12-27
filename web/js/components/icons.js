@@ -56,6 +56,7 @@ const P = {
   contrast: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm0 2v16a8 8 0 0 0 0-16Z',
   edit: 'M4 16.600V20h3.400L17.700 9.700l-3.400-3.400L4 16.600Zm16.300-9.500a1 1 0 0 0 0-1.400l-2-2a1 1 0 0 0-1.400 0l-1.200 1.200 3.400 3.400 1.200-1.200Z',
   expand: 'M7 14H5v5h5v-2H7v-3Zm-2-4h2V7h3V5H5v5Zm12 7h-3v2h5v-5h-2v3ZM14 5v2h3v3h2V5h-5Z',
+  print: 'M7 3h10v4H7V3ZM4 8h16a2 2 0 0 1 2 2v7h-4v4H6v-4H2v-7a2 2 0 0 1 2-2Zm4 6v5h8v-5H8Z',
 };
 
 export function icon(name, cls = '') {

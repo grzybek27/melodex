@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 23
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -224,6 +224,14 @@ CREATE TABLE IF NOT EXISTS account_log (
     target TEXT NOT NULL
 );
 
+-- v16: pliki zaliczone do limitu pobrań (access.py); wpisy starsze niż limit miesięczny znikają przy następnym pobraniu
+CREATE TABLE IF NOT EXISTS download_log (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item    TEXT NOT NULL,                -- track:5 | pitch:5:-2 | stem:5:vocals
+    at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_download_log_user ON download_log(user_id, at);
+
 -- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
 -- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
 CREATE TABLE IF NOT EXISTS track_edits (
@@ -319,6 +327,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
                      f"UPDATE tracks SET content = {manual.format(row=row)} WHERE id = {row}; END")
     conn.execute("CREATE TRIGGER IF NOT EXISTS tr_content_back AFTER INSERT ON tracks WHEN EXISTS (SELECT 1 FROM content_manual WHERE track_id = NEW.id) "
                  f"BEGIN UPDATE tracks SET content = {manual.format(row='NEW.id')} WHERE id = NEW.id; END")
+    if "note" not in {r["name"] for r in conn.execute("PRAGMA table_info(list_items)")}:  # v18: lista na występ (stage.py)
+        conn.execute("ALTER TABLE list_items ADD COLUMN note TEXT")
+        conn.execute("ALTER TABLE list_items ADD COLUMN semitones INTEGER")  # NULL = „Moja tonacja” oglądającego albo oryginał
+    if "own_artist" not in cols:  # v23: pisownia wykonawcy sprzed scalenia (artists.py), NULL = taka sama
+        conn.execute("ALTER TABLE tracks ADD COLUMN own_artist TEXT")
+    _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca
+                                 "dl_limit": "INTEGER",       # ile plików wolno pobrać w okresie, NULL = bez limitu
+                                 "dl_period": "TEXT"})        # day | month
+    _add_columns(conn, "account_log", {"detail": "TEXT"})     # v16: np. „do 31.12.2026”
+
+
+def _add_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    for name, kind in columns.items():
+        if name not in present:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
 # Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.
@@ -334,10 +358,7 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
                    "nav_id": "TEXT"},  # v10: id tego utworu w Navidrome
         "request_votes": {"news": "INTEGER NOT NULL DEFAULT 0"},  # v12: administrator odpowiedział, a osoba jeszcze tego nie widziała
     }.items():
-        present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-        for name, kind in columns.items():
-            if name not in present:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        _add_columns(conn, table, columns)
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_nav_id ON tracks(nav_id) WHERE nav_id IS NOT NULL")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_rated ON tracks(rating_count) WHERE rating_count > 0")
     # Usunięcie konta kasuje oceny kaskadą, a ta też uruchamia wyzwalacze. Utwór, który wrócił po skanie, odzyskuje swoje oceny.
@@ -347,6 +368,8 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
 
 
 def init(db_path: Path) -> None:
+    from . import artists  # korzysta z tego modułu pośrednio
+
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(db_path)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -357,6 +380,7 @@ def init(db_path: Path) -> None:
             _migrate(conn)
             if conn.execute("PRAGMA user_version").fetchone()[0] < 6:
                 search.rebuild(conn)  # nowy układ indeksu: gatunek, teksty, krótkie prefiksy
+            artists.unify(conn)  # zaraz po aktualizacji i po przywróceniu kopii, bez czekania na skan
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 

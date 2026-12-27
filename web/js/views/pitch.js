@@ -48,6 +48,9 @@ export function rememberKey(t, select, name, testid) {
   return { el, sync };
 }
 
+const shownKeys = new Map(); // id utworu -> tonacja pokazywana na stronie; o zmianie mówi zdarzenie „melodex:key”
+export const knownKey = (id) => shownKeys.get(id) || null;
+
 const localKeys = new Map(); // id utworu -> tonacja wybrana przez gościa; znika po odświeżeniu strony
 
 export function pitchPanel(t, signal, cleanups) {
@@ -256,6 +259,8 @@ export function keyPanel(t, signal, cleanups, onKey) {
     info.textContent = admin ? '„Tylko u mnie” działa do odświeżenia strony.'
       : 'Zmienia nazwy w menu tylko u Ciebie, do odświeżenia strony. Na stałe poprawia administrator.';
     onKey(k);
+    shownKeys.set(t.id, k);
+    document.dispatchEvent(new CustomEvent('melodex:key', { detail: t.id }));
   };
 
   const open = (on) => {

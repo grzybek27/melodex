@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from melodex import db, demo, status, stems, update_api
+from melodex import backup, db, demo, status, stems, update_api
 from test_accounts import accounts, admin, make_user, me, other  # noqa: F401 — fixtures
 from test_api import client, library, login  # noqa: F401 — fixtures
 
@@ -83,13 +83,17 @@ def test_sizes_and_backups(admin):
     for name, size, at in (("melodex-1.2.0-20260101-040000.db", 100, 1_700_000_000), ("melodex-1.3.0-20260201-040000.db", 200, 1_700_100_000), ("obcy.db", 999, 1_800_000_000)):
         (folder / name).write_bytes(b"x" * size)
         os.utime(folder / name, (at, at))
+    archives = s.settings.data_dir / "archives"
+    archives.mkdir()
+    (archives / "melodex-1.3.0-20261227-030012-nocna.zip").write_bytes(b"x" * 50)
     (s.demo.cache_dir / "1_1_0_30000_+0.mp3").write_bytes(b"x" * 1000)
     (s.pitch.cache_dir / "1_1_+2.mp3").write_bytes(b"x" * 2000)
     (s.settings.cover_cache / "nowa.jpg").write_bytes(b"x" * 3000)
     d = fresh(admin)
-    assert (d["sizes"]["demo"], d["sizes"]["pitch"], d["sizes"]["backups"]) == (1000, 2000, 300)
+    assert (d["sizes"]["demo"], d["sizes"]["pitch"], d["sizes"]["backups"]) == (1000, 2000, 350)
     assert d["sizes"]["covers"] == before["sizes"]["covers"] + 3000 and d["pitch_own_disk"] is False
-    assert d["database"]["backups"] == 2 and d["database"]["last_backup"] == "2023-11-16T02:00:00Z"
+    at = backup.items(s.settings.data_dir)[0]["created_at"]
+    assert d["database"]["backups"] == 3 and d["database"]["last_backup"] == at and at.startswith("2026-12-2")
 
 
 def test_disk_thresholds(admin, monkeypatch):

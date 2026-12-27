@@ -7,13 +7,13 @@ import { spinner } from '../components/ui.js';
 import { playButton, ctaButton, keyOf, syncPlayState } from '../components/product.js';
 import { player } from '../player.js';
 import { session } from '../session.js';
-import { mixOf, mixerRow, karaokeButton } from '../components/mixer.js';
+import { mixPanel } from '../components/mixer.js';
 import { openKaraoke } from '../components/karaoke.js';
 import { createEta, withEta } from '../eta.js';
 
 const INSTALL_CMD = 'bash -c "$(curl -fsSL https://raw.githubusercontent.com/grzybek27/melodex-stems/main/ct/melodex-stems.sh)"';
 const POLL_MS = 3000;
-const TIME_FACTOR = 3.5; // czas separacji względem długości utworu, zmierzony na 4 rdzeniach
+const TIME_FACTOR = 4.7; // czas separacji względem długości utworu, zmierzony na 4 rdzeniach
 const GB = 1024 ** 3;
 const gb = (bytes) => `${fmtNum(Math.round((bytes / GB) * 10) / 10)} GB`;
 
@@ -76,10 +76,9 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
 
   const showReady = (j) => {
     lead.textContent = 'Osobna ścieżka wokalu i podkład bez wokalu.';
-    const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) ? mixOf(t, j.mix_url) : null;
-    const singing = h('div', { testid: 'karaoke-host' });
-    if (mix && session.features.has('karaoke')) offerKaraoke(singing, mix);
-    out.replaceChildren(h('div.pitch-out.stems-list', mix && session.features.has('mixer') ? mixerRow(mix, cleanups) : null, singing, j.stems.map((s) => {
+    const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) && ['mixer', 'karaoke'].some((f) => session.features.has(f)) ? mixPanel(t, j.mix_url, signal, cleanups) : null;
+    if (mix && session.features.has('karaoke')) offerKaraoke(mix);
+    out.replaceChildren(h('div.pitch-out.stems-list', mix?.el, j.stems.map((s) => {
       const variant = { ...t, _key: `${t.id}#${s.id}`, title: `${t.title} (${s.label.toLowerCase()})`, format: s.format,
         stream_url: s.stream_url, download_url: s.download_url };
       return h('div.pitch-ready', { testid: `stem-${s.id}`, dataset: { cardKey: keyOf(variant) } },
@@ -90,16 +89,16 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
     syncPlayState();
   };
 
-  async function offerKaraoke(host, mix) {
+  async function offerKaraoke(mix) {
     let lines = [];
     try { ({ lines } = await api.karaoke(t.id, signal)); } catch (e) { if (e.name !== 'AbortError') console.warn(e); return; }
     if (!alive) return;
     if (!lines.length) {
-      if (session.isAdmin) host.append(h('p.muted', { testid: 'karaoke-missing', text: 'Karaoke pojawi się, gdy utwór będzie miał tekst z czasami. Rozpoznasz go niżej, w części „Tekst piosenki”.' }));
+      if (session.isAdmin) mix.el.append(h('p.muted', { testid: 'karaoke-missing', text: 'Karaoke pojawi się, gdy utwór będzie miał tekst z czasami. Rozpoznasz go niżej, w części „Tekst piosenki”.' }));
       return;
     }
     let open = null;
-    host.append(karaokeButton(() => { open = openKaraoke(t, mix, lines); }));
+    mix.setKaraoke((variant) => { open = openKaraoke(t, variant, lines); });
     cleanups.push(() => open?.close());
   }
 
@@ -164,7 +163,7 @@ export function stemsSettings(signal, onUnauthorized) {
       field('stems-access', 'Kto może zlecać', access, 'Gotowe ścieżki może pobrać każdy.'),
       field('stems-minutes', 'Najdłuższy utwór (minuty)', minutes));
 
-    let threads, output, cache, queue;
+    let threads, output, cache, queue, level;
     if (w) {
       const c = w.config, { cpus, disk } = w.system;
       // Limit większy niż dysk kontenera nic by nie ograniczał; obecna wartość zostaje na liście zawsze.
@@ -180,11 +179,13 @@ export function stemsSettings(signal, onUnauthorized) {
         field('stems-output', 'Format wyniku', output, 'Dotyczy nowych utworów.'),
         field('stems-cache', 'Limit miejsca na gotowe ścieżki', cache, 'Najstarsze znikają po przekroczeniu limitu lub gdy na dysku brakuje miejsca.'),
         field('stems-queue', 'Długość kolejki', queue, 'Utwory przetwarzane są po jednym.'));
+      if ('level' in c) level = h('input', { type: 'checkbox', id: 'stems-level', testid: 'stems-level', checked: c.level }); // starszy kontener tego nie umie
     }
 
     const err = h('p.field-error', { role: 'alert', testid: 'stems-settings-error' });
     const save = h('button.btn.primary', { type: 'submit', testid: 'stems-save' }, icon('check'), 'Zapisz');
-    const form = h('form', { novalidate: true }, grid, err, h('div.set-actions', save));
+    const form = h('form', { novalidate: true }, grid,
+      level ? h('label.check-row', level, h('span', h('b', { text: 'Wyrównuj podkład' }), h('span.muted', { text: 'Podgłaśnia miejsca, w których muzyka cichnie pod wokalem. Dotyczy nowych utworów.' }))) : null, err, h('div.set-actions', save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const bad = [minutes, queue].find((x) => x && !x.checkValidity());
@@ -192,7 +193,7 @@ export function stemsSettings(signal, onUnauthorized) {
       err.textContent = '';
       save.disabled = true;
       const payload = { access: access.value, max_minutes: Number(minutes.value) };
-      if (w) payload.worker = { threads: Number(threads.value), output: output.value, cache_mb: Number(cache.value), max_queue: Number(queue.value) };
+      if (w) payload.worker = { threads: Number(threads.value), output: output.value, cache_mb: Number(cache.value), max_queue: Number(queue.value), ...(level && { level: level.checked }) };
       try { draw(await api.saveStemsSettings(payload)); toast('Zapisano ustawienia separacji', { type: 'ok' }); } catch (ex) {
         if (ex.status === 401) onUnauthorized(); else err.textContent = ex.message;
       } finally { save.disabled = false; }

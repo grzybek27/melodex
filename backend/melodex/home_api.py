@@ -1,0 +1,92 @@
+"""Strona główna i ogłoszenie (/api/home, /api/settings/home). Kontrakt: docs/API.md, „Strona główna i ogłoszenie”."""
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+
+from . import home, lists, search
+
+
+class Section(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(max_length=20)
+    on: StrictBool
+
+
+class Layout(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sections: list[Section] = Field(max_length=50)
+    list_id: Annotated[int, Field(ge=1, le=2**53)] | None = None
+    title: str = Field("", max_length=1000)
+
+
+class Notice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(max_length=5000)
+    kind: Literal["info", "important"] = "info"
+    audience: Literal["all", "guests", "users", "limited"] = "all"
+    link: str = Field("", max_length=2000)
+    label: str = Field("", max_length=1000)
+    until: str | None = Field(None, max_length=10)
+
+
+def register(app: FastAPI) -> None:
+    from .main import current_user, get_conn, has_full_access, require_admin, tracks_out  # main importuje ten moduł
+
+    admin = [Depends(require_admin)]
+
+    def user_id(request: Request, conn) -> int:
+        user = current_user(request, conn)
+        return user["id"] if user is not None else 0   # samo hasło administratora, jeszcze bez konta: bez własnych list
+
+    def settings_out(request: Request, conn) -> dict:
+        saved, me = home.load(conn), user_id(request, conn)
+        mine = [s for s in lists.summaries(conn, me, lists.of_user(conn, me)) if s["role"] == "owner"]
+        found = [{"id": s["id"], "name": s["name"], "count": s["track_count"]} for s in mine]
+        chosen = saved["list_id"]
+        if chosen is not None and chosen not in {s["id"] for s in found}:   # lista innego administratora albo już usunięta
+            row = conn.execute("SELECT l.name, COUNT(i.id) FROM lists l LEFT JOIN list_items i ON i.list_id = l.id WHERE l.id = ? GROUP BY l.id", (chosen,)).fetchone()
+            if row:
+                found.insert(0, {"id": chosen, "name": row[0], "count": row[1]})
+            else:
+                saved["list_id"] = None
+        return {**saved, "lists": found, "notice_active": home.active(saved["notice"])}
+
+    @app.get("/api/home")
+    def get_home(request: Request, conn=Depends(get_conn)):
+        saved = home.load(conn)
+        sections, shelf = [s["id"] for s in saved["sections"] if s["on"]], None
+        if "picked" in sections and saved["list_id"] is not None:
+            ids, href = home.picked(conn, saved["list_id"])
+            if ids:
+                shelf = {"title": saved["title"], "href": href, "items": tracks_out(app, conn, search.load_rows(conn, ids))}
+        notice = home.notice_for(saved["notice"], signed_in=current_user(request, conn) is not None, full=has_full_access(request, conn))
+        return JSONResponse({"sections": sections, "picked": shelf, "notice": notice}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/settings/home", dependencies=admin)
+    def get_settings(request: Request, conn=Depends(get_conn)):
+        return settings_out(request, conn)
+
+    @app.put("/api/settings/home", dependencies=admin)
+    def put_layout(body: Layout, request: Request, conn=Depends(get_conn)):
+        try:
+            home.save_sections(conn, user_id(request, conn), [s.model_dump() for s in body.sections], body.list_id, body.title)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        return settings_out(request, conn)
+
+    @app.put("/api/settings/notice", dependencies=admin)
+    def put_notice(body: Notice, request: Request, conn=Depends(get_conn)):
+        try:
+            home.save_notice(conn, body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        return settings_out(request, conn)
+
+    @app.delete("/api/settings/notice", dependencies=admin)
+    def delete_notice(request: Request, conn=Depends(get_conn)):
+        home.save_notice(conn, None)
+        return settings_out(request, conn)

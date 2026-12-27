@@ -6,8 +6,10 @@
 //   &stage=1 → serwer bez etapów 2–4    &stage=2 → bez etapów 3 i 4
 import { serverAlert } from './status-mock.js';
 import { newsOf, seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FEATURES, PANEL_PATHS } from './panel-mock.js';
-import { usersFetch, manyUsers } from './users-mock.js';
+import { usersFetch, manyUsers, fullAccess } from './users-mock.js';
+import { noticesFetch } from './notices-mock.js';
 import { versionRights } from './demo-mock.js';
+import { stageFetch, stageFields } from './stage-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const STAGE = Number(qs.get('stage') || 4);
@@ -43,21 +45,37 @@ const me = () => db.users.find((u) => u.id === db.me && !u.blocked) || null;
 export const isAdmin = () => me()?.role === 'admin';
 export const adminPassword = () => (isAdmin() ? me().password : null);
 export const signedIn = () => !!me();
-export const canDownload = () => isAdmin() || !!me()?.can_download;
+export const canDownload = () => !!me() && fullAccess(me());
+const limitName = (l) => `${l.count} na ${l.period === 'day' ? 'dzień' : 'miesiąc'}`;
+const quotaOf = (u) => {
+  if (!u || u.role === 'admin' || !u.download_limit) return null;
+  const d = new Date(), next = u.download_limit.period === 'day' ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) : new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  const used = (db.downloaded?.[u.id] || []).length;
+  return { ...u.download_limit, used, left: Math.max(0, u.download_limit.count - used), resets_at: next.toISOString() };
+};
+/** Zalicza pobrania do limitu; zwraca powód odmowy albo null. `check` tylko sprawdza. */
+export function takeDownloads(items, check = false) {
+  const q = quotaOf(me());
+  if (!q) return null;
+  const had = ((db.downloaded ||= {})[db.me] ||= []), fresh = [...new Set(items)].filter((i) => !had.includes(i));
+  if (fresh.length > q.left) return q.left ? `Za dużo utworów naraz: ${fresh.length}, a w limicie zostało ${q.left} (${limitName(q)}).` : `Limit pobrań jest wyczerpany (${limitName(q)}).`;
+  if (!check) { had.push(...fresh); save(); }
+  return null;
+}
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-export const switches = { demo: true, pitch: true, content: true, tempo: true, mixer: true, karaoke: false };
-const LISTENER = ['tempo', 'mixer', 'karaoke']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
-export const offered = (f) => isAdmin() || (canDownload() && switches[f]);
+export const switches = { demo: true, pitch: true, content: true, tempo: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false };
+const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
+export const offered = (f) => isAdmin() || ((f === 'stage' ? signedIn() : canDownload()) && switches[f]);
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
 
-const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: u.role === 'admin' || u.can_download, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
+const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
-export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks }) {
+export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks, keyOf, textOf }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts)(\/|$)/.test(path) && !PANEL_PATHS.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices)(\/|$)/.test(path) && !PANEL_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
@@ -71,7 +89,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
   };
   const byEmail = (e) => db.users.find((u) => u.email === String(e || '').trim().toLowerCase());
   const create = (d, role) => {
-    const u = { id: db.nextId++, email: d.email.trim().toLowerCase(), name: d.name.trim(), role, can_download: false, password: d.password, blocked: false, created_at: now(), last_active: now() };
+    const u = { id: db.nextId++, email: d.email.trim().toLowerCase(), name: d.name.trim(), role, can_download: !!db.newAccess?.can_download, access_until: null, download_limit: db.newAccess?.download_limit || null, password: d.password, blocked: false, created_at: now(), last_active: now() };
     db.users.push(u);
     db.me = u.id;
     return u;
@@ -80,7 +98,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()) } : {}), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {
@@ -217,12 +235,14 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
     else if (m[4]) l.members = (l.members || []).filter((id) => id !== +m[4]);
     return done(json({ visibility: l.visibility || 'private', share_token: l.share || null, invite_token: l.invite || null, members: (l.members || []).map(userRef).filter(Boolean) }));
   }
+  const forStage = stageFetch({ path, method, body, url, u, db, mine, done, json, err, outItem, offered, keyOf, textOf });
+  if (forStage) return forStage;
   if ((m = /^\/api\/lists\/(\w+)(\/items)?$/.exec(path))) {
     const l = mine().find((x) => String(x.id) === m[1]);
     if (!l) return err(404, 'Nie znaleziono listy');
     if (!m[2]) {
       if (method !== 'GET' && l.owner !== u.id) return err(403, 'Tylko właściciel może to zrobić');
-      if (method === 'GET') return json({ ...summary(l), share_token: l.visibility === 'public' ? l.share : null, items: l.items.map(outItem) });
+      if (method === 'GET') return json({ ...summary(l), share_token: l.visibility === 'public' ? l.share : null, items: l.items.map((i) => ({ ...outItem(i), ...stageFields(i) })) });
       if (method === 'DELETE') { db.lists = db.lists.filter((x) => x !== l); return done(empty()); }
       if (method === 'PATCH') {
         const e = badList(body);
@@ -233,7 +253,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
       }
     } else if (method === 'POST') {
       const fresh = [...new Set(body.track_ids)].filter((id) => getTrack(id) && !l.items.some((i) => i.track_id === id));
-      l.items.push(...fresh.map(newItem));
+      l.items.push(...fresh.map((id) => ({ ...newItem(id), ...stageFields(body.stage?.find((s) => s.track_id === id)) })));
       if (fresh.length) l.updated_at = now();
       return done(json({ added: fresh.length, skipped: body.track_ids.length - fresh.length }));
     } else if (method === 'DELETE') {
@@ -248,11 +268,12 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
   if (path === '/api/settings/accounts') {
     if (method === 'PUT') {
       if ('registration' in body) db.registration = !!body.registration;
+      if ('new_access' in body) db.newAccess = body.new_access;
       if ('requests' in body) db.panel.requests.on = !!body.requests;
       if ('comments' in body) db.panel.commentsOn = !!body.comments;
       save();
     }
-    return json({ registration: db.registration, comments: db.panel.commentsOn, requests: db.panel.requests.on });
+    return json({ registration: db.registration, comments: db.panel.commentsOn, requests: db.panel.requests.on, new_access: { can_download: false, days: null, download_limit: null, ...db.newAccess } });
   }
-  return usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser }) || err(404, 'Nie znaleziono');
+  return noticesFetch({ path, method, body, db, done, json, err }) || usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser, quotaOf }) || err(404, 'Nie znaleziono');
 }

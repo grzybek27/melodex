@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
-from melodex import access, demo
+from melodex import access, demo, mixes
 from test_accounts import OLA, accounts, admin, make_user, me, other  # noqa: F401 — fixtures
 from test_api import PASSWORD, by_title, client, library, tracks  # noqa: F401 — fixtures
 
@@ -23,14 +23,15 @@ ROUTES = {
              f"POST {T}/play", f"GET {T}/key", f"GET {T}/demo/info", f"GET {T}/stems", "GET /api/artists", "GET /api/suggest", "GET /api/genres", "GET /api/stats",
              "GET /api/shared", "GET /api/shared/{token}", "GET /api/invites/{token}", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",
-             "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments"],
+             "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
+             "GET /api/home", "GET /api/brand", "GET /api/brand/logo", "GET /api/brand/icon/{kind}", "GET /api/brand/style.css"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
              f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
-             f"GET {T}/stems/mix/stream", f"GET {T}/karaoke"],
+             f"GET {T}/stems/mix/stream", f"GET {T}/karaoke", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
              "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",
-             "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items",
+             "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items", "GET /api/lists/{list_id}/stage", "PATCH /api/lists/{list_id}/items/{item_id}",
              "PUT /api/lists/{list_id}/order", "DELETE /api/lists/{list_id}/membership", "POST /api/lists/match", "GET /api/lists/{list_id}/share",
              "PATCH /api/lists/{list_id}/share", "POST /api/lists/{list_id}/share/link", "POST /api/lists/{list_id}/share/invite",
              "DELETE /api/lists/{list_id}/share/invite", "DELETE /api/lists/{list_id}/share/members/{user_id}", "POST /api/invites/{token}",
@@ -43,10 +44,10 @@ ROUTES = {
              "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report",
              "GET /api/requests/matches", "POST /api/requests", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
              "GET /api/me/requests", "POST /api/me/requests/seen", f"POST {T}/demo", f"GET {T}/demo/variants"],
-    "admin": ["PUT /api/admin/password", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
+    "admin": ["PUT /api/admin/password", "GET /api/settings/dashboard", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
-              "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
+              "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "GET /api/settings/stems/queue/view", "POST /api/settings/stems/queue/batch", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
               "POST /api/settings/stems/queue/{kind}/{key}/first", "DELETE /api/settings/stems/queue/{kind}/{key}", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
               f"GET {T}/lyrics", f"POST {T}/lyrics", f"PUT {T}/lyrics", f"DELETE {T}/lyrics", "GET /api/settings/lyrics", "PUT /api/settings/lyrics",
               f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo",
@@ -54,10 +55,19 @@ ROUTES = {
               "POST /api/settings/processing/run", "DELETE /api/settings/processing/run", "GET /api/users", "POST /api/users", "GET /api/users/summary",
               "GET /api/users/log", "POST /api/users/bulk", "GET /api/users/{user_id}", "DELETE /api/users/{user_id}/sessions", "PATCH /api/users/{user_id}",
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
-              "GET /api/settings/status", "GET /api/settings/update", "GET /api/settings/update/log", "PUT /api/settings/update", "POST /api/settings/update/run",
+              "GET /api/settings/status",
+              "GET /api/settings/update", "GET /api/settings/update/log", "PUT /api/settings/update", "POST /api/settings/update/run",
+              "GET /api/settings/backup", "PUT /api/settings/backup", "POST /api/settings/backup", "POST /api/settings/backup/upload",
+              "POST /api/settings/backup/{name}/link", "GET /api/settings/backup/download/{token}", "POST /api/settings/backup/{name}/delete",
+              "POST /api/settings/backup/{name}/restore",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
+              "GET /api/settings/notices", "PUT /api/settings/notices", "POST /api/settings/notices/test",
+              "GET /api/settings/home", "PUT /api/settings/home", "PUT /api/settings/notice", "DELETE /api/settings/notice",
+              "PUT /api/settings/brand", "DELETE /api/settings/brand", "GET /api/settings/brand/palette",
+              "POST /api/settings/brand/logo", "PUT /api/settings/brand/logo", "DELETE /api/settings/brand/logo",
               f"GET {T}/edits", f"PATCH {T}/edits", f"DELETE {T}/edits", f"GET {T}/edits/cover", f"PUT {T}/cover", f"DELETE {T}/cover", "GET /api/settings/edits",
               f"GET {T}/content", f"PUT {T}/content", "GET /api/settings/content", "POST /api/settings/content/check",
+              "POST /api/edits/preview", "PUT /api/edits/cover", "POST /api/edits", "POST /api/edits/undo",
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
               "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}",
               "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",
@@ -98,8 +108,10 @@ def shop(admin, monkeypatch):
         state.demo.path_for(track, state.demo.plan(track, 30), 0).write_bytes(DEMO)
         row = dict(conn.execute("SELECT * FROM tracks WHERE id = ?", (t["id"],)).fetchone())
     state.pitch.path_for(row, 2).write_bytes(PITCHED)
-    job = {"status": "ready", "progress": 1, "error": None, "queue_position": 0, "files": {"vocals": {"size": len(STEM), "ext": "mp3"}}}
-    monkeypatch.setattr(state.stems, "status", lambda: {})
+    job = {"status": "ready", "progress": 1, "error": None, "queue_position": 0, "files": {s: {"size": len(STEM), "ext": "mp3"} for s in ("vocals", "instrumental")}}
+    for spec in (mixes.Spec(2), mixes.Spec(0, (0, 100))):
+        state.pitch.path_for(row, spec.semitones, mixes.suffix(spec, job), mixes.extension(spec, row)).write_bytes(PITCHED)
+    monkeypatch.setattr(state.stems, "status", lambda: {"mix": True})
     monkeypatch.setattr(state.stems, "job", lambda track: job)
     monkeypatch.setattr(state.stems, "order", lambda track: job)
     monkeypatch.setattr(state.stems, "open_file", lambda *a: (200, {"content-type": "audio/mpeg"}, iter([STEM])))
@@ -110,8 +122,8 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, request_id=999, kind="stems", key="1_1")
-    body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith("/pitch") else {}
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, request_id=999, item_id=999, kind="stems", key="1_1", name="0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 
 
@@ -353,3 +365,19 @@ def test_listener_features_follow_admin_switches(shop):
     for c in (demo_only, guest):
         assert have(c) == set() and codes(c) == [403, 403]
     assert have(shop) == names
+
+
+def test_own_mix_follows_admin_switch(shop):
+    tid = shop.track["id"]
+    full, demo_only, guest = make_user(shop, can_download=True), make_user(shop, {**OLA, "email": "druga@example.com"}), TestClient(shop.app)
+    body, key = {"vocals": 0, "instrumental": 100}, {"semitones": 2}
+    codes = lambda c: [c.post(f"/api/tracks/{tid}/mixes", json=b).status_code for b in (body, key)]  # noqa: E731
+    switch = lambda **f: shop.put("/api/settings/processing", json={"features": f})  # noqa: E731
+    allowed = codes(shop)
+    assert allowed == [200, 200] and codes(full) == allowed and "mixdown" in me(full)["features"]
+    switch(mixdown=False)
+    assert codes(full) == [403, allowed[1]] and codes(shop) == allowed and "mixdown" not in me(full)["features"]
+    switch(mixdown=True, mixer=False, karaoke=False)
+    assert codes(full) == [allowed[0], 403]
+    for c in (demo_only, guest):
+        assert codes(c) == [403, 403] and c.get(f"/api/tracks/{tid}/mixes/2").status_code == 403 and "mixdown" not in me(c)["features"]

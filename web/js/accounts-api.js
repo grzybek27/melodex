@@ -25,7 +25,11 @@ export const accounts = {
   list: (id, signal) => req(`/api/lists/${encodeURIComponent(id)}`, { signal }),
   updateList: (id, d) => req(`/api/lists/${id}`, json('PATCH', d)),
   deleteList: (id) => req(`/api/lists/${id}`, { method: 'DELETE' }),
-  addToList: (id, trackIds) => req(`/api/lists/${id}/items`, json('POST', { track_ids: trackIds })),
+  /** stage: [{track_id, note, semitones}] dla nowych pozycji. */
+  addToList: (id, trackIds, stage = []) => req(`/api/lists/${id}/items`, json('POST', { track_ids: trackIds, ...(stage.length ? { stage } : {}) })),
+  /** Komplet danych na występ; text: false pomija teksty piosenek. */
+  stage: (id, { text = true } = {}, signal) => req(`/api/lists/${id}/stage${text ? '' : '?text=false'}`, { signal }),
+  saveStageItem: (id, itemId, d) => req(`/api/lists/${id}/items/${itemId}`, json('PATCH', d)),
   removeFromList: (id, itemIds) => req(`/api/lists/${id}/items`, json('DELETE', { item_ids: itemIds })),
   /** 409 = lista zmieniła się w międzyczasie. */
   orderList: (id, itemIds) => req(`/api/lists/${id}/order`, json('PUT', { item_ids: itemIds })),

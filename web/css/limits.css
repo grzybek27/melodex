@@ -1,0 +1,19 @@
+/* Termin dostępu, limit pobrań i powiadomienia e-mail. Kolory tylko ze zmiennych (app.css). */
+.access-form { display: grid; gap: var(--s-3); max-width: 420px; padding: var(--s-2) 0; }
+.access-form .actions-inline { margin-top: var(--s-1); }
+.access-form .hint, .notices-form .hint { margin: var(--s-1) 0 0; overflow-wrap: anywhere; }
+.access-form .field, .notices-form .field { height: 44px; }
+.access-form input[type="date"] { min-width: 0; width: 100%; }
+.limit-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--s-2); }
+.limit-row select.field { margin-top: var(--s-1); }
+.modal-body > .access-form { max-width: none; }
+.users-table .access-more { display: block; font-size: 12px; color: var(--text-2); }
+.users-table td .access-more ~ .badge.warn { margin: var(--s-1) 0 0; }
+.notices-form { max-width: 520px; }
+[data-testid="notices-mail"] { margin: var(--s-2) 0; }
+
+@media (max-width: 767px) {
+  .access-form, .notices-form { max-width: none; }
+  .access-form .field, .notices-form .field { font-size: 16px; }
+  .card-panel.row > .btn, .access-form .btn, .notices-form .btn, [data-testid="settings-notices"] .btn { min-height: 44px; }
+}

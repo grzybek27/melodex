@@ -1,4 +1,4 @@
-// Podgląd przebiegu aktualizacji Melodexa i kontenera separacji: to samo, co wypisuje „update” w konsoli kontenera.
+// Podgląd przebiegu aktualizacji Melodexa i kontenera separacji, obok siebie: to samo, co wypisuje „update” w konsoli kontenera.
 import { api } from '../api.js';
 import { h } from '../util.js';
 import { icon } from './icons.js';
@@ -9,19 +9,14 @@ const PARTS = {
   stems: { name: 'Melodex Stems', hint: 'To samo pokaże „update --log” w konsoli kontenera separacji.' },
 };
 
-/** updateConsole(signal) -> {toggle, el, open(), withStems(czy jest kontener separacji)}; odświeża się, dopóki jest otwarty. */
-export function updateConsole(signal) {
-  const pre = h('pre', { tabindex: '0', role: 'log', 'aria-label': 'Przebieg aktualizacji', 'aria-live': 'off', testid: 'update-log' });
-  const note = h('p.hint', { role: 'status', testid: 'update-log-note' });
-  const copy = h('button.btn.sm', { type: 'button', testid: 'update-log-copy', text: 'Kopiuj' });
-  let part = 'melodex';
-  const tabs = Object.entries(PARTS).map(([id, p]) => h('button', { type: 'button', testid: `update-log-${id}`, 'aria-pressed': String(id === part), text: p.name, on: { click: () => pick(id) } }));
-  const picker = h('div.segmented', { role: 'group', 'aria-label': 'Kontener', testid: 'update-log-part', hidden: true }, tabs);
-  const el = h('div.console', { id: 'update-console', testid: 'update-console', hidden: true }, picker, pre, h('div.console-foot', note, copy));
-  const label = h('span', { text: 'Pokaż przebieg' });
-  const toggle = h('button.btn', { type: 'button', testid: 'update-log-toggle', 'aria-expanded': 'false', 'aria-controls': 'update-console' }, icon('bars'), label);
-  let timer = 0, turn = 0, text = null;
-  signal.addEventListener('abort', () => clearTimeout(timer));
+/** Jedna konsola: {el, start(), stop()}. Odświeża się od start() do stop(). */
+function pane(part, signal) {
+  const { name, hint } = PARTS[part];
+  const pre = h('pre', { tabindex: '0', role: 'log', 'aria-label': `Przebieg aktualizacji: ${name}`, 'aria-live': 'off', testid: `update-log-${part}` });
+  const note = h('p.hint', { role: 'status', testid: `update-log-note-${part}` });
+  const copy = h('button.btn.sm', { type: 'button', testid: `update-log-copy-${part}`, 'aria-label': `Kopiuj przebieg: ${name}`, text: 'Kopiuj', hidden: true });
+  const el = h('div.console-pane', { testid: `update-console-${part}` }, h('div.console-head', h('h3', { text: name }), copy), pre, note);
+  let timer = 0, turn = 0, text = null, active = false;
 
   function draw(next) {
     if (next === text) return;
@@ -36,11 +31,11 @@ export function updateConsole(signal) {
     clearTimeout(timer);
     try {
       const r = await api.updateLog(part, signal);
-      if (mine !== turn || el.hidden) return;
+      if (mine !== turn) return;
       draw(r.text);
-      note.textContent = PARTS[part].hint;
+      note.textContent = hint;
     } catch (e) {
-      if (signal.aborted || mine !== turn || el.hidden) return;
+      if (signal.aborted || mine !== turn) return;
       if (e.status === 401) { note.textContent = 'Zaloguj się ponownie, żeby zobaczyć przebieg.'; return; }
       if (part === 'stems' && [409, 503].includes(e.status)) {
         note.textContent = e.status === 409 ? `${e.message}.` : `${e.message}. W trakcie jego aktualizacji to normalne, podgląd wróci sam.`;
@@ -48,22 +43,8 @@ export function updateConsole(signal) {
     }
     timer = setTimeout(load, EVERY);
   }
-  function show(on) {
-    el.hidden = !on;
-    toggle.setAttribute('aria-expanded', String(on));
-    label.textContent = on ? 'Ukryj przebieg' : 'Pokaż przebieg';
-    if (on) { text = null; load(); } else { turn++; clearTimeout(timer); }
-  }
-  function pick(id) {
-    part = id;
-    Object.keys(PARTS).forEach((k, i) => tabs[i].setAttribute('aria-pressed', String(k === id)));
-    note.textContent = '';
-    pre.textContent = '';
-    copy.hidden = true;
-    text = null;
-    load();
-  }
-  toggle.addEventListener('click', () => show(el.hidden));
+  function stop() { active = false; turn++; clearTimeout(timer); }
+  signal.addEventListener('abort', stop);
   copy.addEventListener('click', async () => {
     getSelection().selectAllChildren(pre); // schowek przez navigator działa tylko po HTTPS
     let ok = true;
@@ -71,5 +52,24 @@ export function updateConsole(signal) {
     copy.textContent = ok ? 'Skopiowano' : 'Zaznaczono, użyj Ctrl+C';
     setTimeout(() => { copy.textContent = 'Kopiuj'; }, 2000);
   });
-  return { toggle, el, open: () => { if (el.hidden) show(true); }, withStems: (on) => { picker.hidden = !on; if (!on && part === 'stems') pick('melodex'); } };
+  return { el, stop, start() { if (active) return; active = true; text = null; load(); } };
+}
+
+/** updateConsole(signal) -> {toggle, el, open(), withStems(czy jest kontener separacji)} */
+export function updateConsole(signal) {
+  const panes = { melodex: pane('melodex', signal), stems: pane('stems', signal) };
+  panes.stems.el.hidden = true;
+  const el = h('div.console', { id: 'update-console', testid: 'update-console', hidden: true }, panes.melodex.el, panes.stems.el);
+  const label = h('span', { text: 'Pokaż przebieg' });
+  const toggle = h('button.btn', { type: 'button', testid: 'update-log-toggle', 'aria-expanded': 'false', 'aria-controls': 'update-console' }, icon('bars'), label);
+
+  const sync = () => { for (const p of Object.values(panes)) { if (el.hidden || p.el.hidden) p.stop(); else p.start(); } };
+  function show(on) {
+    el.hidden = !on;
+    toggle.setAttribute('aria-expanded', String(on));
+    label.textContent = on ? 'Ukryj przebieg' : 'Pokaż przebieg';
+    sync();
+  }
+  toggle.addEventListener('click', () => show(el.hidden));
+  return { toggle, el, open: () => { if (el.hidden) show(true); }, withStems: (on) => { panes.stems.el.hidden = !on; sync(); } };
 }

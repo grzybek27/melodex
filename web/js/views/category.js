@@ -14,6 +14,7 @@ import { parseHash } from '../router.js';
 import { firstLimit } from '../scroll.js';
 import { PAGE, paged } from './browse.js';
 import { session } from '../session.js';
+import { setTitle } from '../brand.js';
 
 export async function categoryView(root, { params, query, signal }) {
   const id = params.id, { path } = parseHash();
@@ -71,7 +72,7 @@ export async function categoryView(root, { params, query, signal }) {
   function draw(res) {
     const now = filter; // kolejne strony mają te same filtry, co pierwsza
     const all = facts?.total ?? cat?.track_count;
-    document.title = `${name} — Melodex`;
+    setTitle(name);
     count.textContent = now.q && all != null ? `${nTracks(res.total)} z ${fmtNum(all)}` : nTracks(res.total);
     zipLabel.textContent = res.total > ZIP_MAX ? `Pobierz pierwsze ${ZIP_MAX} (ZIP)` : 'Pobierz wszystkie (ZIP)';
     actions.hidden = !res.items.length;

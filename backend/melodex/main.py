@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 from urllib.parse import parse_qs, quote
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
@@ -16,10 +17,15 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
+from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, content, content_api, db, demo_api, edits_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, content, content_api, dashboard_api, db,
+               demo_api, edits, edits_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, panel,
+               panel_api, pitch, pitch_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
+               status_api, stems, stems_api, stems_queue_api, tagcopy, text,
                update_api, users_api)
+from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -44,12 +50,14 @@ ZIP_MAX = 200
 class WebFiles(StaticFiles):
     """Pliki strony pod adresem ze skrótem ich treści (/_<skrót>/js/main.js), więc każda zmiana daje nowe adresy.
     Nagłówki nie wystarczą: Cloudflare potrafi je nadpisać i po aktualizacji łączyć nowe skrypty ze starymi.
-    Importy między skryptami są względne, dlatego adresy zmienia się tylko w index.html."""
+    Importy między skryptami są względne, dlatego adresy zmienia się tylko w index.html.
+    index.html i opis aplikacji mają już w sobie nazwę, logo i kolor sklepu (`shop`), więc nic nie miga przy ładowaniu."""
 
     _VERSIONED = re.compile(r"_([0-9a-f]{12})/(.+)")
 
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, shop: Callable[[], dict] = lambda: brand.DEFAULTS):
         super().__init__(directory=directory, html=True)
+        self.shop = shop
         digest = hashlib.sha256()
         for path in sorted(p for p in directory.rglob("*") if p.is_file()):
             digest.update(f"{path.relative_to(directory).as_posix()}\0{path.stat().st_size}\0".encode())
@@ -58,10 +66,21 @@ class WebFiles(StaticFiles):
         index = directory / "index.html"
         self.index = re.sub(r'(href|src)="(?=(?:css|js)/|favicon)', rf'\1="_{self.version}/',
                             index.read_text("utf-8")) if index.is_file() else None
+        manifest = directory / "manifest.webmanifest"
+        self.manifest = json.loads(manifest.read_text("utf-8")) if manifest.is_file() else None
+
+    async def _branded(self, scope, render: Callable[[dict], str], media_type: str) -> Response:
+        body = render(await run_in_threadpool(self.shop)).encode()
+        response = Response(body, media_type=media_type, headers={
+            "Cache-Control": "no-cache", "CDN-Cache-Control": "no-store", "ETag": f'"{hashlib.sha256(body).hexdigest()[:32]}"'})
+        return NotModifiedResponse(response.headers) if self.is_not_modified(response.headers, Headers(scope=scope)) else response
 
     async def get_response(self, path: str, scope) -> Response:
-        if self.index is not None and path in (".", "index.html") and scope["method"] in ("GET", "HEAD"):
-            return Response(self.index, media_type="text/html", headers={"Cache-Control": "no-cache", "CDN-Cache-Control": "no-store"})
+        if scope["method"] in ("GET", "HEAD"):
+            if self.index is not None and path in (".", "index.html"):
+                return await self._branded(scope, lambda shop: brand.page(self.index, shop), "text/html")
+            if self.manifest is not None and path == "manifest.webmanifest":
+                return await self._branded(scope, lambda shop: brand.manifest(self.manifest, shop), "application/manifest+json")
         m = self._VERSIONED.fullmatch(path)
         response = await super().get_response(m[2] if m else path, scope)
         if m and m[1] == self.version and response.status_code in (200, 304):
@@ -76,6 +95,22 @@ class WebFiles(StaticFiles):
 
 def create_app(settings: Settings | None = None, *, background: bool = True) -> FastAPI:
     settings = settings or load_settings()
+    swap = backup.apply(settings)  # zlecone przywrócenie kopii: zanim ktokolwiek otworzy bazę
+    try:
+        app = _build(settings, background)
+        if swap:
+            backup.finish(settings, swap)
+    except Exception as exc:
+        if not (swap and swap["restored"]):
+            raise
+        log.exception("Usługa nie wystartowała z przywróconą kopią: wraca poprzednia baza")
+        swap = backup.undo(settings, swap, f"Melodex nie uruchomił się z tą kopią ({type(exc).__name__})")
+        app = _build(settings, background)
+        backup.finish(settings, swap)
+    return app
+
+
+def _build(settings: Settings, background: bool) -> FastAPI:
     db.init(settings.db_path)
     with db.closing(db.connect(settings.db_path)) as conn:
         if db.get_setting(conn, "library_dirs") is None:  # pierwszy start: wartości z instalatora
@@ -100,10 +135,13 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
             app.state.keys.start()
             app.state.content.start()
             app.state.processing.start()
+            app.state.notices.start()
+            app.state.backup.start()
         yield
         scanner.stop()
         genres.stop()
         app.state.processing.stop()
+        app.state.backup.stop()
         app.state.quality.stop()
         similar.stop()
         app.state.demo_variants.stop()
@@ -112,6 +150,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
         app.state.content.stop()
         app.state.asr.stop()
         app.state.mail.stop()
+        app.state.notices.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
@@ -126,10 +165,12 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     app.state.asr.init()
     app.state.limiter = auth.LoginLimiter()
     app.state.mail = mail.MailService(settings.db_path)
+    app.state.backup = backup.BackupService(settings)
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
     stems_api.register(app)
+    mixes_api.register(app)
     asr_api.register(app)
     stats_api.register(app)
     demo_api.register(app)
@@ -148,6 +189,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     accounts_api.register(app)
     users_api.register(app)
     lists_api.register(app)
+    stage_api.register(app)
     navidrome_api.register(app)
     profile_api.register(app)
     panel_api.register(app)
@@ -155,10 +197,15 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     requests_api.register(app)
     mail_api.register(app)
     update_api.register(app)
+    backup_api.register(app)
+    brand_api.register(app)
+    home_api.register(app)
+    dashboard_api.register(app)
     status_api.register(app)
+    notices_api.register(app)
 
     if settings.web_dir.is_dir():
-        app.mount("/", WebFiles(settings.web_dir), name="web")
+        app.mount("/", WebFiles(settings.web_dir, lambda: brand.read(settings)), name="web")
     return app
 
 
@@ -193,7 +240,7 @@ def has_full_access(request: Request, conn: sqlite3.Connection) -> bool:
     if not accounts.has_admin(conn):
         return True
     user = current_user(request, conn)
-    return user is not None and (user["role"] == "admin" or bool(user["can_download"]))
+    return user is not None and access.full(user)
 
 
 def require_user(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> sqlite3.Row:
@@ -227,6 +274,17 @@ def client_info(request: Request) -> accounts.Client:
 def count_downloads(request: Request, conn: sqlite3.Connection, track_ids: list[int]) -> None:
     conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
     panel.record(conn, current_user(request, conn), "download", track_ids)
+
+
+def send_download(request: Request, conn: sqlite3.Connection, response: Response, item: str, track_id: int) -> Response:
+    """Gotowa odpowiedź z plikiem, jeszcze niewysłana: limit konta, potem liczniki. `item` jak w access.charge."""
+    if response.status_code < 400:
+        access.charge(request, conn, [item])
+        rng = request.headers.get("range", "")
+        # Liczymy tylko początek pobrania, nie każde wznowienie (Range od bajtu > 0). Limit pilnuje każdego żądania.
+        if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
+            count_downloads(request, conn, [track_id])
+    return response
 
 
 def confirm_own_password(request: Request, user: sqlite3.Row, password: str) -> None:
@@ -337,19 +395,24 @@ def load_track(conn: sqlite3.Connection, track_id: int, settings: Settings) -> s
     return r
 
 
-def file_response(request: Request, r: sqlite3.Row, *, attachment: bool) -> Response:
+def file_response(request: Request, r: sqlite3.Row, *, attachment: bool, copy: tagcopy.Copy | None = None) -> Response:
     return serve_file(request, Path(r["path"]), MIME_TYPES.get(r["format"], "application/octet-stream"),
-                      download_name(r) if attachment else None)
+                      download_name(r) if attachment else None, copy=copy)
 
 
-def serve_file(request: Request, path: Path, media_type: str, filename: str | None, index: mp3seek.Indexed | None = None) -> Response:
-    """Plik z obsługą Range (206/416) i HEAD; filename != None -> załącznik do pobrania."""
-    size = index.size if index else path.stat().st_size
+def serve_file(request: Request, path: Path | None, media_type: str, filename: str | None, index: mp3seek.Indexed | None = None,
+               copy: tagcopy.Copy | None = None) -> Response:
+    """Plik z obsługą Range (206/416) i HEAD; filename != None -> załącznik do pobrania. `copy`: to samo z poprawionym opisem."""
+    size = copy.size if copy else index.size if index else path.stat().st_size
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
+    if copy:
+        headers["ETag"] = copy.etag
     if filename:
         headers["Content-Disposition"] = content_disposition(filename)
     try:
-        rng = media.parse_range(request.headers.get("range"), size)
+        # If-Range z inną wersją: opis zmienił się w trakcie pobierania, więc całość od nowa zamiast sklejki dwóch plików.
+        same = request.headers.get("if-range") in (None, headers.get("ETag"))
+        rng = media.parse_range(request.headers.get("range") if same else None, size)
     except media.RangeNotSatisfiable:
         return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
     start, end = rng if rng else (0, size - 1)
@@ -359,7 +422,7 @@ def serve_file(request: Request, path: Path, media_type: str, filename: str | No
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     if request.method == "HEAD" or size == 0:
         return Response(status_code=status, headers=headers, media_type=media_type)
-    data = mp3seek.read(path, index, start, end) if index else media.iter_file(path, start, end)
+    data = copy.stream(start, end) if copy else mp3seek.read(path, index, start, end) if index else media.iter_file(path, start, end)
     return StreamingResponse(data, status_code=status,
                              headers=headers, media_type=media_type)
 
@@ -434,6 +497,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         if query.matches_nothing:
             return JSONResponse(out)
         if artist:
+            artist = current_artist(conn, artist)
             where.append("(t.artist = ? OR t.main_artist = ?)")  # pełny string lub główny wykonawca
             params += [artist, artist]
         if genre:
@@ -561,7 +625,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         if (r["duration"] or 0) > pitch.MAX_DURATION:
             raise HTTPException(422, "Utwór jest za długi do transpozycji")
         try:
-            job = P.request(dict(r), body.semitones)
+            job = P.request(edits.in_file(conn, r), body.semitones)
         except pitch.TooBusy:
             raise HTTPException(429, "Serwer przetwarza już inne utwory. Spróbuj za chwilę.")
         return JSONResponse(pitch_out(r, job), status_code=200 if job.status == "ready" else 202)
@@ -600,11 +664,12 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     @app.api_route("/api/tracks/{track_id}/pitch/{semitones}/download", methods=["GET", "HEAD"])
     def pitch_download(track_id: int, semitones: int, request: Request, conn=Depends(get_conn)):
         r, path, mime, ext = pitch_file(track_id, semitones, conn)
-        rng = request.headers.get("range", "")
-        if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-            count_downloads(request, conn, [track_id])
         stem = download_name(r).rsplit(".", 1)[0]
-        return serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}")
+        changes, st = edits.for_download(conn, r, S.cover_edits, pitch.label(semitones)), path.stat()
+        # Czas pliku zmienia każde użycie (P.touch), więc wersję wyznacza sam plik na dysku.
+        copy = tagcopy.make(tagcopy.FileSource(path, f"{path.name}-{st.st_ino}-{st.st_size}"), changes) if changes else None
+        response = serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}", copy=copy)
+        return send_download(request, conn, response, f"pitch:{track_id}:{semitones}", track_id)
 
     @app.api_route("/api/tracks/{track_id}/stream", methods=["GET", "HEAD"])
     def stream(track_id: int, request: Request, seek: bool = False, conn=Depends(get_conn)):
@@ -618,11 +683,9 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     @app.api_route("/api/tracks/{track_id}/download", methods=["GET", "HEAD"])
     def download(track_id: int, request: Request, conn=Depends(get_conn)):
         r = load_track(conn, track_id, S)
-        rng = request.headers.get("range", "")
-        # Liczymy tylko początek pobrania, nie każde wznowienie (Range od bajtu > 0).
-        if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-            count_downloads(request, conn, [track_id])
-        return file_response(request, r, attachment=True)
+        changes = edits.for_download(conn, r, S.cover_edits)
+        copy = tagcopy.make(tagcopy.FileSource(Path(r["path"])), changes) if changes else None
+        return send_download(request, conn, file_response(request, r, attachment=True, copy=copy), f"track:{track_id}", track_id)
 
     @app.get("/api/tracks/{track_id}/cover")
     def cover(track_id: int, request: Request, conn=Depends(get_conn), size: int = Query(300, ge=64, le=1000), v: str = Query("", max_length=80)):
@@ -684,10 +747,13 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     def _zip_build(request: Request, conn, raw_ids: list[int]) -> StreamingResponse:
         ids = list(dict.fromkeys(raw_ids))  # bez duplikatów, z zachowaniem kolejności
         rows = [load_track(conn, i, S) for i in ids]  # 404 zanim zaczniemy wysyłać
+        access.charge(request, conn, [f"track:{i}" for i in ids])  # cały ZIP mieści się w limicie albo nic nie wychodzi
         count_downloads(request, conn, ids)
         names = unique_names(download_name(r) for r in rows)
-        entries = [(Path(r["path"]), n) for r, n in zip(rows, names)]
-        filename = f"melodex-{len(rows)}-utworow.zip"
+        entries = [(Path(r["path"]), n, edits.for_download(conn, r, S.cover_edits)) for r, n in zip(rows, names)]
+        shop = brand.load(conn, S.data_dir)["name"]
+        prefix = "melodex" if shop == brand.DEFAULTS["name"] else _UNSAFE_FILENAME.sub("_", shop).strip(" .") or "sklep"
+        filename = f"{prefix}-{len(rows)}-utworow.zip"
         return StreamingResponse(stream_zip(entries), media_type="application/zip",
                                  headers={"Content-Disposition": content_disposition(filename)})
 
