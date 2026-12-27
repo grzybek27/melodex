@@ -751,8 +751,8 @@ StemsSettings = {
   "state": "online",                        // online | offline | not_installed (dla dwóch ostatnich worker=null)
   "worker": {
     "version": "1.0.0",
-    "config": {"threads":0,"output":"flac","cache_mb":8192,"max_queue":4},
-                                            // threads 0 = wszystkie; output: flac|mp3_320; cache_mb ≥ 512; max_queue 1–50
+    "config": {"threads":0,"output":"flac","cache_mb":8192,"max_queue":4,"level":true},
+                                            // level: wyrównywanie podkładu pod wokalem (brak pola = starszy kontener); threads 0 = wszystkie; output: flac|mp3_320; cache_mb ≥ 512; max_queue 1–50
     "model": {"name":"Mel-Band RoFormer","author":"Kimberley Jensen","license":"MIT","source_url":"https://huggingface.co/KimberleyJSN/melbandroformer","ready":true},
                                             // ready=false: model niepobrany, naprawia go `bash melodex-stems.sh repair`
     "system": {"cpus":4,"memory":{"total":8589934592,"available":8000000000},"disk":{"total":21474836480,"free":18000000000}},

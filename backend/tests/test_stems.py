@@ -226,3 +226,9 @@ def test_mix(client):
     assert part.status_code == 206 and part.content == AUDIO[5:10]
     assert client.get(f"{base}/mix/download").status_code == 404      # to nie jest plik do pobrania
     assert client.get(f"{base}/drums/stream").status_code == 404
+
+
+def test_switches_reach_the_container_as_booleans(client):
+    login(client)
+    client.put("/api/settings/stems", json={"worker": {"level": False, "threads": 1}})
+    assert Handler.state["config"]["level"] is False and Handler.state["config"]["threads"] == 1
