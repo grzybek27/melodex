@@ -51,6 +51,19 @@ class MatchRequest(BaseModel):
     entries: list[MatchEntry] = Field(min_length=1, max_length=500)
 
 
+def values(body: ListUpdate, sent: set[str]) -> dict:
+    out = {}
+    if "name" in sent:
+        out["name"] = accounts.clean(body.name) or ""
+        if not 1 <= len(out["name"]) <= lists.NAME_MAX:
+            raise HTTPException(422, f"Nazwa listy musi mieć od 1 do {lists.NAME_MAX} znaków")
+    if "description" in sent:
+        out["description"] = body.description.strip()
+        if len(out["description"]) > lists.DESCRIPTION_MAX:
+            raise HTTPException(422, f"Opis może mieć najwyżej {lists.DESCRIPTION_MAX} znaków")
+    return out
+
+
 def register(app: FastAPI) -> None:
     from .main import current_user, get_conn, require_user, tracks_out  # main importuje ten moduł
 
@@ -72,18 +85,6 @@ def register(app: FastAPI) -> None:
         if lists.role(conn, user["id"], list_id) != "owner":  # współtwórca i tak wie, że lista istnieje
             raise HTTPException(403, OWNER_ONLY)
         return list_id
-
-    def values(body: ListUpdate, sent: set[str]) -> dict:
-        out = {}
-        if "name" in sent:
-            out["name"] = accounts.clean(body.name) or ""
-            if not 1 <= len(out["name"]) <= lists.NAME_MAX:
-                raise HTTPException(422, f"Nazwa listy musi mieć od 1 do {lists.NAME_MAX} znaków")
-        if "description" in sent:
-            out["description"] = body.description.strip()
-            if len(out["description"]) > lists.DESCRIPTION_MAX:
-                raise HTTPException(422, f"Opis może mieć najwyżej {lists.DESCRIPTION_MAX} znaków")
-        return out
 
     def items_out(conn, rows: list[sqlite3.Row]) -> list[dict]:
         ids = [r["track_id"] for r in rows]

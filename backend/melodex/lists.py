@@ -7,7 +7,7 @@ from __future__ import annotations
 import secrets
 import sqlite3
 
-from . import db
+from . import db, live_rules
 from .accounts import utcnow
 from .text import fold
 
@@ -22,6 +22,10 @@ class Full(Exception):
 
 class Changed(Exception):
     """Lista zmieniła się od czasu, gdy ktoś ją czytał."""
+
+
+class Live(Changed):
+    """Lista sama się uzupełnia, więc nie ma w niej ręcznych pozycji ani współtwórców."""
 
 
 # --- dostęp ---------------------------------------------------------------------
@@ -80,11 +84,12 @@ def summaries(conn: sqlite3.Connection, viewer: int | None, ids: list[int], *, s
             "ROW_NUMBER() OVER (PARTITION BY i.list_id ORDER BY i.position, i.id) AS n FROM list_items i "
             f"JOIN tracks t ON t.id = i.track_id WHERE i.list_id IN ({chosen}) AND t.has_cover) WHERE n <= 4 ORDER BY n"):
         covers.setdefault(r["list_id"], []).append(r["track_id"])
-    return [{"id": r["id"], "name": r["name"], "description": r["description"], "visibility": r["visibility"],
-             "role": "owner" if r["owner_id"] == viewer else "editor" if r["member"] else "viewer",
-             "owner": {"id": r["owner_id"], "name": r["owner_name"]}, "track_count": r["present"] if shared else r["all_items"],
-             "total_duration": round(r["total_duration"], 1), "cover_track_ids": covers.get(r["id"], []),
-             "updated_at": r["updated_at"]} for r in rows]
+    out = [{"id": r["id"], "name": r["name"], "description": r["description"], "visibility": r["visibility"],
+            "role": "owner" if r["owner_id"] == viewer else "editor" if r["member"] else "viewer",
+            "owner": {"id": r["owner_id"], "name": r["owner_name"]}, "track_count": r["present"] if shared else r["all_items"],
+            "total_duration": round(r["total_duration"], 1), "cover_track_ids": covers.get(r["id"], []),
+            "updated_at": r["updated_at"]} for r in rows]
+    return live_rules.fill(conn, viewer, rows, out)
 
 
 def create(conn: sqlite3.Connection, user_id: int, name: str, description: str) -> int:
@@ -113,9 +118,16 @@ def _touch(conn, list_id: int) -> None:
     conn.execute("UPDATE lists SET updated_at = ? WHERE id = ?", (utcnow(), list_id))
 
 
+def _manual(conn, list_id: int) -> None:
+    if live_rules.of_list(conn, list_id):
+        raise Live("Ta lista sama się uzupełnia według warunków. Żeby układać ją ręcznie albo z innymi, zamień ją na zwykłą listę.")
+
+
 # --- pozycje --------------------------------------------------------------------
 
 def items(conn: sqlite3.Connection, list_id: int) -> list[sqlite3.Row]:
+    if rule := live_rules.of_list(conn, list_id):
+        return live_rules.items(conn, rule)
     return conn.execute(_items("list_items", "i.added_by", "i.list_id = ? ORDER BY i.position, i.id"), (list_id,)).fetchall()
 
 
@@ -134,6 +146,7 @@ def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: l
     """Dopisuje na końcu istniejące utwory, których jeszcze nie ma na liście. Zwraca liczbę dodanych."""
     now, added = utcnow(), 0
     with db.transaction(conn):
+        _manual(conn, list_id)
         last = conn.execute("SELECT COALESCE(MAX(position), 0) FROM list_items WHERE list_id = ?", (list_id,)).fetchone()[0]
         for track_id in track_ids:
             added += conn.execute(
@@ -150,6 +163,7 @@ def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: l
 def reorder(conn: sqlite3.Connection, list_id: int, item_ids: list[int]) -> None:
     """Changed, gdy ktoś w tym czasie dodał lub usunął pozycję: inaczej jego zmiana trafiłaby w przypadkowe miejsce."""
     with db.transaction(conn):
+        _manual(conn, list_id)
         if sorted(item_ids) != [r[0] for r in conn.execute("SELECT id FROM list_items WHERE list_id = ? ORDER BY id", (list_id,))]:
             raise Changed("Lista zmieniła się w międzyczasie. Odśwież ją i spróbuj ponownie.")
         conn.executemany("UPDATE list_items SET position = ? WHERE id = ?", [(n, i) for n, i in enumerate(item_ids, 1)])
@@ -158,6 +172,7 @@ def reorder(conn: sqlite3.Connection, list_id: int, item_ids: list[int]) -> None
 
 def remove_items(conn: sqlite3.Connection, list_id: int, item_ids: list[int]) -> None:
     with db.transaction(conn):
+        _manual(conn, list_id)
         removed = sum(conn.execute("DELETE FROM list_items WHERE list_id = ? AND id = ?", (list_id, i)).rowcount for i in item_ids)
         if removed:
             _touch(conn, list_id)
@@ -184,6 +199,8 @@ def set_visibility(conn: sqlite3.Connection, list_id: int, visibility: str) -> N
 
 def set_link(conn: sqlite3.Connection, list_id: int, kind: str, token: str | None) -> None:
     """Nowy token (albo None) od razu unieważnia poprzedni. `kind`: share | invite."""
+    if kind == "invite" and token:
+        _manual(conn, list_id)
     column = {"share": "share_token", "invite": "invite_token"}[kind]
     conn.execute(f"UPDATE lists SET {column} = ? WHERE id = ?", (token, list_id))
 

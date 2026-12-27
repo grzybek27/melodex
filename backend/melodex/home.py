@@ -6,7 +6,7 @@ import re
 import sqlite3
 from datetime import date
 
-from . import db, groups, lists
+from . import db, groups, lists, live_rules
 
 SETTING = "home"
 # Domyślna kolejność; False = sekcja istnieje, ale administrator musi ją włączyć.
@@ -97,6 +97,7 @@ def notice_for(notice: dict | None, *, signed_in: bool, full: bool, group_id: in
 
 def picked(conn: sqlite3.Connection, list_id: int) -> tuple[list[int], str | None]:
     """Utwory z listy, które są jeszcze w bibliotece, i adres całej listy, gdy jest publiczna."""
-    ids = [r[0] for r in conn.execute("SELECT t.id FROM list_items i JOIN tracks t ON t.id = i.track_id WHERE i.list_id = ? ORDER BY i.position, i.id LIMIT ?", (list_id, SHELF))]
+    rule = live_rules.of_list(conn, list_id)
+    ids = live_rules.track_ids(conn, rule, SHELF) if rule else [r[0] for r in conn.execute("SELECT t.id FROM list_items i JOIN tracks t ON t.id = i.track_id WHERE i.list_id = ? ORDER BY i.position, i.id LIMIT ?", (list_id, SHELF))]
     row = conn.execute("SELECT share_token FROM lists WHERE id = ? AND visibility = 'public'", (list_id,)).fetchone()
     return ids, f"#/shared/{row[0]}" if row and row[0] else None
