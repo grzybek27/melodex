@@ -41,7 +41,7 @@ ROUTES = {
              "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report",
              "GET /api/requests/matches", "POST /api/requests", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
              "GET /api/me/requests", "POST /api/me/requests/seen", f"POST {T}/demo", f"GET {T}/demo/variants"],
-    "admin": ["PUT /api/admin/password", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
+    "admin": ["PUT /api/admin/password", "GET /api/settings/dashboard", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
               "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",

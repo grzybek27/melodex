@@ -68,7 +68,7 @@ Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/s
 | GET | `/api/suggest?q=` | `{"suggestion": {"q": "coldplay", "total": 3} \| null}`: poprawka literówek, gdy wyszukiwanie nic nie dało. `null` dla zapytań z filtrami i gdy poprawiona fraza też nic nie znajduje |
 | GET | `/api/genres` | `{"items":[{"name","track_count"}]}`, bez nazw bez treści („Other”, „Unknown”) |
 | GET | `/api/stats` | statystyki biblioteki do wizualizacji, patrz niżej |
-| GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0,"with_lyrics":12}`. Od założenia konta administratora tylko dla niego (`401`, `403`), bo zawiera m.in. ścieżki z błędów |
+| GET | `/api/scan` | `{"running":false,"processed":621,"total":621,"last_scan":"…","added":0,"removed":0,"updated":0,"errors":0,"missing":0,"last_error":null,"with_lyrics":12}`; `missing`: niedostępne foldery biblioteki. Od założenia konta administratora tylko dla niego (`401`, `403`), bo zawiera m.in. ścieżki z błędów |
 | POST | `/api/scan` | uruchamia ponowne skanowanie, `202`; `409` gdy już trwa |
 
 ### Konta i logowanie
@@ -384,6 +384,27 @@ PitchSettings = {
 ```
 
 `MELODEX_PITCH_CACHE_MB` to tylko wartość początkowa, dopóki limitu nie zmieniono w panelu.
+
+### Pulpit
+
+`GET /api/settings/dashboard` 🔒: sprawy do załatwienia i skrót tego, co się dzieje. Zbiera dane z pozostałych modułów, `Cache-Control: no-store`.
+
+```json
+{
+  "todo": [{"kind": "requests", "count": 3}],       // tylko to, co wymaga działania, w kolejności pokazywania
+  "unavailable": ["queue"],                         // źródła, których nie dało się odczytać; ich część ma null
+  "accounts": {"total": 60, "new": 2, "latest": [{"name": "Ola", "created_at": "…"}]},          // new: ostatnie 7 dni
+  "library": {"tracks": 621, "scan": {"running": false, "processed": 621, "total": 621, "last_scan": "…"}},
+  "processing": {"run": {"scanning": false, "done": 40, "left": 60, "seconds": 3600, "finish": "2026-12-27T05:10"}, "next": null, "last_failed": 0, "lyrics_failed": 0},
+  "queue": {"state": "online", "paused": false, "waiting": 3, "failed": 0, "now": [{"kind": "stems", "title": "…", "artist": "…", "progress": 0.4}]},
+  "server": {"ok": false, "problems": 2}            // tylko gdy działa moduł „Stan serwera”
+}
+```
+
+- `kind`: `folders` (niedostępne foldery), `scan_errors` (nieodczytane pliki), `scan`, `update`, `update_stems`, `queue` (nieudane zadania), `processing` (błędy ostatniego
+  przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `requests`, `comments`, `mail` (poczta wyłączona).
+- `queue` bez zainstalowanego kontenera to `{"state": "not_installed"}`. Na odpowiedź kontenera czeka się razem najwyżej 2 s, potem źródło jest niedostępne.
+- `run` jest `null`, gdy nic nie trwa; `done` i `left` to suma prac, `finish` to czas serwera, a `seconds` i `finish` są `null`, dopóki nie wiadomo.
 
 ### Aktualizacje
 

@@ -8,6 +8,7 @@ import { openModal } from '../components/modal.js';
 import { spinner, emptyState } from '../components/ui.js';
 import { onScan, refreshScan, expectScan } from '../components/scan.js';
 import { render } from '../router.js';
+import { dashboardSettings } from './dashboard.js';
 import { pitchSettings } from './pitch-settings.js';
 import { keysSettings } from './keys-settings.js';
 import { stemsSettings } from './stems.js';
@@ -162,6 +163,7 @@ async function adminPanel(root, signal, cat) {
     saveBar,
   ];
   const shell = settingsShell({
+    pulpit: [dashboardSettings(signal, expired, (target) => shell.reveal(target))],
     biblioteka: library,
     dzwiek: [queueSettings(signal, expired), ...processingSettings(signal, expired), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), keysSettings(signal, expired), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
     statystyki: [statsSettings(signal, expired)],
