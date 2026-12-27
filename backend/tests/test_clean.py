@@ -39,8 +39,8 @@ def marks(a):
 def test_word_from_recognition():
     a = look("jedzie kurwa pociąg nocny", [line(1, "jedzie", "kurwa", "pociąg", "nocny")])
     assert marks(a) == [(1.5, 1.9, "vulgar", "word")] and a.checked and a.timed and a.lost == ()
-    assert a.spans(V, 100) == ((1.38, 2.05),) and a.spans(S, 100) == () and a.found(V | S) == ["vulgar"]
-    assert a.spans(V, 1.6) == ((1.38, 1.6),)
+    assert a.spans(V, 100) == ((1.25, 2.05),) and a.spans(S, 100) == () and a.found(V | S) == ["vulgar"]
+    assert a.spans(V, 1.6) == ((1.25, 1.6),)
 
 
 def test_other_kinds_mute_the_whole_line():
@@ -91,7 +91,7 @@ def test_manual_places():
 def test_neighbours_join_and_repeated_word_is_not_lost():
     a = look("kurwa kurwa ja kurwa", [line(1, "kurwa", "ja", "kurwa")])
     assert a.spans(V, 60)[-1][1] == pytest.approx(2.55)
-    assert look("", [line(1, "kurwa", "kurwa", "kurwa")]).spans(V, 60) == ((0.88, 2.55),)
+    assert look("", [line(1, "kurwa", "kurwa", "kurwa")]).spans(V, 60) == ((0.75, 2.55),)
 
 
 def test_long_text_is_quick():

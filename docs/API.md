@@ -992,7 +992,7 @@ Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku 
 
 ## Bez wybranych treści
 
-Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,12 s przed i 0,15 s po), pozostałe rodzaje jako cały wers.
+Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,25 s przed i 0,15 s po), pozostałe rodzaje jako cały wers.
 Miejsca pochodzą ze słów rozpoznanych w nagraniu i z tekstu utworu ułożonego obok nich; tekst z pliku zostaje nietknięty. Wynik nigdy nie jest obietnicą, że utwór jest czysty: `unplaced` mówi, ile znalezionych treści nie dało się umiejscowić (więc je słychać), a automat mógł coś przeoczyć.
 Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words` w jego stanie). Ze starszym wystarczą czasy wersów, a bez nich odpowiedź prosi o aktualizację kontenera.
 

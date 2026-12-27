@@ -26,7 +26,7 @@ from .text import fold
 log = logging.getLogger(__name__)
 
 VULGAR = rules.BITS["vulgar"]
-BEFORE, AFTER = 0.12, 0.15   # zapas wokół słowa: rozpoznanie myli się o kilkadziesiąt milisekund
+BEFORE, AFTER = 0.25, 0.15   # zapas wokół słowa: rozpoznanie podaje czasy zwykle o 0,1 s za późno (tools/content/CZASY.md)
 JOIN = 0.3                   # krótszej przerwy między wyciszeniami nie warto odsłaniać
 WORD_GAP = 6.0               # w takiej najwyżej przerwie szukamy słowa, którego rozpoznanie nie usłyszało
 SHORT_GAP = 0.25             # w krótszej przerwie żadne słowo się nie mieści
