@@ -12,6 +12,7 @@ import { navigate, render } from '../router.js';
 import { session } from '../session.js';
 import { themeCard } from '../theme.js';
 import { dayName, quotaText } from '../components/access-fields.js';
+import { canAsk } from '../components/access.js';
 import { prefsCard } from './me-prefs.js';
 
 const AVATAR_PX = 256;
@@ -41,7 +42,8 @@ function accessInfo(u) {
   const draw = (user, full, quota, group) => {
     const until = user.access_until && dayName(user.access_until);
     box.replaceChildren(h('p.muted', { text: full ? `Masz dostęp do pełnych utworów i pobierania${until ? ` do ${until} włącznie` : ''}.`
-      : `${until ? `Pełny dostęp skończył się po ${until}. ` : ''}Słuchasz fragmentów demo. O pełne utwory i pobieranie poproś administratora.` }),
+      : `${until ? `Pełny dostęp skończył się po ${until}. ` : ''}Słuchasz fragmentów demo.${canAsk() ? '' : ' O pełne utwory i pobieranie poproś administratora.'}` }),
+    canAsk() && (!full || session.features.has('access-codes')) ? h('p', h('a.btn.sm', { href: '#/dostep', testid: 'access-open', text: full ? 'Mam kod dostępu' : 'Uzyskaj pełny dostęp' })) : '',
     full && quota ? h('p.muted', { testid: 'quota-info', text: quotaText(quota) }) : '', group ? h('p.muted', { testid: 'group-info', text: `Grupa: ${group}` }) : '');
   };
   draw(u, session.canDownload, session.quota);

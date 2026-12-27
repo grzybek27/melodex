@@ -19,6 +19,7 @@ import { settingsView } from './views/settings.js';
 import { setupScreen, loginView, registerView, forgotView, resetView } from './views/auth.js';
 import { meView } from './views/me.js';
 import { pathView } from './views/path.js';
+import { fullAccessView } from './views/full-access.js';
 import { listView, sharedView, inviteView, publicListsView } from './views/list.js';
 import { initPrefs } from './prefs.js';
 import { initNotice } from './components/notice.js';
@@ -64,6 +65,8 @@ async function boot() {
   route('/register', registerView, 'login');
   route('/forgot', forgotView, 'login');
   route('/reset/:token', resetView, 'login');
+  route('/dostep', fullAccessView, 'me');
+  route('/kod/:code', fullAccessView, 'me');
   route('/me', meView, 'me');
   route('/me/:tab', meView, 'me');
   route('/list/:id', listView, 'me');

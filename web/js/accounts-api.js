@@ -120,6 +120,21 @@ export const accounts = {
   updateUser: (id, d) => req(`/api/users/${id}`, json('PATCH', d)),
   deleteUser: (id) => req(`/api/users/${id}`, { method: 'DELETE' }),
   resetLink: (id) => req(`/api/users/${id}/reset-link`, { method: 'POST' }),
+  // Prośby o dostęp i kody
+  askAccess: (note) => req('/api/me/access-request', json('POST', { note })),
+  withdrawAccess: () => req('/api/me/access-request', { method: 'DELETE' }),
+  /** check = true tylko mówi, co daje kod: {access_until, download_limit, group}. */
+  accessCode: (code, check) => req('/api/me/code', json('POST', { code, check })),
+  joining: (signal) => req('/api/settings/joining', { signal }),
+  saveJoining: (d) => req('/api/settings/joining', json('PUT', d)),
+  accessRequests: (signal) => req('/api/settings/joining/requests', { signal }),
+  decideAccess: (userId, d) => req(`/api/settings/joining/requests/${userId}`, json('POST', d)),
+  codes: ({ limit = 20, offset = 0 } = {}, signal) => req(`/api/settings/joining/codes?${new URLSearchParams({ limit, offset })}`, { signal }),
+  createCodes: (d) => req('/api/settings/joining/codes', json('POST', d)),
+  codeUses: (id) => req(`/api/settings/joining/codes/${id}/uses`),
+  switchCode: (id, active) => req(`/api/settings/joining/codes/${id}`, json('PATCH', { active })),
+  deleteCode: (id) => req(`/api/settings/joining/codes/${id}`, { method: 'DELETE' }),
+
   groups: (signal) => req('/api/settings/groups', { signal }),
   /** Bez id tworzy nową. Zwraca wszystkie grupy. */
   saveGroup: (id, d) => req(`/api/settings/groups${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),

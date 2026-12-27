@@ -140,6 +140,27 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 - `days`: liczba dni po dniu przypisania. Ponowne przypisanie do tej samej grupy liczy je od nowa.
 - `new_access.group_id`: grupa, w której zaczynają nowe konta; pozostałe pola `new_access` się wtedy nie liczą.
 
+### Prośby i kody
+
+Administrator włącza osobno prośby i kody. Zwykłe konto widzi wtedy w `features` `access-request` i `access-codes`, a w `GET /api/auth/me` pole
+`access_request: {status: "open"|"declined", note, created_at, answer, again_at}|null`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/me/access-request` | `{note}` (do 500 znaków) -> `access_request`. `409`: prośby wyłączone, konto ma już pełny dostęp, prośba już czeka albo od odmowy nie minęło 7 dni |
+| DELETE | `/api/me/access-request` | wycofuje czekającą prośbę, `204` |
+| POST | `/api/me/code` | `{code, check}` -> `{access_until, download_limit, group}`. `check: true` tylko mówi, co daje kod. `404`: nie ma takiego kodu; `409`: kod nie działa, jest już użyty albo dałby mniej niż obecny dostęp (wtedy zostaje do wykorzystania); `429`: za dużo złych kodów |
+| GET, PUT 🔒 | `/api/settings/joining` | `{requests, codes, waiting}`; PUT przyjmuje podzbiór `{requests, codes}` |
+| GET 🔒 | `/api/settings/joining/requests` | `{total, items: [{user: {id, name, email, created_at, access_until}, note, created_at}]}`, najstarsze pierwsze |
+| POST 🔒 | `/api/settings/joining/requests/{user_id}` | `{decision: "grant"\|"decline", answer?}` i przy zgodzie `group_id` albo `can_download, access_until?, download_limit?` -> jak GET. `404`: prośba już nie czeka |
+| GET 🔒 | `/api/settings/joining/codes?limit&offset` | `{total, items: [Code]}`, najnowsze pierwsze |
+| POST 🔒 | `/api/settings/joining/codes` | `{note?, count?: 1–200, code?, group_id? \| days?, download_limit?, max_uses?, valid_until?}` -> `201` `{items: [Code]}`. `max_uses`: domyślnie 1, `null` = bez ograniczeń; `days: null` = bez końca |
+| PATCH, DELETE 🔒 | `/api/settings/joining/codes/{id}` | `{active}` albo usunięcie, `204`. Przyznany już dostęp zostaje |
+| GET 🔒 | `/api/settings/joining/codes/{id}/uses` | `{items: [{id, name, at}]}` |
+
+`Code = {id, code, note, state: "active"|"off"|"expired"|"used", group: {id, name}|null, days, download_limit, max_uses, used, valid_until, active, created_at}`.
+Wielkość liter, spacje i myślniki w kodzie nie mają znaczenia. Jedno konto używa danego kodu raz.
+
 ### Ulubione i listy (wymagają konta)
 
 | Metoda | Ścieżka | Opis |
