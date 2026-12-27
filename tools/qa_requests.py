@@ -6,6 +6,9 @@ CALL = """async ([method, path, body]) => { const { mockFetch } = await import(n
     const r = await mockFetch(path, { method, body: body && JSON.stringify(body) }); if (!r.ok) throw new Error(path + r.status); }"""
 
 
+LINK = lambda last, first="A": f"https://open.spotify.com/track/{first}{'b' * 20}{last}"  # noqa: E731
+
+
 def requests(browser, q, mobile=False):
     ctx = q.new_ctx(browser, mobile)
     page = ctx.new_page(); q.attach(page)
@@ -50,7 +53,18 @@ def _user(page, q, name):
     tid("request-open").click()
     tid("request-title").fill(""); tid("request-send").click()
     expect(tid("request-title-error")).to_have_text("Wpisz tytuł utworu.")
-    tid("request-title").fill("Zupełnie nowy <b>tytuł</b>"); tid("request-note").fill("rok 1998"); tid("request-send").click()
+    link, info = tid("request-spotify-url"), tid("request-spotify-url-info")
+    for bad, why in ((LINK("X"), "nie ma takiego utworu"), (LINK("A").replace("track", "album"), "link do albumu"), ("https://zly.example/track/1", "nie jest link do Spotify")):
+        link.fill(bad); expect(tid("request-spotify-url-error")).to_contain_text(why)
+    link.fill(LINK("U")); expect(info).to_contain_text("sprawdzimy go później")
+    link.fill(LINK("A", "L")); expect(info).to_have_text("Link działa: „Latarnie”.")
+    q.check(tid("request-title").input_value() == "Latarnie", f"{name}: tytuł z linku trafia do pustego pola")
+    tid("request-title").fill("Zupełnie nowy <b>tytuł</b>"); expect(info).to_contain_text("Uwaga: link prowadzi do „Latarnie”")
+    _look(page, q, name, "sprawdzony link", "2-link"); link.scroll_into_view_if_needed(); page.screenshot(path=q.OUT / f"req-{name}-2-link-pole.png")
+    link.fill(LINK("X")); tid("request-send").click(); expect(tid("request-spotify-url-error")).to_contain_text("nie ma takiego utworu")
+    q.check(tid("request-dialog").is_visible(), f"{name}: zgłoszenia ze złym linkiem nie da się wysłać")
+    link.fill(LINK("A")); expect(info).to_contain_text("Zupełnie inny utwór")
+    tid("request-note").fill("rok 1998"); tid("request-send").click()
     expect(tid("request-dialog")).to_have_count(0)
     # Tytuł, który jest w katalogu, podpowiada istniejący utwór.
     q.go(page, "/?mock=1#/t/5", 600)
@@ -58,6 +72,8 @@ def _user(page, q, name):
     q.go(page, "/?mock=1#/me/zgloszenia", 600)
     rows = tid("my-request")
     q.check(rows.count() == 5 and "<b>tytuł</b>" in rows.first.inner_text() and "rok 1998" in rows.first.inner_text(), f"{name}: moje zgłoszenia: {rows.count()}, treść jako tekst")
+    a = tid("request-spotify").locator("a")
+    q.check(a.get_attribute("href") == LINK("A") and a.get_attribute("target") == "_blank" and "noopener" in a.get_attribute("rel") and "Inny tytuł" in tid("request-spotify").inner_text(), f"{name}: link do Spotify w moich zgłoszeniach, z uwagą o innym tytule")
     q.check(tid("request-listen").count() == 1 and tid("request-reply").count() == 1, f"{name}: dodany utwór ma link, odpowiedź administratora jest widoczna")
     _look(page, q, name, "moje zgłoszenia", "3-moje")
     tid("request-new").first.click(); tid("request-title").fill(title)
@@ -91,8 +107,11 @@ def _admin(page, q, name):
     expect(rows).to_have_count(0)
     tid("requests-search").fill("latarnie"); expect(rows).to_have_count(1)
     tid("request-state").select_option("talks"); expect(tid("request-status")).to_have_text("W rozmowach")
-    tid("request-edit-open").click(); tid("edit-reply").fill("Pytamy zespół."); tid("edit-save").click()
-    expect(rows.first).to_contain_text("Pytamy zespół.")
+    tid("request-edit-open").click(); tid("edit-reply").fill("Pytamy zespół."); tid("edit-spotify").fill(LINK("X")); tid("edit-save").click()
+    expect(tid("edit-spotify-error")).to_contain_text("nie ma takiego utworu")
+    tid("edit-spotify").fill(LINK("A", "L")); expect(tid("edit-spotify-info")).to_contain_text("Link działa"); tid("edit-save").click()
+    expect(rows.first).to_contain_text("Pytamy zespół."); expect(tid("request-spotify")).to_have_text("Spotify: Latarnie")
+    _look(page, q, name, "link u administratora", "7-link")
     tid("request-state").select_option("added"); expect(tid("pick-dialog")).to_be_visible()
     page.keyboard.press("Escape")
     q.check(tid("request-state").input_value() == "talks", f"{name}: rezygnacja z wyboru utworu nie zmienia statusu")
@@ -101,6 +120,10 @@ def _admin(page, q, name):
     q.check("Utwór:" in rows.first.inner_text(), f"{name}: dodane wskazuje utwór z katalogu")
     tid("requests-search").fill(""); tid("requests-filter").select_option("rejected"); expect(rows).to_have_count(1); expect(rows.first).to_contain_text("Orkiestra Miejska")
     tid("request-delete").click(); tid("confirm-yes").click(); expect(rows).to_have_count(0)
+    sw = tid("request-links"); sw.uncheck(); expect(sw).to_be_enabled()
+    q.go(page, NONE, 700); tid("request-open").click()
+    q.check(tid("request-spotify-url").count() == 0 and tid("request-title").is_visible(), f"{name}: po wyłączeniu linków pole znika, zgłaszanie zostaje")
+    page.keyboard.press("Escape"); q.go(page, "/?mock=1#/settings/zgloszenia", 500); tid("request-links").check(); expect(tid("request-links")).to_be_enabled()
     box = tid("requests-enabled"); box.uncheck(); expect(box).to_be_enabled()
     q.go(page, NONE, 700)
     q.check(tid("request-open").count() == 0 and tid("empty-state").count() == 1, f"{name}: po wyłączeniu przycisk znika")
