@@ -799,7 +799,7 @@ def practice(browser):
         page.mouse.click(r["x"] + r["width"] * 0.51, r["y"] + r["height"] / 2)
         check(far["vocals"] < 0.45 and far["instrumental"] == 1 and state(page)["levels"] == {"vocals": 1, "instrumental": 1}, f"{where}: kliknięcie w prawo ścisza wokal, blisko środka łapie środek {far}")
         slider.press("ArrowRight"); check(abs(state(page)["levels"]["vocals"] - 0.99) < 0.001, f"{where}: strzałka przesuwa o 1%")
-        move(0.5); half = tone(page); check(both * 0.3 < half < both * 0.75 and now() == "Wokal ciszej: 50%", f"{where}: w połowie drogi do podkładu wokal ma 50% ({half:.3f})")
+        move(0.5); half = tone(page); check(both * 0.3 < half < both * 0.75 and now() == "Wokal 50%, podkład 100%", f"{where}: w połowie drogi do podkładu wokal ma 50% ({half:.3f})")
         tid(page, "stems-panel").scroll_into_view_if_needed(); page.screenshot(path=OUT / f"78-mikser-{where}.png")
         check(overflow(page) <= 1 and not unnamed(page), f"{where}: bez przewijania w bok i pustych przycisków {unnamed(page)[:2]}")
         tid(page, "karaoke-open").click(); page.wait_for_timeout(600)
@@ -896,7 +896,7 @@ def settings_search(browser):
         return found.first.locator("b").inner_text() if found.count() else None
     for q, title in (("hasl", "Użytkownicy"), ("HASŁO", "Użytkownicy"), ("rejestracja", "Użytkownicy"), ("bufor", "Limit miejsca na dema"),
                      ("tonacja dysk", "Limit plików tonacji"), ("uvr", "Separacja wokalu i podkładu"), ("karaoke", "Karaoke dla użytkowników"),
-                     ("wokal", "Separacja wokalu i podkładu"), ("reset", "Wyczyść statystyki"), ("zakładanie", "Zakładanie kont"), ("excel", "Eksport kont do CSV"), ("zerowanie", "Wyczyść statystyki"), ("interwał", "Automatyczne skanowanie"), ("backup", "Stan serwera")):
+                     ("wokal", "Separacja wokalu i podkładu"), ("reset", "Wyczyść statystyki"), ("zakładanie", "Zakładanie kont"), ("excel", "Eksport kont do CSV"), ("zerowanie", "Wyczyść statystyki"), ("interwał", "Automatyczne skanowanie"), ("backup", "Kopia zapasowa")):
         got = first(q)
         check(got == title, f"„{q}” → {got}")
     for q in ("cache", "bufor", "miejsce", "dysk"):

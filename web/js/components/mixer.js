@@ -33,7 +33,7 @@ const describe = (x) => {
   const n = Math.round((1 - Math.abs(x)) * 100);
   if (n === 100) return 'Wokal i podkład po równo';
   if (n === 0) return x < 0 ? 'Sam wokal' : 'Sam podkład';
-  return x < 0 ? `Podkład ciszej: ${n}%` : `Wokal ciszej: ${n}%`;
+  return x < 0 ? `Wokal 100%, podkład ${n}%` : `Wokal ${n}%, podkład 100%`;
 };
 
 function balance() {
