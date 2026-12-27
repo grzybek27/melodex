@@ -64,18 +64,21 @@ export const SETTINGS = [
 
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie urządzenia wyloguj' },
   { cat: 'uzytkownicy', section: 'settings-users-summary', target: 'accounts-registration', title: 'Zakładanie kont', text: 'Czy każdy może sam założyć konto.', words: 'rejestracja nowe konto użytkownik włącz wyłącz ile kont liczba aktywne' },
+  { cat: 'uzytkownicy', section: 'settings-users-defaults', target: 'defaults-full', title: 'Dostęp nowych kont', text: 'Czy nowe konto od razu ma pełny dostęp, na ile dni i z jakim limitem pobrań.', words: 'domyślny domyślne okres próbny termin data limit rejestracja demo pobieranie' },
+  { cat: 'uzytkownicy', section: 'settings-users', target: 'users-search', title: 'Dostęp na czas i limit pobrań', text: 'Do kiedy konto ma pełny dostęp i ile utworów może pobrać; ustawisz przy koncie albo dla zaznaczonych.', words: 'termin data koniec wygasa ważność dziennie miesięcznie ograniczenie abonament sprzedaż' },
   { cat: 'uzytkownicy', section: 'settings-users', target: 'user-create', title: 'Dodaj konto', text: 'Zakłada konto komuś innemu; hasło ustawia on sam linkiem.', words: 'nowy użytkownik utwórz zaproś zaproszenie' },
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-export', title: 'Eksport kont do CSV', text: 'Lista kont jako plik do arkusza.', words: 'excel pobierz użytkownicy kopia' },
   { cat: 'uzytkownicy', section: 'settings-users-log', title: 'Zmiany na kontach', text: 'Kto komu zmienił rolę, dostęp albo zablokował konto.', words: 'dziennik historia log administrator zdarzenia użytkownicy' },
 
   { cat: 'system', section: 'settings-status', title: 'Stan serwera', text: 'Czy wszystko działa: miejsce, pamięć, foldery, kontener separacji i ostatnie błędy.', words: 'problem błąd błędy ostrzeżenia procesor cpu ram dysk wolne miejsce zajęte kopia zapasowa backup baza diagnostyka monitoring zdrowie działa awaria' },
+  { cat: 'system', section: 'settings-notices', target: 'notices-enabled', needs: 'mail', title: 'Powiadomienia e-mail', text: 'Wiadomość, gdy kończy się miejsce, znika folder z muzyką albo nie uda się aktualizacja.', words: 'alert powiadom mail poczta problem awaria błąd adres odbiorca próbna administrator' },
   { cat: 'system', section: 'settings-update', target: 'update-enabled', title: 'Automatyczne aktualizacje', text: 'Melodex i kontener separacji same instalują nowe zmiany o wybranej godzinie.', words: 'aktualizacja aktualizuj automatycznie wersja update stems kontener włącz wyłącz' },
   { cat: 'system', section: 'settings-update', target: 'update-time', title: 'Godzina aktualizacji', text: 'O której instalują się automatyczne aktualizacje.', words: 'godzina czas pora kiedy o której noc harmonogram aktualizacja automatyczne update' },
   { cat: 'system', section: 'settings-update', target: 'update-run', title: 'Aktualizuj teraz', text: 'Od razu instaluje nowe zmiany w obu kontenerach.', words: 'aktualizacja wersja update nowa ręcznie sprawdź' },
   { cat: 'system', section: 'settings-update', target: 'update-log-toggle', title: 'Przebieg aktualizacji', text: 'Podgląd tego, co robi aktualizacja, i komunikaty błędów.', words: 'konsola dziennik log logi błąd update aktualizacja podgląd' },
 
   { cat: 'konto', section: 'settings-comments', target: 'comments-enabled', needs: 'ratings', title: 'Komentarze', text: 'Włączanie komentarzy i przegląd zgłoszonych.', words: 'zgłoszenia moderacja opinie usuń spam wyłącz' },
-  { cat: 'konto', section: 'settings-mail', target: 'mail-host', needs: 'mail', title: 'Poczta (SMTP)', text: 'Serwer poczty do odzyskiwania haseł.', words: 'email e-mail smtp wiadomości reset hasło nadawca serwer próbna' },
+  { cat: 'konto', section: 'settings-mail', target: 'mail-host', needs: 'mail', title: 'Poczta (SMTP)', text: 'Serwer poczty do odzyskiwania haseł i powiadomień.', words: 'email e-mail smtp wiadomości reset hasło nadawca serwer próbna' },
   { cat: 'konto', section: 'settings-account', target: 'logout', title: 'Wyloguj', text: 'Kończy sesję administratora w tej przeglądarce.', words: 'wylogowanie konto' },
   { cat: 'konto', section: 'settings-account', title: 'Wersja serwera', text: 'Numer zainstalowanej wersji Melodexa.', words: 'aktualizacja informacje program' },
 ];

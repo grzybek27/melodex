@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import db, processing, stems
+from . import access, db, processing, stems
 from .config import Settings
 
 
@@ -22,7 +22,7 @@ class StemsSettingsUpdate(BaseModel):
 
 def register(app: FastAPI) -> None:
     from .main import (  # main importuje ten moduł
-        content_disposition, count_downloads, download_name, get_conn, has_full_access, is_admin, load_track, require_admin)
+        content_disposition, download_name, get_conn, has_full_access, is_admin, load_track, require_admin, send_download)
 
     S: Settings = app.state.settings
     W: stems.StemsClient = app.state.stems
@@ -113,16 +113,17 @@ def register(app: FastAPI) -> None:
         if stem not in stems.STEMS:
             raise HTTPException(404, "Nieznana ścieżka")
         r = track(track_id, conn)
-        rng = request.headers.get("range")
+        item = f"stem:{track_id}:{stem}"
+        if attachment:
+            access.charge(request, conn, [item], check=True)  # przed otwarciem pliku w kontenerze separacji
         code, headers, chunks = W.open_file(r, stem, request.method, request.headers)
         headers["Cache-Control"] = "no-cache"
         if attachment and code < 400:
-            if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-                count_downloads(request, conn, [track_id])
             ext = "flac" if headers.get("content-type") == "audio/flac" else "mp3"
             headers["Content-Disposition"] = content_disposition(
                 f"{download_name(r).rsplit('.', 1)[0]} ({stems.STEMS[stem]}).{ext}")
-        return StreamingResponse(chunks, status_code=code, headers=headers)
+        response = StreamingResponse(chunks, status_code=code, headers=headers)
+        return send_download(request, conn, response, item, track_id) if attachment else response
 
     @app.api_route("/api/tracks/{track_id}/stems/mix/stream", methods=["GET", "HEAD"])
     def mix_stream(track_id: int, request: Request, conn=Depends(get_conn)):

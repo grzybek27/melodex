@@ -79,7 +79,7 @@ Od wersji 1.1.0 dodatku Melodex może też rozpoznawać **tekst piosenki** ze ś
 ## Bezpieczeństwo
 
 - Katalog jest dostępny bez logowania, ale goście i zwykłe konta słyszą tylko **demo z refrenem**. Pełne utwory i pobieranie ma administrator
-  oraz konta, którym na to pozwoli. Po aktualizacji z wersji 1.0 lub 1.1 ograniczenie włącza się, gdy w Ustawieniach przejmiesz konto administratora (dotychczasowym hasłem).
+  oraz konta, którym na to pozwoli, także tylko do wybranego dnia i z limitem pobrań na dzień lub miesiąc. Po aktualizacji z wersji 1.0 lub 1.1 ograniczenie włącza się, gdy w Ustawieniach przejmiesz konto administratora (dotychczasowym hasłem).
 - Konto może założyć każdy; rejestrację wyłączysz w Ustawieniach. Ustawienia i zarządzanie kontami są tylko dla administratora.
 - Wystawiając Melodex do internetu, użyj reverse proxy z HTTPS (np. Nginx Proxy Manager) i rozważ ograniczenie dostępu.
   Adres proxy wpisz w `/opt/melodex/melodex.env` jako `FORWARDED_ALLOW_IPS=192.168.1.10`: bez tego limit prób logowania jest wspólny dla wszystkich, a ciasteczko nie ma znacznika Secure.

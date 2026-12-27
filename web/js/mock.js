@@ -11,7 +11,7 @@
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads } from './accounts-mock.js';
 import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
@@ -530,6 +530,7 @@ export async function mockFetch(input, init = {}) {
   const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub) });
   if (forAccounts) return forAccounts;
   if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');
+  if (method === 'HEAD' && path.endsWith('/download')) { const why = takeDownloads([path], true); return why ? err(429, why) : empty(200); }
 
   const tooManyFails = () => (state.loginFails = state.loginFails.filter((x) => Date.now() - x < 60000)).length >= 5;
   let m;
@@ -813,6 +814,8 @@ export async function mockFetch(input, init = {}) {
     const ids = (body && body.ids) || [];
     if (!ids.length) return err(422, 'Lista ids jest pusta.');
     if (ids.length > 200) return err(422, 'Maksymalnie 200 utworów w jednym archiwum.');
+    const why = takeDownloads(ids.map((id) => `/api/tracks/${id}/download`));
+    if (why) return err(429, why);
     const files = ids.map((id) => TRACKS.find((t) => t.id === id)).filter(Boolean).map((t) => {
       t.downloads++;
       return { name: `${t.artist} - ${t.title}.${t.format}.txt`, data: new TextEncoder().encode(`Melodex – plik demonstracyjny (tryb mock)\n${t.artist} – ${t.title}\n`) };
@@ -963,7 +966,8 @@ export function mockCoverUrl(id) {
 }
 
 export async function mockTrackFile(track) {
-  const t = TRACKS.find((x) => x.id === track.id);
+  const t = TRACKS.find((x) => x.id === track.id), why = takeDownloads([track.download_url]);
+  if (why) throw new Error(why);
   if (t) t.downloads++;
   return { blob: makeWav(track.id * 31337, 8), filename: `${track.artist} - ${track.title} (demo).wav` };
 }

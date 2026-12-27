@@ -9,7 +9,9 @@ import { confirmDialog } from '../components/lists.js';
 import { csvCell } from '../components/list-files.js';
 import { toast, toastError } from '../components/toast.js';
 import { session } from '../session.js';
-import { accessName, createDialog, manageDialog, roleName } from './user-dialog.js';
+import { accessName, accessNotes, daysField, limitField, limitName, untilField, valid } from '../components/access-fields.js';
+import { bindForm } from '../components/form.js';
+import { createDialog, manageDialog, roleName } from './user-dialog.js';
 
 const PAGE = 25, LOG_PAGE = 10;
 const BULK_MAX = 500, EXPORT_PAGE = 1000; // tyle przyjmuje serwer
@@ -19,7 +21,7 @@ export function usersSettings(signal, onExpired) {
   const failed = (e, prefix) => { if (e.name === 'AbortError') return; if (e.status === 401) onExpired(); else toastError(e, prefix); };
   const summary = summaryCard(signal, failed), log = logCard(signal, failed);
   const list = listCard(signal, failed, onExpired, () => Promise.all([summary.load(), log.load()]));
-  return [summary.el, list, log.el];
+  return [summary.el, defaultsCard(signal, failed), list, log.el];
 }
 
 // ---------- liczby i rejestracja ----------
@@ -48,6 +50,32 @@ function summaryCard(signal, failed) {
     h('div.kpis.users-kpis', { testid: 'users-kpis' }, tile('total', 'Wszystkie konta'), tile('new', 'Nowe', 'ostatnie 30 dni'), tile('active', 'Aktywne', 'ostatnie 30 dni'),
       tile('full', 'Pełny dostęp', 'z administratorami'), tile('blocked', 'Zablokowane')),
     h('label.check-row', reg, h('span', h('b', { text: 'Każdy może założyć konto' }), h('span.muted', { text: 'Po wyłączeniu istniejące konta działają dalej, a nowe dodajesz tylko Ty.' })))) };
+}
+
+// ---------- od czego zaczyna nowe konto ----------
+function defaultsCard(signal, failed) {
+  const body = h('div', spinner('Wczytywanie…'));
+  accounts.settings().then(({ new_access: a }) => {
+    if (signal.aborted) return;
+    const full = h('input', { type: 'checkbox', testid: 'defaults-full', checked: a.can_download });
+    const days = daysField('defaults-days', a.days), limit = limitField('defaults-limit', a.download_limit);
+    const more = h('div.access-form', { hidden: !a.can_download }, days.el, limit.el);
+    full.addEventListener('change', () => { more.hidden = !full.checked; });
+    const save = h('button.btn', { type: 'submit', testid: 'defaults-save' }, icon('check'), 'Zapisz');
+    const form = h('form.access-form', { testid: 'defaults-form', novalidate: true },
+      h('label.check-row', full, h('span', h('b', { text: 'Pełny dostęp od razu' }), h('span.muted', { text: 'Każdy, kto założy konto, będzie słuchać całych utworów i je pobierać. Bez tego zaczyna od fragmentów demo.' }))), more, h('div.actions-inline', save));
+    bindForm(form, save, {
+      check: () => (full.checked ? [...days.check(), ...limit.check()] : []),
+      send: async () => {
+        await accounts.saveSettings({ new_access: full.checked ? { can_download: true, days: days.read(), download_limit: limit.read() } : { can_download: false } });
+        toast('Zapisano. Dotyczy tylko nowych kont.', { type: 'ok' });
+      },
+      onError: (e) => { if (e.status === 401) failed(e); return null; },
+    });
+    body.replaceChildren(form);
+  }).catch((e) => { if (signal.aborted) return; failed(e, 'Nie udało się wczytać ustawień kont'); body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message })); });
+  return h('section.card-panel', { testid: 'settings-users-defaults' }, h('h2', { text: 'Dostęp nowych kont' }),
+    h('p.muted', { text: 'Istniejących kont to nie zmienia. Ich dostęp ustawisz przy koncie albo zbiorczo na liście niżej.' }), body);
 }
 
 // ---------- lista kont ----------
@@ -121,7 +149,7 @@ function listCard(signal, failed, onExpired, refreshOthers) {
       h('td.u-check', { role: 'cell' }, h('label.u-pick', check)),
       h('td.u-who', { role: 'cell' }, h('div', avatar(u), h('div.t-text', h('span.t-title', { text: u.name, title: u.name }), h('div.t-sub', { text: u.email, title: u.email })))),
       cell('Rola', u.role === 'admin' ? h('span.badge', { text: roleName(u) }) : roleName(u)),
-      cell('Dostęp', accessName(u), u.blocked ? h('span.badge.warn', { text: 'Zablokowane' }) : null),
+      cell('Dostęp', accessName(u), accessNotes(u).map((text) => h('span.access-more', { text })), u.blocked ? h('span.badge.warn', { text: 'Zablokowane' }) : null),
       cell('Ostatnio aktywne', u.last_active ? h('span', { text: fmtAgo(u.last_active), title: fmtDate(u.last_active, true) }) : 'nigdy'),
       cell('Utworzone', h('span', { text: fmtDate(u.created_at), title: fmtDate(u.created_at, true) })),
       h('td.u-act', { role: 'cell' }, manage));
@@ -156,21 +184,28 @@ function listCard(signal, failed, onExpired, refreshOthers) {
       h('ul', r.failed.map((f) => h('li', h('b', { text: f.name || `Konto nr ${f.id}` }), `: ${f.reason}`))),
       h('button.btn.sm', { type: 'button', testid: 'users-result-close', text: 'Zamknij', on: { click: () => { result.hidden = true; } } }));
   }
-  const bulk = (testid, label, change, text, done) => h('button.btn', { type: 'button', testid, text: label, on: { click: () => {
+  /** `ask()`: dodatkowe pola okna, {parts, change()}. */
+  const bulk = (testid, label, change, text, done, ask = null) => h('button.btn', { type: 'button', testid, text: label, on: { click: () => {
     if (picked.size > BULK_MAX) { toast(`Naraz można zmienić najwyżej ${BULK_MAX} kont`, { type: 'error' }); return; }
-    confirmDialog({ title: `${label}: ${nAccounts(picked.size)}?`, text, label, run: async () => {
-      const r = await accounts.updateUsers([...picked], change);
+    const more = ask?.();
+    confirmDialog({ title: `${label}: ${nAccounts(picked.size)}${more ? '' : '?'}`, text, label, fields: more?.parts.map((p) => p.el), run: async () => {
+      if (more && !valid(...more.parts)) return false;
+      const r = await accounts.updateUsers([...picked], { ...change, ...more?.change() });
       picked.clear();
       report(r, done);
       await refresh();
+      return true;
     } });
   } } });
+  const askUntil = () => { const f = untilField('bulk-until'); return { parts: [f], change: () => ({ access_until: f.read() }) }; };
+  const askLimit = () => { const f = limitField('bulk-limit-count'); return { parts: [f], change: () => ({ download_limit: f.read() }) }; };
   const sum = h('b', { role: 'status', testid: 'users-picked' });
   const bar = h('div.users-bulk', { role: 'group', 'aria-label': 'Zmiany zaznaczonych kont', testid: 'users-bulk', hidden: true }, sum,
     h('button.btn.ghost', { type: 'button', testid: 'users-pick-clear', text: 'Odznacz', on: { click: () => { picked.clear(); rows.querySelectorAll('input').forEach((b) => { b.checked = false; }); drawPicked(); } } }),
     h('div.users-bulk-actions',
-      bulk('bulk-access-on', 'Daj pełny dostęp', { can_download: true }, 'Zaznaczone osoby będą mogły słuchać całych utworów i je pobierać.', 'Dano pełny dostęp'),
+      bulk('bulk-access-on', 'Daj pełny dostęp', { can_download: true }, 'Zaznaczone osoby będą mogły słuchać całych utworów i je pobierać. Ich dotychczasowy termin zastąpi ten.', 'Dano pełny dostęp', askUntil),
       bulk('bulk-access-off', 'Zabierz pełny dostęp', { can_download: false }, 'Zaznaczonym osobom zostaną krótkie fragmenty demo.', 'Zabrano pełny dostęp'),
+      bulk('bulk-limit', 'Ustaw limit pobrań', {}, 'Ile utworów każda z zaznaczonych osób może pobrać. Puste pole zdejmuje limit.', 'Zapisano limit', askLimit),
       bulk('bulk-block', 'Zablokuj', { blocked: true }, 'Zaznaczone osoby zostaną od razu wylogowane i nie zalogują się, dopóki ich nie odblokujesz.', 'Konta zablokowane'),
       bulk('bulk-unblock', 'Odblokuj', { blocked: false }, 'Zaznaczone osoby będą mogły znowu się zalogować.', 'Konta odblokowane')));
 
@@ -214,13 +249,13 @@ function listCard(signal, failed, onExpired, refreshOthers) {
 /** „2026-12-27 10:00” w czasie przeglądarki; arkusze rozpoznają to jako datę. */
 const stamp = (at) => (at ? new Date(at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : '');
 function usersCsv(items) {
-  const lines = items.map((u) => [u.name, u.email, roleName(u), accessName(u), u.blocked ? 'tak' : 'nie', stamp(u.created_at), stamp(u.last_active)]);
-  return '\ufeff' + [['Nazwa', 'E-mail', 'Rola', 'Dostęp', 'Zablokowane', 'Utworzone', 'Ostatnio aktywne'], ...lines].map((line) => `${line.map(csvCell).join(';')}\r\n`).join('');
+  const lines = items.map((u) => [u.name, u.email, roleName(u), accessName(u), u.access_until || '', u.download_limit ? limitName(u.download_limit) : '', u.blocked ? 'tak' : 'nie', stamp(u.created_at), stamp(u.last_active)]);
+  return '\ufeff' + [['Nazwa', 'E-mail', 'Rola', 'Dostęp', 'Pełny dostęp do dnia', 'Limit pobrań', 'Zablokowane', 'Utworzone', 'Ostatnio aktywne'], ...lines].map((line) => `${line.map(csvCell).join(';')}\r\n`).join('');
 }
 
 // ---------- dziennik ----------
 const ACTIONS = {
-  created: 'Utworzono konto', role_admin: 'Nadano rolę administratora', role_user: 'Odebrano rolę administratora', access_on: 'Dano pełny dostęp', access_off: 'Zabrano pełny dostęp',
+  created: 'Utworzono konto', role_admin: 'Nadano rolę administratora', role_user: 'Odebrano rolę administratora', access_on: 'Dano pełny dostęp', access_off: 'Zabrano pełny dostęp', limit_on: 'Ustawiono limit pobrań', limit_off: 'Zdjęto limit pobrań',
   blocked: 'Zablokowano konto', unblocked: 'Odblokowano konto', reset_link: 'Utworzono link do nowego hasła', sessions_ended: 'Wylogowano z urządzeń', deleted: 'Usunięto konto',
 };
 function logCard(signal, failed) {
@@ -233,7 +268,7 @@ function logCard(signal, failed) {
       const r = await accounts.usersLog({ limit: LOG_PAGE, offset: older ? items.length : 0 }, signal);
       if (my !== seq) return;
       items = older ? [...items, ...r.items.filter((e) => !items.some((x) => x.id === e.id))] : r.items;
-      list.replaceChildren(...items.map((e) => h('li', { testid: 'users-log-row' }, h('div', `${ACTIONS[e.action] || e.action}: `, h('b', { text: e.target })),
+      list.replaceChildren(...items.map((e) => h('li', { testid: 'users-log-row' }, h('div', `${ACTIONS[e.action] || e.action}${e.detail ? ` ${e.detail}` : ''}: `, h('b', { text: e.target })),
         h('div.muted', { text: `${e.actor}, ${fmtDate(e.at, true)}` }))));
       empty.hidden = !!items.length;
       more.hidden = items.length >= r.total;

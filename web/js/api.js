@@ -209,6 +209,9 @@ export const api = {
   /** `exact`: MP3 z dokładnym spisem ramek, bo sam plik o zmiennym bitrate przeglądarka przewija z błędem do sekundy. */
   streamSrc: (t, exact = false) => (mock ? mock.mockStreamUrl(t) : exact && t.stream_url === `/api/tracks/${t.id}/stream` ? `${t.stream_url}?seek=1` : t.stream_url),
 
+  /** Rzuca błąd, gdy serwer nie wyda pliku, np. po wyczerpaniu limitu. Nic nie pobiera i nie zużywa limitu. */
+  mayDownload: (t) => req(t.download_url, { method: 'HEAD' }),
+
   /** Pobranie pojedynczego utworu: natywny <a download> (działa na telefonie, bez buforowania). */
   async downloadTrack(t) {
     if (mock) {

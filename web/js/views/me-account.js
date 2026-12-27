@@ -11,6 +11,7 @@ import { actionFailed } from '../components/track-actions.js';
 import { navigate, render } from '../router.js';
 import { session } from '../session.js';
 import { themeCard } from '../theme.js';
+import { dayName, quotaText } from '../components/access-fields.js';
 
 const AVATAR_PX = 256;
 const wrongPassword = (f) => (e) => {
@@ -29,8 +30,22 @@ export function account(body, signal) {
   const u = session.user;
   body.append(
     h('section.card-panel.row', h('div', h('h2', { text: u.name }), h('p.muted', { text: `${u.email} · ${u.role === 'admin' ? 'administrator' : 'użytkownik'} · konto od ${fmtDate(u.created_at)}` }),
-      h('p.muted', { testid: 'access-info', text: session.canDownload ? 'Masz dostęp do pełnych utworów i pobierania.' : 'Słuchasz fragmentów demo. O pełne utwory i pobieranie poproś administratora.' })), out),
+      accessInfo(u)), out),
     themeCard(signal), ...(rich ? [profile(), email()] : []), password(), ...(rich ? [devices(signal), removal()] : []));
+}
+
+/** Do kiedy jest pełny dostęp i ile pobrań zostało; stan z chwili otwarcia zakładki. */
+function accessInfo(u) {
+  const box = h('div', { testid: 'access-info' });
+  const draw = (user, full, quota) => {
+    const until = user.access_until && dayName(user.access_until);
+    box.replaceChildren(h('p.muted', { text: full ? `Masz dostęp do pełnych utworów i pobierania${until ? ` do ${until} włącznie` : ''}.`
+      : `${until ? `Pełny dostęp skończył się po ${until}. ` : ''}Słuchasz fragmentów demo. O pełne utwory i pobieranie poproś administratora.` }),
+    full && quota ? h('p.muted', { testid: 'quota-info', text: quotaText(quota) }) : '');
+  };
+  draw(u, session.canDownload, session.quota);
+  accounts.me().then((me) => { if (me.user) draw(me.user, me.access === 'full', me.quota); }).catch(() => {});
+  return box;
 }
 
 // ---------- profil ----------

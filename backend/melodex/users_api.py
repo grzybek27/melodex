@@ -2,43 +2,63 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import accounts, users
-from .accounts_api import user_out
+from . import access, accounts, users
+from .accounts_api import DownloadLimit, user_out
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Offset = Annotated[int, Query(ge=0, le=2**53)]
 Role = Literal["user", "admin"]
 
 
-class UserUpdate(BaseModel):
-    """Pola pominięte zostają bez zmian; innych pól konta ta droga nie zmienia."""
+class Access(BaseModel):
+    """`access_until` tylko razem z can_download: true, bo to jedna zmiana; bez daty dostęp nie ma końca."""
     model_config = ConfigDict(extra="forbid")
+    can_download: StrictBool = False
+    access_until: str | None = Field(None, pattern=r"^\d{4}-\d\d-\d\d$")
+    download_limit: DownloadLimit | None = None
+
+
+class UserUpdate(Access):
+    """Pola pominięte zostają bez zmian; innych pól konta ta droga nie zmienia."""
     role: Role = "user"
     blocked: StrictBool = False
-    can_download: StrictBool = False
 
 
-class NewUser(BaseModel):
-    """Bez hasła: ustawia je sobie właściciel konta."""
-    model_config = ConfigDict(extra="forbid")
+class NewUser(Access):
+    """Bez hasła: ustawia je sobie właściciel konta. Pominięty dostęp i limit są takie jak przy samodzielnym zakładaniu konta."""
     email: str = Field("", max_length=1000)
     name: str = Field("", max_length=1000)
     role: Role = "user"
-    can_download: StrictBool = False
 
 
-class BulkUpdate(BaseModel):
+class BulkUpdate(Access):
     """Jedna zmiana dla wielu kont. Rola i usuwanie tylko pojedynczo."""
-    model_config = ConfigDict(extra="forbid")
     ids: list[Annotated[StrictInt, Field(ge=1, le=2**53)]] = Field(min_length=1, max_length=users.BULK_MAX)
     blocked: StrictBool = False
-    can_download: StrictBool = False
+
+
+def columns(body: Access) -> dict:
+    """Podane pola jako kolumny `users`. Dostęp i jego termin zawsze razem."""
+    changes = body.model_dump(exclude_unset=True, exclude={"ids", "email", "name"})
+    if "access_until" in changes and not changes.get("can_download"):
+        raise HTTPException(422, "Datę końca podaj razem z can_download: true")
+    if "can_download" in changes:
+        until = changes.setdefault("access_until", None)
+        try:
+            if until and date.fromisoformat(until).isoformat() < access.today():
+                raise HTTPException(422, "Ten dzień już minął")
+        except ValueError:
+            raise HTTPException(422, "Nie ma takiego dnia")
+    if "download_limit" in changes:
+        changes.update(access.limit_columns(changes.pop("download_limit")))
+    return changes
 
 
 def register(app: FastAPI) -> None:
@@ -86,7 +106,12 @@ def register(app: FastAPI) -> None:
         email, name = accounts.normalize_email(body.email), accounts.clean(body.name) or ""
         if error := accounts.profile_error(email, name):
             raise HTTPException(422, error)
-        made = users.create(conn, email, name, body.role, body.can_download, actor)
+        grant = {k: v for k, v in columns(body).items() if k != "role"}
+        if body.role == "user":
+            grant = {**access.new_account(conn), **grant}
+        elif body.access_until or body.download_limit:
+            raise HTTPException(422, users.ALWAYS_FULL if body.access_until else users.NO_LIMIT)
+        made = users.create(conn, email, name, body.role, grant, actor)
         if made is None:
             raise HTTPException(409, "Ten adres ma już konto")
         user, token, expires_at = made
@@ -105,22 +130,21 @@ def register(app: FastAPI) -> None:
 
     @app.post("/api/users/bulk")
     def update_users(body: BulkUpdate, actor=Depends(acting), conn=Depends(get_conn)):
-        changes = body.model_dump(exclude_unset=True, exclude={"ids"})
-        if len(changes) != 1:
-            raise HTTPException(422, "Podaj jedną zmianę: blocked albo can_download")
-        return private(users.update_many(conn, body.ids, changes, actor))
+        if len(body.model_fields_set - {"ids", "access_until"}) != 1:
+            raise HTTPException(422, "Podaj jedną zmianę: blocked, can_download albo download_limit")
+        return private(users.update_many(conn, body.ids, columns(body), actor))
 
     @app.get("/api/users/{user_id}", dependencies=[Depends(require_admin)])
     def get_user(request: Request, user_id: RowId, conn=Depends(get_conn)):
         user = accounts.get(conn, user_id)
         if user is None:
             raise HTTPException(404, users.NO_USER)
-        return private({**out(user), "counts": users.counts(conn, user_id),
+        return private({**out(user), "quota": access.quota(conn, user), "counts": users.counts(conn, user_id),
                         "sessions": accounts.sessions(conn, user_id, request.cookies.get(accounts.COOKIE))})
 
     @app.patch("/api/users/{user_id}")
     def update_user(user_id: RowId, body: UserUpdate, actor=Depends(acting), conn=Depends(get_conn)):
-        return private(out(allowed(users.update, conn, user_id, body.model_dump(exclude_unset=True), actor)))
+        return private(out(allowed(users.update, conn, user_id, columns(body), actor)))
 
     @app.delete("/api/users/{user_id}", status_code=204)
     def delete_user(user_id: RowId, actor=Depends(acting), conn=Depends(get_conn)):

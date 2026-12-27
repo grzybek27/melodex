@@ -12,14 +12,17 @@ export const manyUsers = (n) => Array.from({ length: n }, (_, i) => i + 1).map((
   created_at: ago(40 + i), last_active: i % 5 === 0 ? null : ago(i),
 }));
 
+/** Jak access.full() na serwerze: administrator albo pełny dostęp, którego termin jeszcze nie minął. */
+export const fullAccess = (x) => x.role === 'admin' || (!!x.can_download && (!x.access_until || x.access_until >= new Date().toLocaleDateString('sv-SE')));
+
 /** Woła tylko administrator (`u`). Zwraca Response albo null. */
-export function usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser }) {
+export function usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser, quotaOf }) {
   const at = (m, p) => method === m && path === p;
   const get = (k) => url.searchParams.get(k) || '';
   const out = (x) => ({ ...pubUser(x), blocked: x.blocked, last_active: x.last_active || null });
-  const full = (x) => x.role === 'admin' || x.can_download;
+  const full = fullAccess;
   const recent = (iso) => !!iso && Date.now() - Date.parse(iso) < 30 * DAY;
-  const log = (action, target) => { (db.log ||= []).unshift({ id: db.nextId++, at: ago(0), actor: u.name, action, target: target.name }); };
+  const log = (action, target, detail = null) => { (db.log ||= []).unshift({ id: db.nextId++, at: ago(0), actor: u.name, action, target: target.name, detail }); };
   const link = (x) => {
     const token = `mock-${x.id}-${db.nextId++}`;
     db.tokens[token] = x.id;
@@ -28,15 +31,29 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   const lastAdmin = (x) => x.role === 'admin' && !x.blocked && !db.users.some((y) => y !== x && y.role === 'admin' && !y.blocked && y.last_active);
   /** Powód odmowy albo null; jak users._apply na serwerze. */
   const refuse = (x, d) => {
+    if (d.access_until && d.access_until < new Date().toLocaleDateString('sv-SE')) return 'Ten dzień już minął';
+    if (x.role === 'admin' && d.download_limit) return 'Administrator nie ma limitu pobrań';
     const risky = ('blocked' in d && d.blocked !== x.blocked) || ('role' in d && d.role !== x.role);
     return risky && x === u ? OWN : (d.blocked || d.role === 'user') && lastAdmin(x) ? LAST_ADMIN : null;
   };
   const apply = (x, d) => {
-    const names = { role: d.role === 'admin' ? 'role_admin' : 'role_user', can_download: d.can_download ? 'access_on' : 'access_off', blocked: d.blocked ? 'blocked' : 'unblocked' };
+    const names = { role: d.role === 'admin' ? 'role_admin' : 'role_user', blocked: d.blocked ? 'blocked' : 'unblocked' };
     const keys = Object.keys(names).filter((k) => k in d && d[k] !== x[k]);
     for (const k of keys) { x[k] = d[k]; log(names[k], x); }
     if (d.blocked) db.devices[x.id] = [];
-    return keys.length > 0;
+    let changed = keys.length > 0;
+    const until = d.access_until || null, limit = d.download_limit || null;
+    if ('can_download' in d && (x.can_download !== d.can_download || (x.access_until || null) !== until)) {
+      Object.assign(x, { can_download: d.can_download, access_until: until });
+      log(d.can_download ? 'access_on' : 'access_off', x, until && `do ${until.split('-').reverse().join('.')}`);
+      changed = true;
+    }
+    if ('download_limit' in d && JSON.stringify(x.download_limit || null) !== JSON.stringify(limit)) {
+      x.download_limit = limit;
+      log(limit ? 'limit_on' : 'limit_off', x, limit && `${limit.count} na ${limit.period === 'day' ? 'dzień' : 'miesiąc'}`);
+      changed = true;
+    }
+    return changed;
   };
   db.devices ||= { 2: [{ id: 71, device: 'Chrome, Android', ip: '192.168.1.31', created_at: ago(18), last_seen: ago(1) }, { id: 72, device: 'Firefox, Windows', ip: '192.168.1.32', created_at: ago(9), last_seen: ago(3) }] };
   let m;
@@ -64,7 +81,7 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(422, 'Nieprawidłowy adres e-mail');
     if (!name || name.length > 40) return err(422, 'Nazwa musi mieć od 1 do 40 znaków');
     if (db.users.some((x) => x.email === email)) return err(409, 'Ten adres ma już konto');
-    const x = { id: db.nextId++, email, name, role: body.role || 'user', can_download: !!body.can_download, password: null, blocked: false, created_at: ago(0), last_active: null };
+    const x = { id: db.nextId++, email, name, role: body.role || 'user', can_download: !!body.can_download, access_until: body.access_until || null, download_limit: body.download_limit || null, password: null, blocked: false, created_at: ago(0), last_active: null };
     db.users.push(x);
     log('created', x);
     return done(json({ user: out(x), link: link(x) }, 201));
@@ -73,7 +90,7 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     const { ids, ...d } = body, r = { changed: 0, unchanged: 0, failed: [] };
     for (const id of new Set(ids)) {
       const x = db.users.find((y) => y.id === id);
-      const why = !x ? 'Nie znaleziono konta' : x.role === 'admin' && d.can_download === false ? 'Administrator zawsze ma pełny dostęp' : refuse(x, d);
+      const why = !x ? 'Nie znaleziono konta' : x.role === 'admin' && (d.can_download === false || d.access_until) ? 'Administrator zawsze ma pełny dostęp' : refuse(x, d);
       if (why) r.failed.push({ id, name: x?.name ?? null, reason: why });
       else if (!(x.role === 'admin' && 'can_download' in d) && apply(x, d)) r.changed++;
       else r.unchanged++;
@@ -93,7 +110,7 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   if (m[2]) return null;
   if (method === 'GET') {
     const own = [{ id: 1, current: true, device: 'Chrome, Windows', ip: '192.168.1.10', created_at: ago(1), last_seen: ago(0) }, ...db.panel.sessions.map((s) => ({ ...s, current: false }))];
-    return json({ ...out(x), sessions: x === u ? own : (db.devices[x.id] || []).map((s) => ({ ...s, current: false })),
+    return json({ ...out(x), quota: quotaOf(x), sessions: x === u ? own : (db.devices[x.id] || []).map((s) => ({ ...s, current: false })),
       counts: { favorites: (db.favorites[x.id] || []).length, lists: db.lists.filter((l) => l.owner === x.id).length, comments: db.panel.comments.filter((c) => c.user === x.id).length,
         requests: db.panel.requests.items.filter((r) => x.id in r.votes).length } });
   }
@@ -108,7 +125,7 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   }
   if (method === 'PATCH') {
     const why = refuse(x, body);
-    if (why) return err(409, why);
+    if (why) return err(why.startsWith('Ten dzień') ? 422 : 409, why);
     apply(x, body);
     return done(json(out(x)));
   }

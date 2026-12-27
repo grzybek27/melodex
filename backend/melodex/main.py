@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, edits_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, edits_api, keys_api, lists_api, mail, mail_api, media, mp3seek, notices_api,
                navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text,
                update_api, users_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -99,6 +99,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
             app.state.asr.start()
             app.state.keys.start()
             app.state.processing.start()
+            app.state.notices.start()
         yield
         scanner.stop()
         genres.stop()
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
         app.state.keys.stop()
         app.state.asr.stop()
         app.state.mail.stop()
+        app.state.notices.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
@@ -153,6 +155,7 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     mail_api.register(app)
     update_api.register(app)
     status_api.register(app)
+    notices_api.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", WebFiles(settings.web_dir), name="web")
@@ -190,7 +193,7 @@ def has_full_access(request: Request, conn: sqlite3.Connection) -> bool:
     if not accounts.has_admin(conn):
         return True
     user = current_user(request, conn)
-    return user is not None and (user["role"] == "admin" or bool(user["can_download"]))
+    return user is not None and access.full(user)
 
 
 def require_user(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> sqlite3.Row:
@@ -224,6 +227,17 @@ def client_info(request: Request) -> accounts.Client:
 def count_downloads(request: Request, conn: sqlite3.Connection, track_ids: list[int]) -> None:
     conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
     panel.record(conn, current_user(request, conn), "download", track_ids)
+
+
+def send_download(request: Request, conn: sqlite3.Connection, response: Response, item: str, track_id: int) -> Response:
+    """Gotowa odpowiedź z plikiem, jeszcze niewysłana: limit konta, potem liczniki. `item` jak w access.charge."""
+    if response.status_code < 400:
+        access.charge(request, conn, [item])
+        rng = request.headers.get("range", "")
+        # Liczymy tylko początek pobrania, nie każde wznowienie (Range od bajtu > 0). Limit pilnuje każdego żądania.
+        if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
+            count_downloads(request, conn, [track_id])
+    return response
 
 
 def confirm_own_password(request: Request, user: sqlite3.Row, password: str) -> None:
@@ -596,11 +610,8 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     @app.api_route("/api/tracks/{track_id}/pitch/{semitones}/download", methods=["GET", "HEAD"])
     def pitch_download(track_id: int, semitones: int, request: Request, conn=Depends(get_conn)):
         r, path, mime, ext = pitch_file(track_id, semitones, conn)
-        rng = request.headers.get("range", "")
-        if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-            count_downloads(request, conn, [track_id])
         stem = download_name(r).rsplit(".", 1)[0]
-        return serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}")
+        return send_download(request, conn, serve_file(request, path, mime, f"{stem} ({pitch.label(semitones)}).{ext}"), f"pitch:{track_id}:{semitones}", track_id)
 
     @app.api_route("/api/tracks/{track_id}/stream", methods=["GET", "HEAD"])
     def stream(track_id: int, request: Request, seek: bool = False, conn=Depends(get_conn)):
@@ -614,11 +625,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     @app.api_route("/api/tracks/{track_id}/download", methods=["GET", "HEAD"])
     def download(track_id: int, request: Request, conn=Depends(get_conn)):
         r = load_track(conn, track_id, S)
-        rng = request.headers.get("range", "")
-        # Liczymy tylko początek pobrania, nie każde wznowienie (Range od bajtu > 0).
-        if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-            count_downloads(request, conn, [track_id])
-        return file_response(request, r, attachment=True)
+        return send_download(request, conn, file_response(request, r, attachment=True), f"track:{track_id}", track_id)
 
     @app.get("/api/tracks/{track_id}/cover")
     def cover(track_id: int, request: Request, conn=Depends(get_conn), size: int = Query(300, ge=64, le=1000), v: str = Query("", max_length=80)):
@@ -680,6 +687,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
     def _zip_build(request: Request, conn, raw_ids: list[int]) -> StreamingResponse:
         ids = list(dict.fromkeys(raw_ids))  # bez duplikatów, z zachowaniem kolejności
         rows = [load_track(conn, i, S) for i in ids]  # 404 zanim zaczniemy wysyłać
+        access.charge(request, conn, [f"track:{i}" for i in ids])  # cały ZIP mieści się w limicie albo nic nie wychodzi
         count_downloads(request, conn, ids)
         names = unique_names(download_name(r) for r in rows)
         entries = [(Path(r["path"]), n) for r, n in zip(rows, names)]

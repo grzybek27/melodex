@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 16
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -224,6 +224,14 @@ CREATE TABLE IF NOT EXISTS account_log (
     target TEXT NOT NULL
 );
 
+-- v16: pliki zaliczone do limitu pobrań (access.py); wpisy starsze niż limit miesięczny znikają przy następnym pobraniu
+CREATE TABLE IF NOT EXISTS download_log (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item    TEXT NOT NULL,                -- track:5 | pitch:5:-2 | stem:5:vocals
+    at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_download_log_user ON download_log(user_id, at);
+
 -- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
 -- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
 CREATE TABLE IF NOT EXISTS track_edits (
@@ -296,6 +304,17 @@ def _migrate(conn: sqlite3.Connection) -> None:
                      "WHERE s.user_id = users.id), created_at)")
     if "cover_edit" not in cols:  # v14: nazwa okładki przesłanej przez administratora, kopia z track_edits
         conn.execute("ALTER TABLE tracks ADD COLUMN cover_edit TEXT")
+    _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca
+                                 "dl_limit": "INTEGER",       # ile plików wolno pobrać w okresie, NULL = bez limitu
+                                 "dl_period": "TEXT"})        # day | month
+    _add_columns(conn, "account_log", {"detail": "TEXT"})     # v16: np. „do 31.12.2026”
+
+
+def _add_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    for name, kind in columns.items():
+        if name not in present:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
 # Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.
@@ -311,10 +330,7 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
                    "nav_id": "TEXT"},  # v10: id tego utworu w Navidrome
         "request_votes": {"news": "INTEGER NOT NULL DEFAULT 0"},  # v12: administrator odpowiedział, a osoba jeszcze tego nie widziała
     }.items():
-        present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-        for name, kind in columns.items():
-            if name not in present:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        _add_columns(conn, table, columns)
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_nav_id ON tracks(nav_id) WHERE nav_id IS NOT NULL")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_rated ON tracks(rating_count) WHERE rating_count > 0")
     # Usunięcie konta kasuje oceny kaskadą, a ta też uruchamia wyzwalacze. Utwór, który wrócił po skanie, odzyskuje swoje oceny.

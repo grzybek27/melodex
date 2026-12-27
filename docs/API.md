@@ -43,7 +43,7 @@ Poprawki administratora mają pierwszeństwo przed tym, co jest w pliku (niżej,
 
 ## Dostęp do pełnych utworów
 
-Pełny dostęp ma administrator i konto z `can_download`. Pozostali, także goście:
+Pełny dostęp ma administrator i konto z `can_download`, dopóki nie minął jego termin (niżej, „Termin i limit pobrań”). Pozostali, także goście:
 
 - `/api/tracks/{id}/stream` oddaje im wyłącznie demo, dokładnie jak `GET /api/tracks/{id}/demo` (także `202`, gdy demo dopiero powstaje);
 - `403` zwracają: pobieranie, ZIP, zlecanie, odsłuch i pobieranie całych utworów w innej tonacji oraz całych ścieżek separacji;
@@ -51,6 +51,17 @@ Pełny dostęp ma administrator i konto z `can_download`. Pozostali, także goś
 
 Ograniczenie włącza się razem z pierwszym kontem administratora (`/api/auth/setup`); do tego czasu pełny dostęp ma każdy, jak w wersji 1.0.
 `GET /api/auth/me` podaje wynik w polu `access`: `full` albo `demo`. Lista chronionych endpointów jest w `backend/melodex/access.py`.
+
+### Termin i limit pobrań
+
+- `access_until` (`RRRR-MM-DD`) to ostatni dzień pełnego dostępu, liczony w całości: dostęp kończy się o północy po nim. Liczy się zegar i strefa serwera (kontener dostaje strefę hosta).
+  Rozstrzyga data w chwili żądania, więc nic nie działa w tle, a konto zostaje zalogowane i wraca do dem. Pobieranie rozpoczęte przed północą dobiega końca. `null` = bez końca.
+- `download_limit = {"count": 1–100000, "period": "day"|"month"}` ogranicza pobrane pliki w dniu albo miesiącu kalendarzowym serwera; `null` = bez limitu. Administrator nie ma limitu.
+- Liczy się plik, nie żądanie: utwór, utwór w danej tonacji, wokal i podkład to osobne pliki, a ZIP to tyle, ile ma utworów. Plik już zaliczony można w tym samym okresie, a co najmniej przez 24 godziny,
+  pobrać jeszcze raz, wznowić albo ściągać w kawałkach (`Range`) bez zużywania limitu. Za to pierwszy kawałek zalicza plik niezależnie od `Range`. `HEAD` tylko sprawdza.
+- Po wyczerpaniu limitu pobieranie zwraca `429` z opisem i `Retry-After`. ZIP, w którym jest więcej nowych utworów, niż zostało, jest odrzucany w całości i nic nie zalicza.
+- Odsłuch (`stream`) nie zużywa limitu i działa po jego wyczerpaniu. Dźwięk całego utworu trafia wtedy do przeglądarki, więc limit nie powstrzyma kogoś, kto go stamtąd zapisze.
+- `Quota = {count, period, used, left, resets_at}`: stan limitu, w `GET /api/auth/me` i `GET /api/users/{id}` jako `quota` (`null` = bez limitu).
 
 ## Endpointy
 
@@ -78,16 +89,17 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `quota`. `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
 | POST | `/api/auth/logout` | `204`, kończy sesję także na serwerze |
 | PUT | `/api/auth/password` | `{current_password, new_password}` -> `204` i nowe ciasteczko, pozostałe sesje i link do resetu przestają działać; `403` złe obecne hasło |
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
-| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true}`; w PUT wystarczy jedno pole |
+| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "new_access": {"can_download": false, "days": null, "download_limit": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
-`User = {id, name, email, role: "user"|"admin", can_download, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
+`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
+`can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
 
 ### Zarządzanie kontami 🔒
@@ -99,14 +111,14 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 |---|---|---|
 | GET | `/api/users?q=&role=&access=&blocked=&activity=&sort=oldest&limit=50&offset=0` | `{"total": 2, "items": [AdminUser]}`. `q`: nazwa i e-mail, bez polskich znaków; `role`: `user`, `admin`; `access`: `full` (także każdy administrator), `demo`; `blocked`: `true`, `false`; `activity`: `active` (ostatnie 30 dni), `inactive` (dawniej), `never`; `sort`: `oldest`, `newest`, `name`, `active`; `limit` do 1000 |
 | GET | `/api/users/summary` | `{total, new, active, full, blocked}`; `new` i `active` z ostatnich 30 dni, `full` jak filtr `access=full` |
-| POST | `/api/users` | `{email, name, role?, can_download?}` -> `201` `{"user": AdminUser, "link": ResetLink}`. Działa też przy wyłączonej rejestracji. Hasła nie przyjmuje ani nie zwraca (`422`): ustawia je właściciel konta linkiem. `409` zajęty adres |
-| GET | `/api/users/{id}` | AdminUser + `counts: {favorites, lists, comments, requests}` i `sessions` jak w `GET /api/me/sessions`. Tylko liczby: treści list i historii słuchania administrator nie dostaje |
-| PATCH | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download}` -> AdminUser. Działa od razu, blokada kończy sesje. `409`: własna rola lub blokada albo nie zostałby żaden aktywny administrator |
+| POST | `/api/users` | `{email, name, role?, can_download?, access_until?, download_limit?}` -> `201` `{"user": AdminUser, "link": ResetLink}`. Działa też przy wyłączonej rejestracji. Hasła nie przyjmuje ani nie zwraca (`422`): ustawia je właściciel konta linkiem. Pominięty dostęp i limit bierze z `new_access`. `409` zajęty adres |
+| GET | `/api/users/{id}` | AdminUser + `quota`, `counts: {favorites, lists, comments, requests}` i `sessions` jak w `GET /api/me/sessions`. Tylko liczby: treści list i historii słuchania administrator nie dostaje |
+| PATCH | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download, access_until, download_limit}` -> AdminUser. Działa od razu, blokada kończy sesje. `access_until` tylko razem z `can_download: true`; samo `can_download: true` znaczy dostęp bez końca. `422`: dzień, który już minął. `409`: termin albo limit dla administratora, własna rola lub blokada albo nie zostałby żaden aktywny administrator |
 | DELETE | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej (własne konto usuwa się przez `DELETE /api/me`) |
 | DELETE | `/api/users/{id}/sessions` | wylogowuje ze wszystkich urządzeń, `204`; na własnym koncie poza bieżącym |
 | POST | `/api/users/{id}/reset-link` | `ResetLink = {token, path: "#/reset/<token>", expires_at}`; ważny 24 h, nowy unieważnia poprzedni |
-| POST | `/api/users/bulk` | `{ids: [1–500], can_download}` albo `{ids, blocked}` -> `{changed, unchanged, failed: [{id, name, reason}]}`. Odmowa (własne konto, zabranie dostępu administratorowi, nieistniejące konto) nie zatrzymuje pozostałych. Rola i usuwanie tylko pojedynczo |
-| GET | `/api/users/log?limit=20&offset=0` | `{total, items: [{id, at, actor, action, target}]}`, najnowsze pierwsze. `actor` i `target` to nazwy z chwili zmiany. `action`: `created`, `role_admin`, `role_user`, `access_on`, `access_off`, `blocked`, `unblocked`, `reset_link`, `sessions_ended`, `deleted` |
+| POST | `/api/users/bulk` | `{ids: [1–500], can_download, access_until?}`, `{ids, download_limit}` albo `{ids, blocked}` -> `{changed, unchanged, failed: [{id, name, reason}]}`. Odmowa (własne konto, zabranie dostępu administratorowi, nieistniejące konto) nie zatrzymuje pozostałych. Rola i usuwanie tylko pojedynczo |
+| GET | `/api/users/log?limit=20&offset=0` | `{total, items: [{id, at, actor, action, target, detail}]}`, najnowsze pierwsze. `actor` i `target` to nazwy z chwili zmiany. `action`: `created`, `role_admin`, `role_user`, `access_on`, `access_off`, `limit_on`, `limit_off`, `blocked`, `unblocked`, `reset_link`, `sessions_ended`, `deleted`. `detail`: dopisek dla człowieka, np. `do 31.12.2026` albo `10 na dzień`, zwykle `null` |
 
 - Aktywny administrator to taki, który nie jest zablokowany i choć raz się zalogował.
 - Dziennik trzyma 1000 ostatnich wpisów, bez adresów e-mail, IP, haseł i linków. Zmiana, która już obowiązywała, nie dodaje wpisu.
@@ -443,6 +455,18 @@ Brak kopii bazy nie jest problemem, bo kopia powstaje dopiero przed aktualizacj�
 i zaczyna się od nowa po restarcie usługi. Z komunikatów znikają e-maile, hasła, tokeny i adresy. Pełny dziennik: `journalctl -u melodex`.
 
 Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje administratorowi `server_alert: true` i „Ustawienia” w menu dostają znacznik. Inni nie dostają tego pola.
+
+### Powiadomienia o problemach 🔒
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/settings/notices` | `{enabled, recipients: [], admins: ["szef@example.com"], mail: true}`. `recipients` puste = wszyscy niezablokowani administratorzy (`admins`); `mail`: poczta jest włączona |
+| PUT | `/api/settings/notices` | dowolne z `{enabled, recipients}`, do 10 adresów. `409`: włączenie bez działającej poczty, `422`: zły adres |
+| POST | `/api/settings/notices/test` | wysyła próbną wiadomość na zapisane adresy -> `{to: [...]}`; `409` bez poczty, `422` z opisem błędu serwera poczty |
+
+- Powiadamia o problemach poważnych (`error` w tabeli wyżej) i o nieudanej aktualizacji Melodexa lub kontenera separacji. Domyślnie wyłączone; wyłączone niczego nie sprawdza.
+- Sprawdza co 5 minut. Wiadomość wychodzi raz, gdy problem trwa co najmniej 10 minut, i raz, gdy nie ma go od 30 minut. Ten sam problem przypomni o sobie najwcześniej 6 godzin po poprzedniej wiadomości o nim.
+- O czym już wysłano, pamięta baza, więc restart usługi niczego nie powtarza. Gdy poczta odmówi, następna próba jest po 30 minutach. Wiadomość ma tytuł problemu, radę i link do karty, bez haseł i tokenów.
 
 ### Poprawianie opisów 🔒
 

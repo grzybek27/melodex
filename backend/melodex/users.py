@@ -8,13 +8,14 @@ import secrets
 import sqlite3
 import time
 
-from . import accounts, auth, db
+from . import access, accounts, auth, db
 from .text import fold
 
 ACTIVE_DAYS, LOG_MAX, BULK_MAX = 30, 1000, 500
 NO_USER = "Nie znaleziono konta"
 OWN = "To Twoje konto. Rolę, blokadę i usunięcie może zmienić tylko inny administrator."
 ALWAYS_FULL = "Administrator zawsze ma pełny dostęp"
+NO_LIMIT = "Administrator nie ma limitu pobrań"
 
 
 class Refused(Exception):
@@ -23,10 +24,9 @@ class Refused(Exception):
 
 # --- odczyt ---------------------------------------------------------------------
 
-_FULL = "(role = 'admin' OR can_download)"
 FILTERS = {
     "role": {"user": "role = 'user'", "admin": "role = 'admin'"},
-    "access": {"full": _FULL, "demo": f"NOT {_FULL}"},
+    "access": {"full": access.FULL_SQL, "demo": f"NOT {access.FULL_SQL}"},
     "blocked": {True: "blocked", False: "NOT blocked"},
     "activity": {"active": "last_active >= :since", "inactive": "last_active < :since", "never": "last_active IS NULL"},
 }
@@ -48,15 +48,15 @@ def page(conn: sqlite3.Connection, q: str, filters: dict, sort: str, limit: int,
     conn.create_function("fold", 1, fold, deterministic=True)
     conn.create_function("found", 2, found, deterministic=True)
     where = " AND ".join([FILTERS[k][v] for k, v in filters.items() if v is not None] + (["found(name, email)"] if words else [])) or "1"
-    params = {"since": _since(), "limit": limit, "offset": offset}
+    params = {"since": _since(), "today": access.today(), "limit": limit, "offset": offset}
     total = conn.execute(f"SELECT COUNT(*) FROM users WHERE {where}", params).fetchone()[0]
     return total, conn.execute(f"SELECT * FROM users WHERE {where} ORDER BY {SORTS[sort]} LIMIT :limit OFFSET :offset", params).fetchall()
 
 
 def summary(conn: sqlite3.Connection) -> dict[str, int]:
     """Każda liczba zgadza się z odpowiednim filtrem listy."""
-    row = conn.execute(f"SELECT COUNT(*), SUM(created_at >= :since), SUM(last_active >= :since), SUM({_FULL}), SUM(blocked) FROM users",
-                       {"since": _since()}).fetchone()
+    row = conn.execute(f"SELECT COUNT(*), SUM(created_at >= :since), SUM(last_active >= :since), SUM({access.FULL_SQL}), SUM(blocked) FROM users",
+                       {"since": _since(), "today": access.today()}).fetchone()
     return dict(zip(("total", "new", "active", "full", "blocked"), (n or 0 for n in row)))
 
 
@@ -69,38 +69,53 @@ def counts(conn: sqlite3.Connection, user_id: int) -> dict[str, int]:
 
 # --- dziennik -------------------------------------------------------------------
 
-def _log(conn: sqlite3.Connection, actor: sqlite3.Row, action: str, target: sqlite3.Row) -> None:
+def _log(conn: sqlite3.Connection, actor: sqlite3.Row, action: str, target: sqlite3.Row, detail: str | None = None) -> None:
     """W transakcji zmiany, której dotyczy."""
-    conn.execute("INSERT INTO account_log(at, actor, action, target) VALUES(?, ?, ?, ?)", (accounts.utcnow(), actor["name"], action, target["name"]))
+    conn.execute("INSERT INTO account_log(at, actor, action, target, detail) VALUES(?, ?, ?, ?, ?)",
+                 (accounts.utcnow(), actor["name"], action, target["name"], detail))
     conn.execute("DELETE FROM account_log WHERE id <= (SELECT MAX(id) FROM account_log) - ?", (LOG_MAX,))
 
 
 def log_page(conn: sqlite3.Connection, limit: int, offset: int) -> tuple[int, list[sqlite3.Row]]:
     return (conn.execute("SELECT COUNT(*) FROM account_log").fetchone()[0],
-            conn.execute("SELECT id, at, actor, action, target FROM account_log ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall())
+            conn.execute("SELECT id, at, actor, action, target, detail FROM account_log ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall())
 
 
 # --- zmiany; `actor` to administrator, który je robi ------------------------------
 
-_ACTIONS = {("role", "admin"): "role_admin", ("role", "user"): "role_user", ("can_download", True): "access_on", ("can_download", False): "access_off",
-            ("blocked", True): "blocked", ("blocked", False): "unblocked"}
+_ACTIONS = {("role", "admin"): "role_admin", ("role", "user"): "role_user", ("blocked", True): "blocked", ("blocked", False): "unblocked"}
+
+
+def _until(columns: dict) -> str | None:
+    return f"do {access.day_name(columns['access_until'])}" if columns.get("access_until") else None
 
 
 def _apply(conn: sqlite3.Connection, user: sqlite3.Row, changes: dict, actor: sqlite3.Row) -> bool:
-    """Czy coś się zmieniło. Zmiana, która już obowiązuje, nie trafia do dziennika."""
+    """`changes`: kolumny `users`. Czy coś się zmieniło; zmiana, która już obowiązuje, nie trafia do dziennika."""
     new = {k: v for k, v in changes.items() if user[k] != v}
     if user["id"] == actor["id"] and new.keys() & {"role", "blocked"}:
         raise Refused(OWN)
-    for column, value in new.items():
-        conn.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (value, user["id"]))
-        _log(conn, actor, _ACTIONS[column, value], user)
+    if changes.get("role", user["role"]) == "admin":
+        if changes.get("access_until"):
+            raise Refused(ALWAYS_FULL)
+        if changes.get("dl_limit"):
+            raise Refused(NO_LIMIT)
+    accounts.set_columns(conn, user["id"], new)
+    for change in new.items():
+        if change in _ACTIONS:
+            _log(conn, actor, _ACTIONS[change], user)
+    if new.keys() & {"can_download", "access_until"}:
+        _log(conn, actor, "access_on" if changes["can_download"] else "access_off", user, _until(changes))
+    if new.keys() & {"dl_limit", "dl_period"}:
+        limit = changes["dl_limit"]
+        _log(conn, actor, "limit_on" if limit else "limit_off", user, access.limit_name(limit, changes["dl_period"]) if limit else None)
     if new.get("blocked"):
         conn.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
     return bool(new)
 
 
 def update(conn: sqlite3.Connection, user_id: int, changes: dict, actor: sqlite3.Row) -> sqlite3.Row | None:
-    """`changes`: podzbiór role, blocked, can_download. Refused i LastAdmin cofają całą zmianę."""
+    """`changes`: podzbiór role, blocked i kolumn dostępu (users_api.columns). Refused i LastAdmin cofają całą zmianę."""
     with db.transaction(conn):
         user = accounts.get(conn, user_id)
         if user is None:
@@ -111,7 +126,7 @@ def update(conn: sqlite3.Connection, user_id: int, changes: dict, actor: sqlite3
 
 
 def update_many(conn: sqlite3.Connection, ids: list[int], changes: dict, actor: sqlite3.Row) -> dict:
-    """`changes`: can_download albo blocked. Odmowa dotyczy jednego konta, a pozostałe się zmieniają; błąd bazy cofa wszystko."""
+    """`changes`: jedna zmiana, czyli dostęp, limit albo blokada. Odmowa dotyczy jednego konta, a pozostałe się zmieniają; błąd bazy cofa wszystko."""
     out: dict = {"changed": 0, "unchanged": 0, "failed": []}
     with db.transaction(conn):
         for user_id in dict.fromkeys(ids):
@@ -121,7 +136,7 @@ def update_many(conn: sqlite3.Connection, ids: list[int], changes: dict, actor: 
                 if user is None:
                     raise Refused(NO_USER)
                 if user["role"] == "admin" and "can_download" in changes:
-                    if not changes["can_download"]:
+                    if not changes["can_download"] or changes["access_until"]:
                         raise Refused(ALWAYS_FULL)
                     changed = False
                 else:
@@ -136,16 +151,16 @@ def update_many(conn: sqlite3.Connection, ids: list[int], changes: dict, actor: 
     return out
 
 
-def create(conn: sqlite3.Connection, email: str, name: str, role: str, can_download: bool, actor: sqlite3.Row) -> tuple[sqlite3.Row, str, int] | None:
+def create(conn: sqlite3.Connection, email: str, name: str, role: str, grant: dict, actor: sqlite3.Row) -> tuple[sqlite3.Row, str, int] | None:
     """(konto, token linku, ważność linku). Hasło ustawia sobie właściciel; do tego czasu konto ma losowe, którego nikt nie zna.
-    None, gdy adres jest zajęty."""
+    `grant`: kolumny dostępu. None, gdy adres jest zajęty."""
     hashed = auth.hash_password(secrets.token_urlsafe(32))  # wolne PBKDF2 przed blokadą bazy
     try:
         with db.transaction(conn):
             user_id = accounts.insert(conn, email, name, hashed, role)
-            conn.execute("UPDATE users SET can_download = ? WHERE id = ?", (can_download, user_id))
+            accounts.set_columns(conn, user_id, grant)
             user = accounts.get(conn, user_id)
-            _log(conn, actor, "created", user)
+            _log(conn, actor, "created", user, f"z pełnym dostępem {until}" if (until := _until(grant)) else None)
             return user, *accounts.make_reset(conn, user_id)
     except sqlite3.IntegrityError:
         return None

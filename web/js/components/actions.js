@@ -2,11 +2,15 @@
 import { api, MOCK, ZIP_MAX } from '../api.js';
 import { trackLabel, nTracks } from '../util.js';
 import { toast, toastError } from './toast.js';
+import { quotaText } from './access-fields.js';
+import { accounts } from '../accounts-api.js';
+import { session } from '../session.js';
 
 /** Pobranie z kodu (np. skrót klawiszowy). Przycisk CTA używa natywnego <a download> — patrz components/product.js. */
 export async function downloadTrack(t) {
-  toast(`Pobieranie: ${trackLabel(t)}`, { type: 'ok' });
   try {
+    if (session.quota) await checkQuota(t);
+    toast(`Pobieranie: ${trackLabel(t)}`, { type: 'ok' });
     await api.downloadTrack(t);
     t.downloads = (t.downloads || 0) + 1;
   } catch (e) {
@@ -14,10 +18,18 @@ export async function downloadTrack(t) {
   }
 }
 
+/** Przeglądarka nie pokazuje powodu, gdy serwer odmówi pobrania z linku, więc konto z limitem pyta najpierw. */
+async function checkQuota(t) {
+  try { await api.mayDownload(t); } catch (e) {
+    const quota = e.status === 429 && (await accounts.me().catch(() => null))?.quota;
+    throw quota ? new Error(quotaText(quota)) : e;
+  }
+}
+
 /** Obsługa kliknięcia w <a download>: w trybie mock plik powstaje w przeglądarce. */
 export function onDownloadClick(e, t) {
   e.stopPropagation();
-  if (MOCK) { e.preventDefault(); downloadTrack(t); return; }
+  if (MOCK || session.quota) { e.preventDefault(); downloadTrack(t); return; }
   toast(`Pobieranie: ${trackLabel(t)}`, { type: 'ok' });
   t.downloads = (t.downloads || 0) + 1;
 }

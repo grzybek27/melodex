@@ -104,12 +104,20 @@ def insert(conn, email: str, name: str, password_hash: str, role: str) -> int:
                         (email, name, password_hash, role, utcnow())).lastrowid
 
 
-def create(conn: sqlite3.Connection, email: str, name: str, password: str) -> int | None:
-    """Zwykłe konto. None, gdy adres jest zajęty."""
+def set_columns(conn: sqlite3.Connection, user_id: int, columns: dict) -> None:
+    """Nazwy kolumn pochodzą z kodu, nigdy z żądania."""
+    for column, value in columns.items():
+        conn.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (value, user_id))
+
+
+def create(conn: sqlite3.Connection, email: str, name: str, password: str, grant: dict) -> int | None:
+    """Zwykłe konto z dostępem `grant` (access.new_account). None, gdy adres jest zajęty."""
     hashed = auth.hash_password(password)  # wolne PBKDF2 przed blokadą bazy
     try:
         with db.transaction(conn):
-            return insert(conn, email, name, hashed, "user")
+            user_id = insert(conn, email, name, hashed, "user")
+            set_columns(conn, user_id, grant)
+            return user_id
     except sqlite3.IntegrityError:
         return None
 
