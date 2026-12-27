@@ -200,6 +200,43 @@ Działa, gdy serwer zgłosi `"prefs"` w `features`. Co wolno zmieniać, ustawia 
 - Wybrane gatunki wpływają na `GET /api/me/recommended`, także na koncie bez historii; powód to wtedy `chosen`.
 - Strona startowa działa przy wejściu na adres sklepu bez `#…` i po zalogowaniu. Motyw i kontrast zostają ustawieniem urządzenia.
 
+### Powiadomienia
+
+Dzwonek obok konta, gdy serwer zgłosi `"inbox"` w `features`. Które rodzaje istnieją, ustawia administrator (API.md, „Powiadomienia klientów”), a każdy wybiera z nich swoje. Wszystko poniżej wymaga sesji; `409`: administrator wyłączył dzwonek albo dany rodzaj.
+
+| Metoda i ścieżka | Opis |
+|---|---|
+| GET `/api/me/inbox` | `{unread, kinds: [rodzaj], items: [{id, kind, at, read, data}]}`, najnowsze pierwsze, `no-store`; `kinds` = rodzaje, które ta osoba dostaje |
+| POST `/api/me/inbox/read` | `{id}` albo `{}` = wszystkie -> jak GET |
+| DELETE `/api/me/inbox/{id}`, DELETE `/api/me/inbox` | usuwa jedno albo wszystkie, `204`; to samo powiadomienie już nie wróci |
+| GET, PUT `/api/me/inbox/settings` | `{followed, request, access, access_reply}`: czego chce; tylko rodzaje, na które pozwala administrator. `PUT` przyjmuje podzbiór |
+
+| `kind` | Kiedy | `data` |
+|---|---|---|
+| `followed` | nowe utwory obserwowanego wykonawcy; jeden wpis na wykonawcę | `{artist, count}` |
+| `request` | odpowiedź na zgłoszenie utworu; jeden wpis na zgłoszenie | `{id, title, artist, status, reply}` |
+| `access` | 7 dni przed końcem pełnego dostępu i po nim (do 14 dni) | `{until: "RRRR-MM-DD", ended}` |
+| `access_reply` | decyzja o prośbie o dostęp | `{ok, until?, text?}`; `until`: ostatni dzień dostępu, `text`: dopisek administratora |
+
+- `GET /api/auth/me` ma dla zalogowanego `inbox: {unread, kinds}`; pola nie ma, gdy dzwonek jest wyłączony.
+- Stan „nowe” jest jeden. Przeczytanie wpisu `followed` albo `request` zmniejsza też `news`, a obejrzenie „Dla Ciebie” lub „Zgłoszeń” oznacza wpisy pod dzwonkiem. Licznik przy „Moja muzyka” pokazuje tylko to, czego nie liczy dzwonek.
+- `followed`, `request` i `access` powstają przy odczycie z tego, co jest w bazie. Inny rodzaj dodaje `inbox.add(conn, user_id, kind, data, key=None)` w transakcji miejsca, w którym coś się stało: `key` pilnuje, żeby to samo nie przyszło dwa razy, a wynik `False` znaczy, że wpisu nie dodano (wyłączony rodzaj albo powtórka).
+- Wpisy znikają po 60 dniach; na koncie jest ich najwyżej 100, nie licząc nieprzeczytanych nowości.
+
+### E-mail z nowościami
+
+Działa, gdy serwer zgłosi `"digest"` w `features`: administrator włączył wysyłkę i poczta działa. Nikt nie jest zapisany, dopóki sam tego nie zrobi.
+
+| Metoda i ścieżka | Opis |
+|---|---|
+| GET, PUT `/api/me/digest` | `{offered, every: null\|"week"\|"month", next}`; `PUT {every}`, `null` = wypisz (działa zawsze). `409`: wysyłka wyłączona. `next`: czas serwera bez strefy |
+| POST `/api/digest/unsubscribe/{token}` | wypisuje bez logowania, `204`; `404`: nieznany token. Ten adres jest w nagłówkach `List-Unsubscribe` i `List-Unsubscribe-Post` |
+| GET `/api/digest/unsubscribe/{token}` | nic nie zmienia, bo skanery poczty same otwierają linki: przekierowuje na stronę z przyciskiem (`#/unsubscribe/{token}`) |
+
+- Wiadomość ma nowe utwory od obserwowanych, z ulubionych gatunków i pozostałe, dodane od poprzedniej wysyłki; każdy utwór jest w niej raz. Bez nowych utworów nic nie wychodzi. Zablokowane konta nie dostają nic.
+- Treść jest w tekście i w HTML, bez obrazków i śledzenia otwarć. Bez adresu strony w ustawieniach poczty nie ma linków.
+- Token pozwala tylko się wypisać i nie zmienia się po ponownym zapisie.
+
 ## Etap 4: społeczność i poczta
 
 `features`: `"ratings"`, `"comments"` (tylko gdy administrator ich nie wyłączył), `"mail"` (obsługa SMTP, niezależnie od tego, czy jest włączony).

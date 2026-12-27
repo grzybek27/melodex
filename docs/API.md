@@ -89,7 +89,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `quota` i `group` (nazwa grupy, jeśli administrator pozwolił ją pokazać, inaczej `null`). `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `inbox` (KONTA.md, „Powiadomienia”), `quota` i `group` (nazwa grupy, jeśli administrator pozwolił ją pokazać, inaczej `null`). `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -453,6 +453,22 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 - `picked` to 12 pierwszych utworów z listy, które są w bibliotece. Nazwa i autor listy nie wychodzą na zewnątrz, a `href` jest tylko przy liście publicznej.
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
 - `id` ogłoszenia zależy od treści, więc zamknięte przez kogoś wraca dopiero po zmianie. Tekst jest zwykły, UI wstawia go jako tekst.
+
+### Powiadomienia klientów
+
+`GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, request, access, access_reply}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.
+
+E-mail z nowościami, domyślnie wyłączony (po stronie klienta: KONTA.md):
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET, PUT 🔒 | `/api/settings/digest` | `{enabled, weekday, hour, count, intro, mail, subscribers: {week, month}, state, next}`; `PUT` przyjmuje podzbiór pierwszych pięciu. `409`: włączenie bez działającej poczty |
+| GET 🔒 | `/api/settings/digest/preview` | `{subject, text, html, recent, empty}`: wiadomość dla zalogowanego administratora; `recent: false` = w ostatnim tygodniu nic nie przybyło, więc są starsze utwory |
+| POST 🔒 | `/api/settings/digest/test` | wysyła ją na adres zalogowanego administratora -> `{to}`; `409` bez poczty lub utworów, `422` z opisem błędu serwera poczty |
+
+- `weekday`: 0 = poniedziałek; `hour`: 0–23 według zegara serwera; `count`: 3–20 utworów w jednej części; `intro`: do 500 znaków. Co miesiąc = pierwszy taki dzień miesiąca.
+- `subscribers` to same liczby, bez zablokowanych kont. `state` to ostatnia wysyłka: `{slot, at, sent, empty, failed, waiting, error}` albo `null`; `empty`: osoby, dla których nic nowego nie było, `waiting`: czekają na ponowną próbę.
+- Wysyła jeden wątek, po jednej wiadomości z sekundą przerwy. Termin osoby zapisuje się przed oddaniem wiadomości, więc po restarcie nikt nie dostaje jej drugi raz; gdy połączenie padnie w trakcie oddawania, nie ma powtórki. Odrzucony adres dostaje 3 próby co 15 minut i nie zatrzymuje reszty. Gdy nie działa sama poczta, wszyscy czekają 30 minut. Termin spóźniony o ponad dobę przepada.
 
 ### Personalizacja
 

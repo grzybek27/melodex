@@ -67,7 +67,7 @@ export function digestSettings(signal, onUnauthorized, open) {
     };
     const day = pick('digest-weekday', 'Dzień', DAYS.map((d, i) => [i, d]), s.weekday);
     const hour = pick('digest-hour', 'Godzina', Array.from({ length: 24 }, (_, i) => [i, `${i}:00`]), s.hour);
-    const count = pick('digest-count', 'Najwięcej utworów w części', [3, 5, 8, 10, 15, 20, s.count].filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b).map((n) => [n, n]), s.count);
+    const count = pick('digest-count', 'Utworów w części', [3, 5, 8, 10, 15, 20, s.count].filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b).map((n) => [n, n]), s.count);
     const intro = field('digest-intro', 'Własny wstęp (opcjonalnie)', { multiline: true, value: s.intro, maxlength: 500, hint: 'Kilka zdań na początku każdej wiadomości.' });
     const save = h('button.btn.primary', { type: 'submit', testid: 'digest-save' }, icon('check'), 'Zapisz');
     const look = h('button.btn', { type: 'button', testid: 'digest-preview', text: 'Zobacz wiadomość' });
@@ -84,7 +84,7 @@ export function digestSettings(signal, onUnauthorized, open) {
       try { preview(await api.digestPreview()); } catch (e) { failed(e, 'Nie udało się przygotować podglądu'); } finally { look.disabled = false; }
     });
     const form = h('form.stack-form.digest-form', { testid: 'digest-form', novalidate: true }, h('div.digest-when', day.el, hour.el, count.el),
-      h('p.hint', { text: 'Co tydzień w ten dzień, a co miesiąc w pierwszy taki dzień miesiąca, według zegara serwera.' }), intro.el, result, h('div.actions-inline', save, look, test));
+      h('p.hint', { text: 'Co tydzień w ten dzień, a co miesiąc w pierwszy taki dzień miesiąca, według zegara serwera. Wiadomość ma części: od obserwowanych, z ulubionych gatunków i pozostałe nowe.' }), intro.el, result, h('div.actions-inline', save, look, test));
     bindForm(form, save, {
       send: async () => {
         state = await api.saveDigestSettings({ weekday: +day.input.value, hour: +hour.input.value, count: +count.input.value, intro: intro.value });

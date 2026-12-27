@@ -1043,6 +1043,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 /* E-mail z nowościami (ustawienia i strona wypisania) */
 .digest-info p { margin: var(--s-1) 0 0; }
 .digest-info { margin: var(--s-3) 0; }
+.stack-form.digest-form { max-width: 560px; }
 .digest-when { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-3); }
 .digest-frame { display: block; width: 100%; height: min(56vh, 560px); margin-top: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: #fff; }
 .unsubscribe h1:focus { outline: none; }
@@ -1066,7 +1067,12 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .theme-pick.segmented { display: flex; }
   .theme-pick.segmented button { flex: 1; min-height: 44px; padding: 6px var(--s-1); }
 }
-@media (max-width: 360px) { .search-box { gap: 6px; padding: 0 var(--s-3); } }
+@media (max-width: 480px) { .topbar:has(#search-input:focus) :is(.look, .account-btn) { display: none; } } /* pisanie dostaje cały pasek */
+@media (max-width: 360px) {
+  .search-box { gap: 6px; padding: 0 var(--s-3); }
+  .topbar { gap: 6px; }
+  .search-box > span:first-child { display: none; }
+}
 
 /* ---------- Ustawienia: duplikaty i jakość ---------- */
 .quality-tabs { margin: var(--s-4) 0 var(--s-2); }
