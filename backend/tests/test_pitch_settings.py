@@ -120,7 +120,7 @@ def test_choosing_our_own_folder_does_not_nest(admin):
 
 
 def test_location_blocked_while_rendering_but_limit_is_not(admin, monkeypatch):
-    monkeypatch.setattr(admin.app.state.pitch, "_run", lambda job, track: None)
+    monkeypatch.setattr(admin.app.state.pitch, "_run", lambda *a: None)
     t = by_title(admin, "Boten Anna")
     admin.post(f"/api/tracks/{t['id']}/pitch", json={"semitones": 1})
     other = str(admin.app_settings.allowed_roots[1])

@@ -42,7 +42,7 @@
 .karaoke .modal-foot .mix-part { width: 240px; }
 @media (max-width: 767px) {
   .practice .range { flex: 1; min-width: 120px; height: 44px; }
-  .practice .btn { min-height: 44px; }
+  .practice .btn, .mix-tools .btn, .mix-tools .field { min-height: 44px; }
   .practice-group { width: 100%; }
   .mix-part .range, .karaoke .range { height: 44px; }
   .karaoke .modal-foot .icon-btn, .karaoke .modal-foot .play-btn { width: 44px; height: 44px; }

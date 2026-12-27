@@ -18,9 +18,9 @@ SR, LEN = 44100, 4
 
 @pytest.fixture(scope="module")
 def quad(tmp_path_factory):
-    """Wokal 440 Hz (kanały 0-1), podkład 1000 Hz (2-3); wspólny początek dźwięku w 1. sekundzie."""
+    """Wokal 440 Hz (kanały 0-1), podkład 1000 Hz (2-3), oba z alikwotami (zmiana tonacji zachowuje barwę, więc czysty ton by zanikł); początek w 1. sekundzie."""
     out = tmp_path_factory.mktemp("q") / "q.flac"
-    tone = lambda f: f"if(gte(t\\,1)\\,0.3*sin(2*PI*{f}*t)\\,0)"  # noqa: E731
+    tone = lambda f: f"if(gte(t\\,1)\\,0.3*({"+".join(f"sin(2*PI*{f * k}*t)/{k}" for k in range(1, 7))})\\,0)"  # noqa: E731
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc={'|'.join([tone(440)] * 2 + [tone(1000)] * 2)}:s={SR}:d={LEN}", "-sample_fmt", "s16", str(out)], check=True)
     return out
 
@@ -85,8 +85,8 @@ def test_player_file_in_other_key(ready, tmp_path):
     assert r.status_code == 206 and r.headers["content-type"] == "audio/flac" and "content-disposition" not in r.headers
     ch = pcm(c.get(j["url"]).content, tmp_path)
     assert len(ch) == 4 and abs(len(ch[0]) / SR - LEN) < 0.1
-    assert level(ch[0], 880) > 0.15 and level(ch[0], 2000) < 0.01      # tory się nie mieszają
-    assert level(ch[2], 2000) > 0.15 and level(ch[2], 880) < 0.01
+    assert level(ch[0], 880) > 0.04 and level(ch[0], 2000) < 0.01      # tory się nie mieszają
+    assert level(ch[2], 2000) > 0.04 and level(ch[2], 880) < 0.01
     assert abs(onset(ch[0]) - onset(ch[2])) < 0.02 and abs(onset(ch[0]) - 1) < 0.06   # tekst karaoke dalej pasuje
     assert c.post(base, json={"semitones": 12}).status_code == 200     # gotowy plik drugi raz się nie liczy
     folder = c.app.state.pitch.cache_dir
@@ -102,10 +102,10 @@ def test_own_mix_download(ready, tmp_path):
     assert c.get(f"/api/tracks/{t['id']}").json()["downloads"] == t["downloads"] + 1
     ch = pcm(r.content, tmp_path)
     assert len(ch) == 2 and abs(level(ch[0], 440) - 0.15) < 0.03 and abs(level(ch[0], 1000) - 0.3) < 0.04
-    tags = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(tmp_path / "x")], capture_output=True, text=True).stdout
-    assert "wokal 50%" in tags and t["artist"] in tags
+    tags = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(tmp_path / "x")], capture_output=True, encoding="utf-8").stdout
+    assert f"{t['title']} (wokal 50%, podkład 100%)" in tags, tags
     ch = pcm(c.get(wait(c, base, {"semitones": -12, "vocals": 0, "instrumental": 100})["url"]).content, tmp_path)
-    assert level(ch[0], 500) > 0.2 and level(ch[0], 220) < 0.01
+    assert level(ch[0], 500) > 0.04 and level(ch[0], 220) < 0.01
 
 
 def test_rejected(ready):

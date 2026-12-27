@@ -803,6 +803,7 @@ def practice(browser):
         tid(page, "stems-panel").scroll_into_view_if_needed(); page.screenshot(path=OUT / f"78-mikser-{where}.png")
         check(overflow(page) <= 1 and not unnamed(page), f"{where}: bez przewijania w bok i pustych przycisków {unnamed(page)[:2]}")
         check("a-moll (Am) · oryginał" in tid(page, "mix-key").inner_text(), f"{where}: menu tonacji miksera ma nazwy")
+        page.evaluate(f"async () => {{ (await {MODULE}).player.seek(1); }}")   # utwór atrapy ma tylko 24 s
         tid(page, "mix-key").select_option("2"); expect(tid(page, "mix-note")).to_contain_text("Przygotowuję"); at = state(page)["t"]
         check(tid(page, "karaoke-open").is_disabled() and state(page)["key"] == "5#mix", f"{where}: do końca przygotowania gra stara tonacja")
         expect(tid(page, "mix-note")).to_contain_text("Gotowe", timeout=9000); page.wait_for_timeout(500); s = state(page)
@@ -812,6 +813,7 @@ def practice(browser):
         expect(tid(page, "mix-note")).to_contain_text("wokal 50%, podkład 100%, +2 półtony"); check(True, f"{where}: pobranie własnego miksu")
         tid(page, "stems-panel").scroll_into_view_if_needed(); page.screenshot(path=OUT / f"81-miks-{where}.png")
         check(overflow(page) <= 1 and not unnamed(page), f"{where}: mikser z tonacją mieści się")
+        page.evaluate(f"async () => {{ const {{ player: p }} = await {MODULE}; p.seek(2); await p.resume(); }}")
         tid(page, "mix-key").select_option("0"); page.wait_for_timeout(500); check(state(page)["key"] == "5#mix", f"{where}: powrót do oryginału od razu")
         tid(page, "mixer").get_by_role("button", name="Całość").click(); check(tid(page, "mix-download").is_disabled(), f"{where}: bez zmian nie ma czego pobierać")
         move(0.5)

@@ -69,10 +69,12 @@ def command(spec: Spec, track: dict, source: Path, out: Path, rubberband: bool) 
     chain = []
     if spec.levels:
         v, i = (n / 100 for n in spec.levels)
-        chain.append(f"pan=stereo|c0={v}*c0+{i}*c2|c1={v}*c1+{i}*c3")
+        chain.append(f"aformat=sample_fmts=fltp,pan=stereo|c0={v}*c0+{i}*c2|c1={v}*c1+{i}*c3")
     if spec.semitones:
         # channels=together: oba tory zostają zgrane ze sobą co do próbki.
         chain.append(pitch.audio_filter(spec.semitones, track.get("sample_rate"), rubberband) + (":channels=together" if rubberband else ""))
+    if spec.levels:
+        chain.append("alimiter=limit=0.98:level=disabled")   # podkład bywa podbity pod wokalem, więc suma ścieżek mogłaby trzeszczeć
     head = ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(source)]
     if not spec.levels:
         return [*head, "-af", ",".join(chain), "-map_metadata", "-1", "-c:a", "flac", "-sample_fmt", "s16", "-compression_level", "3",
