@@ -10,6 +10,7 @@ import { field, bindForm, required } from './form.js';
 import { openModal } from './modal.js';
 import { toast } from './toast.js';
 import { trackCover } from './cover.js';
+import { spotifyField } from './spotify-link.js';
 import { productHref } from './product.js';
 import { loginHref, actionFailed } from './track-actions.js';
 
@@ -43,9 +44,10 @@ export function requestDialog({ title = '', artist = '' } = {}, { onSent = null 
   const t = field('request-title', 'Tytuł', { value: title, maxlength: 200, autocomplete: 'off' });
   const a = field('request-artist', 'Wykonawca', { value: artist, maxlength: 200, autocomplete: 'off', hint: 'Nie znasz? Zostaw puste.' });
   const n = field('request-note', 'Uwagi (opcjonalnie)', { multiline: true, maxlength: 500, placeholder: 'np. wersja koncertowa, rok, album' });
+  const link = spotifyField('request-spotify-url', { title: () => t.value, onFound: (name) => { if (!t.value.trim()) { t.input.value = name; t.setError(''); look(); } } });
   const hints = h('div', { testid: 'request-hints', 'aria-live': 'polite' });
   const btn = h('button.btn.primary', { type: 'submit', testid: 'request-send', text: 'Zgłoś' });
-  const form = h('form.dialog-form', { testid: 'request-form', novalidate: true }, t.el, a.el, hints, n.el, btn);
+  const form = h('form.dialog-form', { testid: 'request-form', novalidate: true }, t.el, a.el, link?.el, hints, n.el, btn);
   let ctrl = null;
 
   const sent = (text) => {
@@ -85,16 +87,16 @@ export function requestDialog({ title = '', artist = '' } = {}, { onSent = null 
       ...(waiting.length ? [h('h3', { text: 'Ktoś już zgłosił' }), h('ul.list-picks', waiting.map(requestRow))] : []));
   }
   const soon = debounce(look, 350);
-  t.input.addEventListener('input', soon);
+  t.input.addEventListener('input', () => { soon(); link?.recheck(); });
   a.input.addEventListener('input', soon);
 
   bindForm(form, btn, {
     check: () => [required(t, 'Wpisz tytuł utworu.')],
     send: async () => {
-      const r = await accounts.requestTrack({ title: t.value.trim(), artist: a.value.trim(), note: n.value.trim() });
+      const r = await accounts.requestTrack({ title: t.value.trim(), artist: a.value.trim(), note: n.value.trim(), ...(link?.value ? { spotify: link.value } : {}) });
       sent(r.created ? 'Zgłoszono. Dziękujemy!' : `To już było zgłoszone, więc dopisaliśmy Cię. Razem: ${nVotes(r.votes)}.`);
     },
-    onError: (e) => { if (e.status === 401) failed(e); return e.status === 409 ? [t, `${e.message}. Poszukaj go w wyszukiwarce.`] : null; },
+    onError: (e) => { if (e.status === 401) failed(e); if (link && e.status === 422 && /link|Spotify/i.test(e.message)) return [link, e.message]; return e.status === 409 ? [t, `${e.message}. Poszukaj go w wyszukiwarce.`] : null; },
   });
   if (!title) t.input.autofocus = true; else (artist ? n : a).input.autofocus = true;
   const m = openModal({ title: 'Zgłoś brakujący utwór', testid: 'request-dialog', onClose: () => ctrl?.abort(),

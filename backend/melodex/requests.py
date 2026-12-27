@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import accounts, db
+from . import accounts, db, spotify
 from .text import _key, fold, main_artist, song_key
 
 STATUSES = ("new", "talks", "added", "rejected")
@@ -13,6 +13,44 @@ _VOTERS = 50  # tyle głosów z uwagami widzi administrator przy jednym zgłosze
 
 def enabled(conn: sqlite3.Connection) -> bool:
     return bool(db.get_setting(conn, "accounts", {}).get("requests", True))
+
+
+def links_on(conn: sqlite3.Connection) -> bool:
+    """Pole na link do Spotify; bez niego serwer nie łączy się ze Spotify."""
+    return bool(db.get_setting(conn, "accounts", {}).get("request_links", True))
+
+
+def look_up(text: str) -> tuple[str, str | None, str]:
+    """(numer, tytuł, stan) do zapisania. ValueError z komunikatem, gdy link jest zły albo nie ma takiego utworu."""
+    track = spotify.track_id(text)
+    try:
+        title = spotify.title(track)
+    except spotify.Unavailable:
+        return track, None, "unknown"
+    if title is None:
+        raise spotify.Bad("W Spotify nie ma takiego utworu. Skopiuj link jeszcze raz.")
+    return track, title, "ok"
+
+
+def set_link(conn: sqlite3.Connection, request_id: int, link: tuple[str, str | None, str] | None, *, replace: bool = False) -> None:
+    """Pierwszy działający link zostaje; `replace` to decyzja administratora."""
+    conn.execute(f"UPDATE requests SET spotify_id = ?, spotify_title = ?, spotify_state = ? WHERE id = ?{'' if replace else SPARE}", (*(link or (None, None, None)), request_id))
+
+
+SPARE = " AND (spotify_id IS NULL OR spotify_state <> 'ok')"
+
+
+def recheck(db_path, limit: int = 5) -> None:
+    """Linki, których nie udało się sprawdzić, bo Spotify nie odpowiadało. Bez transakcji w trakcie pytania."""
+    with db.closing(db.connect(db_path)) as conn:
+        if not links_on(conn):
+            return
+        for r in conn.execute("SELECT id, spotify_id FROM requests WHERE spotify_state = 'unknown' ORDER BY id DESC LIMIT ?", (limit,)).fetchall():
+            try:
+                title = spotify.title(r["spotify_id"])
+            except spotify.Unavailable:
+                return
+            conn.execute("UPDATE requests SET spotify_title = ?, spotify_state = ? WHERE id = ? AND spotify_id = ?", (title, "ok" if title else "missing", r["id"], r["spotify_id"]))
 
 
 def key_of(title: str, artist: str) -> str:
@@ -179,6 +217,9 @@ def merge(conn: sqlite3.Connection, source: int, target: int) -> bool:
             return False
         conn.execute("INSERT INTO request_votes(request_id, user_id, note, created_at, news) SELECT ?, user_id, note, created_at, news FROM request_votes WHERE request_id = ? "
                      "ON CONFLICT(request_id, user_id) DO UPDATE SET note = COALESCE(note, excluded.note), news = MAX(news, excluded.news)", (target, source))
+        old = conn.execute("SELECT spotify_id, spotify_title, spotify_state FROM requests WHERE id = ?", (source,)).fetchone()
+        if old["spotify_id"] and old["spotify_state"] != "missing":
+            conn.execute(f"UPDATE requests SET spotify_id = ?, spotify_title = ?, spotify_state = ? WHERE id = ?{SPARE}", (*old, target))
         conn.execute("DELETE FROM requests WHERE id = ?", (source,))
         conn.execute("UPDATE requests SET updated_at = ? WHERE id = ?", (accounts.utcnow(), target))
         return True

@@ -354,3 +354,10 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px var(--glow); }
 }
 @media (min-width: 900px) { .set-grid.pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* w parach: kto może i jaki ma limit */
 /* ---------- Inne wersje dema: koniec ---------- */
+
+/* Link do Spotify przy zgłoszeniu */
+.spotify-info { margin: var(--s-1) 0 0; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.spotify-info:empty { display: none; }
+.spotify-info[data-state="warn"] { color: var(--warn); }
+.spotify-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); margin-top: var(--s-1); }
+@media (max-width: 767px) { .spotify-line a { display: inline-flex; align-items: center; min-height: 44px; } }

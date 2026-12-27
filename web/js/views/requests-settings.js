@@ -8,6 +8,7 @@ import { openModal } from '../components/modal.js';
 import { field, bindForm, required } from '../components/form.js';
 import { confirmDialog } from '../components/lists.js';
 import { STATUS, requestName, statusBadge, nVotes } from '../components/request-track.js';
+import { spotifyField, spotifyLine } from '../components/spotify-link.js';
 import { productHref } from '../components/product.js';
 import { session } from '../session.js';
 
@@ -47,6 +48,16 @@ function pickDialog({ title, text, q, load, run, extra = null }) {
 export function requestsSettings(signal, onUnauthorized) {
   const failed = (e, msg) => { if (e.name === 'AbortError') return; if (e.status === 401) onUnauthorized(); else toastError(e, msg); };
   const on = h('input', { type: 'checkbox', id: 'requests-enabled', testid: 'requests-enabled', disabled: true });
+  const links = h('input', { type: 'checkbox', testid: 'request-links', disabled: true });
+  const linksRow = h('label.check-row', links, h('span', h('b', { text: 'Pole na link do Spotify' }), h('span.muted', { text: 'Serwer pyta Spotify, czy utwór z linku istnieje i jaki ma tytuł. Wysyła tylko numer utworu z linku.' })));
+  links.addEventListener('change', async () => {
+    links.disabled = true;
+    try {
+      links.checked = (await accounts.saveSettings({ request_links: links.checked })).request_links;
+      if (links.checked) session.features.add('request-links'); else session.features.delete('request-links');
+      toast(links.checked ? 'Linki do Spotify włączone' : 'Linki do Spotify wyłączone', { type: 'ok' });
+    } catch (e) { links.checked = !links.checked; failed(e, 'Nie udało się zapisać'); } finally { links.disabled = false; }
+  });
   on.addEventListener('change', async () => {
     on.disabled = true;
     try {
@@ -112,10 +123,12 @@ export function requestsSettings(signal, onUnauthorized) {
     const t = field('edit-title', 'Tytuł', { value: r.title, maxlength: 200 }), a = field('edit-artist', 'Wykonawca', { value: r.artist, maxlength: 200 });
     const reply = field('edit-reply', 'Odpowiedź', { multiline: true, maxlength: 500, hint: 'Zobaczą ją osoby, które czekają na ten utwór.' });
     reply.input.value = r.reply || '';
+    const link = spotifyField('edit-spotify', { value: r.spotify?.url || '', title: () => t.value, always: true });
     const btn = h('button.btn.primary', { type: 'submit', testid: 'edit-save', text: 'Zapisz' });
-    const form = h('form.dialog-form', { testid: 'request-edit', novalidate: true }, t.el, a.el, reply.el, btn);
+    const form = h('form.dialog-form', { testid: 'request-edit', novalidate: true }, t.el, a.el, link.el, reply.el, btn);
     bindForm(form, btn, { check: () => [required(t, 'Wpisz tytuł utworu.')],
-      send: async () => { await save(r, { title: t.value.trim(), artist: a.value.trim(), reply: reply.value.trim() }); m.close(); } });
+      send: async () => { await save(r, { title: t.value.trim(), artist: a.value.trim(), reply: reply.value.trim(), ...(link.value !== (r.spotify?.url || '') ? { spotify: link.value } : {}) }); m.close(); },
+      onError: (e) => (e.status === 422 && /link|Spotify/i.test(e.message) ? [link, e.message] : null) });
     const m = openModal({ title: 'Edytuj zgłoszenie', body: form, testid: 'request-edit-dialog' });
   }
 
@@ -136,6 +149,7 @@ export function requestsSettings(signal, onUnauthorized) {
       h('div.request-main', h('div.request-name', h('b', { text: r.title }), statusBadge(r.status)), r.artist ? h('div', { text: r.artist }) : null,
         h('div.muted', { title: fmtDate(r.created_at, true), text: `zgłoszone ${fmtAgo(r.created_at)}` }),
         r.track ? h('div', 'Utwór: ', h('a', { href: productHref(r.track), text: `${r.track.artist} – ${r.track.title}` })) : null,
+        spotifyLine(r),
         r.reply ? h('p.request-reply', h('b', { text: 'Odpowiedź: ' }), r.reply) : null, known,
         r.voters.length ? h('details', { testid: 'request-voters' }, h('summary', { text: r.voters.some((v) => v.note) ? 'Kto czeka i uwagi' : 'Kto czeka' }),
           h('ul', r.voters.map((v) => h('li', h('b', { text: v.name }), v.note ? `: ${v.note}` : ''))), r.votes > r.voters.length ? h('p.muted', { text: `i jeszcze ${fmtNum(r.votes - r.voters.length)}` }) : null) : null,
@@ -144,12 +158,12 @@ export function requestsSettings(signal, onUnauthorized) {
   }
 
   drawFilter(Object.fromEntries(Object.keys(STATUS).map((s) => [s, 0])));
-  accounts.settings().then((s) => { on.checked = s.requests; on.disabled = false; }).catch((e) => failed(e, 'Nie udało się wczytać ustawień zgłoszeń'));
+  accounts.settings().then((s) => { on.checked = s.requests; on.disabled = false; links.checked = s.request_links; links.disabled = false; }).catch((e) => failed(e, 'Nie udało się wczytać ustawień zgłoszeń'));
   reload();
   artists().catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń'));
   return [
     h('section.card-panel', { testid: 'settings-requests' }, h('h2', { text: 'Brakujące utwory' }),
-      h('label.check-row', on, h('span', h('b', { text: 'Pozwól zgłaszać brakujące utwory' }), h('span.muted', { text: 'Zalogowani mogą zgłosić utwór, którego nie znaleźli. Po wyłączeniu zebrane zgłoszenia zostają.' }))), wanted),
+      h('label.check-row', on, h('span', h('b', { text: 'Pozwól zgłaszać brakujące utwory' }), h('span.muted', { text: 'Zalogowani mogą zgłosić utwór, którego nie znaleźli. Po wyłączeniu zebrane zgłoszenia zostają.' }))), linksRow, wanted),
     h('section.card-panel', { testid: 'settings-requests-list' }, h('h2', { text: 'Zgłoszenia' }), h('div.request-tools', search, status, sort), info, list, more),
   ];
 }
