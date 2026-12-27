@@ -21,7 +21,7 @@ from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
 from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, edits_api, groups_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, notices_api,
-               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text,
+               navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text, trends, trends_api,
                update_api, users_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
@@ -133,11 +133,13 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             app.state.processing.start()
             app.state.notices.start()
             app.state.backup.start()
+            app.state.trends.start()
         yield
         scanner.stop()
         genres.stop()
         app.state.processing.stop()
         app.state.backup.stop()
+        app.state.trends.stop()
         app.state.quality.stop()
         similar.stop()
         app.state.demo_variants.stop()
@@ -161,6 +163,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     app.state.limiter = auth.LoginLimiter()
     app.state.mail = mail.MailService(settings.db_path)
     app.state.backup = backup.BackupService(settings)
+    app.state.trends = trends.Ticker(settings.db_path)
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
@@ -168,6 +171,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     mixes_api.register(app)
     asr_api.register(app)
     stats_api.register(app)
+    trends_api.register(app)
     demo_api.register(app)
     processing_api.register(app)
     stems_queue_api.register(app)
@@ -267,7 +271,9 @@ def client_info(request: Request) -> accounts.Client:
 
 
 def count_downloads(request: Request, conn: sqlite3.Connection, track_ids: list[int]) -> None:
-    conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
+    with db.transaction(conn):
+        conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
+        trends.count(conn, track_ids, downloads=1)
     panel.record(conn, current_user(request, conn), "download", track_ids)
 
 
@@ -696,12 +702,15 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         return JSONResponse(data, headers={"Cache-Control": "public, max-age=86400"})
 
     @app.post("/api/tracks/{track_id}/play", status_code=204)
-    def play(track_id: int, request: Request, conn=Depends(get_conn)):
-        cur = conn.execute("UPDATE tracks SET plays = plays + 1 WHERE id=?", (track_id,))
-        if cur.rowcount == 0:
-            raise HTTPException(404, "Nie znaleziono utworu")
+    def play(track_id: int, request: Request, demo: bool = False, conn=Depends(get_conn)):
+        """`demo`: konto z pełnym dostępem słucha dema (▶ na kafelku). Bez pełnego dostępu to zawsze demo."""
+        only_demo = not has_full_access(request, conn)
+        with db.transaction(conn):
+            if conn.execute("UPDATE tracks SET plays = plays + 1 WHERE id=?", (track_id,)).rowcount == 0:
+                raise HTTPException(404, "Nie znaleziono utworu")
+            trends.count(conn, [track_id], plays=1, demos=int(demo or only_demo))
         panel.record(conn, current_user(request, conn), "play", [track_id])
-        app.state.processing.listened(conn, track_id, demo=not has_full_access(request, conn))
+        app.state.processing.listened(conn, track_id, demo=only_demo)
         return Response(status_code=204)
 
     @app.post("/api/download/zip")

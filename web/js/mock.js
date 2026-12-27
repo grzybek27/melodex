@@ -22,6 +22,7 @@ import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
 import { homeFetch } from './home-mock.js';
 import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
+import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { qualityFetch } from './quality-mock.js';
@@ -682,6 +683,7 @@ export async function mockFetch(input, init = {}) {
     return json({ limit_mb: s.limit_mb, location: s.location, path: s.location ? `${s.location}/melodex-tonacje` : def, default_path: def, min_limit_mb: 100, max_limit_mb: 1048576,
       warning: null, files: 14, used_bytes: 152e6, free_bytes: 6.9e9, moving: Date.now() - s.movedAt < 2000 });
   }
+  if (path.startsWith('/api/settings/trends')) return needAuth() || trendsFetch({ path, method, body, params: u.searchParams, json, err, tracks: visibleTracks(), cleared: state.statsBackup });
   if (path.startsWith('/api/settings/stats')) {
     const a = needAuth(); if (a) return a;
     const sum = (list) => ({ plays: list.reduce((n, x) => n + x.plays, 0), downloads: list.reduce((n, x) => n + x.downloads, 0) });

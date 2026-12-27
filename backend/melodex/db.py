@@ -52,6 +52,31 @@ CREATE TABLE IF NOT EXISTS stats_backup (
     at         TEXT NOT NULL
 );
 
+-- v21: statystyki w czasie (trends.py), liczniki całego sklepu bez śladu, czyje to odsłuchy. day to RRRR-MM-DD w strefie serwera,
+-- a track_id nie ma klucza obcego: usunięty utwór zostaje w statystykach. demos to część plays.
+CREATE TABLE IF NOT EXISTS daily_tracks (
+    day        TEXT NOT NULL,
+    track_id   INTEGER NOT NULL,
+    plays      INTEGER NOT NULL DEFAULT 0,
+    demos      INTEGER NOT NULL DEFAULT 0,
+    downloads  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, track_id)
+) WITHOUT ROWID;
+-- Wiersz jest dla każdego dnia, w którym zbieraliśmy dane, także bez ruchu. Brak wiersza = brak danych.
+CREATE TABLE IF NOT EXISTS daily_totals (
+    day             TEXT PRIMARY KEY,
+    new_accounts    INTEGER NOT NULL DEFAULT 0,
+    active_accounts INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS daily_tracks_backup (   -- para do stats_backup
+    day        TEXT NOT NULL,
+    track_id   INTEGER NOT NULL,
+    plays      INTEGER NOT NULL,
+    demos      INTEGER NOT NULL,
+    downloads  INTEGER NOT NULL,
+    PRIMARY KEY (day, track_id)
+) WITHOUT ROWID;
+
 -- v6: teksty piosenek. Pusty tekst z source='asr' lub 'manual' znaczy „sprawdzono, brak śpiewu”.
 CREATE TABLE IF NOT EXISTS lyrics (
     track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
