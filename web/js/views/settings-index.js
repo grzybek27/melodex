@@ -60,6 +60,7 @@ export const SETTINGS = [
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-export', title: 'Eksport kont do CSV', text: 'Lista kont jako plik do arkusza.', words: 'excel pobierz użytkownicy kopia' },
   { cat: 'uzytkownicy', section: 'settings-users-log', title: 'Zmiany na kontach', text: 'Kto komu zmienił rolę, dostęp albo zablokował konto.', words: 'dziennik historia log administrator zdarzenia użytkownicy' },
 
+  { cat: 'system', section: 'settings-status', title: 'Stan serwera', text: 'Czy wszystko działa: miejsce, pamięć, foldery, kontener separacji i ostatnie błędy.', words: 'problem błąd błędy ostrzeżenia procesor cpu ram dysk wolne miejsce zajęte kopia zapasowa backup baza diagnostyka monitoring zdrowie działa awaria' },
   { cat: 'system', section: 'settings-update', target: 'update-enabled', title: 'Automatyczne aktualizacje', text: 'Melodex i kontener separacji same instalują nowe zmiany w nocy.', words: 'aktualizacja aktualizuj automatycznie wersja update stems kontener włącz wyłącz' },
   { cat: 'system', section: 'settings-update', target: 'update-run', title: 'Aktualizuj teraz', text: 'Od razu instaluje nowe zmiany w obu kontenerach.', words: 'aktualizacja wersja update nowa ręcznie sprawdź' },
   { cat: 'system', section: 'settings-update', target: 'update-log-toggle', title: 'Przebieg aktualizacji', text: 'Podgląd tego, co robi aktualizacja, i komunikaty błędów.', words: 'konsola dziennik log logi błąd update aktualizacja podgląd' },

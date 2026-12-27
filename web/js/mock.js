@@ -5,12 +5,14 @@
 // Dodatkowe przełączniki QA (wymagają ?mock=1):
 //   &empty=1           → biblioteka z 0 utworów (pusty stan)
 //   &fail=stats,tracks → endpointy, których ścieżka zawiera któreś słowo, zwracają HTTP 500
+//   &server=problems → problemy w „Stanie serwera” i znacznik w menu; &server=empty → brak danych
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
 
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
 import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { noSimilar } from './panel-mock.js';
 
@@ -661,6 +663,7 @@ export async function mockFetch(input, init = {}) {
     const b = state.statsBackup;
     return json({ ...sum(visibleTracks()), undo: b ? { at: b.at, ...sum(b.items) } : null });
   }
+  if (path === '/api/settings/status') return needAuth() || json(serverStatus());
   if (path.startsWith('/api/settings/update')) {
     const a = needAuth(); if (a) return a;
     const s = (state.updates ||= { enabled: false, start: 0 });

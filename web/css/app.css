@@ -849,6 +849,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .set-cat[aria-current] .ico { color: var(--accent-soft); }
 .set-cat .ico { width: 20px; height: 20px; }
 .set-dot { position: relative; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--warn); }
+.nav .set-dot { flex: none; }
 .set-panels { min-width: 0; }
 .set-panels .card-panel { scroll-margin-top: calc(var(--topbar-h) + var(--s-3)); }
 .set-panels h2:focus { outline: none; box-shadow: none; }
@@ -866,6 +867,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .set-cat { grid-column: span 3; position: relative; justify-content: center; gap: var(--s-2); padding: 0 var(--s-1); }
   .set-cat:nth-child(n + 5) { grid-column: span 4; } /* siedem kategorii: cztery i trzy, bez pustego miejsca */
   .set-dot { position: absolute; top: 6px; right: 6px; }
+  .nav .set-dot { position: relative; top: auto; right: auto; }
 }
 @media (max-width: 767px) {
   .set-search-box { flex: 1 0 100%; }
@@ -873,7 +875,20 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .set-cat { flex-direction: column; gap: 2px; padding: 6px 0; font-size: 11px; }
   .set-layout .btn, .set-layout .field, .modal-foot .btn, .stats-form .field { min-height: 44px; }
   .set-layout .icon-btn, .modal-head .icon-btn { width: 44px; height: 44px; }
+  .nav a { position: relative; }
+  .nav .set-dot { position: absolute; top: 4px; left: calc(50% + 10px); }
 }
+
+/* ---------- Stan serwera ---------- */
+[data-testid="settings-status"] .scan-stat { max-width: 100%; }
+[data-testid="settings-status"] .scan-stat b { font-size: var(--fs-md); overflow-wrap: anywhere; }
+.status-problem.serious > .ico { color: var(--danger); }
+.status-problem .queue-main > b { white-space: normal; overflow-wrap: anywhere; }
+.status-log { margin-top: var(--s-4); }
+.status-log summary { min-height: 44px; padding: 12px 0; font-weight: 600; }
+.status-log ul { max-height: 320px; padding: 0; list-style: none; }
+.status-log li { display: grid; padding: var(--s-2) 0; border-top: 1px solid var(--line); font-size: 13px; }
+.status-log .bad > .muted { color: var(--danger); }
 
 /* ---------- Wyszukiwarka: filtry ---------- */
 .filter-btn { height: 48px; flex: none; background: var(--surface-2); }

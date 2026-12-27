@@ -77,7 +77,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia. `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -396,6 +396,52 @@ PitchSettings = {
 
 `Part = {state: online|offline|not_installed, version, commit, supported, pending, busy, last: {state: waiting|running|ok|error, at, message} | null}`.
 Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpierw na koniec zleconych zadań (najwyżej 6 godzin).
+
+### Stan serwera
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/status` | ServerStatus: problemy i dane do karty „Stan serwera”. Tylko odczyt, `Cache-Control: no-store` |
+
+```json
+ServerStatus = {
+  "ok": false,
+  "problems": [{"id": "disk", "level": "error", "title": "…", "hint": "co zrobić", "target": "demo-limit"}],  // najpoważniejsze pierwsze; level: error | warn
+  "version": "1.3.0", "commit": "a1b2c3d", "started_at": "2026-12-26T10:00:00Z", "uptime": 86400,             // sekundy od startu usługi
+  "cpu": {"cpus": 2, "percent": 12},                 // cały kontener od poprzedniego odczytu; percent null = za mało odczytów
+  "memory": {"total": 1073741824, "available": 671088640, "source": "meminfo"},   // meminfo | cgroup
+  "disk": {"total": 8589934592, "used": 2791728742, "free": 5798205850},          // dysk z danymi Melodexa
+  "sizes": {"demo": 432013312, "pitch": 159383552, "covers": 100663296, "backups": 220200960}, "pitch_own_disk": false,
+  "database": {"bytes": 25165824, "backups": 10, "last_backup": "2026-12-24T03:07:00Z"},
+  "folders": [{"path": "/music", "state": "ok"}],    // ok | empty | missing | unreadable | timeout | null
+  "stems": {"enabled": true, "state": "online", "version": "1.2.2", "active": true, "queued": 3},   // state jak w /api/settings/stems albo null
+  "scan": {"running": false, "processed": 60, "total": 60, "last_scan": "…", "last_error": null},
+  "update": {"state": "ok", "at": "…", "message": "…"},                           // ostatnia z panelu albo null
+  "queues": {"pitch": 0, "demo": 0, "lyrics": 12},   // zlecenia czekające w Melodexie
+  "processing": {"run": {"source": "schedule", "started": "…", "done": 48, "failed": 1}, "next": null},
+  "log": {"errors": 0, "warnings": 1, "last": [{"at": "…", "level": "warning", "count": 1, "message": "…"}]}
+}
+```
+
+- Czego nie da się odczytać, to `null` (system bez cgroup, brak katalogu, pierwszy odczyt jeszcze trwa). Panel pisze wtedy „brak danych”.
+- Rozmiary katalogów i dostęp do folderów sprawdza osobny wątek, najwyżej raz na minutę, a kontener separacji najwyżej co 5 s. Odpowiedź czeka na nie do 50 ms,
+  więc pierwszy odczyt przy dużym cache może mieć `null`. Folder, który nie odpowiada 10 s, ma stan `timeout`.
+- `target` to pole `target` z `web/js/views/settings-index.js`: ustawienie, do którego prowadzi przycisk. `null`, gdy problem usuwa się poza Melodexem.
+- Pamięć pochodzi z `/proc/meminfo`, bo w LXC na Proxmoxie podstawia je lxcfs, a limit kontenera leży w grupie nadrzędnej i `memory.max` pokazuje `max`.
+  Limit z cgroup wygrywa, gdy jest niższy, czyli bez lxcfs. Bufory plików liczą się jako wolne. Użycie procesora pochodzi z cgroup, bo średnie obciążenie w LXC dotyczy zwykle całego hosta.
+
+| Problem | Ostrzeżenie (`warn`) | Poważny (`error`) |
+|---|---|---|
+| `disk` | wolne mniej niż 10% dysku (na dużym najwyżej 5 GB) albo mniej niż dwa razy próg obok | wolne mniej niż 512 MB (nie powstają nowe dema) albo mniej niż rozmiar bazy + 256 MB (nie zmieści się kopia przed aktualizacją) |
+| `memory` | wolne mniej niż 10% | wolne mniej niż 5% |
+| `folder` | – | folder nie istnieje, nie daje się odczytać, nie odpowiada albo jest pusty, choć w bibliotece są z niego utwory |
+| `no_folder`, `scan`, `update`, `errors` | brak folderów, nieudane skanowanie, nieudana aktualizacja, błędy usługi z ostatniej doby | – |
+| `stems`, `stems_model` | kontener separacji nie odpowiada albo nie ma modelu, a separacja lub teksty są włączone | – |
+
+Brak kopii bazy nie jest problemem, bo kopia powstaje dopiero przed aktualizacją. `log` leży w pamięci (50 ostatnich różnych komunikatów, liczniki godzinowe z 24 godzin)
+i zaczyna się od nowa po restarcie usługi. Z komunikatów znikają e-maile, hasła, tokeny i adresy. Pełny dziennik: `journalctl -u melodex`.
+
+Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje administratorowi `server_alert: true` i „Ustawienia” w menu dostają znacznik. Inni nie dostają tego pola.
 
 ### Gatunki z Navidrome
 

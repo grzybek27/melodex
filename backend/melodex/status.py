@@ -408,6 +408,7 @@ class StatusService:
             pitches = app.pitch._pending()
         with app.demo._cond:
             demos = sum(j.status in ("queued", "processing") for j in app.demo._jobs.values())
+        demos += len(app.demo_variants._active())
         return {
             "ok": not found, "problems": found,
             "version": VERSION, "commit": update_api.commit(), "started_at": self.started_at, "uptime": round(time.monotonic() - self.started),
