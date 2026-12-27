@@ -11,6 +11,7 @@ import { selectable } from './select.js';
 import { downloadLock, demoBadge } from './access.js';
 import { session } from '../session.js';
 import { player } from '../player.js';
+import { previewOf, isPreview } from '../demo.js';
 
 // ---------- odsłuch ----------
 /** Klucz odtwarzania: oryginał = id, wersja w innej tonacji = „id@n”. */
@@ -25,7 +26,7 @@ export function togglePreview(t) {
 /** Przycisk ▶/⏸ dla utworu; stan aktualizuje się sam (syncPlayState). */
 export function playButton(t, { cls = 'play-btn', testid = 'card-play', label } = {}) {
   const name = label || `${t.artist} – ${t.title}`;
-  const b = h(`button.${cls}`, { type: 'button', testid, 'aria-label': `Odsłuchaj: ${name}`, dataset: { playKey: keyOf(t), playName: name } }, icon('play'));
+  const b = h(`button.${cls}`, { type: 'button', testid, dataset: { playKey: keyOf(t), playName: `${isPreview(t) ? ' demo' : ''}: ${name}` } }, icon('play'));
   b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); togglePreview(t); });
   paintButton(b);
   return b;
@@ -35,7 +36,7 @@ function paintButton(b) {
   const on = !!player.current && keyOf(player.current) === b.dataset.playKey;
   const playing = on && player.active;
   setIcon(b, playing ? 'pause' : 'play');
-  b.setAttribute('aria-label', `${playing ? 'Wstrzymaj' : 'Odsłuchaj'}: ${b.dataset.playName}`);
+  b.setAttribute('aria-label', `${playing ? 'Wstrzymaj' : 'Odsłuchaj'}${b.dataset.playName}`);
   b.setAttribute('aria-pressed', playing ? 'true' : 'false');
   b.classList.toggle('buffering', on && (player.preparing || (!player.audio.paused && player.audio.readyState < 3)));
 }
@@ -99,10 +100,10 @@ export const productHref = (t) => `#/t/${t.id}`;
 // ---------- kafel produktu ----------
 /** Kafel: okładka z ▶ (odsłuch), tytuł (link do strony produktu — rozciągnięty na cały kafel), wykonawca, jakość, CTA. */
 export function productCard(t, { note = null } = {}) {
-  const key = keyOf(t);
+  const heard = previewOf(t), key = keyOf(heard);
   const card = h('article.product', { testid: 'product-card', dataset: { cardKey: key, trackId: String(t.id) } },
     h('div.pc-cover', trackCover(t, 300),
-      playButton(t, { cls: 'play-btn.pc-play' }),
+      playButton(heard, { cls: 'play-btn.pc-play' }),
       trackActions(t),
       h('div.pc-prog', { dataset: { progKey: key }, 'aria-hidden': 'true' }),
       h('span.eq.pc-eq', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))),
@@ -114,7 +115,7 @@ export function productCard(t, { note = null } = {}) {
       h('div.pc-foot',
         h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), session.canDownload ? qualityBadge(t) : demoBadge(), ratingBadge(t)),
         ctaButton(t))));
-  if (isCurrent(t)) { card.classList.add('is-current'); if (player.playing) card.classList.add('is-playing'); }
+  if (isCurrent(heard)) { card.classList.add('is-current'); if (player.playing) card.classList.add('is-playing'); }
   return selectable(card, t);
 }
 

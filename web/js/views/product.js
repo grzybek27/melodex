@@ -15,7 +15,7 @@ import { ratingPanel } from '../components/rating.js';
 import { commentsSection } from '../components/comments.js';
 import { demoPanel } from '../components/demo-panel.js';
 import { demoVersions } from '../components/demo-versions.js';
-import { playsDemo } from '../demo.js';
+import { playsDemo, isPreview } from '../demo.js';
 import { session } from '../session.js';
 import { Waveform } from '../components/waveform.js';
 import { createVisualizer } from '../visualizer.js';
@@ -91,7 +91,7 @@ function listen(t, cleanups, onMode) {
   const viz = h('canvas.product-viz', { 'aria-hidden': 'true', testid: 'visualizer' });
 
   // Waveform obsługuje oryginał i wersję w innej tonacji (ta sama długość).
-  const mine = () => player.current?.id === t.id;
+  const mine = () => player.current?.id === t.id && !isPreview(player.current); // demo puszczone z kafelka nie należy do tej strony
   let info = null; // {start, duration} fragmentu demo
   const wave = new Waveform(waveEl, {
     onSeek: (sec) => {
