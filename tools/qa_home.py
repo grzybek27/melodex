@@ -109,7 +109,8 @@ def _notice(page, q, name):
     q.check(box.count() == 0 and page.evaluate("document.activeElement.id") == "main", f"{name}: zamknięcie chowa pasek, fokus przechodzi na treść")
     page.reload(wait_until="networkidle"); page.wait_for_timeout(500)
     q.check(box.count() == 0, f"{name}: zamknięte nie wraca po odświeżeniu")
-    _open(page, q); tid("notice-text").fill("Nowa treść"); tid("notice-save").click(); expect(tid("toast").last).to_contain_text("Zapisano ogłoszenie")
+    _open(page, q); q.check(tid("notice-text").input_value() == EVIL and tid("notice-until").input_value() != "", f"{name}: formularz otwarty ponownie ma zapisane ogłoszenie")
+    tid("notice-text").fill("Nowa treść"); tid("notice-save").click(); expect(tid("toast").last).to_contain_text("Zapisano ogłoszenie")
     q.go(page, "/?mock=1#/", 700); expect(box).to_contain_text("Nowa treść"); q.check(True, f"{name}: po zmianie treści pasek wraca")
 
 
