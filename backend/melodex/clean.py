@@ -215,8 +215,8 @@ def unknown(a: Analysis) -> str:
 
 
 def narrow(a: Analysis, spec: mixes.Spec) -> mixes.Spec:
-    """Tylko rodzaje, które w tym utworze są. Zaznaczenie pozostałych niczego nie zmienia, więc nie ma z tego osobnego pliku ani nazwy."""
-    found = sum(rules.BITS[k] for k in a.found(spec.clean))
+    """Tylko rodzaje, które mają w tym utworze swoje miejsce. Zaznaczenie pozostałych niczego nie wycisza, więc nie ma z tego osobnego pliku ani nazwy."""
+    found = sum(rules.BITS[k] for k in {p.kind for p in a.places} if spec.clean & rules.BITS[k])
     return replace(spec, clean=found) if found else spec
 
 
@@ -231,7 +231,7 @@ class CleanService:
         self._steps: dict[tuple[int, str], dict] = {}      # postęp zleceń do pokazania; odtwarza się sam po restarcie
         self._offline: dict[tuple[int, str], float] = {}
         self._cuts: dict[str, str] = {}                    # wycinane fragmenty demo: processing | error
-        self._lock = threading.Lock()
+        self._lock, self._cutting = threading.Lock(), threading.Lock()
 
     # --- co wiadomo o utworze -----------------------------------------------------------
 
@@ -309,47 +309,57 @@ class CleanService:
 
     # --- stan i zlecenie -------------------------------------------------------------------
 
-    def state(self, conn: sqlite3.Connection, track, spec: mixes.Spec, *, may_order: bool) -> dict:
-        """status: unchecked | clean (nic nie znaleziono) | none | queued | processing | ready | error."""
-        a, mask, key = self.analysis(conn, track), spec.clean, (track["id"], spec.name)
-        spec = replace(narrow(a, spec), spans=a.spans(mask, track["duration"]))    # zlecenie zostaje pod nazwą, pod którą je złożono (key)
+    def state(self, conn: sqlite3.Connection, track, spec: mixes.Spec, *, may_order: bool, shared: bool = True) -> dict:
+        """status: unchecked | clean (nic nie znaleziono) | none | queued | processing | ready | error.
+        Czasy słów i rozdzielenie są wspólne dla całego utworu, więc bez `shared=False` widać też postęp zlecenia innego wyboru rodzajów."""
+        a, mask, name = self.analysis(conn, track), spec.clean, spec.name
+        spec = replace(narrow(a, spec), spans=a.spans(mask, track["duration"]))    # zlecenie zostaje pod nazwą, pod którą je złożono (name)
         out = {"name": spec.name, "label": spec.label, "status": "none", "step": None, "progress": 0, "queue_position": 0, "found": a.found(mask), "present": a.found(rules.ALL),
                "muted": len(spec.spans), "unplaced": a.unplaced(mask), "missing": [], "can_order": False, "message": None}
         file = mixes.status(self.files, track, spec, None) if spec.spans else None
         if file and file.status == "ready":
             return {**out, "status": "ready", "progress": 1, "version": mixes.version(spec)}
-        row = conn.execute("SELECT error FROM clean_jobs WHERE track_id = ? AND name = ?", key).fetchone()
         if file and file.status in ("queued", "processing"):
             return {**out, "status": file.status, "step": "mix", "progress": round(file.progress, 3)}
-        if row and row["error"] is None:
-            return {**out, "status": "queued", **self._steps.get(key, {})}
-        known = a.timed and a.checked and not out["found"]      # czasy słów już są i nic tu nie ma: cudze zlecenie tego nie zmieni
-        if not known and (step := self._shared(conn, track["id"])):
-            return {**out, "status": "queued", **step, "shared": True}
+        orders = dict(conn.execute("SELECT name, error FROM clean_jobs WHERE track_id = ?", (track["id"],)).fetchall())
+        if name in orders and orders[name] is None:
+            return {**out, "status": "queued", **self._steps.get((track["id"], name), {})}
         if a.checked and not out["found"]:
             return {**out, "status": "clean"}
+        # Są czasy słów, a miejsca nie ma: trwające zlecenie tego nie zmieni, więc od razu widać powód.
+        if shared and not (a.timed and not spec.spans) and (step := self.running(conn, track["id"])):
+            return {**out, "status": "queued", **step, "shared": True}
         out["status"] = "none" if a.checked else "unchecked"
         if not a.checked:
             out["message"] = unknown(a)
+        only_file = False
         try:
             out["missing"] = self.missing(conn, track, a, spec)
-            out["can_order"] = may_order or not out["missing"]
+            only_file = not out["missing"]
+            out["can_order"] = may_order or only_file
             if a.checked:
                 out["message"] = "Wersja z wyciszonymi słowami nie jest jeszcze przygotowana." + ("" if out["can_order"] else " Może ją przygotować administrator.")
         except (Problem, stems.Offline, stems.WorkerError) as exc:
             why = str(exc) if isinstance(exc, Problem) else OFFLINE
             out["message"] = f"{out['message']} {why}" if out["message"] and out["message"] != why else why
-        if file or row:
-            return {**out, "status": "error", "message": file.error if file else row["error"]}
+        errors = [orders.get(name), *(orders.values() if may_order else ())]       # drogie kroki są wspólne: cudze niepowodzenie widzi ten, kto może ponowić
+        failed = None if only_file else next(filter(None, errors), None)          # nie ma znaczenia, gdy ktoś te kroki potem dokończył
+        if file or failed:
+            return {**out, "status": "error", "message": file.error if file else failed}
         return out
 
-    def _shared(self, conn: sqlite3.Connection, track_id: int) -> dict | None:
-        """Postęp zlecenia innego wyboru rodzajów: czasy słów i rozdzielenie są wspólne dla całego utworu."""
+    def running(self, conn: sqlite3.Connection, track_id: int) -> dict | None:
+        """Postęp drogiego kroku (words | stems) z dowolnego zlecenia tego utworu."""
         for (name,) in conn.execute("SELECT name FROM clean_jobs WHERE track_id = ? AND error IS NULL", (track_id,)):
             step = self._steps.get((track_id, name), {"step": "words"})
             if step["step"] != "mix":
                 return step
         return None
+
+    @staticmethod
+    def _finished(conn: sqlite3.Connection, track_id: int, name: str) -> None:
+        """Usuwa zlecenie, a z nim nieudane próby innych wyborów: drogie kroki są wspólne i właśnie się udały."""
+        conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND (name = ? OR error IS NOT NULL)", (track_id, name))
 
     def order(self, conn: sqlite3.Connection, track, spec: mixes.Spec) -> None:
         """Robi brakujące kroki po kolei; gdy brakuje tylko miksu, zleca go od razu. Wyjątki: Problem, Offline, TooBusy."""
@@ -358,7 +368,7 @@ class CleanService:
             return
         if not self.missing(conn, track, a, spec):
             self._mix(conn, track, spec)
-            conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND name = ?", (track["id"], spec.name))
+            self._finished(conn, track["id"], spec.name)
             return
         self._steps.pop((track["id"], spec.name), None)
         conn.execute("INSERT INTO clean_jobs(track_id, name) VALUES(?, ?) ON CONFLICT DO UPDATE SET error = NULL, asked_words = 0, asked_stems = 0 "
@@ -397,7 +407,7 @@ class CleanService:
                 done = self._advance(conn, row)
                 self._offline.pop(key, None)
                 if done:
-                    conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND name = ?", key)
+                    self._finished(conn, *key)
                     self._steps.pop(key, None)
             except (stems.Offline, stems.WorkerError) as exc:
                 if isinstance(exc, stems.WorkerError) and exc.status not in (429, 503, 507):
@@ -438,6 +448,7 @@ class CleanService:
         if not a.timed and (not a.checked or a.found(spec.clean)):
             why = None if row["asked_words"] else self._words_problem(conn, track)
             if words["status"] in ("queued", "processing") and asr.config(conn)["enabled"]:
+                self.worker.status()        # wyłączony kontener: Offline i OFFLINE_LIMIT, inaczej zlecenie czekałoby bez końca
                 conn.execute("UPDATE asr_jobs SET manual = MAX(manual, 1) WHERE track_id = ? AND state = 'waiting'", (track["id"],))   # nie czeka za biblioteką
                 return show("words", words)
             if row["asked_words"]:
@@ -472,41 +483,41 @@ class CleanService:
     # --- demo -----------------------------------------------------------------------------------
 
     def demo(self, conn: sqlite3.Connection, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, mask: int = VULGAR, *, order: bool) -> tuple[str, Path | None, dict]:
-        """Fragment demo bez wybranych treści. (status, plik, {muted, unplaced, message}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć."""
+        """Fragment demo bez wybranych treści. (status, plik, {muted, unplaced, message}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć.
+        Dema słucha się bez konta, a rodzajów można zaznaczyć dowolnie dużo, więc powstaje sam fragment, nigdy plik całego utworu."""
         a = self.analysis(conn, track)
-        lost = a.unplaced(mask)
-        spec = replace(narrow(a, mixes.Spec(0, (100, 100), mask)), spans=a.spans(mask, track["duration"]))
-        inside = [s for s in spec.spans if s[1] > plan.start and s[0] < plan.start + plan.duration]
+        spans, lost = a.spans(mask, track["duration"]), a.unplaced(mask)
+        inside = tuple(s for s in spans if s[1] > plan.start and s[0] < plan.start + plan.duration)
         info = {"muted": len(inside), "unplaced": lost, "message": None}
         if a.checked and not lost and not inside:
             return "plain", None, info
-        if not spec.spans:
+        if not spans:
             return "refused", None, {**info, "message": NO_PLACE if a.checked else unknown(a)}
-        variant = f"clean-{mixes.version(spec)}"
+        spec = replace(narrow(a, mixes.Spec(0, (100, 100), mask)), spans=spans)
+        variant = f"clean-{mixes.version(replace(spec, spans=inside))}"     # wybory różniące się dopiero poza fragmentem mają wspólny plik
         if path := demos.ready(track, plan, semitones, variant):
             return "ready", path, info
         name = demos.path_for(track, plan, semitones, variant).name
-        file = mixes.status(self.files, track, spec, None)
-        if file and file.status == "ready":
+        if self._cuts.get(name) != "processing":
+            whole = mixes.status(self.files, track, spec, None)             # gotowy plik działa też wtedy, gdy ścieżek już nie ma
+            source = whole.out_path if whole and whole.status == "ready" else None
+            try:
+                blocked = source is None and bool(self.missing(conn, track, a, spec))
+            except (Problem, stems.Offline, stems.WorkerError):
+                blocked = True
+            if blocked:
+                return "refused", None, {**info, "message": "Wersja bez wybranych treści nie jest jeszcze przygotowana."}
             if order:
-                self._cut(demos, track, plan, semitones, variant, file.out_path, name)
-            return self._cuts.get(name) or "none", None, info
-        if file and file.status in ("queued", "processing"):
-            return "processing", None, info
-        try:
-            blocked = bool(self.missing(conn, track, a, spec))
-        except (Problem, stems.Offline, stems.WorkerError):
-            blocked = True
-        if blocked:
-            return "refused", None, {**info, "message": "Wersja bez wybranych treści nie jest jeszcze przygotowana."}
-        if order:
-            return self._mix(conn, track, spec).status, None, info
-        return "error" if file else "none", None, info
+                self._cut(demos, track, plan, semitones, variant, inside, source, name)
+        return self._cuts.get(name) or "none", None, info
 
-    def _cut(self, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, variant: str, source: Path, name: str) -> None:
+    def _cut(self, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, variant: str, spans: tuple, source: Path | None, name: str) -> None:
         def work() -> None:
             try:
-                demos.render(track, plan, semitones, variant, source=source, start=plan.start)
+                with self._cutting, demos.temp(track) as tmp:       # po jednym, bo każdy potrzebuje na chwilę pliku z całymi ścieżkami
+                    if source is None:
+                        mixes.fragment(self.worker, track, spans, plan.start, plan.duration, tmp)
+                    demos.render(track, plan, semitones, variant, source=source or tmp, start=plan.start if source else 0.0)
                 self._cuts.pop(name, None)
             except Exception as exc:
                 log.warning("Demo z wyciszeniami %s nieudane: %s", name, exc)

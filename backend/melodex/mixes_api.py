@@ -70,7 +70,7 @@ def register(app: FastAPI) -> None:
         return {"name": spec.name, "label": spec.label, "status": job.status, "progress": round(job.progress, 3), "error": job.error, "url": url}
 
     def clean_out(conn, track: dict, spec: mixes.Spec) -> dict:
-        found = C.state(conn, track, spec, may_order=False)
+        found = C.state(conn, track, spec, may_order=False, shared=False)      # postęp innego zlecenia nie zrobi tego pliku
         url = f"/api/tracks/{track['id']}/mixes/{found['name']}/file" if found["status"] == "ready" else None
         return {"name": found["name"], "label": found["label"], "status": found["status"], "progress": found["progress"], "url": url,
                 "error": found["message"] if found["status"] in ("error", "none", "unchecked") else None, "muted": found["muted"], "unplaced": found["unplaced"]}
@@ -87,17 +87,17 @@ def register(app: FastAPI) -> None:
         r = dict(load_track(conn, track_id, S))
         if spec.clean:
             known = C.analysis(conn, r)
-            spec = clean.narrow(known, spec)
             if known.checked and not known.found(spec.clean):       # nie ma czego wyciszać: zwykły miks
                 spec = checked(replace(spec, clean=0))
                 allowed(request, conn, spec)
         if spec.levels:
-            access.charge(request, conn, [item(track_id, spec)], check=True)   # nie licz pliku, którego konto i tak nie pobierze
+            access.charge(request, conn, [item(track_id, clean.narrow(known, spec) if spec.clean else spec)], check=True)   # nie licz pliku, którego konto i tak nie pobierze
         try:
             if spec.clean:
                 if (made := clean_out(conn, r, spec))["status"] in ("none", "unchecked", "error"):
                     if C.missing(conn, r, known, spec):       # drogie kroki zleca tylko /clean
-                        raise clean.Problem("Najpierw przygotuj wersję z wyciszeniami na stronie utworu")
+                        raise clean.Problem("Wersja z wyciszeniami jest jeszcze przygotowywana. Postęp widać na stronie utworu" if C.running(conn, track_id)
+                                            else "Najpierw przygotuj wersję z wyciszeniami na stronie utworu")
                     C.order(conn, r, spec)
                     made = clean_out(conn, r, spec)
                 return JSONResponse(made, status_code=200 if made["status"] == "ready" else 202)

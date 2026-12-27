@@ -2,7 +2,7 @@
 // Bez kolejki: start innego utworu zastępuje poprzedni. Zdarzenia: track, state, time, volume, error, demo (znany fragment),
 // refused (nie ma wersji bez wybranych treści: {message, track, again}).
 import { api } from './api.js';
-import { cleanKinds, cleanOn, prepareClean, Refused } from './clean.js';
+import { consentOf, mutedIn, prepareClean, Refused } from './clean.js';
 import { playsDemo, prepareDemo } from './demo.js';
 import { store, clamp } from './util.js';
 
@@ -25,8 +25,10 @@ class Player extends EventTarget {
     this.loop = null; // {start, end} w sekundach
     this._rate = 1;
     this._toolsId = null; // utwór, którego dotyczą pętla i tempo
-    this._anyway = null; // utwór, który ma grać w oryginale, dopóki nie zacznie się inny
+    this._muted = []; // rodzaje treści wyciszone w załadowanej wersji; null = przy wznowieniu trzeba ją wczytać od nowa
+    this._anyway = null; // zgoda „Odtwórz mimo to”: utwór albo jedna jego wersja (consentOf), dopóki nie zacznie się inny
     this._seq = 0; // rośnie przy każdym starcie i anulowaniu
+    this._counted = false; // ten odsłuch jest już w statystykach
 
     const a = this.audio;
     const vol = Number(store.get('volume', 0.8));
@@ -49,7 +51,7 @@ class Player extends EventTarget {
         this._exact = this._canExact = false;
         this._startAt = this._startAt || a.currentTime;
         a.src = api.streamSrc(t);
-        this.resume();
+        this._start();
         return;
       }
       emit('state');
@@ -59,21 +61,33 @@ class Player extends EventTarget {
   }
 
   get playing() { return !this.audio.paused && !this.audio.ended && !this.audio.error; }
-  /** Utwór puszczony w oryginale przyciskiem „Odtwórz mimo to”. */
-  get original() { return this._anyway; }
   /** Gra albo zaraz zacznie. */
   get active() { return this.playing || this.preparing; }
-  get time() { return this.audio.currentTime || 0; }
+  /** Chwila w utworze; zanim plik się wczyta, ta, od której zacznie. */
+  get time() { return this._startAt || this.audio.currentTime || 0; }
+  /** Skąd grać dalej: po końcu utworu od początku. */
+  get position() { return this.audio.ended ? 0 : this.time; }
+  /** Rodzaje treści, których nie słychać w załadowanej wersji; [] = oryginał. */
+  get without() { return this._muted || []; }
+  /** Załadowana wersja nie wycisza wszystkiego, co powinna, albo ktoś zmienił wybór. Wycisza więcej: zostaje, bo pauza nie może odsłonić słów. */
+  get outdated() { return !!this.current && (!this._muted || this._wanted(this.current).some((kind) => !this._muted.includes(kind))); }
   get duration() {
     const d = this.audio.duration;
     return Number.isFinite(d) && d > 0 ? d : this.current?.duration || 0;
   }
 
-  /** Odtwarza utwór od początku albo od sekundy `at`. `anyway`: oryginał, chociaż włączony jest odsłuch bez wybranych treści. */
-  async playTrack(t, at = 0, { anyway = false } = {}) {
+  _agreed(t) { return this._anyway != null && (this._anyway === t.id || this._anyway === consentOf(t)); }
+  /** Co powinno być wyciszone w tym utworze. */
+  _wanted(t) { return this._agreed(t) ? [] : mutedIn(t); }
+
+  /** Odtwarza utwór od początku albo od sekundy `at`. `anyway`: true = oryginał, chociaż włączony jest odsłuch bez wybranych treści, false = cofa tę zgodę.
+      `same`: ciąg dalszy tego samego odsłuchu w innej wersji, więc statystyki liczą go raz. */
+  async playTrack(t, at = 0, { anyway = this._agreed(t), same = false } = {}) {
     const my = ++this._seq;
-    this._anyway = anyway || this._anyway === t.id ? t.id : null;
-    const clean = !this._anyway && cleanOn(t.id) ? cleanKinds(t.id) : null;
+    if (!same) this._counted = false;
+    this._anyway = !anyway ? null : this._agreed(t) ? this._anyway : consentOf(t);
+    this._muted = this._wanted(t);
+    const clean = this._muted.length ? this._muted : null;
     this.current = t;
     this._startAt = at;
     if (t.id !== this._toolsId) this._resetTools(t.id);
@@ -95,7 +109,7 @@ class Player extends EventTarget {
       } catch (e) {
         if (my !== this._seq) return;
         this.stop();
-        if (e instanceof Refused) { this.emit('refused', { message: e.message, track: t, again: () => this.playTrack(t, at, { anyway: true }) }); return; }
+        if (e instanceof Refused) { this.emit('refused', { message: e.message, track: t, again: () => this.playTrack(t, at, { anyway: true, same }) }); return; }
         this.emit('error', { message: `${t.artist} – ${t.title}: ${e.message}`, track: t });
         return;
       }
@@ -104,8 +118,9 @@ class Player extends EventTarget {
     this._exact = !src && t.format === 'mp3' && this._canExact;
     this.audio.src = src || api.streamSrc(t, this._exact);
     this.emit('track', t);
-    api.play(t.id, this.demo); // jeden POST na start utworu
-    await this.resume();
+    if (!this._counted) api.play(t.id, this.demo); // jeden POST na start utworu
+    this._counted = true;
+    await this._start();
   }
 
   /** Bez tego „odtwórz” w czasie przygotowywania dema puściłoby poprzedni utwór. */
@@ -115,32 +130,46 @@ class Player extends EventTarget {
     this.audio.load();
   }
 
-  /** Zmienił się odsłuch bez wybranych treści (przełącznik albo rodzaje): grający utwór przechodzi na właściwą wersję od tej samej chwili. */
+  /** Zmienił się odsłuch bez wybranych treści (przełącznik albo rodzaje) w tym utworze, a bez `id` we wszystkich. */
   switchClean(id) {
-    if (id == null || this._anyway === id) this._anyway = null;
-    if (this.current && (id == null || this.current.id === id) && this.active) this.playTrack(this.current, this.time);
-    else if (this.current && (id == null || this.current.id === id)) this.stop(); // wstrzymany wznowiłby się w starej wersji
+    const t = this.current;
+    if (id != null && t && t.id !== id) return;
+    this._anyway = null;
+    if (t && String(this._wanted(t)) !== String(this._muted)) this._replace();
   }
+  /** Administrator poprawił wyciszane miejsca: serwer nie oddaje już poprzedniego pliku. */
+  expire(id) { if (this.current?.id === id && this.without.length) this._replace(); }
+  /** Właściwa wersja od tej samej chwili: grający utwór przechodzi na nią od razu, wstrzymany przy wznowieniu. */
+  _replace() {
+    this._muted = null;
+    if (this.active) this._reload();
+  }
+  _reload() { return this.playTrack(this.current, this.position, { same: true }); }
 
   /** Zatrzymuje i zapomina utwór. */
   stop() {
     this._seq++;
     this.preparing = false;
     this.current = null;
+    this._startAt = 0;
     this._unload();
     this.emit('track', null);
   }
 
   async toggle() {
     if (!this.current) return;
-    if (this.preparing) { this.stop(); return; }
+    if (this.preparing) { this.pause(); return; }
     // Po błędzie (np. chwilowy brak sieci) element audio trzeba załadować od nowa.
-    if (this.audio.error) { await this.playTrack(this.current); return; }
+    if (this.audio.error) { await this._reload(); return; }
     if (this.audio.paused) await this.resume(); else this.audio.pause();
   }
 
   async resume() {
     if (!this.current) return;
+    if (this.outdated) await this._reload(); else await this._start();
+  }
+
+  async _start() {
     this._ensureGraph();
     this._wire(!!this.current.mix);
     this._watch();
@@ -150,12 +179,20 @@ class Player extends EventTarget {
     }
   }
 
-  pause() { if (this.preparing) this.stop(); else this.audio.pause(); }
+  pause() {
+    if (!this.preparing) { this.audio.pause(); return; }
+    if (!this._startAt) { this.stop(); return; }
+    // Wersja przygotowywana w środku utworu: ▶ zacznie ją od tej samej chwili.
+    this._seq++;
+    this.preparing = false;
+    this._muted = null;
+    this.emit('track', this.current);
+  }
 
   seek(sec) {
     if (!this.current) return;
-    const d = this.duration;
-    this.audio.currentTime = clamp(sec, 0, d ? d - 0.05 : Math.max(0, sec));
+    const d = this.duration, at = clamp(sec, 0, d ? d - 0.05 : Math.max(0, sec));
+    if (this.preparing || this._startAt) this._startAt = at; else this.audio.currentTime = at; // plik mógł się jeszcze nie wczytać
     this.emit('time');
   }
   seekBy(delta) { this.seek(this.time + delta); }

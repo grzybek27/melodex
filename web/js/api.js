@@ -20,6 +20,8 @@ export const ZIP_MAX = 200;
 
 /** Rodzaje treści do wyciszenia jako dalszy ciąg adresu; pusty bez wyboru. */
 const kindsQs = (kinds) => (kinds || []).map((k) => `&kinds=${k}`).join('');
+/** Atrapa gra syntetyczny dźwięk, a prawdziwy adres zostawia po „#”, żeby testy widziały, co poszło do odtwarzacza. */
+const played = (t, address) => (mock ? `${mock.mockStreamUrl(t)}#${address}` : address);
 
 const doFetch = (url, opts) => (mock ? mock.mockFetch(url, opts) : fetch(url, opts));
 
@@ -136,7 +138,7 @@ export const api = {
   demoInfo: (id, semitones = 0, variant = '', clean = null) => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant, clean: clean ? true : null })}${kindsQs(clean)}`),
   orderDemo: (id, semitones = 0, clean = null) => req(`/api/tracks/${id}/demo?${qs({ semitones, clean: clean ? true : null })}${kindsQs(clean)}`, { headers: { Range: 'bytes=0-0' } }),
   /** Fragment w adresie: po zmianie dema przeglądarka nie odtworzy starego z pamięci podręcznej. */
-  demoSrc: (t, semitones, info, variant = '', clean = null) => (mock ? mock.mockStreamUrl(t) : `/api/tracks/${t.id}/demo?${qs({ semitones, variant, clean: clean ? true : null, v: `${info.start}-${info.duration}` })}${kindsQs(clean)}`),
+  demoSrc: (t, semitones, info, variant = '', clean = null) => played(t, `/api/tracks/${t.id}/demo?${qs({ semitones, variant, clean: clean ? true : null, v: `${info.start}-${info.duration}` })}${kindsQs(clean)}`),
   /** Inne wersje dema dla kont: {keys, variants, available, left, items: [{semitones, variant, status, error}]}. Zlecenie: 200 gotowe, 202 w toku. */
   demoVersions: (id, signal) => req(`/api/tracks/${id}/demo/variants`, { signal }),
   orderDemoVersion: (id, semitones, variant) => req(`/api/tracks/${id}/demo`, json('POST', { semitones, variant })),
@@ -286,7 +288,7 @@ export const api = {
   },
   trackCoverUrl: (id) => (mock ? mock.mockCoverUrl(id) : `/api/tracks/${id}/cover`),
   /** `exact`: MP3 z dokładnym spisem ramek, bo sam plik o zmiennym bitrate przeglądarka przewija z błędem do sekundy. */
-  streamSrc: (t, exact = false) => (mock ? mock.mockStreamUrl(t) : exact && t.stream_url === `/api/tracks/${t.id}/stream` ? `${t.stream_url}?seek=1` : t.stream_url),
+  streamSrc: (t, exact = false) => played(t, exact && t.stream_url === `/api/tracks/${t.id}/stream` ? `${t.stream_url}?seek=1` : t.stream_url),
 
   /** Rzuca błąd, gdy serwer nie wyda pliku, np. po wyczerpaniu limitu. Nic nie pobiera i nie zużywa limitu. */
   mayDownload: (t) => req(t.download_url, { method: 'HEAD' }),

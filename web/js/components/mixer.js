@@ -50,10 +50,11 @@ export function mixPanel(t, url, levelUrl, signal, cleanups) {
   /** Zleca plik i czeka na niego. null = strona zamknięta albo `live()` mówi, że wynik nie jest już potrzebny. */
   async function make(body, live, show) {
     let job = await api.mixOrder(t.id, body), fails = 0;
+    const { unplaced } = job; // plik powstaje pod nazwą rodzajów, które mają swoje miejsce, więc o pozostałych mówi tylko pierwsza odpowiedź
     for (;;) {
       if (!alive || !live()) return null;
-      if (job.status === 'ready') return job;
-      if (job.status === 'error' || job.status === 'none') throw new Error(job.error || 'Serwer przerwał zadanie. Spróbuj ponownie.');
+      if (job.status === 'ready') return { ...job, unplaced };
+      if (job.status !== 'queued' && job.status !== 'processing') throw new Error(job.error || 'Serwer przerwał zadanie. Spróbuj ponownie.');
       show(job.status === 'queued' ? 'w kolejce' : `${Math.round(clamp(job.progress || 0, 0, 1) * 100)}%`);
       await new Promise((r) => { setTimeout(r, POLL_MS); });
       if (!alive) return null;
@@ -77,7 +78,7 @@ export function mixPanel(t, url, levelUrl, signal, cleanups) {
     variant = mixOf(t, src, n, w);
     row?.setVariant(variant);
     // Zmiana w trakcie grania: dalej od tej samej chwili, a zatrzymany utwór zostaje zatrzymany.
-    if (isCurrent(old) && player.active) player.playTrack(variant, player.time);
+    if (isCurrent(old) && player.active) player.playTrack(variant, player.position);
     syncPlayState();
     syncDownload();
     for (const b of backings) b.changed?.(variant);

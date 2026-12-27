@@ -20,7 +20,7 @@ CHANGED = "Konto właśnie się zmieniło. Zaloguj się ponownie."
 
 
 class MeUpdate(BaseModel):
-    """Pola pominięte zostają bez zmian. `clean`: odtwarzaj bez wybranych treści; `clean_kinds`: których."""
+    """Pola pominięte zostają bez zmian. `clean`: odtwarzaj bez wybranych treści; `clean_kinds`: których, zawsze razem z `clean`."""
     name: str | None = Field(None, max_length=1000)
     clean: StrictBool | None = None
     clean_kinds: list[Kind] | None = Field(None, min_length=1, max_length=20)
@@ -55,10 +55,12 @@ def register(app: FastAPI) -> None:
 
     @app.patch("/api/me")
     def update_me(body: MeUpdate, user=Depends(require_user), conn=Depends(get_conn)):
-        name = user["name"] if body.name is None and (body.clean is not None or body.clean_kinds) else accounts.clean(body.name or "") or ""
+        if body.clean_kinds and body.clean is None:         # wyłączone ustawienie nie pamięta rodzajów, a włączać go po cichu nie wolno
+            raise HTTPException(422, "Podaj też, czy odtwarzać bez tych treści (`clean`)")
+        name = user["name"] if body.name is None and body.clean is not None else accounts.clean(body.name or "") or ""
         if error := accounts.profile_error(user["email"], name):
             raise HTTPException(422, error)
-        if body.clean is not None or body.clean_kinds:      # w kolumnie są rodzaje (bity); 0 = wyłączone
+        if body.clean is not None:      # w kolumnie są rodzaje (bity); 0 = wyłączone
             wanted = content.mask(body.clean_kinds) if body.clean_kinds else user["clean"] or content.mask(["vulgar"])
             conn.execute("UPDATE users SET clean = ? WHERE id = ?", (0 if body.clean is False else wanted, user["id"]))
         return saved(accounts.rename(conn, user["id"], name))

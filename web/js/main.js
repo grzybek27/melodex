@@ -139,6 +139,8 @@ function initPlayback() {
     if (player.preparing) wait = setTimeout(() => { note = toast(player.demo ? 'Przygotowuję demo…' : 'Przygotowuję wersję bez wybranych treści…', { spinner: true, timeout: 0 }); }, 1500);
   });
   onRendered(() => {
+    refused?.close(); // „Odtwórz mimo to” na innej stronie włączyłoby dźwięk bez przycisku pauzy
+    refused = null;
     // Nie ma globalnego odtwarzacza: dźwięk nie może grać bez widocznego przycisku pauzy.
     if (player.current && player.active) {
       const key = keyOf(player.current);

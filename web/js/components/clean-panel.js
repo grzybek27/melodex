@@ -8,17 +8,18 @@ import { onDownloadClick } from './actions.js';
 import { actionFailed } from './track-actions.js';
 import { KINDS } from './content-mark.js';
 import { cleanPlaces } from './clean-places.js';
-import { cleanDefault, cleanKinds, cleanOn, cleanStep, cleanSummary, pickClean, rememberClean } from '../clean.js';
+import { cleanDefault, cleanKinds, cleanOn, cleanStep, cleanSummary, dropClean, isPart, pickClean, rememberClean } from '../clean.js';
 import { player } from '../player.js';
-import { isPreview } from '../demo.js';
+import { isPreview, playsDemo } from '../demo.js';
 import { session } from '../session.js';
 
 const POLL_MS = 2000;
-const busy = (s) => s.status === 'queued' || s.status === 'processing';
+const SWITCH_MS = 700; // tyle czekamy, czy nie będzie następnego kliknięcia
+const busy = (s) => s?.status === 'queued' || s?.status === 'processing';
 
-/** Pola wyboru rodzajów treści. mark(ids) dopisuje, które z nich są w tekście utworu. */
+/** Pola wyboru rodzajów treści. mark(ids) dopisuje, które z nich są w tym utworze. */
 function kindPicker(legend, prefix, chosen, onChange) {
-  const boxes = Object.entries(KINDS).map(([id, name]) => ({ id, name, note: h('span.muted', { hidden: true, text: ' · jest w tekście' }), el: h('input', { type: 'checkbox', testid: `${prefix}-${id}`, checked: chosen.includes(id), on: { change: () => onChange() } }) }));
+  const boxes = Object.entries(KINDS).map(([id, name]) => ({ id, name, note: h('span.muted', { hidden: true, text: ' · w tym utworze' }), el: h('input', { type: 'checkbox', testid: `${prefix}-${id}`, checked: chosen.includes(id), on: { change: () => onChange() } }) }));
   const el = h('fieldset.plain.content-kinds', h('legend', { text: legend }), boxes.map((b) => h('label.check-line', b.el, h('span', b.name, b.note))));
   return { el, get: () => boxes.filter((b) => b.el.checked).map((b) => b.id), set: (ids) => boxes.forEach((b) => { b.el.checked = ids.includes(b.id); }), mark: (ids) => boxes.forEach((b) => { b.note.hidden = !ids.includes(b.id); }) };
 }
@@ -26,73 +27,120 @@ function kindPicker(legend, prefix, chosen, onChange) {
 export function cleanPanel(t, signal, cleanups) {
   const has = (f) => session.features.has(f), full = session.canDownload;
   const listens = has('clean'), saves = has('cleanmix') && full;
-  let alive = true, state = null, wanted = false, timer = 0, later = 0, seq = 0;
+  let alive = true, state = null, can = true, wanted = false, timer = 0, later = 0, seq = 0, press = null;
 
-  // Kto ma już wybór dla wszystkich utworów, widzi ten wybór. Pozostali: to, co jest w tym utworze; wulgaryzmy zawsze, bo zaznaczone na zapas niczego nie psują.
+  // Utwór, który już gra bez wybranych treści (np. z kafelka), i ustawienie dla wszystkich utworów mają pierwszeństwo.
+  // Pozostali widzą zaznaczone to, co jest w tym utworze; wulgaryzmy zawsze, bo zaznaczone na zapas niczego nie psują.
   const present = t.content?.checked ? t.content.kinds : [];
-  let own = cleanDefault();
-  const kinds = kindPicker('Co wyciszyć', 'clean-kind', own ? cleanKinds(t.id) : ['vulgar', ...present], () => { own = true; changed(true); });
+  const held = player.current?.id === t.id && player.without.length ? player.without : null;
+  let own = !!held || cleanDefault();
+  const kinds = kindPicker('Co wyciszyć', 'clean-kind', held || (own ? cleanKinds(t.id) : ['vulgar', ...present]), onKinds);
   kinds.mark(present);
-  const box = h('input', { type: 'checkbox', testid: 'clean-switch', checked: cleanOn(t.id) });
+  const box = h('input', { type: 'checkbox', testid: 'clean-switch', checked: !!held || cleanOn(t.id) });
   const always = session.user ? null : h('input', { type: 'checkbox', testid: 'clean-always', checked: cleanDefault() });
   const playText = h('span'), saveText = h('span', { text: 'Pobierz' });
   const play = h('button.btn.primary', { type: 'button', testid: 'clean-play' }, playText);
   const save = h('button.btn', { type: 'button', testid: 'clean-download' }, icon('download'), saveText);
-  const make = h('button.btn.primary', { type: 'button', testid: 'clean-make', hidden: true }, icon('refresh'), h('span', { text: 'Przygotuj' }));
+  const makeText = h('span'), make = h('button.btn.primary', { type: 'button', testid: 'clean-make', hidden: true }, icon('refresh'), makeText);
   const text = h('p.muted', { role: 'status', testid: 'clean-status' });
   const bar = h('div.progress', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'Postęp przygotowania', hidden: true }, h('i'));
 
-  /** Gra właśnie ta strona, w wersji bez wybranych treści. */
-  const mine = () => box.checked && player.current?.id === t.id && !isPreview(player.current) && player.original !== t.id;
+  /** Odtwarzacz zawsze słucha tego, co widać na tej stronie. Gdy nic nie jest zaznaczone, obowiązuje poprzedni zestaw, a nie oryginał. */
+  const choice = { id: t.id };
+  function pick() {
+    if (kinds.get().length) choice.kinds = kinds.get();
+    choice.on = box.checked;
+    pickClean(choice);
+  }
+  /** W odtwarzaczu jest ten utwór, a nie jego demo z kafelka, sam wokal albo podkład. */
+  const here = () => player.current?.id === t.id && !isPreview(player.current) && !isPart(player.current);
+  /** W odtwarzaczu jest wersja, którą opisuje ten panel, albo zaraz ją zastąpi. */
+  const mine = () => here() && player.without.length > 0 && (!!later || !player.outdated);
+
   function drawPlay() {
     const on = mine() && player.active;
+    play.disabled = !on && !(can && kinds.get().length);
     play.replaceChildren(icon(on ? 'pause' : 'play'), playText);
     playText.textContent = on ? 'Wstrzymaj' : 'Posłuchaj';
   }
+  function drawSave(enabled, waiting = false) {
+    save.disabled = !enabled;
+    save.toggleAttribute('aria-busy', waiting);
+    saveText.textContent = waiting ? 'Przygotowuję…' : 'Pobierz';
+  }
+  /** Jeden przycisk na to, co da się zrobić: „Przygotuj”, „Spróbuj ponownie”, „Sprawdź ponownie”. */
+  function offer(label, run = null) {
+    make.hidden = !label;
+    makeText.textContent = label;
+    press = run;
+  }
+  function say(message) { seq++; clearTimeout(timer); text.textContent = message; bar.hidden = true; offer(''); }
 
-  function say(message) { seq++; clearTimeout(timer); text.textContent = message; bar.hidden = make.hidden = true; }
+  /** Zaznacza to, co jest w utworze, dopóki ktoś sam nie wybrał. true = wybór się zmienił. */
+  function learn(found) {
+    const list = (found || []).filter((k) => k in KINDS), ticked = kinds.get();
+    if (found) kinds.mark(list);
+    if (own || list.every((k) => ticked.includes(k))) return false;
+    const heard = mine(); // zgoda na oryginał zostaje
+    kinds.set(['vulgar', ...list]);
+    pick();
+    if (heard) player.switchClean(t.id);
+    return true;
+  }
 
   /** Stan z serwera. Drogie kroki (rozpoznanie, rozdzielenie) mają jeden przycisk „Przygotuj”; sam plik robi się przy odsłuchu albo pobraniu. */
-  function show(s) {
+  function showFile(s) {
     state = s;
-    if (s.present) kinds.mark(s.present);
-    if (s.present?.some((k) => !kinds.get().includes(k)) && !own && !busy(s)) { // dopiero rozpoznany tekst pokazał, co w nim jest
-      kinds.set(['vulgar', ...s.present]);
-      if (box.checked) pickClean(t.id, true, kinds.get());
-      load();
-      return;
-    }
     const on = busy(s), pct = Math.round(clamp(s.progress || 0, 0, 1) * 100), waiting = s.status === 'queued' || !pct;
+    if (on) kinds.mark(s.present || []);
+    else if (learn(s.present)) { refresh(); return; } // dopiero rozpoznany tekst pokazał, co w nim jest
     const costly = ['none', 'unchecked', 'error'].includes(s.status) && (s.status === 'error' || s.missing?.length > 0 || !s.can_order);
     text.textContent = on ? `${cleanStep(s)}. Możesz zamknąć stronę, praca trwa dalej.`
-      : s.status === 'none' && !costly ? 'Możesz słuchać od razu. Przed pierwszym odsłuchem serwer przez chwilę przygotuje tę wersję.' : cleanSummary(s);
+      : s.status !== 'none' || costly ? cleanSummary(s)
+        : listens ? 'Możesz słuchać od razu. Przed pierwszym odsłuchem serwer przez chwilę przygotuje tę wersję.' : 'Plik przygotuje się po kliknięciu „Pobierz”. Potrwa to chwilę.';
     bar.hidden = !on;
     bar.classList.toggle('indeterminate', waiting);
     bar.setAttribute('aria-valuenow', String(pct));
     bar.firstElementChild.style.width = waiting ? '' : `${pct}%`;
-    make.hidden = !costly || !s.can_order;
-    make.lastElementChild.textContent = s.status === 'error' ? 'Spróbuj ponownie' : 'Przygotuj';
-    const possible = !costly && s.status !== 'failed' && (!on || s.step === 'mix');
-    play.disabled = !possible;
-    save.disabled = !possible || on || s.status === 'clean';
-    save.toggleAttribute('aria-busy', on && wanted);
-    saveText.textContent = on && wanted ? 'Przygotowuję…' : 'Pobierz';
+    offer(!costly || !s.can_order ? '' : s.status === 'error' ? 'Spróbuj ponownie' : 'Przygotuj', order);
+    can = !costly && (!on || s.step === 'mix');
+    drawPlay();
+    drawSave(can && !on && s.status !== 'clean', on && wanted);
     clearTimeout(timer);
     if (on) { timer = setTimeout(load, POLL_MS); return; }
     if (wanted && s.status === 'ready') download(s);
     wanted = false;
   }
-  async function run(send, fails = 0) {
-    const mine = ++seq;
+  /** Kto słucha demo, tego dotyczy tylko fragment. */
+  function showDemo(i) {
+    if (learn(i.present)) { refresh(); return; }
+    say(i.status === 'refused' ? i.message : i.start == null ? '' : i.muted || i.unplaced ? cleanSummary({ ...i, status: 'ready' }) : 'W tym fragmencie automat nie znalazł wybranych treści. Mógł coś przeoczyć.');
+  }
+  const show = full ? showFile : showDemo;
+
+  /** `asks`: samo pytanie o stan. Można je powtarzać także po błędzie serwera, a postęp przetrwa jego restart. */
+  async function run(send, asks = false, fails = 0) {
+    const turn = ++seq;
     clearTimeout(timer);
-    try { const s = await send(); if (alive && mine === seq) show(s); } catch (e) {
-      if (!alive || mine !== seq || e.name === 'AbortError') return;
-      if (e.status === 0 && fails < 5) { timer = setTimeout(() => run(send, fails + 1), POLL_MS * 2); return; }
-      show({ status: 'failed', message: e.message });
+    try { const s = await send(); if (alive && turn === seq) show(s); } catch (e) {
+      if (!alive || turn !== seq || e.name === 'AbortError') return;
+      if ((e.status === 0 || (asks && e.status >= 500)) && fails < (busy(state) ? 15 : 3)) { timer = setTimeout(() => run(send, asks, fails + 1), POLL_MS * 2); return; }
+      failed(e.message);
     }
   }
-  const load = () => run(() => api.clean(t.id, { kinds: kinds.get() }, signal));
+  const load = () => run(() => (full ? api.clean(t.id, { kinds: kinds.get() }, signal) : api.demoInfo(t.id, 0, '', kinds.get())), true);
   const order = () => { make.hidden = true; run(() => api.orderClean(t.id, { kinds: kinds.get() })); };
+  /** Błąd nie odbiera tego, co już wiadomo: przyciski działają dalej. */
+  function failed(message) {
+    wanted = false;
+    if (state && !busy(state)) { show(state); text.textContent = message; return; }
+    state = null;
+    can = true;
+    drawPlay();
+    drawSave(false);
+    say(message);
+    offer('Sprawdź ponownie', refresh);
+  }
 
   function download(s) {
     const a = h('a', { href: s.download_url, download: '', hidden: true });
@@ -102,60 +150,59 @@ export function cleanPanel(t, signal, cleanups) {
     a.remove();
   }
 
-  /** Kto słucha demo, tego dotyczy tylko fragment. */
-  const demoText = (i) => say(i.status === 'refused' ? i.message : i.start == null ? '' : i.muted || i.unplaced ? cleanSummary({ ...i, status: 'ready' }) : 'W tym fragmencie automat nic nie znalazł. Mógł coś przeoczyć.');
+  /** Pyta serwer o zaznaczone rodzaje. Do odpowiedzi nie wiadomo nic, więc „Pobierz” nie zapisze pliku z poprzedniego wyboru. */
   function refresh() {
-    const list = kinds.get();
-    if (!list.length) { say('Zaznacz, co ma być wyciszone.'); play.disabled = save.disabled = true; return; }
-    if (full) { load(); return; }
-    play.disabled = false;
-    const mine = ++seq;
-    api.demoInfo(t.id, 0, '', list).then((i) => { if (alive && mine === seq) demoText(i); }).catch((e) => { if (alive && mine === seq) say(e.message); });
+    state = null;
+    drawPlay();
+    drawSave(false, wanted);
+    if (kinds.get().length) load(); else say('Zaznacz, co ma być wyciszone.');
   }
 
-  /** `soon`: przy klikaniu kilku rodzajów pod rząd grający utwór zmienia wersję raz, po ostatnim. */
-  function changed(soon = false) {
+  function settle() { clearTimeout(later); later = 0; }
+  function onKinds() {
+    const heard = mine();
+    own = true;
     wanted = false;
-    if (listens) {
-      pickClean(t.id, box.checked, kinds.get());
-      if (always?.checked) rememberClean(true, kinds.get());
-      clearTimeout(later);
-      if (!soon) player.switchClean(t.id);
-      else if (box.checked && kinds.get().length) later = setTimeout(() => player.switchClean(t.id), 700);
-    }
+    pick();
+    if (always?.checked) rememberClean(true, choice.kinds);
+    settle();
+    if (heard && kinds.get().length) later = setTimeout(() => { later = 0; player.switchClean(t.id); drawPlay(); }, SWITCH_MS);
     refresh();
-    drawPlay();
   }
-  box.addEventListener('change', () => changed());
+  box.addEventListener('change', () => { pick(); settle(); player.switchClean(t.id); drawPlay(); });
   always?.addEventListener('change', () => {
-    rememberClean(always.checked, kinds.get());
-    if (always.checked && !box.checked) { box.checked = true; changed(); }
+    rememberClean(always.checked, choice.kinds);
+    if (always.checked) box.checked = true;
+    pick();
+    settle();
+    player.switchClean(); // także utwór włączony na innej stronie
+    drawPlay();
   });
   play.addEventListener('click', () => {
     if (mine()) { player.toggle(); return; }
-    clearTimeout(later);
+    settle();
     box.checked = true;
-    pickClean(t.id, true, kinds.get());
-    const same = player.current?.id === t.id && !isPreview(player.current) && player.active;
-    player.switchClean(t.id); // grający oryginał przechodzi na tę wersję od tej samej chwili
-    if (!same) player.playTrack(t);
+    pick();
+    // Oryginał, inna tonacja i mikser przechodzą na wersję bez wybranych treści od tej samej chwili.
+    const next = here() ? player.current : t, same = player.current?.id === t.id && !isPreview(player.current) && player.demo === playsDemo(next);
+    player.playTrack(next, same ? player.position : 0, { anyway: false, same });
   });
-  make.addEventListener('click', order);
+  make.addEventListener('click', () => press?.());
   save.addEventListener('click', () => {
     if (state?.status === 'ready') { download(state); return; }
     wanted = true;
-    save.disabled = true;
+    drawSave(false, true);
     order();
   });
 
-  const onDemo = (e) => { if (!full && e.detail.id === t.id && 'muted' in e.detail.info) demoText(e.detail.info); };
+  const onDemo = (e) => { if (!full && e.detail.id === t.id && 'muted' in e.detail.info) showDemo(e.detail.info); };
   const onTrack = () => {
     drawPlay();
     if (full && player.current?.id === t.id && state?.status === 'none') load(); // odsłuch zlecił brakujący plik
   };
   const subs = [['demo', onDemo], ['state', drawPlay], ['track', onTrack]];
   subs.forEach(([ev, fn]) => player.addEventListener(ev, fn));
-  cleanups.push(() => { alive = false; clearTimeout(timer); clearTimeout(later); subs.forEach(([ev, fn]) => player.removeEventListener(ev, fn)); pickClean(null); });
+  cleanups.push(() => { alive = false; clearTimeout(timer); settle(); subs.forEach(([ev, fn]) => player.removeEventListener(ev, fn)); dropClean(choice); });
 
   const panel = h('section.card-panel.clean-panel', { testid: 'clean-panel' }, h('h2', { text: 'Bez wybranych treści' }),
     h('p.muted', { text: `Na czas niechcianych słów cichnie sam wokal, a muzyka gra dalej. Wulgaryzmy znikają jako pojedyncze słowa, pozostałe treści całymi wersami.${listens && saves ? ' Słuchasz bez pobierania, a plik zapisujesz tylko wtedy, gdy chcesz.' : ''}` }),
@@ -163,8 +210,9 @@ export function cleanPanel(t, signal, cleanups) {
     listens ? h('label.check-row', box, h('span', h('b', { text: 'Graj ten utwór w tej wersji' }),
       h('span.muted', 'Dotyczy odtwarzacza na tej stronie.', session.user ? [' Dla wszystkich utworów włączysz to w ', h('a', { href: '#/me/konto', text: 'ustawieniach konta' }), '.'] : null))) : null,
     listens && always ? h('label.check-row', always, h('span', h('b', { text: 'Tak samo dla wszystkich utworów' }), h('span.muted', { text: 'Zapamiętamy wybór w tej przeglądarce.' }))) : null);
-  if (session.isAdmin) panel.append(cleanPlaces(t, signal, refresh));
-  drawPlay();
+  if (session.isAdmin) panel.append(cleanPlaces(t, signal, () => { player.expire(t.id); refresh(); }));
+  pick();
+  if (here() && player.outdated) player.switchClean(t.id); // gra oryginał włączony gdzie indziej, a przełącznik mówi co innego
   refresh();
   return panel;
 }

@@ -70,6 +70,8 @@ def register(app: FastAPI) -> None:
         full = has_full_access(request, conn)
         found = C.state(conn, track, spec, may_order=may_order(request, conn))
         found.pop("shared", None)
+        if not (processing.features(conn)["content"] or is_admin(request, conn)):     # oznaczenia treści są wyłączone
+            del found["present"]
         version, base = found.pop("version", None), f"/api/tracks/{track['id']}/mixes/{found['name']}"
         may_download = is_admin(request, conn) or processing.features(conn)["cleanmix"]
         return {**found, "can_order": found["can_order"] and full,

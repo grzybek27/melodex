@@ -7,11 +7,9 @@ słuchacz dostaje zawsze plik zrobiony przez DemoService.render, czyli najwyżej
 from __future__ import annotations
 
 import logging
-import shutil
 import sqlite3
 import threading
 import time
-import uuid
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -232,17 +230,15 @@ class StemDemos:
             return False
         key, start = source
         job.status = "processing"
-        tmp = self._temp(track)
         try:
-            self.client.save(key, job.variant, tmp)
-            self.demos.render(track, plan, job.semitones, job.variant, source=tmp, start=start)
+            with self.demos.temp(track) as tmp:
+                self.client.save(key, job.variant, tmp)
+                self.demos.render(track, plan, job.semitones, job.variant, source=tmp, start=start)
         except stems.WorkerError as exc:
             job.missing += 1
             if exc.status != 404 or job.missing > MAX_SENT:  # 404: ścieżkę właśnie usunięto z pamięci kontenera
                 raise
             return False
-        finally:
-            tmp.unlink(missing_ok=True)
         return True
 
     def _source(self, job: Job, track: dict, plan: demo.Plan) -> tuple[str, float] | None:
@@ -276,25 +272,16 @@ class StemDemos:
         return None
 
     def _send(self, job: Job, track: dict, key: str, start: float, seconds: float) -> None:
-        tmp = self._temp(track)
         try:
-            self.demos._call(cut_command(track["path"], start, seconds, tmp), demo.RENDER_TIMEOUT)
-            state = self.client.order_file(key, tmp, track, seconds)
+            with self.demos.temp(track) as tmp:
+                self.demos._call(cut_command(track["path"], start, seconds, tmp), demo.RENDER_TIMEOUT)
+                state = self.client.order_file(key, tmp, track, seconds)
         except stems.WorkerError as exc:
             if exc.status != 429:
                 raise
             job.status, job.retry_at = "queued", time.monotonic() + FULL_QUEUE_WAIT
             return
-        finally:
-            tmp.unlink(missing_ok=True)
         job.fragment, job.sent, job.status = key, job.sent + 1, "processing" if state["status"] == "processing" else "queued"
-
-    def _temp(self, track: dict) -> Path:
-        """Końcówkę .part sprząta start usługi, a FILE_RE jej nie rozpoznaje, więc taki plik nigdy nie jest demem."""
-        folder = self.demos.cache_dir
-        if shutil.disk_usage(folder).free < demo.MIN_FREE:
-            raise RuntimeError("za mało miejsca na dysku")
-        return folder / f"{track['id']}_{uuid.uuid4().hex}.part"
 
 
 def cut_command(path: str, start: float, seconds: float, out: Path) -> list[str]:
