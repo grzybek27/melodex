@@ -7,9 +7,9 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import search
+from . import content_rules, search
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -234,6 +234,20 @@ CREATE TABLE IF NOT EXISTS track_edits (
     at         TEXT NOT NULL,
     PRIMARY KEY (track_id, field)
 ) WITHOUT ROWID;
+
+-- v15: jakie treści są w tekście (content.py). Wynik obowiązujący jest w tracks.content; bity opisuje content_rules.KINDS.
+CREATE TABLE IF NOT EXISTS track_content (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    version  INTEGER NOT NULL,            -- content_rules.RULES_VERSION; 0 = do ponownego sprawdzenia
+    found    INTEGER NOT NULL,            -- wynik automatyczny; -1 = język, którego słownik nie zna
+    at       TEXT NOT NULL
+);
+-- Poprawka administratora zawsze wygrywa. Bez klucza obcego z tego samego powodu co track_edits.
+CREATE TABLE IF NOT EXISTS content_manual (
+    track_id INTEGER PRIMARY KEY,
+    kinds    INTEGER NOT NULL,
+    at       TEXT NOT NULL
+);
 """
 
 
@@ -296,6 +310,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
                      "WHERE s.user_id = users.id), created_at)")
     if "cover_edit" not in cols:  # v14: nazwa okładki przesłanej przez administratora, kopia z track_edits
         conn.execute("ALTER TABLE tracks ADD COLUMN cover_edit TEXT")
+    if "content" not in cols:  # v15: NULL = niesprawdzony, -1 = nieobsługiwany język, 0 = nic nie znaleziono, inaczej bity rodzajów
+        conn.execute("ALTER TABLE tracks ADD COLUMN content INTEGER")
+    # Inny tekst: stary wynik przestaje obowiązywać od razu, kimkolwiek jest zapisujący. Poprawka administratora zostaje.
+    manual = f"(SELECT kinds | {content_rules.MANUAL} FROM content_manual WHERE track_id = {{row}})"
+    for name, event, row in (("changed", "UPDATE OF text ON lyrics WHEN NEW.text IS NOT OLD.text", "NEW.track_id"), ("deleted", "DELETE ON lyrics", "OLD.track_id")):
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS tr_content_{name} AFTER {event} BEGIN DELETE FROM track_content WHERE track_id = {row}; "
+                     f"UPDATE tracks SET content = {manual.format(row=row)} WHERE id = {row}; END")
+    conn.execute("CREATE TRIGGER IF NOT EXISTS tr_content_back AFTER INSERT ON tracks WHEN EXISTS (SELECT 1 FROM content_manual WHERE track_id = NEW.id) "
+                 f"BEGIN UPDATE tracks SET content = {manual.format(row='NEW.id')} WHERE id = NEW.id; END")
 
 
 # Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.

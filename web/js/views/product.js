@@ -25,6 +25,8 @@ import { player } from '../player.js';
 import { pitchPanel } from './pitch.js';
 import { loadStemsPanel } from './stems.js';
 import { loadLyricsPanel } from './lyrics-asr.js';
+import { contentLine } from '../components/content-mark.js';
+import { loadContentPanel } from '../components/content-panel.js';
 
 export async function productView(root, { params, signal }) {
   let t;
@@ -47,10 +49,11 @@ export async function productView(root, { params, signal }) {
   if (session.canDownload && session.offers('pitch')) page.append(pitchPanel(t, signal, cleanups));
 
   // Sekcje dodatkowe ładują się obok siebie i nie blokują strony produktu; błąd jednej nie psuje reszty.
-  const stemsHost = h('div'), lyricsHost = h('div');
-  page.append(stemsHost, lyricsHost);
+  const stemsHost = h('div'), lyricsHost = h('div'), contentHost = h('div');
+  page.append(stemsHost, lyricsHost, contentHost);
   if (session.canDownload) loadStemsPanel(stemsHost, t, signal, cleanups);
   if (session.isAdmin) loadLyricsPanel(lyricsHost, t, signal, cleanups);
+  if (session.isAdmin && session.features.has('content')) loadContentPanel(contentHost, t, signal);
   const versionsHost = h('div'), artistHost = h('div'), similarHost = h('div'), collectionHost = h('div');
   page.append(versionsHost, artistHost, similarHost, collectionHost);
   if (session.features.has('comments')) page.append(commentsSection({ track: t.id }, signal));
@@ -73,6 +76,7 @@ function hero(t) {
       h('a.ph-artist', { href: artistHref(t), text: t.artist, testid: 'product-artist' }),
       facts ? h('div.ph-facts', { text: facts }) : null,
       h('div.ph-tech', qualityBadge(t), h('span', { text: techLine(t) })),
+      contentLine(t),
       session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),

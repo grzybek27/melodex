@@ -113,6 +113,11 @@ export const api = {
   resetTrackEdits: (id) => req(`/api/tracks/${id}/edits`, { method: 'DELETE' }),
   saveTrackCover: (id, blob) => req(`/api/tracks/${id}/cover`, { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob }),
   editedTracks: (p, signal) => req(`/api/settings/edits?${qs(p)}`, { signal }),
+  /** Oznaczenie treści (administrator), z linijkami tekstu; `kinds` null przywraca wynik automatyczny. */
+  trackContent: (id, signal) => req(`/api/tracks/${id}/content`, { signal }),
+  saveTrackContent: (id, kinds) => req(`/api/tracks/${id}/content`, json('PUT', { kinds })),
+  contentSummary: (signal) => req('/api/settings/content', { signal }),
+  checkContent: () => req('/api/settings/content/check', { method: 'POST' }),
   /** Kafle, wykonawcy i listy znają tylko id utworu, więc ich okładka nie ma wersji w adresie: podmieniamy ją w pamięci przeglądarki. */
   refreshCover: (id) => (mock ? null : Promise.allSettled([64, 150, 300, 400].map((size) => fetch(`/api/tracks/${id}/cover?size=${size}`, { cache: 'reload' })))),
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */

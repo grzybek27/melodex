@@ -1,0 +1,27 @@
+// Oznaczenie treści: „E” na kaflu i liście, opis na stronie utworu. Wynik zwykle ustala automat, więc nigdy nie obiecujemy, że utwór jest „czysty”.
+import { h } from '../util.js';
+import { icon } from './icons.js';
+
+export const KINDS = { vulgar: 'Wulgaryzmy', sex: 'Seks', violence: 'Przemoc', drugs: 'Narkotyki', alcohol: 'Alkohol', hate: 'Nienawiść i poniżanie', selfharm: 'Samobójstwo i samookaleczenie' };
+/** Rodzaj w wyszukiwarce, np. treść:przemoc. */
+export const KIND_WORD = { vulgar: 'wulgaryzmy', sex: 'seks', violence: 'przemoc', drugs: 'narkotyki', alcohol: 'alkohol', hate: 'nienawiść', selfharm: 'samobójstwo' };
+export const kindNames = (kinds) => kinds.map((k) => KINDS[k] || k).join(', ');
+const REASON = { no_text: 'nie mamy tekstu tego utworu', waiting: 'tekst czeka na sprawdzenie', language: 'umiemy sprawdzać tylko teksty po polsku i angielsku' };
+
+/** „E” albo null. Sam alkohol nie wystarcza: jest w co drugiej piosence biesiadnej, więc znak przestałby cokolwiek znaczyć. */
+export function contentBadge(t) {
+  if (!t.content?.checked || !t.content.kinds.some((k) => k !== 'alcohol')) return null;
+  const label = `Kontrowersyjne treści: ${kindNames(t.content.kinds)}`;
+  return h('span.e-mark', { role: 'img', testid: 'content-badge', 'aria-label': label, title: label, text: 'E' });
+}
+
+/** Wiersz na stronie utworu; null, gdy oznaczanie jest wyłączone albo serwer go nie zna. */
+export function contentLine(t) {
+  const c = t.content;
+  if (!c) return null;
+  const by = c.source === 'manual' ? 'Sprawdził administrator.' : 'Sprawdzone automatycznie, może zawierać błędy.';
+  const [mark, title, note] = !c.checked ? [icon('info'), 'Treść niesprawdzona', `${REASON[c.reason] || REASON.waiting}.`]
+    : c.kinds.length ? [contentBadge(t) || icon('info'), kindNames(c.kinds), by]
+      : [icon('info'), 'Nie znaleziono kontrowersyjnych treści', by];
+  return h('div.content-line', { testid: 'content-line' }, mark, h('span', h('b', { text: title }), ` · ${note}`));
+}

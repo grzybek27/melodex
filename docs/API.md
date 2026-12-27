@@ -32,7 +32,8 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "stream_url": "/api/tracks/42/stream",
   "download_url": "/api/tracks/42/download",
   "demo": { "start": 62.4, "duration": 30, "source": "lyrics" },  // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
-  "rating": { "average": 4.67, "count": 3 }   // null bez ocen
+  "rating": { "average": 4.67, "count": 3 },  // null bez ocen
+  "content": { "checked": true, "kinds": ["vulgar"], "source": "auto" }  // kontrowersyjne treści w tekście (niżej, „Oznaczanie treści”); pola nie ma, gdy administrator wyłączył oznaczanie
 }
 ```
 
@@ -236,6 +237,9 @@ Odpowiedź: `{"total": 621, "limit": 50, "offset": 0, "items": [Track, …]}`
 | `rok:1999` `rok:1990-1999` `rok:>2005` | zakres; tak samo `czas:<4:00` (`3:30` albo minuty) i `bitrate:>=256` (`year` `time` `bitrate`) |
 | `format:flac` | rodzaj pliku, kilka po przecinku |
 | `ma:tekst` `ma:okładka` | (`has:lyrics` `has:cover`) |
+| `treść:przemoc` | wykryty rodzaj: `wulgaryzmy` `seks` `przemoc` `narkotyki` `alkohol` `nienawiść` `samobójstwo` (`content:`) |
+| `treść:bez-wulgaryzmów` | tylko utwory sprawdzone, w których danego rodzaju nie znaleziono; tak samo `bez-seks` itd. Samo wykluczenie `-treść:wulgaryzmy` zostawia też niesprawdzone |
+| `treść:sprawdzona` `treść:niesprawdzona` `treść:czysta` | sprawdzone, niesprawdzone, sprawdzone i nic nie znaleziono |
 
 Każde zapytanie jest poprawne: niezrozumiały filtr jest pomijany z uwagą w `query.notes`, a słowa ponad limit 16 nie liczą się. `q` łączy się z pozostałymi parametrami.
 Przy `q` odpowiedź ma dodatkowo:
@@ -443,6 +447,28 @@ Brak kopii bazy nie jest problemem, bo kopia powstaje dopiero przed aktualizacj�
 i zaczyna się od nowa po restarcie usługi. Z komunikatów znikają e-maile, hasła, tokeny i adresy. Pełny dziennik: `journalctl -u melodex`.
 
 Poważny problem widać też bez otwierania karty: `GET /api/auth/me` podaje administratorowi `server_alert: true` i „Ustawienia” w menu dostają znacznik. Inni nie dostają tego pola.
+
+### Oznaczanie treści
+
+Teksty z tabeli `lyrics` sprawdza w tle, na tym serwerze, słownik polskich i angielskich wyrażeń (`backend/melodex/content_rules.py`; trafność i porównanie z modelami: `tools/content/WYNIKI.md`).
+Utwór bez wyniku, z nowym tekstem albo sprawdzony starszą wersją słownika sam trafia do kolejki. **Wynik jest automatyczny**: „nic nie znaleziono” nie znaczy, że takich treści na pewno nie ma.
+
+```json
+Content = {"checked": true, "kinds": ["vulgar", "sex"], "source": "auto"}   // source: auto | manual (ustalił administrator). [] = nic nie znaleziono
+        | {"checked": false, "reason": "no_text"}                           // no_text (brak tekstu) | waiting (w kolejce) | language (słownik zna tylko polski i angielski)
+```
+
+`kinds`: `vulgar` wulgaryzmy, `sex` seks, `violence` przemoc, `drugs` narkotyki, `alcohol` alkohol, `hate` nienawiść i poniżanie, `selfharm` samobójstwo i samookaleczenie.
+Słuchacze dostają sam wynik w `Track.content`, bez cytatów, i tylko gdy `features` zawiera `"content"` (wyłącznik w `/api/settings/processing`). Po wyłączeniu znika też pole `treść:` w wyszukiwarce; sprawdzanie w tle działa dalej, a administrator widzi wyniki na stronie utworu.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/tracks/{id}/content` | Content + `automatic` i `manual` (`{kinds, at}` albo `null`) + `hits`: linijki tekstu, z których wynika oznaczenie |
+| PUT 🔒 | `/api/tracks/{id}/content` | `{"kinds": ["sex"]}`: poprawka, która wygrywa z automatem także po zmianie tekstu; `[]` = nic takiego nie ma, `null` = wróć do automatu. Odpowiedź jak wyżej |
+| GET 🔒 | `/api/settings/content` | `{tracks, checked, clean, manual, waiting, no_text, language, found: {"vulgar": 12, …}}`, liczby utworów |
+| POST 🔒 | `/api/settings/content/check` | wszystkie teksty jeszcze raz, `202` i to samo co wyżej. Dotychczasowe wyniki obowiązują, dopóki nie zastąpią ich nowe |
+
+`hits`: `[{"kind": "vulgar", "enough": true, "lines": [{"line": 5, "text": "…", "marks": [[13, 18]]}], "more": 0}]`. `marks` to miejsca w znakach Unicode; `enough: false` znaczy słabe poszlaki, za mało do oznaczenia.
 
 ### Poprawianie opisów 🔒
 
@@ -703,7 +729,7 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 
 ```json
 Processing = {
-  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "mixer": true, "karaoke": false, "tempo": true},
+  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "mixer": true, "karaoke": false, "tempo": true},
                // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke i tempo dotyczą użytkowników z pełnym dostępem
                // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once

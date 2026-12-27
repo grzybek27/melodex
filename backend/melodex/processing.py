@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 TASKS = ("lyrics", "key", "demo")
 NEEDS = {"lyrics": "lyrics", "key": "pitch", "demo": "demo"}      # praca -> funkcja, która musi być włączona
-FEATURES = ("demo", "pitch", "stems", "lyrics", "mixer", "karaoke", "tempo")
+FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "mixer", "karaoke", "tempo")
 LISTENER = {"mixer": True, "karaoke": False, "tempo": True}    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
 SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(TASKS)}
 TICK = 15.0
@@ -41,7 +41,7 @@ class Scope:
 
 def features(conn) -> dict[str, bool]:
     own = db.get_setting(conn, "features", {})
-    return {"demo": own.get("demo", True), "pitch": own.get("pitch", True),
+    return {"demo": own.get("demo", True), "pitch": own.get("pitch", True), "content": own.get("content", True),
             "stems": {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}["enabled"], "lyrics": asr.config(conn)["enabled"],
             **{name: own.get(name, on) for name, on in LISTENER.items()}}
 
@@ -51,7 +51,7 @@ def set_features(conn, changes: dict[str, bool]) -> None:
         if name in changes:
             key = {"stems": "stems", "lyrics": "asr"}[name]
             db.set_setting(conn, key, {**db.get_setting(conn, key, {}), "enabled": changes[name]})
-    own = {k: v for k, v in changes.items() if k in ("demo", "pitch", *LISTENER)}
+    own = {k: v for k, v in changes.items() if k in ("demo", "pitch", "content", *LISTENER)}
     if own:
         db.set_setting(conn, "features", {**db.get_setting(conn, "features", {}), **own})
 
