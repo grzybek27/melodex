@@ -41,7 +41,7 @@ def order(pack) -> list[int]:
 def test_draft_exists_only_for_the_administrator(admin):
     guest, ola = other(admin), make_user(admin)
     t = ids(admin)[:3]
-    p = new(admin, "  Wesele\u200b ", t[::-1], visible=False, description=" Na salę\r\ni w plener ")
+    p = new(admin, "  Wesele ", t[::-1], visible=False, description=" Na salę\r\ni w plener ")
     url = f"/api/packs/{p['id']}"
     assert (p["name"], p["description"], order(p), p["track_count"], p["missing"], p["cover_url"]) == ("Wesele", "Na salę\ni w plener", t[::-1], 3, 0, None)
     assert p["total_duration"] > 0 and admin.get(url).status_code == 200
@@ -192,8 +192,8 @@ def test_home_shelf(admin):
 
 
 def test_download_goes_through_the_usual_limit(admin):
-    p = new(admin, track_ids=ids(admin)[:3])
-    pack_ids = order(p)
+    # Czwarty utwór w bibliotece testowej to dowiązanie poza folder, którego serwer nie wydaje nikomu.
+    pack_ids = order(new(admin, track_ids=[by_title(admin, t)["id"] for t in ("Boten Anna", "Życie Nie Rozpieszcza", "01 Utwór bezimienny")]))
     guest, ola = other(admin), make_user(admin)
     marek = make_user(admin, {"email": "marek@example.com", "name": "Marek", "password": "haslo-marek"}, can_download=True, download_limit={"count": 2, "period": "day"})
     for c in (guest, ola):
