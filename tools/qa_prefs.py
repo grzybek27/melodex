@@ -105,7 +105,7 @@ def _start(page, q, name):
     q.check(page.url.endswith("#/me/ulubione") and tid("me-ulubione").is_visible(), f"{name}: goły adres sklepu otwiera wybraną stronę")
     page.goto("about:blank"); q.go(page, "/?mock=1#/", 900)
     q.check(page.url.endswith("#/") and tid("browse-mygenres").is_visible(), f"{name}: strona główna nadal jest pod swoim adresem")
-    page.evaluate(CALL, ["POST", "/api/auth/logout", None]); q.go(page, "/?mock=1#/artists", 100); q.go(page, "/?mock=1#/login", 100); page.reload(wait_until="networkidle")
+    page.evaluate(CALL, ["POST", "/api/auth/logout", None]); page.goto("about:blank"); q.go(page, "/?mock=1#/login")
     q.fill_login(page, OLA["email"], OLA["password"]); page.wait_for_timeout(900)
     q.check(page.url.endswith("#/me/ulubione"), f"{name}: po zalogowaniu też otwiera się wybrana strona")
 

@@ -415,16 +415,24 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/home` | `{sections: ["featured", …], picked: {title, href, items: [Track]} \| null, notice: {id, text, kind, link, label} \| null}`; tylko włączone sekcje, po kolei. `no-store`, bo ogłoszenie zależy od osoby |
+| GET | `/api/home` | `{sections: ["featured", …], picked: {title, href, items: [Track]} \| null, notice: {id, text, kind, link, label} \| null, hint}`; tylko włączone sekcje, po kolei, a dla zalogowanego w jego układzie. `hint`: pokaż zachętę do personalizacji. `no-store`, bo wynik zależy od osoby |
 | GET 🔒 | `/api/settings/home` | `{sections: [{id, on}], list_id, title, notice, notice_active, lists: [{id, name, count}]}`; `lists` to własne listy administratora i ta już wybrana |
 | PUT 🔒 | `/api/settings/home` | `{sections, list_id, title}` -> jak GET. `sections` musi mieć każdą sekcję dokładnie raz. `422`: włączona półka bez listy albo cudza lista |
 | PUT 🔒 | `/api/settings/notice` | `{text, kind: info \| important, audience: all \| guests \| users \| limited, link, label, until: "RRRR-MM-DD" \| null}` -> jak GET. `422`: pusta treść lub ponad 300 znaków, adres inny niż `http(s)://…` i `#/…`, miniona data |
 | DELETE 🔒 | `/api/settings/notice` | -> jak GET |
 
-- Sekcje: `featured`, `picked`, `new`, `popular`, `recent`, `foryou`, `collection`, `genre`, `decade`. `picked` i `popular` są domyślnie wyłączone.
+- Sekcje: `featured`, `picked`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
 - `picked` to 12 pierwszych utworów z listy, które są w bibliotece. Nazwa i autor listy nie wychodzą na zewnątrz, a `href` jest tylko przy liście publicznej.
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
 - `id` ogłoszenia zależy od treści, więc zamknięte przez kogoś wraca dopiero po zmianie. Tekst jest zwykły, UI wstawia go jako tekst.
+
+### Personalizacja
+
+`GET /api/settings/personal` 🔒, `PUT /api/settings/personal` 🔒: włączniki `{on, layout, genres, followed, tiles, start, hint}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość.
+
+- `on` to główny włącznik. `layout`: własny układ strony głównej, `genres`: ulubione gatunki, `followed`: półka obserwowanych we własnym układzie (działa tylko z `layout`), `tiles`: wielkość kafli, `start`: strona startowa, `hint`: zachęta na stronie głównej.
+- Wyłączenie niczego nie kasuje. Klient widzi wtedy układ sklepu, a po włączeniu wracają jego wybory. Administrator nie widzi wyborów poszczególnych osób.
+- Endpointy klienta: KONTA.md, „Personalizacja”.
 
 ### Pulpit
 

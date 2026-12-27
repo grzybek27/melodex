@@ -170,7 +170,7 @@ Wszystko pod `/api/me` wymaga sesji (`401` dla gościa) i dotyczy wyłącznie w�
 | | PUT, DELETE `/api/me/following?artist=` | obserwuje albo przestaje, `204`, powtórzenie nie jest błędem. `artist` jak w `GET /api/artists` |
 | | GET `/api/me/following/new?limit=&offset=` | `{total, items: [Track]}`: utwory obserwowanych dodane po rozpoczęciu obserwowania, najnowsze pierwsze |
 | | POST `/api/me/following/seen` | zeruje `new_count`, `204` |
-| recommend | GET `/api/me/recommended?limit=` | `{items: [{track, reason: {kind: "artist"\|"genre"\|"popular", name}}]}`; liczone lokalnie z ulubionych, list, ocen, obserwowanych i historii. Bez utworów już ulubionych i niedawno słuchanych; najwyżej 3 jednego wykonawcy. Bez danych: `popular` |
+| recommend | GET `/api/me/recommended?limit=` | `{items: [{track, reason: {kind: "artist"\|"chosen"\|"genre"\|"popular", name}}]}`; liczone lokalnie z ulubionych, list, ocen, obserwowanych i historii. Bez utworów już ulubionych i niedawno słuchanych; najwyżej 3 jednego wykonawcy. Bez danych: `popular` |
 | track-key | PUT, DELETE `/api/me/keys/{track_id}` | `{semitones}` (−12…12, bez 0; 0 działa jak DELETE), `204` |
 
 - `GET /api/me/library` zwraca dodatkowo `following: [artist]`, `keys: {"<track_id>": semitones}`, `ratings: {"<track_id>": 1–5}` (tylko dla włączonych funkcji).
@@ -180,6 +180,24 @@ Wszystko pod `/api/me` wymaga sesji (`401` dla gościa) i dotyczy wyłącznie w�
 - Historia jest prywatna: nie widzi jej administrator ani inni użytkownicy. Najwyżej 20 000 najnowszych pozycji na konto. Wyczyszczenie statystyk biblioteki jej nie rusza.
 - `POST /play` powtórzony dla tego samego utworu i konta w ciągu 10 s nie tworzy drugiej pozycji historii.
 - Nowy e-mail albo usunięcie konta wymaga hasła i podlega temu samemu limitowi prób co logowanie. Zmiana e-maila unieważnia linki do resetu.
+
+### Personalizacja
+
+Działa, gdy serwer zgłosi `"prefs"` w `features`. Co wolno zmieniać, ustawia administrator (API.md, „Personalizacja”), a pilnuje tego serwer. Wszystko poniżej wymaga sesji.
+
+| Metoda i ścieżka | Opis |
+|---|---|
+| GET `/api/me/prefs` | `{options: {layout, genres, followed, tiles, start}, sections: [{id, on}], custom, picked_title, genres: [nazwa], tiles, start}`, `no-store`; `options` mówi, co wolno teraz zmienić |
+| PUT `/api/me/prefs` | dowolny podzbiór `{sections, genres, tiles, start}` -> jak GET. `sections: null` = układ sklepu. `409`: choć jedna z tych rzeczy jest wyłączona, `422`: sekcja, której sklep nie udostępnia, powtórzenie, nieznany gatunek, ponad 20 gatunków; wtedy nie zmienia się nic |
+| DELETE `/api/me/prefs` | wszystko jak w sklepie -> jak GET |
+| POST `/api/me/prefs/hint` | zamyka zachętę na stałe, `204` |
+| GET `/api/me/genres/new?limit=` | `{items: [Track]}`: najnowsze z wybranych gatunków, na zmianę z każdego |
+
+- `tiles`: `small`, `normal`, `large`. `start`: `home`, `foryou`, `favorites`, `lists`, `new`, `genres`, `artists`. `GET /api/auth/me` ma je dla zalogowanego w `prefs`, żeby strona zastosowała je bez migania.
+- Klient układa tylko sekcje włączone w sklepie oraz dwie osobiste: `mygenres` i `followed`. Sekcja włączona w sklepie później staje na końcu jego układu, a wyłączona znika z niego do czasu ponownego włączenia.
+- Bez własnego układu półka `mygenres` pojawia się sama po wybraniu gatunku.
+- Wybrane gatunki wpływają na `GET /api/me/recommended`, także na koncie bez historii; powód to wtedy `chosen`.
+- Strona startowa działa przy wejściu na adres sklepu bez `#…` i po zalogowaniu. Motyw i kontrast zostają ustawieniem urządzenia.
 
 ## Etap 4: społeczność i poczta
 
