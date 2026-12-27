@@ -23,6 +23,7 @@ from starlette.staticfiles import NotModifiedResponse
 from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, edits_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, notices_api,
                navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stats_api, status_api, stems, stems_api, stems_queue_api, text,
                update_api, users_api)
+from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
@@ -484,6 +485,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         if query.matches_nothing:
             return JSONResponse(out)
         if artist:
+            artist = current_artist(conn, artist)
             where.append("(t.artist = ? OR t.main_artist = ?)")  # pełny string lub główny wykonawca
             params += [artist, artist]
         if genre:
