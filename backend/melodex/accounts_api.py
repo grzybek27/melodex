@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import accounts, auth, db, demo_variants, mail, panel, processing, requests, social, sonic
+from . import accounts, auth, db, demo_variants, mail, panel, prefs, processing, requests, social, sonic
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -85,10 +85,10 @@ def register(app: FastAPI) -> None:
         versions = [f for f in versions if f == "demo-keys" or app.state.stems.installed]
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
-            **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"])}} if user else {}),
+            **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
-            "features": FEATURES + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
+            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
             + [f for f in ("demo", "pitch") if switches[f]] + [f for f in processing.LISTENER if full and (switches[f] or is_admin(request, conn))] + versions,
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
