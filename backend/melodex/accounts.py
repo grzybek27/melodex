@@ -10,7 +10,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import NamedTuple
 
-from . import auth, db
+from . import auth, db, trends
 
 COOKIE = "melodex_session"
 SESSION_TTL = 30 * 24 * 3600
@@ -100,6 +100,7 @@ def verify(password: str, user: sqlite3.Row | None) -> bool:
 
 
 def insert(conn, email: str, name: str, password_hash: str, role: str) -> int:
+    trends.new_account(conn)
     return conn.execute("INSERT INTO users(email, name, password_hash, role, created_at) VALUES(?, ?, ?, ?, ?)",
                         (email, name, password_hash, role, utcnow())).lastrowid
 
@@ -209,6 +210,7 @@ def _open_session(conn, user_id: int, client: Client) -> str:
     conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
     conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at, last_seen, user_agent, ip) VALUES(?, ?, ?, ?, ?, ?, ?)",
                  (_digest(token), user_id, iso(now), now + SESSION_TTL, iso(now), *client))
+    trends.active(conn, user_id)
     conn.execute("UPDATE users SET last_active = ? WHERE id = ?", (iso(now), user_id))  # zostaje po wylogowaniu
     return token
 
@@ -238,13 +240,17 @@ def session_user(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | N
 def touch_session(conn: sqlite3.Connection, token: str, client: Client) -> None:
     """„Ostatnio aktywne” z dokładnością do SEEN_STEP. Zajęta baza (np. skan) nie może opóźnić ani popsuć żądania."""
     now, digest = time.time(), _digest(token)
-    if conn.execute("SELECT 1 FROM sessions WHERE token_hash = ? AND COALESCE(last_seen, '') < ?",
-                    (digest, iso(now - SEEN_STEP))).fetchone() is None:
+    row = conn.execute("SELECT user_id FROM sessions WHERE token_hash = ? AND COALESCE(last_seen, '') < ?", (digest, iso(now - SEEN_STEP))).fetchone()
+    if row is None:
         return
     conn.execute("PRAGMA busy_timeout=0")
     try:
-        conn.execute("UPDATE sessions SET last_seen = ?, user_agent = ?, ip = ? WHERE token_hash = ?", (iso(now), *client, digest))
-        conn.execute("UPDATE users SET last_active = ? WHERE id = (SELECT user_id FROM sessions WHERE token_hash = ?)", (iso(now), digest))
+        with db.transaction(conn):
+            # Warunek jeszcze raz, już z blokadą: z kilku równoległych żądań aktywność liczy tylko pierwsze.
+            if conn.execute("UPDATE sessions SET last_seen = ?, user_agent = ?, ip = ? WHERE token_hash = ? AND COALESCE(last_seen, '') < ?",
+                            (iso(now), *client, digest, iso(now - SEEN_STEP))).rowcount:
+                trends.active(conn, row["user_id"])
+                conn.execute("UPDATE users SET last_active = ? WHERE id = ?", (iso(now), row["user_id"]))
     except sqlite3.OperationalError:
         pass  # zapisze następne żądanie
     finally:
