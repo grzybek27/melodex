@@ -26,7 +26,7 @@ def _look(page, q, name, shot):
     page.mouse.move(1, 1); page.wait_for_timeout(400)
     page.screenshot(path=q.OUT / f"trends-{name}-{shot}.png", full_page=True)
     if "-" in shot and shot[0].isdigit():  # długa strona ma własne przewijanie, więc zrzut całości jej nie obejmuje
-        q.tid(page, "settings-trends").screenshot(path=q.OUT / f"trends-{name}-{shot}-karta.png")
+        q.tid(page, "trends-top-tracks").screenshot(path=q.OUT / f"trends-{name}-{shot}-utwory.png")
         q.tid(page, "settings-trends-options").screenshot(path=q.OUT / f"trends-{name}-{shot}-ustawienia.png")
     got = page.evaluate(CONTRAST, False)
     q.check(got["n"] > 3 and not got["bad"] and q.overflow(page) <= 1 and not q.unnamed(page), f"{name}: {shot}: kontrast {got['n']} tekstów, bez przewijania w bok, kontrolki mają nazwy {got['bad'][:4]} {q.unnamed(page)[:3]}")

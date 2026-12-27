@@ -35,3 +35,5 @@
   .tl-area { fill: CanvasText; }
   .tl-dot { background: CanvasText; forced-color-adjust: none; }
 }
+[data-testid="trends-form"] .actions-inline { margin-top: var(--s-4); }
+[data-testid="trends-form"] .form-field { max-width: 420px; }
