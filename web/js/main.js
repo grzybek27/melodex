@@ -77,6 +77,7 @@ async function boot() {
   initListened();
   initAccess();
   initNews();
+  initAlert();
   start($('view'));
 }
 
@@ -151,6 +152,15 @@ function initNews() {
     if (parseHash().path === '/me/zgloszenia') return;
     toast('Jest odpowiedź na Twoje zgłoszenie.', { type: 'ok', timeout: 10000, action: { label: 'Zobacz', run: () => navigate('#/me/zgloszenia') } });
   });
+  draw();
+}
+
+// ---------- Problem z serwerem przy „Ustawieniach” (tylko administrator) ----------
+function initAlert() {
+  const mark = h('span.set-dot', { testid: 'nav-alert', title: 'Problem z serwerem', hidden: true }, h('span.sr-only', { text: ', problem z serwerem' }));
+  document.querySelector('#nav a[data-route="settings"]').append(mark);
+  const draw = () => { mark.hidden = !session.alert; };
+  session.addEventListener('alert', draw);
   draw();
 }
 

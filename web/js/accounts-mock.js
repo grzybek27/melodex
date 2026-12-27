@@ -4,6 +4,7 @@
 
 //   &users=60 → tyle dodatkowych kont do panelu użytkowników
 //   &stage=1 → serwer bez etapów 2–4    &stage=2 → bez etapów 3 i 4
+import { serverAlert } from './status-mock.js';
 import { newsOf, seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FEATURES, PANEL_PATHS } from './panel-mock.js';
 import { usersFetch, manyUsers } from './users-mock.js';
 import { versionRights } from './demo-mock.js';
@@ -79,7 +80,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks) } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {

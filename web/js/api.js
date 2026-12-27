@@ -183,6 +183,7 @@ export const api = {
   stemsQueueFirst: (kind, key) => req(`/api/settings/stems/queue/${kind}/${key}/first`, { method: 'POST' }),
   stemsQueueRemove: (kind, key) => req(`/api/settings/stems/queue/${kind}/${key}`, { method: 'DELETE' }),
   stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
+  serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
   saveUpdates: (enabled) => req('/api/settings/update', json('PUT', { enabled })),
