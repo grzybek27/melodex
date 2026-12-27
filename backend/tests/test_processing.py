@@ -342,6 +342,25 @@ def test_api(admin):
     assert admin.app.state.demo._missing() == []
 
 
+def test_run_ordered_while_looking_for_missing_demos_starts_at_once(admin, monkeypatch):
+    demo, calls = admin.app.state.demo, []
+
+    def missing():
+        calls.append(1)
+        if len(calls) == 1:
+            demo.poke()         # przebieg uruchomiony w chwili, gdy wątek kończy szukać i nie czeka na sygnał
+        return []
+
+    monkeypatch.setattr(demo, "_missing", missing)
+    demo.start()
+    end = time.time() + 5
+    while len(calls) < 2 and time.time() < end:
+        time.sleep(0.02)
+    time.sleep(0.2)
+    demo.stop()
+    assert len(calls) == 2
+
+
 def test_run_prepares_the_library(admin):
     t = by_title(admin, "Boten Anna")
     admin.app.state.demo.start()

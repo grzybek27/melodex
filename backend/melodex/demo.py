@@ -557,6 +557,7 @@ class DemoService:
         self._jobs: dict[tuple[int, int], Job] = {}
         self._queue: list[Job] = []
         self._cond = threading.Condition()
+        self._wakes = 0                                    # rośnie przy każdym sygnale dla wątku
         self._thread: threading.Thread | None = None
         self._proc: subprocess.Popen | None = None
         self._stopped = False
@@ -676,6 +677,7 @@ class DemoService:
             self._wake()
 
     def _wake(self) -> None:
+        self._wakes += 1
         if self._thread is None and not self._stopped:
             self._thread = threading.Thread(target=self._loop, name="melodex-demo", daemon=True)
             self._thread.start()
@@ -705,6 +707,7 @@ class DemoService:
             with self._cond:
                 if self._stopped:
                     return
+                wakes = self._wakes
                 job = self._queue.pop(0) if self._queue else None
                 if job:
                     job.status = "processing"
@@ -720,7 +723,12 @@ class DemoService:
             try:
                 if not backlog:
                     backlog = self._missing()
-                    idle_until = time.monotonic() + 60
+                    with self._cond:
+                        # Przebieg zlecony w trakcie szukania nie może czekać minuty na następny obieg.
+                        missed = wakes != self._wakes
+                        if missed:
+                            self._seen = None
+                    idle_until = 0.0 if missed else time.monotonic() + 60
                 elif self._fill_allowed():
                     self.filling = True
                     self._fill_one(backlog.pop(0))
