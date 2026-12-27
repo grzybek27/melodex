@@ -170,7 +170,7 @@ def test_missed_and_changed_time(admin, ola, smtp, clock):
 
 def test_content(admin, ola, smtp, clock):
     add_tracks(admin, [("Stara", "Kapela", "Rock", 0)])
-    ola.put("/api/me/following", json={"artist": "Kapela"})
+    ola.put("/api/me/following", params={"artist": "Kapela"})
     sub(ola)
     ids = fresh(admin, ("Nowa & <b>", "Kapela", "Disco"), ("Taniec", "Ktoś", "Disco"), ("Inna", "Ktoś", "Other"))
     assert ola.put("/api/me/prefs", json={"genres": ["Disco"]}).status_code == 200

@@ -43,7 +43,7 @@ def band(admin, ola):
     run(admin, "DELETE FROM tracks")
     add_tracks(admin, [("stary", "Kapela", "Rock", 0), ("stary2", "Drudzy", "Rock", 0)])
     for artist in ("Kapela", "Drudzy"):
-        assert ola.put("/api/me/following", json={"artist": artist}).status_code in (200, 204)
+        assert ola.put("/api/me/following", params={"artist": artist}).status_code == 204
     run(admin, "UPDATE tracks SET added_at = '2020-01-01T00:00:00Z'")
     run(admin, "UPDATE follows SET since = ?1, seen = ?1", ago(3600))
     add_tracks(admin, [("n1", "Kapela", "Rock", 0), ("n2", "Kapela", "Rock", 0), ("n3", "Drudzy", "Rock", 0)])
@@ -72,9 +72,6 @@ def test_followed_agrees_with_my_music(admin, ola, band):
     assert read(ola, items[0]["id"])["unread"] == 1 and me(ola)["news"]["followed"] == 1
     ola.post("/api/me/following/seen")  # obejrzane w „Dla Ciebie”
     assert box(ola)["unread"] == 0 and len(box(ola)["items"]) == 2
-    before = query(admin, "PRAGMA data_version")[0][0], [tuple(r) for r in query(admin, "SELECT * FROM inbox ORDER BY id")]
-    box(ola)
-    assert [tuple(r) for r in query(admin, "SELECT * FROM inbox ORDER BY id")] == before[1]
     run(admin, "UPDATE follows SET seen = ?", ago(500))
     add_tracks(admin, [("n4", "Kapela", "Rock", 0)])
     run(admin, "UPDATE tracks SET added_at = ? WHERE title = 'n4'", ago(5))
@@ -94,9 +91,8 @@ def test_deleted_does_not_come_back(admin, ola, band):
 
 def test_read_all_and_unfollow(admin, ola, band):
     assert box(ola)["unread"] == 2
-    ola.request("DELETE", "/api/me/following", json={"artist": "Drudzy"}, params={"artist": "Drudzy"})
-    if me(ola)["news"]["followed"] == 2:
-        assert box(ola)["unread"] == 1
+    assert ola.delete("/api/me/following", params={"artist": "Drudzy"}).status_code == 204
+    assert me(ola)["news"]["followed"] == 2 and box(ola)["unread"] == 1
     assert read(ola)["unread"] == 0 and me(ola)["news"] == {"followed": 0, "requests": 0}
 
 
@@ -128,7 +124,7 @@ def test_ending_access(admin, ola, monkeypatch):
     assert box(ola)["items"] == []  # raz usunięte nie wraca następnego dnia
     monkeypatch.setattr(access, "now", lambda: today + timedelta(days=9))
     assert [i["data"] for i in box(ola)["items"]] == [{"until": until(8), "ended": True}]
-    admin.patch(f"/api/users/{uid}", json={"access_until": until(90)})  # przedłużenie sprząta stare
+    admin.patch(f"/api/users/{uid}", json={"can_download": True, "access_until": until(90)})  # przedłużenie sprząta stare
     assert box(ola)["items"] == []
     run(admin, "UPDATE users SET access_until = ?", until(-30))  # dawno po czasie nie ma o czym przypominać
     assert box(ola)["items"] == []

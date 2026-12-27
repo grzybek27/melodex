@@ -883,7 +883,7 @@ def settings_search(browser):
     expect(tid(page, "settings-users")).to_be_visible()
     cards = {"pulpit": ["settings-dashboard"], "biblioteka": ["settings-library", "settings-scan", "settings-edits", "settings-quality"], "dzwiek": ["settings-features", "settings-prepare", "settings-demo-versions", "settings-pitch", "settings-stems", "settings-lyrics"],
              "kolejka": ["settings-queue", "settings-queue-waiting", "settings-queue-failed", "settings-queue-recent"], "tonacje": ["settings-keys"], "statystyki": ["settings-trends", "settings-overview", "settings-stats", "settings-trends-options"], "zgloszenia": ["settings-requests", "settings-requests-list"],
-             "uzytkownicy": ["settings-users-summary", "settings-users-defaults", "settings-groups", "settings-users", "settings-users-log"], "sklep": ["settings-brand", "settings-home", "settings-notice", "settings-personal"], "system": ["settings-status", "settings-notices", "settings-update", "settings-backup"], "konto": ["settings-account"]}
+             "uzytkownicy": ["settings-users-summary", "settings-users-defaults", "settings-groups", "settings-users", "settings-users-log"], "sklep": ["settings-brand", "settings-home", "settings-notice", "settings-personal"], "system": ["settings-status", "settings-notices", "settings-update", "settings-backup"], "konto": ["settings-inbox", "settings-digest", "settings-account"]}
     every = [c for group in cards.values() for c in group]
 
     def shows(name):
