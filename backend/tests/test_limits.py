@@ -258,7 +258,7 @@ def test_bulk_and_filters(shop, clock):
 def test_defaults_for_new_accounts(shop, clock):
     settings = "/api/settings/accounts"
     assert shop.get(settings).json()["new_access"] == access.NEW_ACCOUNT
-    rule = {"can_download": True, "days": 7, "download_limit": limit(5)}
+    rule = {"can_download": True, "days": 7, "download_limit": limit(5), "group_id": None}
     assert shop.put(settings, json={"new_access": rule}).json()["new_access"] == rule
     assert shop.put(settings, json={"comments": True}).json()["new_access"] == rule  # inne ustawienia go nie kasują
     ola = make_user(shop)

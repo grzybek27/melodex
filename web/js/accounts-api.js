@@ -113,6 +113,10 @@ export const accounts = {
   updateUser: (id, d) => req(`/api/users/${id}`, json('PATCH', d)),
   deleteUser: (id) => req(`/api/users/${id}`, { method: 'DELETE' }),
   resetLink: (id) => req(`/api/users/${id}/reset-link`, { method: 'POST' }),
+  groups: (signal) => req('/api/settings/groups', { signal }),
+  /** Bez id tworzy nową. Zwraca wszystkie grupy. */
+  saveGroup: (id, d) => req(`/api/settings/groups${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),
+  deleteGroup: (id) => req(`/api/settings/groups/${id}`, { method: 'DELETE' }),
   settings: () => req('/api/settings/accounts'),
   saveSettings: (d) => req('/api/settings/accounts', json('PUT', d)),
 };

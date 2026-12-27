@@ -1,5 +1,5 @@
 // Atrapa układu strony głównej i ogłoszenia. Stan trwa w obrębie karty.
-import { isAdmin, signedIn, canDownload } from './accounts-mock.js';
+import { isAdmin, signedIn, canDownload, myGroup } from './accounts-mock.js';
 
 const KEY = 'melodex-mock-home';
 const ON = { featured: true, picked: false, new: true, popular: false, recent: true, foryou: true, collection: true, genre: true, decade: true };
@@ -12,7 +12,7 @@ const active = (n) => !!n && (!n.until || today() <= n.until);
 export async function homeFetch({ path, method, body, json, err, ask }) {
   if (path === '/api/home') {
     const n = saved.notice, on = saved.sections.filter((s) => s.on).map((s) => s.id);
-    const fits = active(n) && { all: true, guests: !signedIn(), users: signedIn(), limited: signedIn() && !canDownload() }[n.audience];
+    const fits = active(n) && { all: true, guests: !signedIn(), users: signedIn(), limited: signedIn() && !canDownload(), group: !!n.group_id && n.group_id === myGroup() }[n.audience];
     return json({ sections: on, picked: on.includes('picked') && saved.items.length ? { title: saved.title, href: saved.href, items: saved.items } : null,
       notice: fits ? { id: [n.kind, n.text, n.link, n.label].join('|'), text: n.text, kind: n.kind, link: n.link, label: n.label } : null });
   }
@@ -27,6 +27,7 @@ export async function homeFetch({ path, method, body, json, err, ask }) {
     else {
       if (body.link && !/^(#\/|https?:\/\/[^\s/?#]+)\S*$/i.test(body.link)) return err(422, 'Adres musi zaczynać się od https:// albo od #/ (strona w sklepie)');
       if (body.until && body.until < today()) return err(422, 'Ta data już minęła');
+      if (body.audience === 'group' && !body.group_id) return err(422, 'Wybierz grupę, która ma zobaczyć ogłoszenie');
       set({ notice: body });
     }
   }

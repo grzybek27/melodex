@@ -37,14 +37,14 @@ export function account(body, signal) {
 /** Do kiedy jest pełny dostęp i ile pobrań zostało; stan z chwili otwarcia zakładki. */
 function accessInfo(u) {
   const box = h('div', { testid: 'access-info' });
-  const draw = (user, full, quota) => {
+  const draw = (user, full, quota, group) => {
     const until = user.access_until && dayName(user.access_until);
     box.replaceChildren(h('p.muted', { text: full ? `Masz dostęp do pełnych utworów i pobierania${until ? ` do ${until} włącznie` : ''}.`
       : `${until ? `Pełny dostęp skończył się po ${until}. ` : ''}Słuchasz fragmentów demo. O pełne utwory i pobieranie poproś administratora.` }),
-    full && quota ? h('p.muted', { testid: 'quota-info', text: quotaText(quota) }) : '');
+    full && quota ? h('p.muted', { testid: 'quota-info', text: quotaText(quota) }) : '', group ? h('p.muted', { testid: 'group-info', text: `Grupa: ${group}` }) : '');
   };
   draw(u, session.canDownload, session.quota);
-  accounts.me().then((me) => { if (me.user) draw(me.user, me.access === 'full', me.quota); }).catch(() => {});
+  accounts.me().then((me) => { if (me.user) draw(me.user, me.access === 'full', me.quota, me.group); }).catch(() => {});
   return box;
 }
 

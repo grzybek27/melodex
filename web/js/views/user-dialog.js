@@ -8,6 +8,7 @@ import { confirmDialog } from '../components/lists.js';
 import { copyField } from '../components/copy-field.js';
 import { emailField, nameField, bindForm, required, validEmail } from '../components/form.js';
 import { accessName, accessNotes, dayName, limitField, quotaText, untilField, valid } from '../components/access-fields.js';
+import { groupField } from './groups.js';
 import { toast } from '../components/toast.js';
 import { session } from '../session.js';
 
@@ -24,7 +25,7 @@ export function manageDialog(u, { onChange, onClose, onExpired }) {
   const m = openModal({ title: u.name, testid: 'user-dialog', wide: true, body: [err, box], onClose });
   const failed = (e) => { if (e.status === 401) { m.close(); onExpired(); } else err.textContent = e.message; };
   let pressed = null; // wyłączony przycisk gubi fokus, więc po odświeżeniu okna trzeba go oddać
-  const load = async () => { draw(await accounts.user(u.id)); };
+  const load = async () => { const [d, g] = await Promise.all([accounts.user(u.id), accounts.groups()]); draw(d, g.items); };
 
   const act = (label, testid, run, cls = '') => {
     const b = h(`button.btn${cls}`, { type: 'button', testid, text: label });
@@ -54,18 +55,32 @@ export function manageDialog(u, { onChange, onClose, onExpired }) {
         h('div.actions-inline', full ? act('Zapisz termin i limit', 'user-access-save', store) : act('Daj pełny dostęp', 'user-download', store)))];
   }
 
-  function draw(d) {
+  /** Konto w grupie nie ma własnych zasad, więc zamiast nich widać, skąd biorą się obecne. */
+  function groupForm(d, groups) {
+    if (!groups.length) return null;
+    const pick = groupField('user-group', { hint: d.group ? 'Konto wyjdzie z grupy, ale zachowa obecny dostęp i limit.' : 'Dostęp tego konta ustawiasz osobno, niżej.' });
+    pick.set(groups, d.group?.id ?? null);
+    const btn = act('Zapisz grupę', 'user-group-save', async () => { const id = pick.read(); await change({ group_id: id }, id ? 'przypisano do grupy' : 'wypisano z grupy')(); });
+    const sync = () => { btn.hidden = pick.read() === (d.group?.id ?? null) && !groups.find((g) => g.id === d.group?.id)?.days; btn.textContent = pick.read() && pick.read() === d.group?.id ? 'Licz dni od nowa' : 'Zapisz grupę'; };
+    pick.input.addEventListener('change', sync);
+    sync();
+    return h('div.access-form', pick.el, h('div.actions-inline', btn));
+  }
+
+  function draw(d, groups) {
     const admin = d.role === 'admin';
     box.replaceChildren(
       h('div.user-head', avatar(d, 'big'), h('div', h('div.user-mail', { text: d.email }),
-        h('div.user-badges', h('span.badge', { text: roleName(d) }), h('span.badge', { text: [accessName(d), ...accessNotes(d)].join(', ') }), d.blocked ? h('span.badge.warn', { text: 'Zablokowane' }) : null),
+        h('div.user-badges', h('span.badge', { text: roleName(d) }), d.group ? h('span.badge', { testid: 'user-group-badge', text: d.group.name }) : null, h('span.badge', { text: [accessName(d), ...accessNotes(d)].join(', ') }), d.blocked ? h('span.badge.warn', { text: 'Zablokowane' }) : null),
         h('p.muted', { testid: 'user-dates', text: `Utworzone ${fmtDate(d.created_at, true)}. ${d.last_active ? `Ostatnio aktywne ${fmtAgo(d.last_active)}.` : 'Nikt się jeszcze nie zalogował.'}` }))),
       h('dl.user-counts', { testid: 'user-counts' }, COUNTS.map(([key, label]) => h('div', h('dt', { text: label }), h('dd', { text: fmtNum(d.counts[key]) })))),
       h('p.muted', { text: 'To tylko liczby. Treści prywatnych list i historii słuchania administrator nie widzi.' }),
       group('Dostęp', self ? h('p.muted', { testid: 'user-self', text: 'To Twoje konto. Rolę, blokadę i usunięcie może zmienić tylko inny administrator.' }) : [
         line('Rola', 'Administrator zarządza biblioteką, ustawieniami i kontami.', admin ? act('Odbierz rolę administratora', 'user-role', change({ role: 'user' }, 'odebrano rolę administratora'))
           : act('Nadaj rolę administratora', 'user-role', change({ role: 'admin' }, 'nadano rolę administratora'))),
-        admin ? null : accessForm(d)]),
+        admin ? null : groupForm(d, groups),
+        admin ? null : d.group ? [line('Utwory', `${d.can_download ? 'Słucha całych utworów i może je pobierać' : 'Słucha tylko fragmentów demo'}${d.access_until ? (d.can_download ? ` do ${dayName(d.access_until)}` : `, pełny dostęp skończył się po ${dayName(d.access_until)}`) : ''}. Tak ustala grupa „${d.group.name}”.`),
+          d.quota ? h('p.muted', { testid: 'user-quota', text: quotaText(d.quota) }) : null] : accessForm(d)]),
       group('Bezpieczeństwo',
         self ? null : line('Blokada', d.blocked ? 'Ta osoba nie może się zalogować.' : 'Wylogowuje od razu i nie pozwala się zalogować. Dane konta zostają.', d.blocked
           ? act('Odblokuj konto', 'user-block', change({ blocked: false }, 'konto odblokowane')) : act('Zablokuj konto', 'user-block', change({ blocked: true }, 'konto zablokowane'))),
@@ -100,9 +115,14 @@ export function createDialog({ onChange, onExpired }) {
   const fullRow = h('label.check-row', full, h('span', h('b', { text: 'Pełny dostęp do utworów' }), h('span.muted', { text: 'Całe utwory i pobieranie zamiast fragmentów demo.' })));
   const until = untilField('new-until'), limit = limitField('new-limit');
   const more = h('div.access-form', { hidden: true }, until.el, limit.el);
-  const sync = () => { fullRow.hidden = role.value === 'admin'; more.hidden = fullRow.hidden || !full.checked; }; // administrator ma go zawsze
-  for (const el of [role, full]) el.addEventListener('change', sync);
-  accounts.settings().then(({ new_access: a }) => { // to samo, co dostałoby konto założone samodzielnie
+  const group = groupField('new-group', { hint: 'Dostęp tego konta ustawisz niżej.' });
+  const sync = () => { group.el.hidden = role.value === 'admin' || group.input.options.length < 2; fullRow.hidden = role.value === 'admin' || !!group.read(); more.hidden = fullRow.hidden || !full.checked; }; // administrator ma go zawsze
+  for (const el of [role, full, group.input]) el.addEventListener('change', sync);
+  group.set([]);
+  sync();
+  Promise.all([accounts.settings(), accounts.groups()]).then(([{ new_access: a }, g]) => { // to samo, co dostałoby konto założone samodzielnie
+    group.set(g.items, group.read() || a?.group_id);
+    sync();
     if (!a || full.checked) return;
     full.checked = a.can_download;
     until.set(a.days && new Date(Date.now() + a.days * 86400e3).toLocaleDateString('sv-SE'));
@@ -111,13 +131,13 @@ export function createDialog({ onChange, onExpired }) {
   }).catch(() => {});
   const btn = h('button.btn.primary', { type: 'submit', testid: 'new-submit', text: 'Utwórz konto' });
   const form = h('form.dialog-form', { testid: 'new-form', novalidate: true }, h('p.muted', { text: 'Hasła nie podajesz. Dostaniesz link, którym ta osoba ustawi je sobie sama.' }), mail.el, name.el,
-    h('div.form-field', h('label.label', { for: 'new-role', text: 'Rola' }), role), fullRow, more, btn);
+    h('div.form-field', h('label.label', { for: 'new-role', text: 'Rola' }), role), group.el, fullRow, more, btn);
   const box = h('div', form);
   const m = openModal({ title: 'Dodaj konto', testid: 'new-dialog', body: box });
   bindForm(form, btn, {
     check: () => [validEmail(mail), required(name, 'Wpisz nazwę.'), ...(more.hidden ? [] : [...until.check(), ...limit.check()])],
     send: async () => {
-      const access = role.value === 'admin' ? {} : full.checked ? { can_download: true, access_until: until.read(), download_limit: limit.read() } : { can_download: false, download_limit: null };
+      const access = role.value === 'admin' ? {} : group.read() ? { group_id: group.read() } : full.checked ? { can_download: true, access_until: until.read(), download_limit: limit.read() } : { can_download: false, download_limit: null };
       const r = await accounts.createUser({ email: mail.value.trim(), name: name.value.trim(), role: role.value, ...access });
       const link = passwordLink(r.link);
       box.replaceChildren(h('div.new-done', { testid: 'new-done' }, h('p', { role: 'status' }, 'Konto ', h('b', { text: r.user.name }), ' jest gotowe. Przekaż tej osobie link do ustawienia hasła. Gdy wygaśnie, nowy utworzysz w „Zarządzaj”.'),

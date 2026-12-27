@@ -44,6 +44,7 @@ const me = () => db.users.find((u) => u.id === db.me && !u.blocked) || null;
 export const isAdmin = () => me()?.role === 'admin';
 export const adminPassword = () => (isAdmin() ? me().password : null);
 export const signedIn = () => !!me();
+export const myGroup = () => me()?.group_id || null;
 export const canDownload = () => !!me() && fullAccess(me());
 const limitName = (l) => `${l.count} na ${l.period === 'day' ? 'dzień' : 'miesiąc'}`;
 const quotaOf = (u) => {
@@ -97,7 +98,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()) } : {}), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null } : {}), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {
@@ -270,7 +271,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
       if ('comments' in body) db.panel.commentsOn = !!body.comments;
       save();
     }
-    return json({ registration: db.registration, comments: db.panel.commentsOn, requests: db.panel.requests.on, new_access: { can_download: false, days: null, download_limit: null, ...db.newAccess } });
+    return json({ registration: db.registration, comments: db.panel.commentsOn, requests: db.panel.requests.on, new_access: { can_download: false, days: null, download_limit: null, group_id: null, ...db.newAccess } });
   }
   return noticesFetch({ path, method, body, db, done, json, err }) || usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser, quotaOf }) || err(404, 'Nie znaleziono');
 }

@@ -19,7 +19,8 @@ export const fullAccess = (x) => x.role === 'admin' || (!!x.can_download && (!x.
 export function usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser, quotaOf }) {
   const at = (m, p) => method === m && path === p;
   const get = (k) => url.searchParams.get(k) || '';
-  const out = (x) => ({ ...pubUser(x), blocked: x.blocked, last_active: x.last_active || null });
+  const groupOf = (x) => (db.groups ||= []).find((g) => g.id === x.group_id) || null;
+  const out = (x) => { const g = groupOf(x); return { ...pubUser(x), blocked: x.blocked, last_active: x.last_active || null, group: g && { id: g.id, name: g.name } }; };
   const full = fullAccess;
   const recent = (iso) => !!iso && Date.now() - Date.parse(iso) < 30 * DAY;
   const log = (action, target, detail = null) => { (db.log ||= []).unshift({ id: db.nextId++, at: ago(0), actor: u.name, action, target: target.name, detail }); };
@@ -33,6 +34,9 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   const refuse = (x, d) => {
     if (d.access_until && d.access_until < new Date().toLocaleDateString('sv-SE')) return 'Ten dzień już minął';
     if (x.role === 'admin' && d.download_limit) return 'Administrator nie ma limitu pobrań';
+    if (d.group_id && x.role === 'admin') return 'Administrator nie należy do grup, bo zawsze ma pełny dostęp';
+    if (d.group_id && !db.groups.some((g) => g.id === d.group_id)) return 'Tej grupy już nie ma. Odśwież stronę.';
+    if (groupOf(x) && !('group_id' in d) && ('can_download' in d || 'download_limit' in d)) return 'Dostęp tego konta ustala grupa. Zmień grupę albo najpierw wypisz z niej konto.';
     const risky = ('blocked' in d && d.blocked !== x.blocked) || ('role' in d && d.role !== x.role);
     return risky && x === u ? OWN : (d.blocked || d.role === 'user') && lastAdmin(x) ? LAST_ADMIN : null;
   };
@@ -42,6 +46,15 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     for (const k of keys) { x[k] = d[k]; log(names[k], x); }
     if (d.blocked) db.devices[x.id] = [];
     let changed = keys.length > 0;
+    if (d.role === 'admin') x.group_id = null;
+    if (d.group_id) {
+      const before = JSON.stringify(x);
+      joinGroup(x, groupOf(d));
+      if (JSON.stringify(x) === before) return changed;
+      log('group_on', x, `„${groupOf(x).name}”`);
+      return true;
+    }
+    if ('group_id' in d && x.group_id) { x.group_id = null; log('group_off', x); changed = true; }
     const until = d.access_until || null, limit = d.download_limit || null;
     if ('can_download' in d && (x.can_download !== d.can_download || (x.access_until || null) !== until)) {
       Object.assign(x, { can_download: d.can_download, access_until: until });
@@ -55,14 +68,35 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     }
     return changed;
   };
+  const day = (n, from = null) => { const d = from ? new Date(`${from}T12:00`) : new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+  const rule = (x, g) => Object.assign(x, { can_download: g.can_download, access_until: g.days ? day(g.days, x.group_since) : g.access_until, download_limit: g.download_limit });
+  const joinGroup = (x, g) => rule(Object.assign(x, { group_id: g.id, group_since: day(0) }), g);
   db.devices ||= { 2: [{ id: 71, device: 'Chrome, Android', ip: '192.168.1.31', created_at: ago(18), last_seen: ago(1) }, { id: 72, device: 'Firefox, Windows', ip: '192.168.1.32', created_at: ago(9), last_seen: ago(3) }] };
   let m;
 
+  if ((m = /^\/api\/settings\/groups(?:\/(\d+))?$/.exec(path))) {
+    const g = m[1] && (db.groups ||= []).find((y) => y.id === +m[1]), items = () => ({ items: (db.groups ||= []).map((y) => ({ ...y, members: db.users.filter((x) => x.group_id === y.id).length })) });
+    if (m[1] && !g) return err(404, 'Tej grupy już nie ma. Odśwież stronę.');
+    if (method === 'GET') return json(items());
+    if (method === 'DELETE') {
+      db.groups = db.groups.filter((y) => y !== g);
+      db.users.forEach((x) => { if (x.group_id === g.id) x.group_id = null; });
+      if (db.newAccess?.group_id === g.id) db.newAccess = null;
+      log('group_deleted', g);
+      return done(empty());
+    }
+    if ((db.groups ||= []).some((y) => y !== g && y.name.toLowerCase() === body.name.toLowerCase())) return err(409, 'Jest już grupa o tej nazwie');
+    if (body.access_until && body.access_until < day(0) && body.access_until !== g?.access_until) return err(422, 'Ten dzień już minął');
+    const next = { note: '', access_until: null, days: null, download_limit: null, visible: false, ...body };
+    if (g) { Object.assign(g, next); db.users.filter((x) => x.group_id === g.id).forEach((x) => rule(x, g)); } else db.groups.push({ id: db.nextId++, ...next });
+    log(g ? 'group_changed' : 'group_created', next);
+    return done(json(items(), g ? 200 : 201));
+  }
   if (at('GET', '/api/users')) {
     const words = fold(get('q')).split(/\s+/).filter(Boolean);
     const activity = { active: (x) => recent(x.last_active), inactive: (x) => !!x.last_active && !recent(x.last_active), never: (x) => !x.last_active }[get('activity')];
     const found = db.users.filter((x) => words.every((w) => fold(`${x.name} ${x.email}`).includes(w)) && (!get('role') || x.role === get('role'))
-      && (!get('access') || full(x) === (get('access') === 'full')) && (!get('blocked') || x.blocked === (get('blocked') === 'true')) && (!activity || activity(x)));
+      && (!get('access') || full(x) === (get('access') === 'full')) && (!get('blocked') || x.blocked === (get('blocked') === 'true')) && (!activity || activity(x)) && (!get('group') || (x.group_id || 0) === +get('group')));
     const by = { newest: (a, b) => b.created_at.localeCompare(a.created_at), name: (a, b) => fold(a.name).localeCompare(fold(b.name)), active: (a, b) => (b.last_active || '').localeCompare(a.last_active || '') }[get('sort')];
     if (by) found.sort(by);
     const off = +get('offset'), limit = +get('limit') || 50;
@@ -82,6 +116,8 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     if (!name || name.length > 40) return err(422, 'Nazwa musi mieć od 1 do 40 znaków');
     if (db.users.some((x) => x.email === email)) return err(409, 'Ten adres ma już konto');
     const x = { id: db.nextId++, email, name, role: body.role || 'user', can_download: !!body.can_download, access_until: body.access_until || null, download_limit: body.download_limit || null, password: null, blocked: false, created_at: ago(0), last_active: null };
+    const g = groupOf('group_id' in body || 'can_download' in body ? body : db.newAccess || {});
+    if (g && x.role === 'user') joinGroup(x, g);
     db.users.push(x);
     log('created', x);
     return done(json({ user: out(x), link: link(x) }, 201));
