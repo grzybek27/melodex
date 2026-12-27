@@ -164,7 +164,7 @@ export function stemsSettings(signal, onUnauthorized) {
       field('stems-access', 'Kto może zlecać', access, 'Gotowe ścieżki może pobrać każdy.'),
       field('stems-minutes', 'Najdłuższy utwór (minuty)', minutes));
 
-    let threads, output, cache, queue;
+    let threads, output, cache, queue, level;
     if (w) {
       const c = w.config, { cpus, disk } = w.system;
       // Limit większy niż dysk kontenera nic by nie ograniczał; obecna wartość zostaje na liście zawsze.
@@ -180,11 +180,13 @@ export function stemsSettings(signal, onUnauthorized) {
         field('stems-output', 'Format wyniku', output, 'Dotyczy nowych utworów.'),
         field('stems-cache', 'Limit miejsca na gotowe ścieżki', cache, 'Najstarsze znikają po przekroczeniu limitu lub gdy na dysku brakuje miejsca.'),
         field('stems-queue', 'Długość kolejki', queue, 'Utwory przetwarzane są po jednym.'));
+      if ('level' in c) level = h('input', { type: 'checkbox', id: 'stems-level', testid: 'stems-level', checked: c.level }); // starszy kontener tego nie umie
     }
 
     const err = h('p.field-error', { role: 'alert', testid: 'stems-settings-error' });
     const save = h('button.btn.primary', { type: 'submit', testid: 'stems-save' }, icon('check'), 'Zapisz');
-    const form = h('form', { novalidate: true }, grid, err, h('div.set-actions', save));
+    const form = h('form', { novalidate: true }, grid,
+      level ? h('label.check-row', level, h('span', h('b', { text: 'Wyrównuj podkład' }), h('span.muted', { text: 'Podgłaśnia miejsca, w których muzyka cichnie pod wokalem. Dotyczy nowych utworów.' }))) : null, err, h('div.set-actions', save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const bad = [minutes, queue].find((x) => x && !x.checkValidity());
@@ -192,7 +194,7 @@ export function stemsSettings(signal, onUnauthorized) {
       err.textContent = '';
       save.disabled = true;
       const payload = { access: access.value, max_minutes: Number(minutes.value) };
-      if (w) payload.worker = { threads: Number(threads.value), output: output.value, cache_mb: Number(cache.value), max_queue: Number(queue.value) };
+      if (w) payload.worker = { threads: Number(threads.value), output: output.value, cache_mb: Number(cache.value), max_queue: Number(queue.value), ...(level && { level: level.checked }) };
       try { draw(await api.saveStemsSettings(payload)); toast('Zapisano ustawienia separacji', { type: 'ok' }); } catch (ex) {
         if (ex.status === 401) onUnauthorized(); else err.textContent = ex.message;
       } finally { save.disabled = false; }

@@ -53,6 +53,7 @@ export const SETTINGS = [
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-minutes', title: 'Najdłuższy utwór do separacji', text: 'Limit długości w minutach.', words: 'czas maksymalny' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-threads', title: 'Rdzenie procesora', text: 'Ile rdzeni kontenera może zająć separacja.', words: 'cpu wątki wydajność obciążenie' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-output', title: 'Format wyniku separacji', text: 'FLAC albo MP3.', words: 'jakość bezstratny ścieżki' },
+  { cat: 'dzwiek', section: 'settings-stems', target: 'stems-level', title: 'Wyrównywanie podkładu', text: 'Podgłaśnia miejsca, w których muzyka cichnie pod wokalem.', words: 'ściszenia instrumental głośność falowanie zniekształcenia separacja jakość' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-cache', title: 'Limit miejsca na gotowe ścieżki', text: 'Ile miejsca mogą zająć wyniki separacji.', words: 'cache bufor dysk rozmiar gb' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-queue', title: 'Długość kolejki separacji', text: 'Ile utworów może czekać na rozdzielenie.', words: 'zadania oczekujące limit' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-clear', title: 'Usuń gotowe ścieżki', text: 'Zwalnia miejsce zajęte przez wyniki separacji.', words: 'wyczyść czyszczenie kasuj cache dysk' },

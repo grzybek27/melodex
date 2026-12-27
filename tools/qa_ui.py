@@ -602,9 +602,9 @@ def stems_mock(browser):
     expect(tid(page, "stems-status")).to_contain_text("0 (0 GB)", timeout=12000)
     check(tid(page, "stems-clear").is_disabled(), "usunięcie gotowych ścieżek")
     check(tid(page, "stems-minutes").input_value() == "20", "usunięcie ścieżek nie kasuje niezapisanych zmian")
-    tid(page, "stems-access").select_option("everyone"); tid(page, "stems-output").select_option("mp3_320"); tid(page, "stems-save").click()
+    tid(page, "stems-access").select_option("everyone"); tid(page, "stems-output").select_option("mp3_320"); tid(page, "stems-level").uncheck(); tid(page, "stems-save").click()
     page.wait_for_timeout(600)
-    check([tid(page, f"stems-{x}").input_value() for x in ("minutes", "access", "output")] == ["20", "everyone", "mp3_320"], "ustawienia zapisane")
+    check([tid(page, f"stems-{x}").input_value() for x in ("minutes", "access", "output")] == ["20", "everyone", "mp3_320"] and not tid(page, "stems-level").is_checked(), "ustawienia zapisane")
     page.evaluate("location.hash = '#/t/5'")
     tid(page, "stems-order").click(); expect(tid(page, "stems-progress")).to_be_visible(timeout=12000)
     expect(tid(page, "stem-download-instrumental")).to_be_visible(timeout=20000)  # atrapa liczy 12 s
