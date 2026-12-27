@@ -194,6 +194,9 @@ def _key_out(tonic: int | None, mode: str | None) -> dict | None:
     return None if tonic is None or mode not in MODES else {"tonic": tonic, "mode": mode, "name": NAMES[mode][tonic]}
 
 
+REST, REST_MIN = 2, 0.2     # przerwa po utworze z przebiegu: krotność czasu pracy i najkrótsza w sekundach
+
+
 class KeyService:
     """Jedna analiza naraz, zawsze po renderach tonacji (`busy`), z najniższym priorytetem procesora."""
 
@@ -207,6 +210,7 @@ class KeyService:
         self._slot = threading.Lock()        # wspólne z dopełnianiem biblioteki
         self._worker = False
         self.run = lambda conn: None         # processing.Scope, gdy trwa przygotowywanie całej biblioteki
+        self.on_done = lambda track, seconds, ok: None   # koniec utworu z przebiegu
         self._skip: tuple[str, set[int]] = ("", set())   # przebieg i utwory, których nie udało się w nim policzyć
         self._wake, self._stop = threading.Event(), threading.Event()
         with db.closing(db.connect(db_path)) as conn:
@@ -327,12 +331,13 @@ class KeyService:
         rows = self._missing(conn, scope.since)
         if not rows:
             return False
-        track = rows[0]
+        track, begun = rows[0], time.monotonic()
         if Path(track["path"]).is_file() and not self._failed(track):
             self._process(track)
         done = conn.execute("SELECT 1 FROM track_keys WHERE track_id=? AND mtime=? AND version=?", (track["id"], track["mtime"], ANALYSIS_VERSION)).fetchone()
         if done is None:
             self._skip[1].add(track["id"])
+        self.on_done(track, max(REST_MIN + (spent := time.monotonic() - begun), (1 + REST) * spent), done is not None)
         return True
 
     def _library(self) -> None:
@@ -344,7 +349,7 @@ class KeyService:
             except sqlite3.Error as exc:
                 log.warning("Dopełnianie tonacji przerwane: %s", exc)
             if busy:  # najwyżej 1/3 czasu jednego rdzenia
-                self._stop.wait(max(0.2, 2 * (time.monotonic() - started)))
+                self._stop.wait(max(REST_MIN, REST * (time.monotonic() - started)))
             else:
                 self._wake.wait(60)
                 self._wake.clear()

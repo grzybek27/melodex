@@ -712,6 +712,30 @@ def update_log(browser):
         ctx.close()
 
 
+def prepare(browser):
+    """Przygotowywanie na zapas: liczby, średni czas i przewidywany koniec (mock; przebieg trwa tam 20 s)."""
+    for mobile in (False, True):
+        where = "telefon" if mobile else "komputer"
+        ctx = new_ctx(browser, mobile)
+        page = ctx.new_page(); attach(page)
+        mock_login(page, "dzwiek")
+        row = lambda t: tid(page, f"prepare-task-{t}")  # noqa: E731
+        expect(row("lyrics")).to_contain_text("Brakuje 31 z")
+        check("Średnio 4 min 28 s na utwór · razem 2 godz. 19 min" in row("lyrics").inner_text() and "średnio 3,4 s" in row("key").inner_text().lower(), f"{where}: średni czas utworu i czas całości przed startem")
+        check("poznamy po pierwszych utworach" in row("demo").inner_text(), f"{where}: bez pomiaru nie zgadujemy")
+        tid(page, "settings-prepare").screenshot(path=OUT / f"76-przygotowanie-{where}-1.png")
+        tid(page, "prepare-now").click(); expect(tid(page, "prepare-finish")).to_contain_text("Przewidywany koniec:")
+        page.wait_for_timeout(6000)
+        text = row("lyrics").inner_text()
+        done, total, left = map(int, re.search(r"(\d+) z (\d+) przetworzone · zostało (\d+)", text).groups())
+        check(0 < done < total and done + left == total, f"{where}: przetworzone i pozostałe się zgadzają ({done} + {left} = {total})")
+        check(row("lyrics").locator("[role=progressbar]").get_attribute("aria-valuenow") == str(done * 100 // total) and "jeszcze" in text, f"{where}: pasek postępu i czas do końca")
+        tid(page, "settings-prepare").screenshot(path=OUT / f"76-przygotowanie-{where}-2.png")
+        check(overflow(page) <= 1 and not unnamed(page), f"{where}: bez przewijania w bok i pustych przycisków")
+        tid(page, "prepare-stop").click(); expect(tid(page, "prepare-now")).to_be_visible()
+        ctx.close()
+
+
 def settings_search(browser):
     """Kategorie i wyszukiwarka ustawień (mock)."""
     ctx = new_ctx(browser)
@@ -761,7 +785,7 @@ def settings_search(browser):
                      ("wokal", "Separacja wokalu i podkładu"), ("reset", "Wyczyść statystyki"), ("zakładanie", "Zakładanie kont"), ("excel", "Eksport kont do CSV"), ("zerowanie", "Wyczyść statystyki"), ("interwał", "Automatyczne skanowanie")):
         got = first(q)
         check(got == title, f"„{q}” → {got}")
-    for q in ("cache", "miejsce", "dysk"):
+    for q in ("cache", "bufor", "miejsce", "dysk"):
         box.fill(q)
         check("Limit plików tonacji" in found.locator("b").all_inner_texts(), f"„{q}” obejmuje limit plików tonacji")
     check(first("hasło karaoke") is None, "każde słowo musi pasować")
@@ -831,7 +855,7 @@ def settings_search(browser):
     check(overflow(page) <= 1 and all(b["height"] >= 44 for b in (found_box.bounding_box() for found_box in tid(page, "settings-result").all())), "telefon: wyniki bez poziomego przewijania, ≥ 44 px")
     page.screenshot(path=OUT / "m13-search.png")
     tid(page, "settings-result").first.tap(); page.wait_for_timeout(900)
-    check(page.evaluate(active) in ("demo-limit", "pitch-limit", "stems-cache", "stems-minutes"), "telefon: dotknięcie wyniku otwiera ustawienie")
+    check(page.evaluate(active) == "demo-limit", "telefon: dotknięcie wyniku otwiera ustawienie")
     page.screenshot(path=OUT / "m14-search-target.png")
     ctx.close()
 
@@ -1009,7 +1033,7 @@ with sync_playwright() as p:
     for key, name, fn in (("mock", "Tryb mock", mock), ("keys", "Tonacje po nazwie (mock)", keys), ("desktop", "Desktop 1440×900", desktop), ("product", "Strona utworu", product),
                           ("settings", "Ustawienia", settings), ("phone", "Telefon 390×844", phone),
                           ("account", "Konta i listy (mock)", lambda b: accounts(b, SimpleNamespace(**globals()))), ("stats-reset", "Czyszczenie statystyk (mock)", stats_reset),
-                          ("update-log", "Przebieg aktualizacji (mock)", update_log), ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("client", "Zaznaczanie, półki i udostępnianie (mock)", lambda b: client(b, SimpleNamespace(**globals()))), ("client-phone", "To samo na telefonie (mock)", lambda b: client(b, SimpleNamespace(**globals()), mobile=True)), ("requests", "Zgłoszenia brakujących utworów (mock)", lambda b: requests(b, SimpleNamespace(**globals()))), ("requests-phone", "To samo na telefonie (mock)", lambda b: requests(b, SimpleNamespace(**globals()), mobile=True)), ("news", "Nowości, wyszukiwarka i aplikacja (mock)", lambda b: news(b, SimpleNamespace(**globals()))), ("news-phone", "To samo na telefonie (mock)", lambda b: news(b, SimpleNamespace(**globals()), mobile=True)), ("artist", "Strona wykonawcy i filtry kategorii (mock)", lambda b: artist(b, SimpleNamespace(**globals()))), ("artist-phone", "To samo na telefonie (mock)", lambda b: artist(b, SimpleNamespace(**globals()), mobile=True)), ("lists", "Długie listy i ulubione (mock)", lambda b: lists(b, SimpleNamespace(**globals()))), ("lists-phone", "To samo na telefonie (mock)", lambda b: lists(b, SimpleNamespace(**globals()), mobile=True)), ("theme", "Jasny motyw (mock)", lambda b: theme(b, SimpleNamespace(**globals()))), ("theme-phone", "To samo na telefonie (mock)", lambda b: theme(b, SimpleNamespace(**globals()), mobile=True)), ("users", "Panel użytkowników (mock)", lambda b: users(b, SimpleNamespace(**globals()))), ("users-phone", "To samo na telefonie (mock)", lambda b: users(b, SimpleNamespace(**globals()), mobile=True)), ("demo-variants", "Inne wersje dema (mock)", lambda b: demo_variants(b, SimpleNamespace(**globals()))), ("demo-variants-phone", "To samo na telefonie (mock)", lambda b: demo_variants(b, SimpleNamespace(**globals()), mobile=True)), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
+                          ("prepare", "Przygotowywanie na zapas (mock)", prepare), ("update-log", "Przebieg aktualizacji (mock)", update_log), ("settings-search", "Kategorie i wyszukiwarka ustawień (mock)", settings_search), ("search", "Wyszukiwarka i filtry", search), ("client", "Zaznaczanie, półki i udostępnianie (mock)", lambda b: client(b, SimpleNamespace(**globals()))), ("client-phone", "To samo na telefonie (mock)", lambda b: client(b, SimpleNamespace(**globals()), mobile=True)), ("requests", "Zgłoszenia brakujących utworów (mock)", lambda b: requests(b, SimpleNamespace(**globals()))), ("requests-phone", "To samo na telefonie (mock)", lambda b: requests(b, SimpleNamespace(**globals()), mobile=True)), ("news", "Nowości, wyszukiwarka i aplikacja (mock)", lambda b: news(b, SimpleNamespace(**globals()))), ("news-phone", "To samo na telefonie (mock)", lambda b: news(b, SimpleNamespace(**globals()), mobile=True)), ("artist", "Strona wykonawcy i filtry kategorii (mock)", lambda b: artist(b, SimpleNamespace(**globals()))), ("artist-phone", "To samo na telefonie (mock)", lambda b: artist(b, SimpleNamespace(**globals()), mobile=True)), ("lists", "Długie listy i ulubione (mock)", lambda b: lists(b, SimpleNamespace(**globals()))), ("lists-phone", "To samo na telefonie (mock)", lambda b: lists(b, SimpleNamespace(**globals()), mobile=True)), ("theme", "Jasny motyw (mock)", lambda b: theme(b, SimpleNamespace(**globals()))), ("theme-phone", "To samo na telefonie (mock)", lambda b: theme(b, SimpleNamespace(**globals()), mobile=True)), ("users", "Panel użytkowników (mock)", lambda b: users(b, SimpleNamespace(**globals()))), ("users-phone", "To samo na telefonie (mock)", lambda b: users(b, SimpleNamespace(**globals()), mobile=True)), ("demo-variants", "Inne wersje dema (mock)", lambda b: demo_variants(b, SimpleNamespace(**globals()))), ("demo-variants-phone", "To samo na telefonie (mock)", lambda b: demo_variants(b, SimpleNamespace(**globals()), mobile=True)), ("stems-mock", "Separacja (mock)", stems_mock), ("stems", "Separacja", stems)):
         if PART == key or (PART == "all" and (key != "stems" or os.environ.get("MELODEX_STEMS_TRACK"))):
             part(name, fn, b)
     b.close()

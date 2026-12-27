@@ -246,6 +246,75 @@ def test_pace_is_measured(env):  # noqa: F811
     assert 1.4 < s.summary(conn)["pace"] < 1.7                     # nagranie ma 100 s
 
 
+# --- postęp i czas ------------------------------------------------------------------------------
+
+def test_progress_counts_and_finish_time(svc):
+    p, conn = svc
+    p.lyrics.left_seconds, p.lyrics.working = lambda conn, since="": 1000.0, lambda: 30.0
+    p.lyrics.n, p.demos.n = 5, 3
+    p.begin(conn, ["lyrics", "demo"], source="manual")
+    look = lambda online=True: p.progress(conn, run(conn), p.left(conn, ["lyrics", "demo"]), online)  # noqa: E731
+    first = look()
+    assert first["seconds"] is None and first["finish"] is None and first["progress"]["lyrics"]["average"] is None
+    p.lyrics.on_done({"duration": 100}, 150.0, True)
+    p.lyrics.on_done({"duration": 300}, 450.0, True)
+    p.lyrics.on_done({"duration": 200}, None, False)
+    p.demos.on_done({"duration": 0}, 4.0, True)
+    p.keys.on_done({"duration": 100}, 2.0, True)                    # tonacje nie należą do tego przebiegu
+    s = look()
+    assert s["progress"]["lyrics"] == {"done": 2, "failed": 1, "left": 5, "average": 300.0, "seconds": 1470}   # 1000 s nagrań × 1,5, bez 30 s bieżącego
+    assert s["progress"]["demo"] == {"done": 1, "failed": 0, "left": 3, "average": 4.0, "seconds": 1470}       # dema czekają na teksty
+    assert s["seconds"] == 1470 and s["finish"] == "2026-12-26T14:24"
+    assert look(online=False)["seconds"] is None
+    p.lyrics.n = 0
+    assert look()["seconds"] == 12
+    p.end(conn, "stopped")
+    assert last(conn)["done"] == {"lyrics": 2, "demo": 1} and last(conn)["failed"] == {"lyrics": 1}
+    p.demos.on_done({"duration": 0}, 6.0, True)                     # po końcu przebiegu liczy się tylko do średniej
+    assert run(conn) is None and p.estimate(conn, {"demo": 2, "key": 0}) == {"demo": {"average": 5.0, "seconds": 10}, "key": {"average": 2.0, "seconds": 0}}
+
+
+def test_average_uses_recent_tracks_and_old_pace(svc):
+    p, conn = svc
+    p.lyrics.left_seconds, p.lyrics.working = lambda conn, since="": 600.0, lambda: 0.0
+    db.set_setting(conn, "asr_pace", 1.5)                           # zmierzone przez wcześniejszą wersję
+    assert p.estimate(conn, {"lyrics": 3})["lyrics"] == {"average": 300.0, "seconds": 900}
+    for s in [100.0] * 5 + [2.0] * processing.SAMPLES:
+        p.keys.on_done({"duration": 200}, s, True)
+    assert p.estimate(conn, {"key": 10})["key"] == {"average": 2.0, "seconds": 20}
+
+
+def test_run_started_by_older_version(svc):
+    p, conn = svc
+    db.set_setting(conn, "processing_run", {"tasks": ["key"], "source": "manual", "since": "", "started": "2026-12-26T10:00:00Z", "until": None})
+    p.keys.n = 4
+    assert p.progress(conn, run(conn), {"key": 4}, True)["progress"]["key"]["done"] == 0
+    p.keys.on_done({"duration": 1}, 3.0, True)
+    s = p.progress(conn, run(conn), {"key": 4}, True)
+    assert s["progress"]["key"]["done"] == 1 and s["seconds"] == 12
+
+
+def test_library_lyrics_are_timed_from_order_to_result(env):  # noqa: F811
+    conn, w, s = env
+    done = []
+    s.on_done = lambda track, seconds, ok: done.append((track["id"], seconds and round(seconds), ok))
+    s.run = lambda conn: processing.Scope("1")
+    assert s.left_seconds(conn) == 300
+    s.step(conn)
+    s._sent[3] -= 120
+    assert 119 < s.working() < 122
+    w.finish(); s.step(conn)
+    assert done == [(3, 120, True)] and s.left_seconds(conn) == 200
+    s.step(conn)
+    w.can = False
+    s.step(conn)                                                    # kontener niedostępny: tego utworu nie mierzymy
+    w.can = True
+    w.finish("error"); s.step(conn)
+    assert done[1] == (2, None, False)
+    s.order(conn, 1); s.step(conn); w.finish(); s.step(conn)        # zlecenie administratora nie należy do przebiegu
+    assert len(done) == 2 and s._sent == {}
+
+
 # --- API ------------------------------------------------------------------------------------------
 
 @pytest.fixture()
@@ -258,6 +327,7 @@ def test_api(admin):
     s = admin.get(URL).json()
     assert s["features"] == {"demo": True, "pitch": True, "stems": True, "lyrics": True}
     assert s["schedule"]["when"] == "off" and s["run"] is None and s["next"] is None and s["library"]["left"]["demo"] > 0
+    assert s["library"]["estimate"]["demo"] == {"average": None, "seconds": None}
     for bad in ({"when": "daily", "at": "25:00"}, {"when": "daily", "at": "1:00"}, {"when": "once"}, {"when": "once", "date": "2026-02-31"},
                 {"when": "once", "date": "2020-01-01"}, {"when": "weekly", "day": 7}, {"when": "daily", "tasks": []}, {"when": "co"}):
         assert admin.put(URL, json={"schedule": bad}).status_code == 422, bad
@@ -265,7 +335,7 @@ def test_api(admin):
     assert s["schedule"]["tasks"] == ["lyrics", "demo"] and s["next"].endswith("T03:00")
     assert admin.post(URL + "/run", json={"tasks": ["lyrics"]}).status_code == 503   # bez kontenera separacji
     r = admin.post(URL + "/run", json={"tasks": ["key", "demo"]})
-    assert r.status_code == 202 and set(r.json()["run"]["left"]) == {"key", "demo"}
+    assert r.status_code == 202 and set(r.json()["run"]["left"]) == set(r.json()["run"]["progress"]) == {"key", "demo"}
     assert admin.post(URL + "/run", json={}).status_code == 409
     assert admin.delete(URL + "/run").status_code == 204
     assert admin.get(URL).json()["last"]["reason"] == "stopped"
@@ -282,6 +352,7 @@ def test_run_prepares_the_library(admin):
         time.sleep(0.1)
     else:
         raise AssertionError("demo nie powstało")
+    assert admin.get(URL).json()["library"]["estimate"]["demo"]["average"] > 0
     admin.app.state.demo.stop()
 
 

@@ -972,6 +972,12 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .console-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-2); }
 .console-foot .hint { margin: 0; flex: 1 1 240px; }
 
+/* Postęp przygotowywania biblioteki */
+.task-rows { display: grid; gap: var(--s-2); margin: var(--s-3) 0; }
+.task-row { display: grid; gap: 6px; padding: var(--s-3); border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.task-head { display: flex; justify-content: space-between; gap: var(--s-3); font-size: 14.5px; }
+.finish { margin: var(--s-2) 0 0; font-weight: 650; }
+
 /* ---------- Wygląd: ikona w górnym pasku i karta na koncie (kolory dużego kontrastu: contrast.css) ---------- */
 .look { position: relative; flex: none; margin-left: auto; }
 .look + .account-btn { margin-left: 0; }

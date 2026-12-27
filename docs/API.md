@@ -583,9 +583,12 @@ Processing = {
                "scope": "new",       // new = dodane od włączenia harmonogramu lub od ostatniego ukończonego przebiegu | all
                "tasks": ["lyrics", "key", "demo"]},
   "now": "2026-12-26T14:05", "next": "2026-12-27T01:00",
-  "run": {"source": "manual", "started": "…Z", "until": null, "scanning": false, "scope": "all", "left": {"lyrics": 12, "key": 0, "demo": 4}},  // albo null
-  "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done"},   // done | stopped | time | offline; albo null
-  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4}
+  "run": {"source": "manual", "started": "…Z", "until": null, "scanning": false, "scope": "all", "left": {"lyrics": 12, "key": 0, "demo": 4},
+          "progress": {"lyrics": {"done": 40, "failed": 1, "left": 12, "average": 268.4, "seconds": 3100}, …},   // average: sekundy na utwór, seconds: do końca
+          "seconds": 3100, "finish": "2026-12-26T14:57"},   // całość (prace idą równolegle), czas serwera; null, dopóki nie wiadomo
+  "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done", "done": {"lyrics": 52}, "failed": {"lyrics": 1}},   // done | stopped | time | offline; albo null
+  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4,
+              "estimate": {"lyrics": {"average": 268.4, "seconds": 13160}, "key": {…}, "demo": {"average": null, "seconds": null}}}   // null: jeszcze nie zmierzono
 }
 ```
 

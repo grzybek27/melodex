@@ -494,3 +494,18 @@ def test_scheduled_new_tracks_get_demos_even_when_full(admin):
     assert max(done) >= 1 and D.left(conn, "2021") == 0 and D._missing() == []   # każde raz, mimo że się nie mieszczą
     assert not any(p.name.startswith(f"{t['id']}_") for p in D.cache_dir.iterdir())
     conn.close()
+
+
+def test_left_drops_right_after_each_demo(admin):
+    """Stan biblioteki czytamy najwyżej raz na 5 s, a „zostało” ma spadać z każdym gotowym demem."""
+    D, conn = admin.app.state.demo, db.connect(admin.app_settings.db_path)
+    D.run = lambda conn: Scope("cala")
+    D._library = None
+    todo = D._missing()
+    assert D.left(conn) == len(todo) > 1
+    for n, x in enumerate(todo, 1):
+        D._fill_one(x)
+        assert D.left(conn) == len(todo) - n
+    D._library = None
+    assert D.left(conn) == 0
+    conn.close()
