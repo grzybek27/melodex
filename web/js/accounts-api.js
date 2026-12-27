@@ -162,6 +162,30 @@ export const accounts = {
   switchCode: (id, active) => req(`/api/settings/joining/codes/${id}`, json('PATCH', { active })),
   deleteCode: (id) => req(`/api/settings/joining/codes/${id}`, { method: 'DELETE' }),
 
+  // Wiadomości: rozmowy z obsługą i wiadomości do klientów
+  supportThreads: (signal) => req('/api/me/support', { signal }),
+  /** {subject, text, track_id?} */
+  startSupport: (d) => req('/api/me/support', json('POST', d)),
+  supportThread: (id, signal) => req(`/api/me/support/${encodeURIComponent(id)}`, { signal }),
+  writeSupport: (id, text) => req(`/api/me/support/${id}`, json('POST', { text })),
+  supportSeen: (id) => req(`/api/me/support/${id}/seen`, { method: 'POST' }),
+  support: (signal) => req('/api/settings/support', { signal }),
+  saveSupport: (on) => req('/api/settings/support', json('PUT', { on })),
+  /** state: 'open' | 'closed' */
+  supportAll: (params, signal) => req(`/api/settings/support/threads?${new URLSearchParams(params)}`, { signal }),
+  supportOne: (id) => req(`/api/settings/support/threads/${id}`),
+  /** {text, close} */
+  replySupport: (id, d) => req(`/api/settings/support/threads/${id}`, json('POST', d)),
+  closeSupport: (id, closed) => req(`/api/settings/support/threads/${id}`, json('PATCH', { closed })),
+  deleteSupport: (id) => req(`/api/settings/support/threads/${id}`, { method: 'DELETE' }),
+  broadcastSettings: (signal) => req('/api/settings/broadcasts', { signal }),
+  saveBroadcasts: (on) => req('/api/settings/broadcasts', json('PUT', { on })),
+  broadcastAudience: (group, signal) => req(`/api/settings/broadcasts/audience${group ? `?group_id=${group}` : ''}`, { signal }),
+  broadcasts: (params, signal) => req(`/api/settings/broadcasts/sent?${new URLSearchParams(params)}`, { signal }),
+  /** {title, text, link, group_id} */
+  sendBroadcast: (d) => req('/api/settings/broadcasts/sent', json('POST', d)),
+  withdrawBroadcast: (id) => req(`/api/settings/broadcasts/sent/${id}`, { method: 'DELETE' }),
+
   groups: (signal) => req('/api/settings/groups', { signal }),
   /** Bez id tworzy nową. Zwraca wszystkie grupy. */
   saveGroup: (id, d) => req(`/api/settings/groups${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),

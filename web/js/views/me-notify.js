@@ -13,6 +13,8 @@ const KINDS = {
   request: ['Odpowiedzi na zgłoszenia', 'Gdy brakujący utwór zostanie dodany albo administrator odpisze.'],
   access: ['Koniec pełnego dostępu', 'Tydzień wcześniej i gdy się skończy.'],
   access_reply: ['Odpowiedź na prośbę o dostęp', 'Gdy administrator ją rozpatrzy.'],
+  support_reply: ['Odpowiedzi od obsługi', 'Gdy obsługa sklepu odpisze na Twoją wiadomość.'],
+  broadcast: ['Wiadomości od sklepu', 'Informacje, które sklep wysyła do klientów.'],
 };
 const EVERY = [['', 'Nie wysyłaj'], ['week', 'Raz w tygodniu'], ['month', 'Raz w miesiącu']];
 const failed = (e) => { if (e.status === 401) { session.expire(); render(); } else toastError(e, 'Nie udało się zapisać'); };

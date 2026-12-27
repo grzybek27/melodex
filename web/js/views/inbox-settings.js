@@ -15,6 +15,8 @@ const ROWS = [
   ['request', 'Odpowiedzi na zgłoszenia', 'Gdy zmienisz stan zgłoszonego utworu albo odpiszesz.'],
   ['access', 'Koniec pełnego dostępu', 'Tydzień przed końcem i po nim.'],
   ['access_reply', 'Odpowiedź na prośbę o dostęp', 'Gdy ją przyjmiesz albo odrzucisz.'],
+  ['support_reply', 'Odpowiedzi od obsługi', 'Gdy odpiszesz na wiadomość klienta.'],
+  ['broadcast', 'Wiadomości do klientów', 'Te, które wysyłasz w kategorii „Wiadomości”.'],
 ];
 const DAYS = ['poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota', 'niedziela'];
 
@@ -29,6 +31,7 @@ export function inboxSettings(signal, onUnauthorized) {
       const s = await api.saveInboxSwitches({ [id]: box.checked });
       for (const [k, b] of Object.entries(boxes)) b.checked = s[k];
       toast('Zapisano', { type: 'ok' });
+      window.dispatchEvent(new Event('melodex:inbox'));
       session.load().catch(() => {}); // dzwonek administratora od razu się zgadza
     } catch (e) { box.checked = !box.checked; failed(e, 'Nie udało się zapisać'); } finally { sync(); box.focus({ preventScroll: true }); }
   };

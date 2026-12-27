@@ -2,7 +2,7 @@
 //   &todo=none → nic do zrobienia     &todo=all → wszystkie rodzaje spraw naraz
 const MODE = new URLSearchParams(location.search).get('todo');
 const WEEK = 7 * 86400e3;
-const ALL = [['folders', 1], ['scan_errors', 5], ['scan', 1], ['update', 1], ['update_stems', 1], ['queue', 2], ['processing', 3], ['access', 2], ['requests', 2], ['comments', 22], ['mail', 1]];
+const ALL = [['folders', 1], ['scan_errors', 5], ['scan', 1], ['update', 1], ['update_stems', 1], ['queue', 2], ['processing', 3], ['access', 2], ['support', 3], ['requests', 2], ['comments', 22], ['mail', 1]];
 
 export async function dashboard(mockFetch) {
   const unavailable = [];
@@ -13,10 +13,11 @@ export async function dashboard(mockFetch) {
     unavailable.push(name);
     return null;
   };
-  const [accounts, library, access, requests, comments, mail, update, queue, processing, server] = await Promise.all([
+  const [accounts, library, access, support, requests, comments, mail, update, queue, processing, server] = await Promise.all([
     ask('accounts', '/api/users?sort=newest&limit=1000', (u) => ({ total: u.total, new: u.items.filter((x) => Date.now() - Date.parse(x.created_at) < WEEK).length, latest: u.items.slice(0, 3).map(({ name, created_at }) => ({ name, created_at })) })),
     ask('library', '/api/scan', ({ running, processed, total, last_scan }) => ({ tracks: total, scan: { running, processed, total, last_scan } })),
     ask('access', '/api/settings/joining', (j) => j.waiting),
+    ask('support', '/api/settings/support', (s) => s.waiting),
     ask('requests', '/api/requests?status=new&limit=1', (r) => r.total),
     ask('comments', '/api/comments/reported?limit=1', (r) => r.total),
     ask('mail', '/api/settings/mail', (m) => m.enabled),
@@ -32,7 +33,7 @@ export async function dashboard(mockFetch) {
     ask('server', '/api/settings/status', (s) => s),
   ]);
   const found = MODE === 'none' ? [] : MODE === 'all' ? ALL
-    : [['update', update?.[0]], ['update_stems', update?.[1]], ['queue', queue?.failed], ['processing', processing?.last_failed], ['access', access], ['requests', requests], ['comments', comments], ['mail', mail === false]];
+    : [['update', update?.[0]], ['update_stems', update?.[1]], ['queue', queue?.failed], ['processing', processing?.last_failed], ['access', access], ['support', support], ['requests', requests], ['comments', comments], ['mail', mail === false]];
   const todo = found.filter(([, n]) => n).map(([kind, n]) => ({ kind, count: Number(n) }));
   if (server && MODE !== 'none') {
     const same = { folder: 'folders', update: 'update', scan: 'scan' };

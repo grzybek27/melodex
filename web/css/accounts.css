@@ -287,6 +287,7 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px var(--glow); }
   .wanted-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (max-width: 379px) { .tabs { display: grid; grid-template-columns: repeat(3, 1fr); } } /* sześć zakładek w dwóch rzędach */
+@media (max-width: 519px) { .tabs:has(> :nth-child(7)) { display: grid; grid-template-columns: repeat(4, 1fr); } }
 
 /* ---------- Nowości, ostatnio szukane, podpowiedź przy literówce ---------- */
 .news-badge { flex: none; min-width: 20px; padding: 0 6px; border-radius: var(--pill); background: var(--accent-2-soft); color: var(--on-accent); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }

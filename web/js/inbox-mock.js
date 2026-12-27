@@ -3,16 +3,18 @@ import { isAdmin, mockState, userId } from './accounts-mock.js';
 import { newsOf, seenAt } from './panel-mock.js';
 
 const KEY = 'melodex-mock-inbox';
-const KINDS = ['followed', 'request', 'access', 'access_reply'], DAY = 86400e3;
+const KINDS = ['followed', 'request', 'access', 'access_reply', 'support_reply', 'broadcast'], DAY = 86400e3;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
 const st = JSON.parse(sessionStorage.getItem(KEY) || 'null') || {
-  next: 1, on: { on: true, followed: true, request: true, access: true, access_reply: true }, off: {}, subs: { 3: 'week', 4: 'month' },
+  next: 1, on: { on: true, followed: true, request: true, access: true, access_reply: true, support_reply: true, broadcast: true }, off: {}, subs: { 3: 'week', 4: 'month' },
   rows: { 2: [{ id: 90, kind: 'access_reply', key: 'p:1', data: { ok: true, until: null, text: 'Miłego słuchania!' }, at: ago(9 * DAY), read: true }] },
   digest: { enabled: false, weekday: 4, hour: 17, count: 8, intro: '' }, state: null,
 };
 const store = () => sessionStorage.setItem(KEY, JSON.stringify(st));
 const mailOn = () => !!mockState().db.panel.mail?.enabled;
-const offered = () => KINDS.filter((k) => st.on.on && st.on[k] && (k !== 'request' || mockState().db.panel.requests?.on));
+const offered = () => KINDS.filter((k) => st.on.on && st.on[k] && (k !== 'request' || mockState().db.panel.requests?.on)
+  && (k !== 'support_reply' || mockState().db.support?.on !== false) && (k !== 'broadcast' || mockState().db.broadcasts?.on !== false));
+export const rings = (kind) => st.on.on && st.on[kind];
 const wanted = () => offered().filter((k) => !(st.off[userId()] || []).includes(k));
 const digestOn = () => st.digest.enabled && mailOn();
 
@@ -58,15 +60,31 @@ export function inboxAdd(user, kind, data) {
   store();
 }
 
+/** Jak inbox.post, inbox.withdraw i inbox.seen na serwerze. */
+export function inboxPost(users, kind, data, key) {
+  inboxWithdraw(key);
+  for (const user of users) (st.rows[user] ||= []).push({ id: st.next++, kind, key, data, at: ago(0), read: false });
+  store();
+}
+export function inboxWithdraw(key) {
+  for (const user of Object.keys(st.rows)) st.rows[user] = st.rows[user].filter((r) => r.key !== key);
+  store();
+}
+export function inboxSeen(user, key) {
+  for (const r of st.rows[user] || []) if (r.key === key) r.read = true;
+  store();
+}
+
 export function inboxBadge(allTracks) {
   if (!offered().length) return {};
   return { inbox: { unread: sync(allTracks).filter((r) => !r.read).length, kinds: wanted() } };
 }
 
 function settle(row) {
-  const { db, me, save } = mockState(), p = db.panel, name = row.key.slice(row.key.indexOf(':') + 1);
+  const { db, me, save } = mockState(), p = db.panel, name = (row.key || '').slice((row.key || '').indexOf(':') + 1);
   if (!row.read && row.kind === 'followed') ((p.seenBy ||= {})[me.id] ||= {})[name] = ago(0);
   if (!row.read && row.kind === 'request') p.requests.news[me.id] = (p.requests.news[me.id] || []).filter((id) => id !== +name);
+  if (row.kind === 'support_reply') db.support.threads.filter((t) => t.id === +name).forEach((t) => { t.news = false; });
   row.read = true;
   save();
 }

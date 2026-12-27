@@ -20,8 +20,8 @@ class Session extends EventTarget {
   /** Zapamiętana tonacja: id utworu -> półtony; własne oceny: id utworu -> 1–5. */
   keys = new Map();
   ratings = new Map();
-  /** Czego jeszcze nie widział: nowe utwory obserwowanych i odpowiedzi na zgłoszenia. */
-  news = { followed: 0, requests: 0 };
+  /** Czego jeszcze nie widział: nowe utwory obserwowanych, odpowiedzi na zgłoszenia i od obsługi. */
+  news = { followed: 0, requests: 0, support: 0 };
   /** Dzwonek: {unread, kinds}; null, gdy administrator go wyłączył albo nikt się nie zalogował. */
   inbox = null;
   /** Wielkość kafli i strona startowa (prefs.js); {} dla gościa. */
@@ -110,8 +110,8 @@ class Session extends EventTarget {
   }
 
   #setNews(news) {
-    const next = { followed: news?.followed || 0, requests: news?.requests || 0 };
-    if (next.followed === this.news.followed && next.requests === this.news.requests) return;
+    const next = { followed: news?.followed || 0, requests: news?.requests || 0, support: news?.support || 0 };
+    if (Object.keys(next).every((k) => next[k] === this.news[k])) return;
     this.news = next;
     this.dispatchEvent(new Event('news'));
   }

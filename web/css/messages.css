@@ -1,0 +1,36 @@
+/* Wiadomości: rozmowa z obsługą (klient i administrator), wiadomości do klientów. Kolory tylko ze zmiennych (app.css). */
+.chat { display: grid; gap: var(--s-3); margin: var(--s-4) 0; padding: 0; list-style: none; }
+.chat li { justify-self: start; max-width: min(85%, 560px); min-width: 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--radius); border-bottom-left-radius: 4px; background: var(--surface-3); }
+.chat li.mine { justify-self: end; border-radius: var(--radius); border-bottom-right-radius: 4px; background: var(--surface); border-color: var(--line-strong); }
+.chat p, .shop-message { margin: var(--s-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.chat-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); font-size: 13px; overflow-wrap: anywhere; }
+.chat-scroll { max-height: min(46vh, 420px); overflow-y: auto; margin: var(--s-3) 0; padding: 0 var(--s-1); }
+.chat-scroll:focus-visible { box-shadow: var(--focus); outline: none; }
+.chat-scroll .chat { margin: 0; }
+.chat-form { max-width: 560px; }
+.chat-form textarea.field { height: auto; resize: vertical; }
+.modal .chat-form { max-width: none; }
+.modal .chat-form .check-row { margin: var(--s-3) 0; align-items: center; }
+.chat-open { font-weight: 650; }
+.request-main .chat-snippet, .chat-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+[data-testid="chat-track"] a, .track-report { text-decoration: underline; text-underline-offset: 3px; }
+.track-report { display: inline-flex; align-items: center; margin-top: var(--s-2); color: var(--text-2); font-size: 13px; }
+.track-report:hover { color: var(--text); }
+[data-testid="settings-support"] .segmented { margin: var(--s-2) 0 var(--s-3); }
+.bell-off { margin: 0 0 var(--s-4); }
+.broadcast-look { padding: var(--s-3) var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); overflow-wrap: anywhere; }
+.broadcast-look p { margin: var(--s-1) 0 0; white-space: pre-wrap; }
+[data-testid="broadcasts-sent"]:not(:empty) { margin-top: var(--s-5); }
+button.bell-item { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.bell-text.short > span:not(.muted, .sr-only) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.shop-message + .btn { margin-top: var(--s-4); }
+
+@media (max-width: 767px) {
+  .chat li { max-width: 94%; }
+  .chat-form .field { font-size: 16px; }
+  .chat-form .btn, [data-testid="settings-support"] :is(.btn, .segmented button), [data-testid="settings-broadcast"] .btn, .my-requests .section-head .btn, [data-testid="support-card"] .btn, .chat-open, .track-report { min-height: 44px; }
+  .chat-open { display: inline-flex; align-items: center; }
+  [data-testid="settings-support"] .segmented { display: flex; }
+  [data-testid="settings-support"] .segmented button { flex: 1; }
+  [data-testid="settings-support"] .badge, [data-testid="settings-broadcast"] .badge { align-self: flex-start; }
+}

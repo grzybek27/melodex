@@ -18,9 +18,10 @@ import { requests } from './me-requests.js';
 import { account } from './me-account.js';
 import { personal } from './me-prefs.js';
 import { notify } from './me-notify.js';
+import { messages } from './me-messages.js';
 
 /** Zakładka -> rodzaj nowości z session.news. */
-const NEWS = { 'dla-ciebie': 'followed', zgloszenia: 'requests' };
+const NEWS = { 'dla-ciebie': 'followed', zgloszenia: 'requests', wiadomosci: 'support' };
 function tabNews(id) {
   const n = session.news[NEWS[id]];
   return n ? h('b.news-badge', { testid: `news-${id}`, title: `Nowe: ${n}`, 'aria-label': `, nowe: ${n}`, text: n > 99 ? '99+' : String(n) }) : null;
@@ -33,6 +34,7 @@ const TABS = [
   ['listy', 'Listy', 'queue', lists],
   ['historia', 'Historia', 'clock', history, ['history']],
   ['zgloszenia', 'Zgłoszenia', 'listAdd', requests, ['requests']],
+  ['wiadomosci', 'Wiadomości', 'message', messages, ['support']],
   ['konto', 'Konto', 'user', account],
   ['personalizacja', null, null, personal, ['prefs'], 'konto'], // podstrona zakładki, bez własnej w pasku
   ['powiadomienia', null, null, notify, ['inbox', 'digest'], 'konto'],
@@ -55,13 +57,13 @@ export async function load(root, fn) {
   }
 }
 
-export async function meView(root, { params, signal }) {
+export async function meView(root, { params, query, signal }) {
   setTitle('Moja muzyka');
   if (!session.user) { guest(root); return undefined; }
   const tabs = TABS.filter(([, , , , needs]) => !needs || needs.some((f) => session.features.has(f)));
   const [tab, , , view, , parent] = tabs.find(([id]) => id === params.tab) || tabs[0];
   const body = h('div', { testid: `me-${tab}` });
-  const cleanup = await load(root, async () => view(body, signal));
+  const cleanup = await load(root, async () => view(body, signal, { id: params.id, query }));
   if (!session.user) return undefined;
   root.append(
     h('header.me-head', avatar(session.user, 'big'), h('div', h('h1', { text: session.user.name }), h('div.muted', { text: session.user.email }))),

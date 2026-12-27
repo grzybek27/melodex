@@ -18,6 +18,7 @@ import { demoPanel } from '../components/demo-panel.js';
 import { practicePanel } from '../components/practice.js';
 import { demoVersions } from '../components/demo-versions.js';
 import { playsDemo, isPreview } from '../demo.js';
+import { reportLink } from './me-messages.js';
 import { session } from '../session.js';
 import { Waveform } from '../components/waveform.js';
 import { createVisualizer } from '../visualizer.js';
@@ -86,7 +87,8 @@ function hero(t, bpm) {
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
         ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null),
-      h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' })));
+      h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' }),
+      session.features.has('support') ? reportLink(t) : null));
   applyGradient(el, t.artist);
   return el;
 }

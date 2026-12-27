@@ -16,6 +16,7 @@ import { dayName, quotaText } from '../components/access-fields.js';
 import { canAsk } from '../components/access.js';
 import { prefsCard } from './me-prefs.js';
 import { notifyCard } from './me-notify.js';
+import { supportCard } from './me-messages.js';
 
 const AVATAR_PX = 256;
 const wrongPassword = (f) => (e) => {
@@ -35,7 +36,7 @@ export function account(body, signal) {
   body.append(
     h('section.card-panel.row', h('div', h('h2', { text: u.name }), h('p.muted', { text: `${u.email} · ${u.role === 'admin' ? 'administrator' : 'użytkownik'} · konto od ${fmtDate(u.created_at)}` }),
       accessInfo(u)), out),
-    themeCard(signal), ...(session.features.has('clean') ? [cleanCard()] : []), ...(session.features.has('prefs') ? [prefsCard()] : []), ...(['inbox', 'digest'].some((f) => session.features.has(f)) ? [notifyCard()] : []), ...(rich ? [profile(), email()] : []), password(), ...(rich ? [devices(signal), removal()] : []));
+    themeCard(signal), ...(session.features.has('clean') ? [cleanCard()] : []), ...(session.features.has('prefs') ? [prefsCard()] : []), ...(['inbox', 'digest'].some((f) => session.features.has(f)) ? [notifyCard()] : []), ...(session.features.has('support') ? [supportCard()] : []), ...(rich ? [profile(), email()] : []), password(), ...(rich ? [devices(signal), removal()] : []));
 }
 
 /** Do kiedy jest pełny dostęp i ile pobrań zostało; stan z chwili otwarcia zakładki. */

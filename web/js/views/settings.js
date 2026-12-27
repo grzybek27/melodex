@@ -28,6 +28,7 @@ import { usersSettings } from './users.js';
 import { commentsSettings } from './comments-settings.js';
 import { requestsSettings } from './requests-settings.js';
 import { mailSettings } from './mail-settings.js';
+import { messagesSettings } from './messages-settings.js';
 import { inboxSettings, digestSettings } from './inbox-settings.js';
 import { updateSettings } from './update-settings.js';
 import { backupSettings } from './backup-settings.js';
@@ -186,6 +187,7 @@ async function adminPanel(root, signal, cat) {
     tonacje: [keysSettings(signal, expired)],
     statystyki: statsSettings(signal, expired),
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
+    wiadomosci: messagesSettings(signal, expired, (target) => shell.reveal(target)),
     uzytkownicy: usersSettings(signal, expired),
     sklep: [brandSettings(signal, expired), ...homeSettings(signal, expired), personalSettings(signal, expired), packsSettings(signal, expired), pagesSettings(signal, expired), liveSettings(signal, expired)],
     system: [serverStatus(signal, expired, (target) => shell.reveal(target)), ...(session.features.has('mail') ? [noticesSettings(signal, expired, (target) => shell.reveal(target))] : []), updateSettings(signal, expired), backupSettings(signal, expired)],

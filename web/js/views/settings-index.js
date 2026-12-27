@@ -10,6 +10,7 @@ export const CATEGORIES = [
   { id: 'tonacje', name: 'Niepewne tonacje', icon: 'note' },
   { id: 'statystyki', name: 'Statystyki', icon: 'chart' },
   { id: 'zgloszenia', name: 'Zgłoszenia', icon: 'listAdd' },
+  { id: 'wiadomosci', name: 'Wiadomości', icon: 'message' },
   { id: 'uzytkownicy', name: 'Użytkownicy', icon: 'user' },
   { id: 'sklep', name: 'Wygląd sklepu', icon: 'star' },
   { id: 'system', name: 'System', icon: 'refresh' },
@@ -97,6 +98,11 @@ export const SETTINGS = [
   { cat: 'uzytkownicy', section: 'settings-users-log', title: 'Zmiany na kontach', text: 'Kto komu zmienił rolę, dostęp albo zablokował konto.', words: 'dziennik historia log administrator zdarzenia użytkownicy' },
 
   { cat: 'sklep', section: 'settings-brand', target: 'brand-name', title: 'Nazwa sklepu', text: 'Widać ją na pasku, w karcie przeglądarki, przy logowaniu i w e-mailach.', words: 'marka tytuł firma własna branding' },
+  { cat: 'wiadomosci', section: 'settings-support', target: 'support-threads', title: 'Wiadomości od klientów', text: 'Rozmowy z klientami: czytaj, odpowiadaj i zamykaj.', words: 'kontakt pomoc obsługa support pytania problem napisz odpowiedź czat skrzynka' },
+  { cat: 'wiadomosci', section: 'settings-support', target: 'support-on', title: 'Pisanie do obsługi', text: 'Czy klienci mogą wysyłać wiadomości do obsługi.', words: 'kontakt formularz włącz wyłącz' },
+  { cat: 'wiadomosci', section: 'settings-broadcast', target: 'broadcast-title', title: 'Wiadomość do klientów', text: 'Napisz raz, a zobaczą ją wszyscy albo wybrana grupa pod dzwonkiem.', words: 'powiadomienie masowe wyślij wszyscy grupa mailing informacja komunikat cofnij wysłane' },
+  { cat: 'wiadomosci', section: 'settings-broadcast', target: 'broadcast-on', title: 'Wysyłanie wiadomości do klientów', text: 'Włącza i wyłącza wiadomości od sklepu.', words: 'włącz wyłącz' },
+
   { cat: 'sklep', section: 'settings-brand', target: 'brand-logo-pick', title: 'Logo', text: 'Własny obrazek na pasku, przy logowaniu i na karcie przeglądarki.', words: 'marka ikona favicon obraz grafika znak wgraj png jpeg webp' },
   { cat: 'sklep', section: 'settings-brand', target: 'brand-color', title: 'Kolor sklepu', text: 'Kolor przycisków i wyróżnień dla wszystkich odwiedzających.', words: 'marka barwa przewodni odcień motyw akcent' },
   { cat: 'sklep', section: 'settings-brand', target: 'brand-title', title: 'Powitanie na stronie głównej', text: 'Tytuł i krótki opis nad kategoriami.', words: 'tekst powitalny opis baner witaj' },

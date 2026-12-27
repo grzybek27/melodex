@@ -5,6 +5,8 @@ import { icon } from './icons.js';
 import { spinner } from './ui.js';
 import { canAsk } from './access.js';
 import { popover } from './popover.js';
+import { openModal } from './modal.js';
+import { safeLink } from '../markup.js';
 import { toastError } from './toast.js';
 import { dayName } from './access-fields.js';
 import { STATUS } from './request-track.js';
@@ -17,13 +19,22 @@ const nSongs = (n) => plural(n, 'nowy utwór', 'nowe utwory', 'nowych utworów')
 
 const accessHref = () => (canAsk() ? '#/dostep' : '#/me/konto');
 
-/** Rodzaj -> dane z serwera -> [ikona, tytuł, opis, adres]. */
+/** Cała wiadomość od sklepu; pod dzwonkiem widać tylko jej początek. */
+function shopMessage(d) {
+  const away = /^http/i.test(d.link || '');
+  const m = openModal({ title: d.title, testid: 'shop-message', body: [h('p.shop-message', { text: d.text }),
+    d.link && safeLink(d.link) ? h('a.btn.primary', { href: d.link, testid: 'shop-message-link', on: { click: () => m.close() }, ...(away ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }, away ? `Otwórz ${new URL(d.link).host}` : 'Zobacz') : null] });
+}
+
+/** Rodzaj -> dane z serwera -> [ikona, tytuł, opis, adres albo funkcja, która pokazuje całość]. */
 const KINDS = {
   followed: (d) => ['note', d.artist, nSongs(d.count), artistHref(d.artist)],
   request: (d) => ['listAdd', `Zgłoszenie: ${d.title}`, [STATUS[d.status] || d.status, d.reply].filter(Boolean).join('. '), '#/me/zgloszenia'],
   access: (d) => (d.ended ? ['lock', 'Pełny dostęp się skończył', `Trwał do ${dayName(d.until)}. ${canAsk() ? 'Sprawdź, jak go odzyskać.' : 'O przedłużenie poproś administratora.'}`, accessHref()]
     : ['clock', 'Pełny dostęp się kończy', `Masz go do ${dayName(d.until)} włącznie.`, accessHref()]),
   access_reply: (d) => [d.ok ? 'check' : 'info', d.ok ? 'Masz pełny dostęp' : 'Odpowiedź na prośbę o dostęp', [d.ok ? (d.until ? `Do ${dayName(d.until)} włącznie.` : 'Możesz słuchać całych utworów i je pobierać.') : 'Tym razem odmowa.', d.text].filter(Boolean).join(' '), accessHref()],
+  support_reply: (d) => ['message', 'Odpowiedź od obsługi', `${d.subject}: ${d.text}`, `#/me/wiadomosci/${d.id}`],
+  broadcast: (d) => ['message', d.title, d.text, () => shopMessage(d)],
 };
 
 export function bell() {
@@ -53,8 +64,10 @@ export function bell() {
 
   function row(i) {
     const [ic, title, text, href] = KINDS[i.kind](i.data);
-    const link = h('a.bell-item', { href, testid: 'bell-item', on: { click: () => { pop.show(false); if (!i.read) act(() => accounts.readInbox(i.id)); } } }, icon(ic),
-      h('span.bell-text', h('b', i.read ? null : h('span.sr-only', { text: 'Nowe: ' }), title), text ? h('span', { text }) : null, h('span.muted', { title: fmtDate(i.at, true), text: fmtAgo(i.at) })));
+    const show = typeof href === 'function' && href;
+    const open = () => { if (show) btn.focus(); pop.show(false); if (!i.read) act(() => accounts.readInbox(i.id)); if (show) show(); }; // fokus: po zamknięciu okna wraca na dzwonek
+    const link = h(show ? 'button.bell-item' : 'a.bell-item', { ...(show ? { type: 'button', 'aria-haspopup': 'dialog' } : { href }), testid: 'bell-item', on: { click: open } }, icon(ic),
+      h('span.bell-text', { class: ['support_reply', 'broadcast'].includes(i.kind) ? 'short' : '' }, h('b', i.read ? null : h('span.sr-only', { text: 'Nowe: ' }), title), text ? h('span', { text }) : null, h('span.muted', { title: fmtDate(i.at, true), text: fmtAgo(i.at) })));
     const drop = h('button.icon-btn', { type: 'button', testid: 'bell-delete', title: 'Usuń', 'aria-label': `Usuń powiadomienie: ${title}` }, icon('close'));
     drop.addEventListener('click', async () => {
       const at = items.indexOf(i), li = drop.closest('li');

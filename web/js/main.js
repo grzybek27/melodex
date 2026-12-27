@@ -75,6 +75,7 @@ async function boot() {
   route('/kod/:code', fullAccessView, 'me');
   route('/me', meView, 'me');
   route('/me/:tab', meView, 'me');
+  route('/me/:tab/:id', meView, 'me');
   route('/list/:id', listView, 'list');
   route('/list/:id/stage', listView, 'list');
   route('/lists', publicListsView, 'me');
@@ -173,7 +174,7 @@ function initNews() {
   link.append(badge);
   const draw = () => {
     const under = (kind) => session.inbox?.kinds.includes(kind);
-    const n = (under('followed') ? 0 : session.news.followed) + (under('request') ? 0 : session.news.requests);
+    const n = (under('followed') ? 0 : session.news.followed) + (under('request') ? 0 : session.news.requests) + (under('support_reply') ? 0 : session.news.support);
     badge.hidden = !n;
     badge.replaceChildren(h('span', { 'aria-hidden': 'true', text: n > 99 ? '99+' : String(n) }), h('span.sr-only', { text: `, ${plural(n, 'nowość', 'nowości', 'nowości')}` }));
   };
