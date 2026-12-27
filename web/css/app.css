@@ -1047,6 +1047,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .digest-when { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-3); }
 .digest-frame { display: block; width: 100%; height: min(56vh, 560px); margin-top: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: #fff; }
 .unsubscribe h1:focus { outline: none; }
+[data-testid="digest-mail"] { margin: var(--s-2) 0; }
 /* Pola bez wyraźnego tła potrzebują na jasnym mocniejszego obrysu; :where nie przebija stanów :hover i :focus. */
 :where(:root[data-theme="light"]) :is(.search-box, .side-filter, .filter-input) { border-color: var(--line-control); }
 :where(:root[data-theme="light"]) .search-box:hover:not(:focus-within) { border-color: var(--line-hover); }

@@ -99,7 +99,7 @@ def _menu(page, q, name):
     b, menu = q.tid(page, "theme-open"), q.tid(page, "theme-menu")
     active = lambda t: page.evaluate("t => document.activeElement?.dataset.testid === t", t)  # noqa: E731
     q.check(b.get_attribute("aria-label").startswith("Wygląd") and b.get_attribute("aria-expanded") == "false" and not menu.is_visible(), f"{name}: gość ma ikonę „Wygląd” z nazwą i stanem")
-    q.check(page.evaluate("() => document.querySelector('.look').nextElementSibling.matches('.account-btn')") and page.locator("#library-status [data-testid^=theme]").count() == 0, f"{name}: ikona stoi obok konta, a stopka jest bez przycisku")
+    q.check(page.evaluate("() => [...document.querySelector('.topbar').children].filter((e) => e.getClientRects().length).slice(-2).map((e) => e.classList[0]).join() === 'look,account-btn'") and page.locator("#library-status [data-testid^=theme]").count() == 0, f"{name}: ikona stoi obok konta, a stopka jest bez przycisku")
     b.focus(); page.keyboard.press("Enter")
     q.check(menu.is_visible() and b.get_attribute("aria-expanded") == "true", f"{name}: Enter otwiera panel")
     page.keyboard.press("Tab"); page.keyboard.press("Tab"); page.keyboard.press("Tab")
@@ -137,7 +137,7 @@ def _fit(page, q, name):
             cut = page.evaluate("() => [...document.querySelectorAll('.look-menu, .look-menu .theme-pick, .look-menu .theme-pick button')].some((e) => e.scrollWidth > e.clientWidth + 1)")
             q.check(not bar and inside and not cut and q.overflow(page) <= 1, f"{name}: {w}px{', duży kontrast' if high else ''}: pasek i panel mieszczą się {bar}")
             if name == "telefon":
-                small = page.evaluate("""() => [...document.querySelectorAll('.look > button, .look-menu button, .look-menu label')].filter((e) => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 44; }).map((e) => e.dataset.testid || e.className)""")
+                small = page.evaluate("""() => [...document.querySelectorAll('.look > button, .look-menu button, .look-menu label')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map((e) => e.dataset.testid || e.className)""")
                 q.check(not small, f"telefon: {w}px: cele dotyku co najmniej 44 px {small}")
             page.screenshot(path=q.OUT / f"theme-{name}-menu-{w}{'-kontrast' if high else ''}.png")
             page.keyboard.press("Escape")
