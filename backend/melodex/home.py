@@ -1,4 +1,4 @@
-"""Strona główna sklepu: kolejność sekcji, półka wybrana przez sklep i ogłoszenie (ustawienie `home`), oraz kolejność sekcji na stronie utworu (`track_page`)."""
+"""Strona główna sklepu: kolejność sekcji, półka wybrana przez sklep i ogłoszenie (ustawienie `home`), oraz układ strony utworu (`track_page`)."""
 from __future__ import annotations
 
 import hashlib
@@ -44,31 +44,45 @@ def _save(conn: sqlite3.Connection, changes: dict) -> None:
         db.set_setting(conn, SETTING, {**db.get_setting(conn, SETTING, {}), **changes})
 
 
-def save_sections(conn: sqlite3.Connection, user_id: int, sections: list[dict], list_id: int | None, title: str) -> None:
-    ids = [s["id"] for s in sections]
-    if sorted(ids) != sorted(SECTIONS):
+def _complete(sections: list[dict], known) -> list[dict]:
+    """Każda znana sekcja dokładnie raz, inaczej ValueError."""
+    if sorted(s["id"] for s in sections) != sorted(known):
         raise ValueError("Lista sekcji jest niepełna. Odśwież stronę i spróbuj ponownie")
+    return [{"id": s["id"], "on": s["on"]} for s in sections]
+
+
+def save_sections(conn: sqlite3.Connection, user_id: int, sections: list[dict], list_id: int | None, title: str) -> None:
+    sections = _complete(sections, SECTIONS)
     picked = next(s["on"] for s in sections if s["id"] == "picked")
     # Lista innego administratora może zostać, jeśli już jest wybrana, ale nie da się wskazać cudzej.
     if list_id is not None and list_id != load(conn)["list_id"] and lists.role(conn, user_id, list_id) != "owner":
         raise ValueError("Wybierz jedną ze swoich list")
     if picked and list_id is None:
         raise ValueError("Wybierz listę, z której mają być utwory")
-    _save(conn, {"sections": [{"id": s["id"], "on": s["on"]} for s in sections], "list_id": list_id, "title": clean_text(title, "Tytuł półki", TITLE_MAX)})
+    _save(conn, {"sections": sections, "list_id": list_id, "title": clean_text(title, "Tytuł półki", TITLE_MAX)})
+
+
+def track_layout(conn: sqlite3.Connection) -> list[dict]:
+    """Wszystkie sekcje strony utworu, po kolei. Sekcja, której w chwili zapisu jeszcze nie było, jest widoczna i staje za tą, po której jest domyślnie."""
+    shown = {}
+    for s in db.get_setting(conn, TRACK_SETTING, []):
+        key, on = (s, True) if isinstance(s, str) else (s["id"], s["on"])   # pierwsza wersja zapisywała same nazwy, bo nie było ukrywania
+        if key in TRACK_SECTIONS:
+            shown.setdefault(key, on)
+    order = list(shown)
+    for i, key in enumerate(TRACK_SECTIONS):
+        if key not in shown:
+            order.insert(order.index(TRACK_SECTIONS[i - 1]) + 1 if i else 0, key)
+    return [{"id": key, "on": shown.get(key, True)} for key in order]
 
 
 def track_sections(conn: sqlite3.Connection) -> list[str]:
-    """Sekcja, której w chwili zapisu jeszcze nie było, staje za tą, po której jest domyślnie."""
-    out = [s for s in dict.fromkeys(db.get_setting(conn, TRACK_SETTING, [])) if s in TRACK_SECTIONS]
-    for i, key in enumerate(TRACK_SECTIONS):
-        if key not in out:
-            out.insert(out.index(TRACK_SECTIONS[i - 1]) + 1 if i else 0, key)
-    return out
+    """Widoczne sekcje strony utworu, po kolei."""
+    return [s["id"] for s in track_layout(conn) if s["on"]]
 
 
-def save_track_sections(conn: sqlite3.Connection, sections: list[str]) -> None:
-    if sorted(sections) != sorted(TRACK_SECTIONS):
-        raise ValueError("Lista sekcji jest niepełna. Odśwież stronę i spróbuj ponownie")
+def save_track_layout(conn: sqlite3.Connection, sections: list[dict]) -> None:
+    sections = _complete(sections, TRACK_SECTIONS)
     with db.transaction(conn):
         db.set_setting(conn, TRACK_SETTING, sections)
 

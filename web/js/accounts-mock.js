@@ -14,6 +14,7 @@ import { usersFetch, manyUsers, fullAccess } from './users-mock.js';
 import { noticesFetch } from './notices-mock.js';
 import { versionRights } from './demo-mock.js';
 import { prefsLook, prefsOptions } from './prefs-mock.js';
+import { trackSections } from './home-mock.js';
 import { stageFetch, stageFields } from './stage-mock.js';
 import { liveFetch, liveEntries, liveOptions, liveRefusal, LIVE_PATHS } from './live-mock.js';
 
@@ -78,7 +79,7 @@ export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); }
 export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true };
 const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
 export const offered = (f) => isAdmin() || ((f === 'clean' || (f === 'stage' ? signedIn() : canDownload())) && switches[f]);
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? missingFeatures(db, isAdmin()) : [])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? missingFeatures(db, isAdmin()) : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean });
 

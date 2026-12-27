@@ -12,7 +12,7 @@ from array import array
 import pytest
 
 import test_stems
-from melodex import clean, content_rules, db, mixes
+from melodex import clean, content_rules, db, home, mixes
 from test_accounts import make_admin, make_user, me
 from test_api import library  # noqa: F401 — fixture library
 from test_mixes import LEN, SR, onset, pcm, quad  # noqa: F401 — fixture quad
@@ -301,6 +301,18 @@ def test_nothing_found_ends_without_separation(shop):
     assert finish(shop, url)["status"] == "clean" and Handler.state["jobs"] == {}
     r = shop.post(f"{shop.base}/mixes", json={"vocals": 100, "instrumental": 100, "remove": ["vulgar"]})
     assert r.status_code == 422                                                 # nie ma czego usuwać: to byłby oryginał
+
+
+def test_mix_says_what_to_do_first(shop):
+    write(shop, TEXT)
+
+    def refused():
+        r = shop.post(f"{shop.base}/mixes", json={"vocals": 50, "instrumental": 100, "remove": ["vulgar"]})
+        assert r.status_code == 409, r.text
+        return r.json()["detail"]
+    assert "Bez wybranych treści" in refused()
+    assert shop.put("/api/settings/track-page", json={"sections": [{"id": key, "on": key != "clean"} for key in home.TRACK_SECTIONS]}).status_code == 200
+    assert "Bez wybranych treści" not in refused() and "w ustawieniach konta" in refused()   # nie odsyła do ukrytej sekcji
 
 
 def test_old_container(shop):

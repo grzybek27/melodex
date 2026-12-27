@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pytest
 
 from melodex import db, home
-from test_accounts import admin, make_user, other  # noqa: F401 — fixtures
+from test_accounts import admin, make_user, me, other  # noqa: F401 — fixtures
 from test_api import client, library, tracks  # noqa: F401 — fixtures
 from test_panel import EWA
 
@@ -140,25 +140,44 @@ def test_layout_and_notice_do_not_overwrite_each_other(admin):
 TRACK_PAGE = "/api/settings/track-page"
 
 
-def test_track_page_order(admin):
+def track_page(*order, off=()) -> list[dict]:
+    return [{"id": key, "on": key not in off} for key in order or home.TRACK_SECTIONS]
+
+
+def test_track_page_order_and_hidden_sections(admin):
     tid = tracks(admin)["items"][0]["id"]
     sections = lambda c: c.get(f"/api/tracks/{tid}").json()["sections"]  # noqa: E731
     default, guest = list(home.TRACK_SECTIONS), other(admin)
-    assert admin.get(TRACK_PAGE).json() == {"sections": default, "default": default} and sections(guest) == default
-    mine = ["comments", *default[:-1]]
+    assert admin.get(TRACK_PAGE).json() == {"sections": track_page(), "default": track_page()} and sections(guest) == default
+    mine = track_page("comments", *default[:-1], off=("artist", "lyrics"))
     r = admin.put(TRACK_PAGE, json={"sections": mine})
-    assert r.status_code == 200 and r.json() == {"sections": mine, "default": default}
-    assert sections(guest) == mine == sections(admin)
-    for bad in (mine[1:], [*mine, "pitch"], ["obca", *mine[1:]], []):
+    assert r.status_code == 200 and r.json() == {"sections": mine, "default": track_page()} == admin.get(TRACK_PAGE).json()
+    shown = [s for s in ("comments", *default[:-1]) if s not in ("artist", "lyrics")]
+    assert sections(guest) == shown == sections(admin)   # ukryta sekcja znika wszystkim, także administratorowi
+    for bad in (mine[1:], [*mine, {"id": "pitch", "on": True}], [{"id": "obca", "on": True}, *mine[1:]], [], default, [{"id": "comments", "on": "tak"}, *mine[1:]]):
         assert admin.put(TRACK_PAGE, json={"sections": bad}).status_code == 422
-    assert guest.put(TRACK_PAGE, json={"sections": default}).status_code == 401
-    assert sections(guest) == mine
+    assert guest.put(TRACK_PAGE, json={"sections": track_page()}).status_code == 401 and make_user(admin, EWA).put(TRACK_PAGE, json={"sections": track_page()}).status_code == 403
+    assert sections(guest) == shown
     assert "sections" not in tracks(admin)["items"][0]   # tylko na stronie utworu
+    assert admin.put(TRACK_PAGE, json={"sections": track_page(off=default)}).status_code == 200 and sections(guest) == []
 
 
-def test_track_page_section_added_by_newer_version(admin):
+@pytest.mark.parametrize("wrap", [lambda key: key, lambda key: {"id": key, "on": True}], ids=["same nazwy z pierwszej wersji", "z ukrywaniem"])
+def test_track_page_saved_by_older_version(admin, wrap):
     default = list(home.TRACK_SECTIONS)
+    saved = ["comments", "usunieta", "pitch", *[s for s in default if s not in ("comments", "pitch", "stems", "listen")]]
     with db.closing(db.connect(admin.app_settings.db_path)) as conn:
-        db.set_setting(conn, home.TRACK_SETTING, ["comments", "usunieta", "pitch", *[s for s in default if s not in ("comments", "pitch", "stems", "listen")]])
+        db.set_setting(conn, home.TRACK_SETTING, [wrap(key) for key in saved])
         got = home.track_sections(conn)
-    assert got[:4] == ["listen", "comments", "pitch", "stems"] and sorted(got) == sorted(default)
+    assert got[:4] == ["listen", "comments", "pitch", "stems"] and sorted(got) == sorted(default)   # nowe sekcje są widoczne, na swoich miejscach
+    assert admin.get(TRACK_PAGE).json()["sections"] == track_page(*got)
+
+
+def test_guest_is_not_bound_by_a_switch_in_a_hidden_section(admin):
+    guest, ewa = other(admin), make_user(admin, EWA)
+    has_clean = lambda c: "clean" in me(c)["features"]  # noqa: E731
+    assert has_clean(guest) and has_clean(ewa) and has_clean(admin)
+    admin.put(TRACK_PAGE, json={"sections": track_page(off=("clean",))})
+    assert not has_clean(guest) and has_clean(ewa) and has_clean(admin)   # konto ma ten sam przełącznik w swoich ustawieniach
+    admin.put(TRACK_PAGE, json={"sections": track_page()})
+    assert has_clean(guest)

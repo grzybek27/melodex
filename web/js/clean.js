@@ -53,7 +53,7 @@ export async function prepareClean(t, cancelled) {
     if (s.status === 'clean') return {};
     if (s.status === 'ready') return { src: api.streamSrc({ ...t, stream_url: s.url }) };
     if (s.status !== 'queued' && s.status !== 'processing') throw new Refused(s.message);
-    if (s.step !== 'mix') throw new Refused('Wersja bez wulgaryzmów jest w przygotowaniu. Postęp widać na stronie utworu.');
+    if (s.step !== 'mix') throw new Refused('Wersja bez wulgaryzmów jest w przygotowaniu. Spróbuj ponownie za kilka minut.');
     await new Promise((r) => { setTimeout(r, POLL_MS); });
     if (cancelled()) return null;
   }

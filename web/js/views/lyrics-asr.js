@@ -221,7 +221,7 @@ export function lyricsSettings(signal, onUnauthorized) {
     const err = h('p.field-error', { role: 'alert', testid: 'lyrics-settings-error' });
     const save = h('button.btn.primary', { type: 'submit', testid: 'lyrics-save' }, icon('check'), 'Zapisz');
     const form = h('form', { novalidate: true }, h('div.set-grid',
-      field('lyrics-auto', 'Kiedy rozpoznawać samemu', auto, `Tekst powstaje w tle, a demo potem samo przechodzi na refren z tekstu.${s.models?.length > 1 ? ` Używa modelu ${s.models[0].name}; inny wybierzesz na stronie utworu.` : ''}`),
+      field('lyrics-auto', 'Kiedy rozpoznawać samemu', auto, `Tekst powstaje w tle, a demo potem samo przechodzi na refren z tekstu.${s.models?.length > 1 ? ` Używa modelu ${s.models[0].name}; inny wybierzesz na stronie utworu, w części „Tekst piosenki”.` : ''}`),
       field('lyrics-minutes', 'Najdłuższy utwór (minuty)', minutes)), err, h('div.set-actions', save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

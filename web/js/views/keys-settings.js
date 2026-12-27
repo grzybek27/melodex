@@ -64,6 +64,6 @@ export function keysSettings(signal, onUnauthorized) {
     if (e.status === 401) onUnauthorized(); else body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
   });
   return h('section.card-panel', { testid: 'settings-keys' }, h('h2', { text: 'Niepewne tonacje' }),
-    h('p.muted', { text: 'Włącz utwór i zagraj akordy obu tonacji. Pasuje ta, której akord brzmi jak miejsce, w którym melodia się kończy. Gdy żadna nie pasuje, otwórz utwór i wybierz „Popraw”.' }),
+    h('p.muted', { text: 'Włącz utwór i zagraj akordy obu tonacji. Pasuje ta, której akord brzmi jak miejsce, w którym melodia się kończy. Gdy żadna nie pasuje, otwórz utwór i w części „Zmień tonację” wybierz „Popraw”.' }),
     h('p.muted', { text: 'Na liście są tylko utwory, których tonację Melodex już rozpoznał. Pozostałe rozpozna po wejściu na ich stronę albo w „Przygotowywanie na zapas”.' }), body);
 }

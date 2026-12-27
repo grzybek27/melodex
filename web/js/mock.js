@@ -588,7 +588,7 @@ export async function mockFetch(input, init = {}) {
   // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
   if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvicw-]+))?$/.exec(path))) {
     if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
-    if (body?.remove?.length && !cleanMix(m[1], body.remove)) return err(409, 'Najpierw przygotuj wersję z wyciszeniami na stronie utworu');
+    if (body?.remove?.length && !cleanMix(m[1], body.remove)) return err(409, 'Najpierw przygotuj wersję z wyciszeniami w części „Bez wybranych treści”');
     const levels = body && body.vocals != null ? [body.vocals, body.instrumental] : null;
     const name = m[2] || `${body.semitones}${levels ? `v${levels[0]}i${levels[1]}` : ''}${body.levelled ? 'w' : ''}${body.remove?.length ? 'c1' : ''}`;
     const n = parseInt(name, 10), v = /v(\d+)i(\d+)/.exec(name), id = `${m[1]}:${name}`;
