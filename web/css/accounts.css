@@ -314,6 +314,7 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px var(--glow); }
 .list-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); color: var(--text-2); }
 .list-note .btn { margin-bottom: var(--s-3); }
 .list-note span:not(.ico):not(:empty) { margin-bottom: var(--s-3); }
+.list-note > span:empty { margin-right: calc(-1 * var(--s-3)); } /* pusty licznik nie wcina opisu */
 [data-testid="lists-count"]:not(:empty) { margin-bottom: var(--s-3); }
 .track-rows.arranged .row-handle { display: none; }
 .track-row { position: relative; }
@@ -351,4 +352,5 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px var(--glow); }
   .demo-versions .pitch-row .btn, .demo-versions .pitch-row .play-btn { min-height: 44px; min-width: 44px; }
   .demo-versions-set .field, .demo-versions-set .btn { min-height: 44px; }
 }
+@media (min-width: 900px) { .set-grid.pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* w parach: kto może i jaki ma limit */
 /* ---------- Inne wersje dema: koniec ---------- */

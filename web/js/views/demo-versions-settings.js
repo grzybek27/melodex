@@ -41,7 +41,7 @@ export function demoVersionsSettings(signal, onUnauthorized) {
 
     const err = h('p.field-error', { role: 'alert', testid: 'demo-versions-error' });
     const save = h('button.btn.primary', { type: 'submit', testid: 'demo-versions-save' }, icon('check'), 'Zapisz');
-    const form = h('form', { novalidate: true, testid: 'demo-versions-form' }, h('div.set-grid', keys.el, keysLimit.el, inst.el, instLimit.el),
+    const form = h('form', { novalidate: true, testid: 'demo-versions-form' }, h('div.set-grid.pairs', keys.el, keysLimit.el, inst.el, instLimit.el),
       h('label.check-row', vocals, h('span', h('b', { text: 'Także sam wokal' }), h('span.muted', { text: 'Powstaje razem z instrumentalem, więc prawie nic nie kosztuje.' }))), err, h('div.set-actions', save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
