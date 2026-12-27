@@ -27,7 +27,7 @@ ROUTES = {
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
              f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
-             f"GET {T}/stems/mix/stream", f"GET {T}/karaoke"],
+             f"GET {T}/stems/mix/stream", f"GET {T}/karaoke", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
              "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",
              "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items",
@@ -352,3 +352,19 @@ def test_listener_features_follow_admin_switches(shop):
     for c in (demo_only, guest):
         assert have(c) == set() and codes(c) == [403, 403]
     assert have(shop) == names
+
+
+def test_own_mix_follows_admin_switch(shop):
+    tid = shop.track["id"]
+    full, demo_only, guest = make_user(shop, can_download=True), make_user(shop, {**OLA, "email": "druga@example.com"}), TestClient(shop.app)
+    body, key = {"vocals": 0, "instrumental": 100}, {"semitones": 2}
+    codes = lambda c: [c.post(f"/api/tracks/{tid}/mixes", json=b).status_code for b in (body, key)]  # noqa: E731
+    switch = lambda **f: shop.put("/api/settings/processing", json={"features": f})  # noqa: E731
+    allowed = codes(shop)
+    assert 403 not in allowed and codes(full) == allowed and "mixdown" in me(full)["features"]
+    switch(mixdown=False)
+    assert codes(full) == [403, allowed[1]] and codes(shop) == allowed and "mixdown" not in me(full)["features"]
+    switch(mixdown=True, mixer=False, karaoke=False)
+    assert codes(full) == [allowed[0], 403]
+    for c in (demo_only, guest):
+        assert codes(c) == [403, 403] and c.get(f"/api/tracks/{tid}/mixes/2").status_code == 403 and "mixdown" not in me(c)["features"]

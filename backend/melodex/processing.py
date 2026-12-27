@@ -22,8 +22,8 @@ log = logging.getLogger(__name__)
 
 TASKS = ("lyrics", "key", "demo")
 NEEDS = {"lyrics": "lyrics", "key": "pitch", "demo": "demo"}      # praca -> funkcja, która musi być włączona
-FEATURES = ("demo", "pitch", "stems", "lyrics", "mixer", "karaoke", "tempo")
-LISTENER = {"mixer": True, "karaoke": False, "tempo": True}    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
+FEATURES = ("demo", "pitch", "stems", "lyrics", "mixer", "karaoke", "tempo", "mixdown")
+LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "mixdown": True}    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
 SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(TASKS)}
 TICK = 15.0
 SAMPLES = 40                  # z tylu ostatnich utworów liczymy średni czas

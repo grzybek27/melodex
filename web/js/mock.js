@@ -446,6 +446,7 @@ const demos = new Map(); // id -> {manual, readyAt}
 const pitchJobs = new Map(); // `${id}:${n}` -> {start}
 const PITCH_MS = 3000;
 
+const mixJobs = new Map(); // `${id}:${nazwa}` -> czas zlecenia
 const stemJobs = new Map(); // id utworu -> czas zlecenia
 const STEMS_WORKER = {
   version: '1.0.0-mock', config: { threads: 0, output: 'flac', cache_mb: 8192, max_queue: 4 },
@@ -553,6 +554,19 @@ export async function mockFetch(input, init = {}) {
   if ((m = /^\/api\/tracks\/(\d+)\/karaoke$/.exec(path))) {
     if (!offered('karaoke')) return err(403, 'Karaoke jest wyłączone');
     return json({ lines: Number(m[1]) === 3 ? [] : ASR_LINES.map((text, i) => ({ start: 2 + i * 2 + (i > 1 ? 8 : 0), end: 4 + i * 2 + (i > 1 ? 8 : 0), text })) });
+  }
+  // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
+  if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvi-]+))?$/.exec(path))) {
+    if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
+    const levels = body && body.vocals != null ? [body.vocals, body.instrumental] : null;
+    const name = m[2] || `${body.semitones}${levels ? `v${levels[0]}i${levels[1]}` : ''}`;
+    const n = parseInt(name, 10), v = /v(\d+)i(\d+)/.exec(name), id = `${m[1]}:${name}`;
+    if (body && !mixJobs.has(id)) mixJobs.set(id, Date.now());
+    const label = [v && (v[1] === '0' && v[2] === '100' ? 'bez wokalu' : v[2] === '0' && v[1] === '100' ? 'sam wokal' : `wokal ${v[1]}%, podkład ${v[2]}%`), n && pitchLabel(n)].filter(Boolean).join(', ');
+    const p = mixJobs.has(id) ? Math.min(1, (Date.now() - mixJobs.get(id)) / PITCH_MS) : 0;
+    const status = !mixJobs.has(id) ? 'none' : m[1] === '7' && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
+    if (status === 'error') mixJobs.delete(id);
+    return json({ name, label, status, progress: p, error: status === 'error' ? 'Nie udało się przetworzyć utworu' : null, url: status === 'ready' ? `/api/tracks/${m[1]}/mixes/${name}/file` : null }, body && status !== 'ready' ? 202 : 200);
   }
   if ((m = /^\/api\/tracks\/(\d+)\/lyrics$/.exec(path))) {
     const a = needAuth(); if (a) return a;

@@ -21,6 +21,7 @@ class Features(BaseModel):
     lyrics: bool | None = None
     mixer: bool | None = None
     karaoke: bool | None = None
+    mixdown: bool | None = None
     tempo: bool | None = None
 
 

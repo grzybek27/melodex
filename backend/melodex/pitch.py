@@ -14,6 +14,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ MAX_DURATION = 3 * 3600       # dłuższych plików nie transponujemy
 RENDER_TIMEOUT = 30 * 60      # minimum; długie pliki dostają 0,5 × czas trwania (pomiar: ~0,09 ×)
 CACHE_DIRNAME = "melodex-tonacje"   # własny podfolder w miejscu wybranym w ustawieniach; skaner go pomija
 # Sprzątamy i przenosimy wyłącznie pliki o naszych nazwach: wybrany folder może należeć do użytkownika.
-FILE_RE = re.compile(r"\d+_-?\d+_[+-]\d{1,2}\.(mp3|flac)")
+FILE_RE = re.compile(r"\d+_-?\d+_[+-]\d{1,2}(_[a-z0-9-]+)?\.(mp3|flac)")   # z końcówką: miksy (mixes.py)
 TEMP_RE = re.compile(FILE_RE.pattern + r"\.(part|move)")
 
 
@@ -97,19 +98,19 @@ class PitchService:
         log.info("Transpozycja: %s", "rubberband" if self.rubberband else "asetrate+atempo (brak rubberband)")
 
     @staticmethod
-    def _key(track: dict, semitones: int) -> str:
-        return f"{track['id']}_{int(track['mtime'])}_{semitones:+d}"
+    def _key(track: dict, semitones: int, suffix: str = "") -> str:
+        return f"{track['id']}_{int(track['mtime'])}_{semitones:+d}{suffix}"
 
-    def path_for(self, track: dict, semitones: int) -> Path:
-        return self.cache_dir / f"{self._key(track, semitones)}.{output_ext(track['format'])}"
+    def path_for(self, track: dict, semitones: int, suffix: str = "", ext: str | None = None) -> Path:
+        return self.cache_dir / f"{self._key(track, semitones, suffix)}.{ext or output_ext(track['format'])}"
 
-    def status(self, track: dict, semitones: int) -> Job | None:
-        key = self._key(track, semitones)
+    def status(self, track: dict, semitones: int, suffix: str = "", ext: str | None = None) -> Job | None:
+        key = self._key(track, semitones, suffix)
         with self._lock:
             job = self._jobs.get(key)
         if job:
             return job
-        path = self.path_for(track, semitones)
+        path = self.path_for(track, semitones, suffix, ext)
         if path.is_file():  # z cache po restarcie usługi
             return Job(key, track["id"], semitones, path, status="ready", progress=1.0)
         return None
@@ -131,28 +132,31 @@ class PitchService:
         except OSError:
             pass
 
-    def request(self, track: dict, semitones: int) -> Job:
-        """Zwraca istniejące zadanie/plik albo kolejkuje nowe. TooBusy przy pełnej kolejce."""
-        existing = self.status(track, semitones)
+    def request(self, track: dict, semitones: int, suffix: str = "", ext: str | None = None, render: Callable[[Job, Path], None] | None = None) -> Job:
+        """Zwraca istniejące zadanie/plik albo kolejkuje nowe. TooBusy przy pełnej kolejce. `render` zapisuje plik inny niż sama zmiana tonacji."""
+        existing = self.status(track, semitones, suffix, ext)
         if existing and existing.status != "error":
             if existing.status == "ready":
                 self.touch(existing)
             return existing
-        key = self._key(track, semitones)
+        key = self._key(track, semitones, suffix)
         with self._lock:
             if self._pending() >= MAX_PENDING:
                 raise TooBusy()
-            job = Job(key, track["id"], semitones, self.path_for(track, semitones))
+            job = Job(key, track["id"], semitones, self.path_for(track, semitones, suffix, ext))
             self._jobs[key] = job
-        threading.Thread(target=self._run, args=(job, dict(track)), name=f"pitch-{key}", daemon=True).start()
+        threading.Thread(target=self._run, args=(job, dict(track), render), name=f"pitch-{key}", daemon=True).start()
         return job
 
-    def _run(self, job: Job, track: dict) -> None:
+    def _run(self, job: Job, track: dict, render: Callable[[Job, Path], None] | None) -> None:
         with self._slot:
             job.status = "processing"
             tmp = job.out_path.with_suffix(job.out_path.suffix + ".part")
             try:
-                self._render(job, track, tmp)
+                if render:
+                    render(job, tmp)
+                else:
+                    self._render(job, track, tmp)
                 os.replace(tmp, job.out_path)
                 job.progress, job.status = 1.0, "ready"
                 self._cleanup(keep=job.out_path)
@@ -179,6 +183,11 @@ class PitchService:
             "-metadata", f"title={track['title']} ({label(job.semitones)})",
             "-progress", "pipe:1", "-f", "flac" if ext == "flac" else "mp3", str(tmp),
         ]
+        self.run_ffmpeg(job, track, cmd)
+
+    @staticmethod
+    def run_ffmpeg(job: Job, track: dict, cmd: list[str]) -> None:
+        """Uruchamia `cmd` z „-progress pipe:1” i przekazuje postęp do zadania."""
         duration = track.get("duration") or 0
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         deadline = time.monotonic() + max(RENDER_TIMEOUT, duration * 0.5)

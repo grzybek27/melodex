@@ -142,6 +142,9 @@ export const api = {
   stems: (signal) => req('/api/stems', { signal }),
   stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
   karaoke: (id, signal) => req(`/api/tracks/${id}/karaoke`, { signal }),
+  /** Mikser w innej tonacji ({semitones}) albo gotowy miks do pobrania (z `vocals` i `instrumental` 0–100, co 5): {name, label, status, progress, error, url}. */
+  mixOrder: (id, d) => req(`/api/tracks/${id}/mixes`, json('POST', d)),
+  mixStatus: (id, name, signal) => req(`/api/tracks/${id}/mixes/${name}`, { signal }),
   stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
   /** Przy literówce: {suggestion: {q, total} | null}. */
   suggest: (q, signal) => req(`/api/suggest?${qs({ q })}`, { signal }),

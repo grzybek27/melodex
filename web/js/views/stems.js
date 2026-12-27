@@ -7,7 +7,7 @@ import { spinner } from '../components/ui.js';
 import { playButton, ctaButton, keyOf, syncPlayState } from '../components/product.js';
 import { player } from '../player.js';
 import { session } from '../session.js';
-import { mixOf, mixerRow, karaokeButton } from '../components/mixer.js';
+import { mixPanel } from '../components/mixer.js';
 import { openKaraoke } from '../components/karaoke.js';
 import { createEta, withEta } from '../eta.js';
 
@@ -76,10 +76,9 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
 
   const showReady = (j) => {
     lead.textContent = 'Osobna ścieżka wokalu i podkład bez wokalu.';
-    const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) ? mixOf(t, j.mix_url) : null;
-    const singing = h('div', { testid: 'karaoke-host' });
-    if (mix && session.features.has('karaoke')) offerKaraoke(singing, mix);
-    out.replaceChildren(h('div.pitch-out.stems-list', mix && session.features.has('mixer') ? mixerRow(mix, cleanups) : null, singing, j.stems.map((s) => {
+    const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) && ['mixer', 'karaoke'].some((f) => session.features.has(f)) ? mixPanel(t, j.mix_url, signal, cleanups) : null;
+    if (mix && session.features.has('karaoke')) offerKaraoke(mix);
+    out.replaceChildren(h('div.pitch-out.stems-list', mix?.el, j.stems.map((s) => {
       const variant = { ...t, _key: `${t.id}#${s.id}`, title: `${t.title} (${s.label.toLowerCase()})`, format: s.format,
         stream_url: s.stream_url, download_url: s.download_url };
       return h('div.pitch-ready', { testid: `stem-${s.id}`, dataset: { cardKey: keyOf(variant) } },
@@ -90,16 +89,16 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
     syncPlayState();
   };
 
-  async function offerKaraoke(host, mix) {
+  async function offerKaraoke(mix) {
     let lines = [];
     try { ({ lines } = await api.karaoke(t.id, signal)); } catch (e) { if (e.name !== 'AbortError') console.warn(e); return; }
     if (!alive) return;
     if (!lines.length) {
-      if (session.isAdmin) host.append(h('p.muted', { testid: 'karaoke-missing', text: 'Karaoke pojawi się, gdy utwór będzie miał tekst z czasami. Rozpoznasz go niżej, w części „Tekst piosenki”.' }));
+      if (session.isAdmin) mix.el.append(h('p.muted', { testid: 'karaoke-missing', text: 'Karaoke pojawi się, gdy utwór będzie miał tekst z czasami. Rozpoznasz go niżej, w części „Tekst piosenki”.' }));
       return;
     }
     let open = null;
-    host.append(karaokeButton(() => { open = openKaraoke(t, mix, lines); }));
+    mix.setKaraoke((variant) => { open = openKaraoke(t, variant, lines); });
     cleanups.push(() => open?.close());
   }
 

@@ -11,6 +11,13 @@
 .mix-part { display: flex; align-items: center; gap: var(--s-3); }
 .mix-part .label { width: 62px; }
 .mix-part .range { flex: 1; min-width: 0; }
+.mix-panel { border-bottom: 1px solid var(--line); padding-bottom: var(--s-4); }
+.mix-panel .mixer { border-bottom: 0; }
+.mix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.mix-tools .label { margin: 0; }
+.mix-tools .field { width: auto; max-width: 100%; }
+.mix-note { margin: var(--s-2) 0 0; }
+.mix-note:empty { display: none; }
 .karaoke-back { padding: 0; }
 .modal.karaoke { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border: 0; border-radius: 0; background: var(--surface); }
 .karaoke .modal-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
