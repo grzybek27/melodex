@@ -625,6 +625,20 @@ Gotowe zestawy ułożone przez administratora. Bez cen: dema dla każdego, a „
 - Wyłączenie niczego nie kasuje. Klient widzi wtedy układ sklepu, a po włączeniu wracają jego wybory. Administrator nie widzi wyborów poszczególnych osób.
 - Endpointy klienta: KONTA.md, „Personalizacja”.
 
+### Kończące się dostępy 🔒
+
+Karta w Ustawienia → Użytkownicy: komu pełny dostęp niedługo minie, komu niedawno minął i przedłużanie wielu osób naraz. Bez administratorów i zablokowanych.
+
+- `GET /api/settings/ending?days=14` → `{"reminder": true, "days": 14, "soon": {"total": 2, "items": [{"id", "name", "email", "access_until", "days": 3, "group": null}]}, "ended": {…}}`.
+  `days` od 1 do 90 w obie strony od dzisiaj; w elemencie to liczba dni do końca (0 = ostatni dzień, ujemna = minął). `group`: nazwa grupy, z której wynika termin. Najwyżej 500 osób w części.
+- `PUT /api/settings/ending` `{"reminder": false}` ukrywa sprawę `ending` na Pulpicie. Karta działa dalej.
+- `POST /api/settings/ending/extend` `{"people": [{"id": 7, "access_until": "2026-12-30"}], "by": "30d", "leave_group": false, "check": true}`
+  → `{"changed": 1, "people": [{"id", "name", "from", "to": "2027-01-29", "group": null, "reason": null}]}`.
+  - `by`: `30d`, `3m`, `1y`, `date` (z `until`) albo `forever` (`to` ma wtedy null). Liczy się od obecnego końca, gdy dostęp trwa, a od dzisiaj, gdy minął. Miesiące są kalendarzowe.
+  - `check: true` tylko pokazuje, co się stanie. Bez tego wszystko zapisuje się w jednej transakcji, z osobnym wpisem w dzienniku kont.
+  - `reason`: dlaczego osoba zostaje bez zmian, np. termin jest już inny niż `access_until` z żądania (dlatego powtórzone żądanie nie dodaje dni drugi raz) albo dostęp trwa już dłużej niż do wybranego dnia.
+  - Termin osoby w grupie ustala grupa. `leave_group: true` wypisuje ją z grupy i zostawia jej limit pobrań; bez tego jest pomijana.
+
 ### Pulpit
 
 `GET /api/settings/dashboard` 🔒: sprawy do załatwienia i skrót tego, co się dzieje. Zbiera dane z pozostałych modułów, `Cache-Control: no-store`.
@@ -642,7 +656,8 @@ Gotowe zestawy ułożone przez administratora. Bez cen: dema dla każdego, a „
 ```
 
 - `kind`: `folders` (niedostępne foldery), `scan_errors` (nieodczytane pliki), `scan`, `update`, `update_stems`, `queue` (nieudane zadania), `processing` (błędy ostatniego
-  przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `requests`, `comments`, `mail` (poczta wyłączona).
+  przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `access` (prośby o dostęp),
+  `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `comments`, `mail` (poczta wyłączona).
 - `queue` bez zainstalowanego kontenera to `{"state": "not_installed"}`. Na odpowiedź kontenera czeka się razem najwyżej 2 s, potem źródło jest niedostępne.
 - `run` jest `null`, gdy nic nie trwa; `done` i `left` to suma prac, `finish` to czas serwera, a `seconds` i `finish` są `null`, dopóki nie wiadomo.
 
@@ -920,6 +935,18 @@ Trends = {
 - `12m` to miesiące kalendarzowe razem z bieżącym, porównane z tymi samymi dniami rok wcześniej. `previous` jest null, gdy któryś z okresów
   ma dane z mniej niż 90% dni.
 - `available: false`: utworu nie ma już w bibliotece.
+
+### Czego szukają klienci
+
+Wyszukiwania, które nic nie znalazły. W bazie jest tylko fraza, dzień i liczba, bez konta, adresu IP, sesji i godziny.
+
+- `POST /api/search/missing` `{"q": "…"}` → zawsze `204`. Strona wysyła to po 2 s bez pisania przy pustym wyniku, gdy `/api/auth/me` ma w `features` `missing-searches`.
+  Serwer sam sprawdza, że wyników nie ma. Pomija: administratora, frazy krótsze niż 2 i dłuższe niż 80 znaków, bez liter, z adresem e-mail, linkiem lub numerem od 7 cyfr oraz zapytania z filtrami (`rok:1999`, `-słowo`).
+  Najwyżej 40 zgłoszeń na godzinę z jednego adresu (licznik tylko w pamięci), 300 nowych fraz dziennie i 5000 wierszy.
+- `GET /api/settings/missing?period=30&limit=25&offset=0` 🔒 → `{"enabled": true, "period": "30", "total": 3, "items": [{"phrase": "bohemian rhapsody", "count": 4, "last": "2026-12-27", "found": 0}]}`.
+  `period`: `7`, `30`, `90` albo `365` dni. `found`: ile utworów ta fraza znajduje dziś.
+- `PUT /api/settings/missing` 🔒 `{"enabled": false}`: nic się nie zapisuje, a dotychczasowe frazy zostają. `POST /api/settings/missing/delete` 🔒 `{"phrase": "…"}` usuwa jedną, `DELETE /api/settings/missing` 🔒 wszystkie.
+- Wpisy starsze niż rok znikają same.
 
 ## Demo z refrenem
 

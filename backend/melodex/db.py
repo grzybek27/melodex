@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -459,6 +459,15 @@ CREATE TABLE IF NOT EXISTS broadcasts (   -- u odbiorców leżą w inbox pod klu
     sent_at      TEXT NOT NULL,
     withdrawn_at TEXT
 );
+
+-- v32: wyszukiwania bez wyników (missing.py); celowo bez konta, adresu i godziny
+CREATE TABLE IF NOT EXISTS missing_searches (
+    phrase TEXT NOT NULL,                 -- małe litery, pojedyncze odstępy
+    day    TEXT NOT NULL,                 -- RRRR-MM-DD w strefie serwera
+    count  INTEGER NOT NULL,
+    PRIMARY KEY (phrase, day)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_missing_searches_day ON missing_searches(day);
 """
 
 

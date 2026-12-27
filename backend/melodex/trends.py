@@ -71,6 +71,8 @@ def active(conn: sqlite3.Connection, user_id: int) -> None:
 
 def tick(conn: sqlite3.Connection) -> None:
     """Zaznacza dzień bez żadnego ruchu i usuwa dane starsze, niż administrator chce trzymać."""
+    from . import missing  # importuje ten moduł
+
     with db.transaction(conn):
         _open_day(conn)
         if keep := settings(conn)["keep_months"]:
@@ -78,6 +80,7 @@ def tick(conn: sqlite3.Connection) -> None:
             conn.execute("DELETE FROM daily_tracks WHERE day < ?", (oldest,))
             conn.execute("DELETE FROM daily_tracks_backup WHERE day < ?", (oldest,))
             conn.execute("DELETE FROM daily_totals WHERE day < ?", (oldest,))
+        missing.prune(conn)
 
 
 def reset(conn: sqlite3.Connection, plays: bool, downloads: bool) -> None:

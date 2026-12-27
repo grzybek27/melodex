@@ -14,6 +14,7 @@ import { bindForm } from '../components/form.js';
 import { createDialog, manageDialog, roleName } from './user-dialog.js';
 import { groupField, groupsCard } from './groups.js';
 import { joiningSettings } from './joining-settings.js';
+import { endingCard } from './ending.js';
 
 const PAGE = 25, LOG_PAGE = 10;
 const BULK_MAX = 500, EXPORT_PAGE = 1000; // tyle przyjmuje serwer
@@ -23,14 +24,15 @@ export function usersSettings(signal, onExpired) {
   const failed = (e, prefix) => { if (e.name === 'AbortError') return; if (e.status === 401) onExpired(); else toastError(e, prefix); };
   const summary = summaryCard(signal, failed), log = logCard(signal, failed);
   const defaults = defaultsCard(signal, failed);
-  const list = listCard(signal, failed, onExpired, () => Promise.all([summary.load(), log.load(), groups.load()]));
+  const ending = endingCard(signal, failed, () => Promise.all([list.load(), summary.load(), log.load(), groups.load()]));
+  const list = listCard(signal, failed, onExpired, () => Promise.all([summary.load(), log.load(), groups.load(), ending.load()]));
   const groups = groupsCard(signal, failed, {
     onGroups: (items) => { defaults.setGroups(items); list.setGroups(items); },
-    onChange: () => Promise.all([list.load(), summary.load(), log.load()]),
+    onChange: () => Promise.all([list.load(), summary.load(), log.load(), ending.load()]),
     onShow: list.showGroup,
   });
-  const [asks, codes] = joiningSettings(signal, onExpired, () => Promise.all([list.load(), summary.load(), log.load(), groups.load()]));
-  return [asks, summary.el, defaults.el, groups.el, codes, list.el, log.el];
+  const [asks, codes] = joiningSettings(signal, onExpired, () => Promise.all([list.load(), summary.load(), log.load(), groups.load(), ending.load()]));
+  return [asks, ending.el, summary.el, defaults.el, groups.el, codes, list.el, log.el];
 }
 
 // ---------- liczby i rejestracja ----------

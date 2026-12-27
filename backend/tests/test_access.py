@@ -20,7 +20,7 @@ T = "/api/tracks/{track_id}"
 ROUTES = {
     "open": ["GET /api/openapi.json", "GET /api/docs", "GET /docs/oauth2-redirect", "GET /api/health", "GET /api/tracks", "GET /api/categories",
              f"GET {T}", f"GET {T}/versions", f"GET {T}/similar", f"GET {T}/pitch", f"GET {T}/pitch/{{semitones}}", f"GET {T}/cover", f"GET {T}/waveform",
-             f"POST {T}/play", f"GET {T}/key", f"GET {T}/bpm", f"GET {T}/demo/info", f"GET {T}/clean", f"GET {T}/stems", "GET /api/artists", "GET /api/suggest", "GET /api/genres", "GET /api/stats",
+             f"POST {T}/play", f"GET {T}/key", f"GET {T}/bpm", f"GET {T}/demo/info", f"GET {T}/clean", f"GET {T}/stems", "GET /api/artists", "GET /api/suggest", "POST /api/search/missing", "GET /api/genres", "GET /api/stats",
              "GET /api/shared", "GET /api/shared/{token}", "GET /api/invites/{token}", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",
              "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
@@ -70,6 +70,8 @@ ROUTES = {
               "GET /api/settings/notices", "PUT /api/settings/notices", "POST /api/settings/notices/test",
               "GET /api/settings/inbox", "PUT /api/settings/inbox", "GET /api/settings/digest", "PUT /api/settings/digest", "GET /api/settings/digest/preview",
               "POST /api/settings/digest/test",
+              "GET /api/settings/ending", "PUT /api/settings/ending", "POST /api/settings/ending/extend",
+              "GET /api/settings/missing", "PUT /api/settings/missing", "DELETE /api/settings/missing", "POST /api/settings/missing/delete",
               "GET /api/settings/joining", "PUT /api/settings/joining", "GET /api/settings/joining/requests", "POST /api/settings/joining/requests/{user_id}",
               "GET /api/settings/joining/codes", "POST /api/settings/joining/codes", "GET /api/settings/joining/codes/{code_id}/uses", "PATCH /api/settings/joining/codes/{code_id}", "DELETE /api/settings/joining/codes/{code_id}",
               "GET /api/settings/support", "PUT /api/settings/support", "GET /api/settings/support/threads", "GET /api/settings/support/threads/{thread_id}",

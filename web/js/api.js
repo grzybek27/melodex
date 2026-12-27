@@ -202,6 +202,11 @@ export const api = {
   savePitchSettings: (s) => req('/api/settings/pitch', json('PUT', s)),
   /** Liczniki odsłuchów i pobrań. Czyszczenie wymaga hasła (403 = złe), cofnięcie dodaje stare wartości do bieżących. */
   /** Statystyki w czasie (administrator). `period`: 7 | 30 | 90 | 12m, `kind`: days | tracks. */
+  reportMissing: (q) => req('/api/search/missing', json('POST', { q })),
+  missing: (p, signal) => req(`/api/settings/missing?${qs(p)}`, { signal }),
+  saveMissing: (enabled) => req('/api/settings/missing', json('PUT', { enabled })),
+  deleteMissing: (phrase) => req('/api/settings/missing/delete', json('POST', { phrase })),
+  deleteAllMissing: () => req('/api/settings/missing', { method: 'DELETE' }),
   trends: (period, signal) => req(`/api/settings/trends?${qs({ period })}`, { signal }),
   trendsSettings: (signal) => req('/api/settings/trends/settings', { signal }),
   saveTrendsSettings: (s) => req('/api/settings/trends/settings', json('PUT', s)),
