@@ -62,5 +62,5 @@ export function mailSettings(signal, onUnauthorized) {
     stop(e);
     body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
   });
-  return h('section.card-panel', { testid: 'settings-mail' }, h('h2', { text: 'Poczta' }), h('p.muted', { text: 'Pozwala użytkownikom samodzielnie odzyskać hasło. Nic innego Melodex nie wysyła.' }), body);
+  return h('section.card-panel', { testid: 'settings-mail' }, h('h2', { text: 'Poczta' }), h('p.muted', { text: 'Pozwala użytkownikom samodzielnie odzyskać hasło, a administratorom dostawać powiadomienia o problemach z serwerem.' }), body);
 }

@@ -1,0 +1,22 @@
+/* Ogłoszenie sklepu i układ strony głównej */
+.shop-notice { display: flex; align-items: center; gap: var(--s-3); margin: 0 var(--s-5) var(--s-4); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); min-height: 52px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-3); color: var(--text); }
+.shop-notice.important { border-color: var(--warn); background: var(--note-warn-bg); }
+.shop-notice > .ico { flex: none; width: 20px; height: 20px; color: var(--accent-2-soft); }
+.shop-notice.important > .ico { color: var(--warn); }
+.shop-notice p { flex: 1; min-width: 0; margin: 0; padding: var(--s-1) 0; white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
+.shop-notice .btn, .shop-notice .icon-btn { flex: none; }
+.card-panel .shop-notice { margin: var(--s-2) 0 var(--s-4); padding-right: var(--s-4); }
+.home-order { list-style: none; margin: var(--s-4) 0; padding: 0; border-top: 1px solid var(--line); }
+.home-order li { display: flex; align-items: center; gap: var(--s-2); border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.home-order .check-row { flex: 1; min-width: 0; margin: 0; padding: var(--s-3) 0; }
+.home-order .off b { color: var(--text-2); font-weight: 600; }
+.home-order .dragging { position: relative; z-index: 1; background: var(--surface-4); box-shadow: var(--shadow); }
+.home-order .dragging .row-handle { cursor: grabbing; }
+.home-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 0 var(--s-5); }
+@media (max-width: 767px) {
+  .shop-notice { flex-wrap: wrap; margin: 0 var(--s-3) var(--s-3); padding-left: var(--s-3); }
+  .shop-notice p { flex-basis: calc(100% - 100px); }
+  .shop-notice .btn { order: 1; min-height: 44px; margin: 0 0 var(--s-1) 32px; }
+  .shop-notice .icon-btn, .home-order .row-handle { width: 44px; height: 44px; }
+  .cat-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; } /* bez pustego miejsca obok ostatniego kafla */
+}

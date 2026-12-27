@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import db, edits, lyrics, metadata, search
+from . import artists, db, edits, lyrics, metadata, search
 from .config import AUDIO_EXTENSIONS, SKIP_DIRS, Settings
 from .text import fold, main_artist, song_key
 
@@ -35,6 +35,7 @@ class ScanState:
     updated: int = 0
     removed: int = 0
     errors: int = 0
+    missing: int = 0       # niedostępne foldery biblioteki
     last_scan: str | None = None
     last_error: str | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -167,7 +168,7 @@ class Scanner:
         st = self.state
         with st._lock:
             st.running, st.processed, st.total = True, 0, 0
-            st.added = st.updated = st.removed = st.errors = 0
+            st.added = st.updated = st.removed = st.errors = st.missing = 0
             st.last_error = None
         started = time.monotonic()
         try:
@@ -238,6 +239,7 @@ class Scanner:
                 missing = [d for d in dirs if not d.is_dir()]  # jeszcze raz: udział mógł zniknąć w trakcie skanu
                 if missing:
                     with st._lock:
+                        st.missing = len(missing)
                         st.last_error = "Niedostępne foldery: " + ", ".join(map(str, missing))
 
                 # Bez przeniesionych, także tych, których nowego pliku nie dało się teraz odczytać: następny skan spróbuje znowu.
@@ -249,6 +251,8 @@ class Scanner:
                             search.unindex(conn, track_id)
                     with st._lock:
                         st.removed = len(removed)
+                with db.transaction(conn):
+                    artists.unify(conn)
                 if reparse:
                     db.set_setting(conn, "parser_version", metadata.PARSER_VERSION)
             log.info("Skan zakończony w %.1fs: %s", time.monotonic() - started, self.state.snapshot())
@@ -335,7 +339,7 @@ class Scanner:
                     track_no=m.track_no, duration=m.duration, bitrate=m.bitrate,
                     sample_rate=m.sample_rate, format=path.suffix.lower().lstrip("."),
                     has_cover=int(m.has_cover), sort_title=fold(m.title), sort_artist=fold(m.artist),
-                    main_artist=main_artist(m.artist),
+                    main_artist=main_artist(m.artist), own_artist=None,
                     folder=str(path.parent),
                     song_key=song_key(m.title), lyrics_sig=sig, fingerprint=mark,
                 )

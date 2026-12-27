@@ -12,6 +12,7 @@ import { exportDialog, createWithTracks } from '../components/list-files.js';
 import { actionFailed, loginHref } from '../components/track-actions.js';
 import { navigate, render, parseHash } from '../router.js';
 import { session } from '../session.js';
+import { setTitle } from '../brand.js';
 import { commentsSection } from '../components/comments.js';
 import { listActions, trackTools, itemKey, putBack, reuse, UNDO_MS } from '../components/list-tools.js';
 import { guest, load } from './me.js';
@@ -51,7 +52,7 @@ function kicker(list) {
 }
 
 function listPage(root, list, signal) {
-  document.title = `${list.name} — Melodex`;
+  setTitle(list.name);
   const isOwner = list.role === 'owner', canEdit = isOwner || list.role === 'editor';
   const can = (feature) => session.features.has(feature);
   const meta = h('div.hero-meta', { testid: 'list-meta' });
@@ -197,7 +198,7 @@ function listPage(root, list, signal) {
   syncStage();
   return Object.assign(() => { closeStage(); tools.destroy(); rows.destroy(); }, {
     accepts: () => parseHash().path.replace(/\/stage$/, '') === base, // inna lista buduje stronę od nowa
-    update() { document.title = `${list.name} — Melodex`; syncStage(); },
+    update() { setTitle(list.name); syncStage(); },
   });
 }
 
@@ -225,7 +226,7 @@ export async function inviteView(root, { params, signal }) {
 
 // ---------- publiczne listy ----------
 export async function publicListsView(root, { signal }) {
-  document.title = 'Publiczne listy — Melodex';
+  setTitle('Publiczne listy');
   const search = h('input.field', { type: 'search', testid: 'public-search', placeholder: 'Nazwa listy lub autor', 'aria-label': 'Szukaj publicznej listy', autocomplete: 'off' });
   const grid = h('div.grid'), empty = h('div'), count = h('p.muted', { role: 'status', testid: 'public-count' });
   const more = h('button.btn', { type: 'button', testid: 'public-more', text: 'Pokaż więcej', hidden: true });

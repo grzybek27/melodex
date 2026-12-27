@@ -47,16 +47,17 @@ export function listDialog({ list = null, onSaved }) {
 }
 
 /** Pytanie przed działaniem, którego nie da się cofnąć. `run` rzuca wyjątek przy niepowodzeniu; okno pokazuje go i zostaje otwarte. */
-export function confirmDialog({ title, text, label, run }) {
+/** `fields`: pola formularza pod tekstem; wtedy to nie jest groźna zmiana i fokus zaczyna w pierwszym polu. run() zwraca false, gdy okno ma zostać. */
+export function confirmDialog({ title, text, label, run, fields = null }) {
   const err = h('p.field-error', { role: 'alert', testid: 'confirm-error' });
-  const no = h('button.btn.ghost', { type: 'button', text: 'Anuluj', autofocus: true, on: { click: () => m.close() } });
-  const yes = h('button.btn.danger', { type: 'button', testid: 'confirm-yes', text: label });
+  const no = h('button.btn.ghost', { type: 'button', text: 'Anuluj', autofocus: !fields, on: { click: () => m.close() } });
+  const yes = h(`button.btn.${fields ? 'primary' : 'danger'}`, { type: 'button', testid: 'confirm-yes', text: label });
   yes.addEventListener('click', async () => {
     yes.disabled = true;
     err.textContent = '';
-    try { await run(); m.close(); } catch (e) { err.textContent = e.message; } finally { yes.disabled = false; }
+    try { if (await run() !== false) m.close(); } catch (e) { err.textContent = e.message; } finally { yes.disabled = false; }
   });
-  const m = openModal({ title, body: [h('p', { text }), err], footer: [no, yes], testid: 'confirm-dialog' });
+  const m = openModal({ title, body: [h('p', { text }), fields && h('div.access-form', fields), err], footer: [no, yes], testid: 'confirm-dialog' });
 }
 
 /** `skip`: id listy, z której pochodzą utwory; nie ma po co jej proponować. */

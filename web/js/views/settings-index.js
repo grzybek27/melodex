@@ -3,18 +3,23 @@ import { fold } from './artists.js';
 import { session } from '../session.js';
 
 export const CATEGORIES = [
+  { id: 'pulpit', name: 'Pulpit', icon: 'home' },
   { id: 'biblioteka', name: 'Biblioteka', icon: 'folder' },
   { id: 'dzwiek', name: 'Dźwięk', icon: 'wave' },
+  { id: 'kolejka', name: 'Kolejka', icon: 'queue' },
   { id: 'tonacje', name: 'Niepewne tonacje', icon: 'note' },
   { id: 'statystyki', name: 'Statystyki', icon: 'chart' },
   { id: 'zgloszenia', name: 'Zgłoszenia', icon: 'listAdd' },
   { id: 'uzytkownicy', name: 'Użytkownicy', icon: 'user' },
+  { id: 'sklep', name: 'Wygląd sklepu', icon: 'star' },
   { id: 'system', name: 'System', icon: 'refresh' },
   { id: 'konto', name: 'Konto', icon: 'lock' },
 ];
 
 /** `section` i `target` to testid karty i kontrolki, `words` to synonimy i etykiety, których nie ma w tytule ani opisie. */
 export const SETTINGS = [
+  { cat: 'pulpit', section: 'settings-dashboard', title: 'Pulpit', text: 'Co wymaga działania i co dzieje się teraz.', words: 'dashboard przegląd sprawy zrobienia' },
+
   { cat: 'biblioteka', section: 'settings-library', target: 'add-folder', title: 'Foldery biblioteki', text: 'Skąd Melodex bierze muzykę.', words: 'katalog ścieżka dodaj usuń folder pliki utwory montowanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-interval', title: 'Automatyczne skanowanie', text: 'Jak często szukać nowych, zmienionych i usuniętych plików.', words: 'interwał harmonogram godzina minut odświeżanie wykrywanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-now', title: 'Skanuj teraz', text: 'Sprawdza foldery od razu i pokazuje wynik ostatniego skanowania.', words: 'skanowanie odśwież aktualizuj ręcznie postęp' },
@@ -23,15 +28,15 @@ export const SETTINGS = [
   { cat: 'biblioteka', section: 'settings-quality', target: 'quality-duplicates', title: 'Duplikaty i jakość', text: 'Powtórzone nagrania i który z plików jest najlepszy.', words: 'duplikat powtórzone podwójne kopie takie same porównaj csv eksport' },
   { cat: 'biblioteka', section: 'settings-quality', target: 'quality-damaged', title: 'Uszkodzone pliki', text: 'Pliki ucięte, z błędami albo takie, które się nie odtwarzają.', words: 'uszkodzenia zepsute nieczytelne błędy trzaski sprawdź sprawdzanie jakość integralność' },
   { cat: 'biblioteka', section: 'settings-quality', target: 'quality-low', title: 'Niski bitrate', text: 'Pliki stratne poniżej wybranego progu.', words: 'jakość kb/s kbps mp3 słaba próg kompresja' },
-  { cat: 'biblioteka', section: 'settings-edits', target: 'edits-count', title: 'Poprawione opisy', text: 'Utwory z poprawionym opisem albo okładką i powrót do wartości z pliku.', words: 'popraw edycja tytuł wykonawca album rok gatunek okładka tagi metadane przywróć cofnij' },
+  { cat: 'biblioteka', section: 'settings-edits', target: 'edits-count', title: 'Poprawione opisy', text: 'Utwory z poprawionym opisem albo okładką, powrót do wartości z pliku i cofnięcie zmiany wielu naraz.', words: 'popraw edycja tytuł wykonawca album rok gatunek okładka tagi metadane przywróć cofnij wiele naraz pobrany plik' },
 
-  { cat: 'dzwiek', section: 'settings-queue', target: 'queue-pause', title: 'Kolejka', text: 'Co kontener separacji liczy teraz i co czeka: kolejność, usuwanie, wstrzymanie.', words: 'melodex stems separacja teksty zadania oczekujące wstrzymaj wznów pauza przerwij anuluj postęp podgląd przetwarzanie' },
   { cat: 'dzwiek', section: 'settings-features', target: 'stems-enabled', title: 'Separacja wokalu i podkładu', text: 'Włącza rozdzielanie utworów na wokal i podkład.', words: 'uvr karaoke instrumental stems roformer model włączona wyłączona włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'demo-enabled', title: 'Odsłuch dem', text: 'Włącza krótkie fragmenty dla gości i kont bez pełnego dostępu.', words: 'refren próbka włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'pitch-enabled', title: 'Zmiana tonacji', text: 'Włącza zamawianie utworów w innej tonacji i rozpoznawanie tonacji.', words: 'pitch transpozycja półtony włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'tempo-enabled', title: 'Pętla i tempo dla użytkowników', text: 'Powtarzanie fragmentu i zmiana szybkości bez zmiany tonacji.', words: 'loop wolniej szybciej prędkość ćwiczenie włącz wyłącz funkcje' },
-  { cat: 'dzwiek', section: 'settings-features', target: 'mixer-enabled', title: 'Mikser dla użytkowników', text: 'Wokal i podkład naraz, z osobną głośnością.', words: 'głośność wokal podkład suwaki włącz wyłącz funkcje' },
+  { cat: 'dzwiek', section: 'settings-features', target: 'mixer-enabled', title: 'Mikser dla użytkowników', text: 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu.', words: 'głośność wokal podkład suwaki włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'karaoke-enabled', title: 'Karaoke dla użytkowników', text: 'Podkład i duży tekst na ekranie.', words: 'śpiewanie tekst słowa włącz wyłącz funkcje' },
+  { cat: 'dzwiek', section: 'settings-features', target: 'mixdown-enabled', title: 'Pobieranie własnego miksu', text: 'Plik z głośnością i tonacją ustawionymi w mikserze.', words: 'mikser wokal podkład eksport instrumental włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'stage-enabled', title: 'Lista na występ', text: 'Widok listy na scenę z tonacją i notatką oraz wydruk.', words: 'występ koncert scena setlista granie na żywo notatki drukuj pedał włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'stage_text-enabled', title: 'Teksty na liście na występ', text: 'Pełne teksty piosenek w widoku na scenę.', words: 'występ koncert scena słowa prawo autorskie włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'lyrics-enabled', title: 'Rozpoznawanie tekstu piosenek', text: 'Zamienia śpiew na tekst, po którym można szukać utworów.', words: 'słowa lyrics whisper transkrypcja wokal włącz wyłącz funkcje' },
@@ -51,11 +56,17 @@ export const SETTINGS = [
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-minutes', title: 'Najdłuższy utwór do separacji', text: 'Limit długości w minutach.', words: 'czas maksymalny' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-threads', title: 'Rdzenie procesora', text: 'Ile rdzeni kontenera może zająć separacja.', words: 'cpu wątki wydajność obciążenie' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-output', title: 'Format wyniku separacji', text: 'FLAC albo MP3.', words: 'jakość bezstratny ścieżki' },
+  { cat: 'dzwiek', section: 'settings-stems', target: 'stems-level', title: 'Wyrównywanie podkładu', text: 'Podgłaśnia miejsca, w których muzyka cichnie pod wokalem.', words: 'ściszenia instrumental głośność falowanie zniekształcenia separacja jakość' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-cache', title: 'Limit miejsca na gotowe ścieżki', text: 'Ile miejsca mogą zająć wyniki separacji.', words: 'cache bufor dysk rozmiar gb' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-queue', title: 'Długość kolejki separacji', text: 'Ile utworów może czekać na rozdzielenie.', words: 'zadania oczekujące limit' },
   { cat: 'dzwiek', section: 'settings-stems', target: 'stems-clear', title: 'Usuń gotowe ścieżki', text: 'Zwalnia miejsce zajęte przez wyniki separacji.', words: 'wyczyść czyszczenie kasuj cache dysk' },
   { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-auto', title: 'Rozpoznawanie tekstu przy odsłuchu', text: 'Kiedy tekst ma powstawać bez Twojego udziału.', words: 'słowa lyrics automatycznie na żądanie demo oszczędny' },
   { cat: 'dzwiek', section: 'settings-lyrics', target: 'lyrics-minutes', title: 'Najdłuższy utwór do rozpoznawania tekstu', text: 'Limit długości w minutach.', words: 'czas maksymalny słowa' },
+
+  { cat: 'kolejka', section: 'settings-queue', target: 'queue-pause', title: 'Kolejka', text: 'Co kontener separacji liczy teraz, ile to potrwa, i wstrzymanie pracy.', words: 'melodex stems separacja teksty zadania wstrzymaj wznów pauza przerwij anuluj wyczyść postęp podgląd przetwarzanie tempo czas procesor pamięć dysk' },
+  { cat: 'kolejka', section: 'settings-queue-waiting', target: 'queue-search', title: 'Co czeka w kolejce', text: 'Kolejność zadań, czas startu, przesuwanie na początek i usuwanie.', words: 'oczekujące następny kolejność szukaj filtr separacja teksty zaznacz melodex stems' },
+  { cat: 'kolejka', section: 'settings-queue-failed', target: 'queue-retry-all', title: 'Nieudane zadania', text: 'Dlaczego separacja lub tekst się nie udały i ponowna próba.', words: 'błąd błędy ponów spróbuj ponownie powód kolejka' },
+  { cat: 'kolejka', section: 'settings-queue-recent', title: 'Ostatnio ukończone zadania', text: 'Kiedy się skończyły i ile trwały.', words: 'historia gotowe czas trwania kolejka separacja teksty' },
 
   { cat: 'statystyki', section: 'settings-overview', title: 'Statystyki biblioteki', text: 'Rozmiar biblioteki, jakość plików i rankingi utworów.', words: 'wykresy podsumowanie odsłuchy pobrania liczniki najczęściej' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-clear', title: 'Wyczyść statystyki', text: 'Zeruje liczniki odsłuchów i pobrań.', words: 'reset resetuj zerowanie wyzeruj czyszczenie kasuj usuń ranking historia' },
@@ -66,18 +77,34 @@ export const SETTINGS = [
 
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie urządzenia wyloguj' },
   { cat: 'uzytkownicy', section: 'settings-users-summary', target: 'accounts-registration', title: 'Zakładanie kont', text: 'Czy każdy może sam założyć konto.', words: 'rejestracja nowe konto użytkownik włącz wyłącz ile kont liczba aktywne' },
+  { cat: 'uzytkownicy', section: 'settings-users-defaults', target: 'defaults-full', title: 'Dostęp nowych kont', text: 'Czy nowe konto od razu ma pełny dostęp, na ile dni i z jakim limitem pobrań.', words: 'domyślny domyślne okres próbny termin data limit rejestracja demo pobieranie' },
+  { cat: 'uzytkownicy', section: 'settings-users', target: 'users-search', title: 'Dostęp na czas i limit pobrań', text: 'Do kiedy konto ma pełny dostęp i ile utworów może pobrać; ustawisz przy koncie albo dla zaznaczonych.', words: 'termin data koniec wygasa ważność dziennie miesięcznie ograniczenie abonament sprzedaż' },
   { cat: 'uzytkownicy', section: 'settings-users', target: 'user-create', title: 'Dodaj konto', text: 'Zakłada konto komuś innemu; hasło ustawia on sam linkiem.', words: 'nowy użytkownik utwórz zaproś zaproszenie' },
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-export', title: 'Eksport kont do CSV', text: 'Lista kont jako plik do arkusza.', words: 'excel pobierz użytkownicy kopia' },
   { cat: 'uzytkownicy', section: 'settings-users-log', title: 'Zmiany na kontach', text: 'Kto komu zmienił rolę, dostęp albo zablokował konto.', words: 'dziennik historia log administrator zdarzenia użytkownicy' },
 
-  { cat: 'system', section: 'settings-status', title: 'Stan serwera', text: 'Czy wszystko działa: miejsce, pamięć, foldery, kontener separacji i ostatnie błędy.', words: 'problem błąd błędy ostrzeżenia procesor cpu ram dysk wolne miejsce zajęte kopia zapasowa backup baza diagnostyka monitoring zdrowie działa awaria' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-name', title: 'Nazwa sklepu', text: 'Widać ją na pasku, w karcie przeglądarki, przy logowaniu i w e-mailach.', words: 'marka tytuł firma własna branding' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-logo-pick', title: 'Logo', text: 'Własny obrazek na pasku, przy logowaniu i na karcie przeglądarki.', words: 'marka ikona favicon obraz grafika znak wgraj png jpeg webp' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-color', title: 'Kolor sklepu', text: 'Kolor przycisków i wyróżnień dla wszystkich odwiedzających.', words: 'marka barwa przewodni odcień motyw akcent' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-title', title: 'Powitanie na stronie głównej', text: 'Tytuł i krótki opis nad kategoriami.', words: 'tekst powitalny opis baner witaj' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-reset', title: 'Domyślny wygląd sklepu', text: 'Usuwa własną nazwę, logo, kolor i powitanie.', words: 'przywróć marka' },
+  { cat: 'sklep', section: 'settings-home', target: 'home-save', title: 'Układ strony głównej', text: 'Kolejność sekcji i te, których nie chcesz pokazywać.', words: 'główna sekcje kolejność ukryj przeciągnij półka nowości polecane popularne gatunki dekady kolekcje' },
+  { cat: 'sklep', section: 'settings-home', target: 'home-picked', title: 'Wybrane przez sklep', text: 'Półka na stronie głównej z utworami z Twojej listy.', words: 'polecane lista własna promowane wyróżnione główna' },
+  { cat: 'sklep', section: 'settings-notice', target: 'notice-text', title: 'Ogłoszenie', text: 'Pasek na górze sklepu z informacją dla odwiedzających.', words: 'komunikat promocja baner informacja przerwa wiadomość powiadomienie' },
+
+  { cat: 'system', section: 'settings-status', title: 'Stan serwera', text: 'Czy wszystko działa: miejsce, pamięć, foldery, kontener separacji i ostatnie błędy.', words: 'problem błąd błędy ostrzeżenia procesor cpu ram dysk wolne miejsce zajęte baza diagnostyka monitoring zdrowie działa awaria' },
+  { cat: 'system', section: 'settings-notices', target: 'notices-enabled', needs: 'mail', title: 'Powiadomienia e-mail', text: 'Wiadomość, gdy kończy się miejsce, znika folder z muzyką albo nie uda się aktualizacja.', words: 'alert powiadom mail poczta problem awaria błąd adres odbiorca próbna administrator' },
   { cat: 'system', section: 'settings-update', target: 'update-enabled', title: 'Automatyczne aktualizacje', text: 'Melodex i kontener separacji same instalują nowe zmiany o wybranej godzinie.', words: 'aktualizacja aktualizuj automatycznie wersja update stems kontener włącz wyłącz' },
   { cat: 'system', section: 'settings-update', target: 'update-time', title: 'Godzina aktualizacji', text: 'O której instalują się automatyczne aktualizacje.', words: 'godzina czas pora kiedy o której noc harmonogram aktualizacja automatyczne update' },
   { cat: 'system', section: 'settings-update', target: 'update-run', title: 'Aktualizuj teraz', text: 'Od razu instaluje nowe zmiany w obu kontenerach.', words: 'aktualizacja wersja update nowa ręcznie sprawdź' },
   { cat: 'system', section: 'settings-update', target: 'update-log-toggle', title: 'Przebieg aktualizacji', text: 'Podgląd tego, co robi aktualizacja, i komunikaty błędów.', words: 'konsola dziennik log logi błąd update aktualizacja podgląd' },
+  { cat: 'system', section: 'settings-backup', target: 'backup-create', title: 'Kopia zapasowa', text: 'Konta, listy i ustawienia w jednym pliku, który możesz pobrać i przywrócić.', words: 'backup archiwum utwórz pobierz przywróć przywracanie odzyskaj usuń baza dane zapis eksport' },
+  { cat: 'system', section: 'settings-backup', target: 'backup-upload', title: 'Przywróć kopię z pliku', text: 'Wczytuje kopię zapisaną wcześniej na komputerze.', words: 'backup przywracanie odzyskaj wgraj import przeniesienie nowy serwer awaria' },
+  { cat: 'system', section: 'settings-backup', target: 'backup-enabled', title: 'Kopia zapasowa co noc', text: 'Czy i o której godzinie kopia ma powstawać sama.', words: 'backup nocna automatycznie automatyczna harmonogram włącz wyłącz codziennie' },
+  { cat: 'system', section: 'settings-backup', target: 'backup-keep', title: 'Ile nocnych kopii trzymać', text: 'Starsze nocne kopie znikają same.', words: 'backup liczba rotacja zapasowa stare miejsce dysk' },
 
   { cat: 'konto', section: 'settings-comments', target: 'comments-enabled', needs: 'ratings', title: 'Komentarze', text: 'Włączanie komentarzy i przegląd zgłoszonych.', words: 'zgłoszenia moderacja opinie usuń spam wyłącz' },
-  { cat: 'konto', section: 'settings-mail', target: 'mail-host', needs: 'mail', title: 'Poczta (SMTP)', text: 'Serwer poczty do odzyskiwania haseł.', words: 'email e-mail smtp wiadomości reset hasło nadawca serwer próbna' },
+  { cat: 'konto', section: 'settings-mail', target: 'mail-host', needs: 'mail', title: 'Poczta (SMTP)', text: 'Serwer poczty do odzyskiwania haseł i powiadomień.', words: 'email e-mail smtp wiadomości reset hasło nadawca serwer próbna' },
   { cat: 'konto', section: 'settings-account', target: 'logout', title: 'Wyloguj', text: 'Kończy sesję administratora w tej przeglądarce.', words: 'wylogowanie konto' },
   { cat: 'konto', section: 'settings-account', title: 'Wersja serwera', text: 'Numer zainstalowanej wersji Melodexa.', words: 'aktualizacja informacje program' },
 ];

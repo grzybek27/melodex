@@ -21,6 +21,7 @@ class Features(BaseModel):
     lyrics: bool | None = None
     mixer: bool | None = None
     karaoke: bool | None = None
+    mixdown: bool | None = None
     tempo: bool | None = None
     stage: bool | None = None
     stage_text: bool | None = None
@@ -65,16 +66,13 @@ def register(app: FastAPI) -> None:
     admin = [Depends(require_admin)]
 
     def out(conn) -> dict:
-        run = db.get_setting(conn, "processing_run")
         total = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
         lyrics, online = P.lyrics.summary(conn), P.lyrics.ready()
         missing = {"lyrics": lyrics["left"], "key": P.keys.left(conn), "demo": P.demos.left(conn)}
-        left = P.left(conn, run["tasks"], run["since"]) if run else {}
         return {
             "features": processing.features(conn), "schedule": processing.schedule(conn),
             "now": P.now().strftime(processing.MINUTE), "next": db.get_setting(conn, "processing_next"),
-            "run": run and {"source": run["source"], "started": run["started"], "until": run["until"], "scanning": P.scanner.state.running,
-                            "scope": "new" if run["since"] else "all", "left": left, **P.progress(conn, run, left, online)},
+            "run": P.current(conn, online),
             "last": db.get_setting(conn, "processing_last"),
             "library": {"total": total, "lyrics_ready": online, "left": missing, "estimate": P.estimate(conn, missing),
                         "lyrics_seconds": lyrics["left_seconds"], "lyrics_pace": lyrics["pace"]},

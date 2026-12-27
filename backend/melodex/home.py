@@ -1,0 +1,96 @@
+"""Strona główna sklepu: kolejność sekcji, półka wybrana przez sklep i ogłoszenie. Wszystko w ustawieniu `home`."""
+from __future__ import annotations
+
+import hashlib
+import re
+import sqlite3
+from datetime import date
+
+from . import db, lists
+
+SETTING = "home"
+# Domyślna kolejność; False = sekcja istnieje, ale administrator musi ją włączyć.
+SECTIONS = {"featured": True, "picked": False, "new": True, "popular": False, "recent": True, "foryou": True, "collection": True, "genre": True, "decade": True}
+SHELF = 12
+TITLE, TITLE_MAX = "Wybrane przez nas", 60
+TEXT_MAX, LABEL_MAX, LINK_MAX = 300, 30, 500
+KINDS, AUDIENCES = ("info", "important"), ("all", "guests", "users", "limited")
+_LINK = re.compile(r"(#/|https?://[^\s/?#]+)[^\s]*", re.IGNORECASE)
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def _text(value: str, name: str, limit: int) -> str:
+    value = _CONTROL.sub("", value.replace("\r\n", "\n")).strip()
+    if len(value) > limit:
+        raise ValueError(f"{name} może mieć najwyżej {limit} znaków")
+    return value
+
+
+def load(conn: sqlite3.Connection) -> dict:
+    """Sekcje, których w chwili zapisu jeszcze nie było, stają na końcu."""
+    saved = db.get_setting(conn, SETTING, {})
+    sections = [s for s in saved.get("sections", []) if s["id"] in SECTIONS]
+    known = {s["id"] for s in sections}
+    sections += [{"id": key, "on": on} for key, on in SECTIONS.items() if key not in known]
+    return {"sections": sections, "list_id": saved.get("list_id"), "title": saved.get("title") or TITLE, "notice": saved.get("notice")}
+
+
+def _save(conn: sqlite3.Connection, changes: dict) -> None:
+    with db.transaction(conn):
+        db.set_setting(conn, SETTING, {**db.get_setting(conn, SETTING, {}), **changes})
+
+
+def save_sections(conn: sqlite3.Connection, user_id: int, sections: list[dict], list_id: int | None, title: str) -> None:
+    ids = [s["id"] for s in sections]
+    if sorted(ids) != sorted(SECTIONS):
+        raise ValueError("Lista sekcji jest niepełna. Odśwież stronę i spróbuj ponownie")
+    picked = next(s["on"] for s in sections if s["id"] == "picked")
+    # Lista innego administratora może zostać, jeśli już jest wybrana, ale nie da się wskazać cudzej.
+    if list_id is not None and list_id != load(conn)["list_id"] and lists.role(conn, user_id, list_id) != "owner":
+        raise ValueError("Wybierz jedną ze swoich list")
+    if picked and list_id is None:
+        raise ValueError("Wybierz listę, z której mają być utwory")
+    _save(conn, {"sections": [{"id": s["id"], "on": s["on"]} for s in sections], "list_id": list_id, "title": _text(title, "Tytuł półki", TITLE_MAX)})
+
+
+def save_notice(conn: sqlite3.Connection, notice: dict | None) -> None:
+    if notice is None:
+        _save(conn, {"notice": None})
+        return
+    out = {"text": _text(notice["text"], "Treść", TEXT_MAX), "kind": notice["kind"], "audience": notice["audience"], "until": None,
+           "link": _text(notice["link"], "Adres", LINK_MAX), "label": _text(notice["label"], "Napis na przycisku", LABEL_MAX)}
+    if not out["text"]:
+        raise ValueError("Wpisz treść ogłoszenia")
+    if out["link"] and not _LINK.fullmatch(out["link"]):
+        raise ValueError("Adres musi zaczynać się od https:// albo od #/ (strona w sklepie)")
+    if notice["until"]:
+        try:
+            until = date.fromisoformat(notice["until"])
+        except ValueError:
+            raise ValueError("Wybierz poprawną datę")
+        if until < date.today():
+            raise ValueError("Ta data już minęła")
+        out["until"] = until.isoformat()
+    _save(conn, {"notice": out})
+
+
+def active(notice: dict | None) -> bool:
+    return bool(notice) and (not notice["until"] or date.today().isoformat() <= notice["until"])
+
+
+def notice_for(notice: dict | None, *, signed_in: bool, full: bool) -> dict | None:
+    """Ogłoszenie dla tej osoby. `id` zmienia się z treścią, więc zamknięte wraca dopiero po zmianie."""
+    if not active(notice):
+        return None
+    fits = {"all": True, "guests": not signed_in, "users": signed_in, "limited": signed_in and not full}[notice["audience"]]
+    if not fits:
+        return None
+    key = "\n".join((notice["kind"], notice["text"], notice["link"], notice["label"]))
+    return {"id": hashlib.sha256(key.encode()).hexdigest()[:12], **{k: notice[k] for k in ("text", "kind", "link", "label")}}
+
+
+def picked(conn: sqlite3.Connection, list_id: int) -> tuple[list[int], str | None]:
+    """Utwory z listy, które są jeszcze w bibliotece, i adres całej listy, gdy jest publiczna."""
+    ids = [r[0] for r in conn.execute("SELECT t.id FROM list_items i JOIN tracks t ON t.id = i.track_id WHERE i.list_id = ? ORDER BY i.position, i.id LIMIT ?", (list_id, SHELF))]
+    row = conn.execute("SELECT share_token FROM lists WHERE id = ? AND visibility = 'public'", (list_id,)).fetchone()
+    return ids, f"#/shared/{row[0]}" if row and row[0] else None

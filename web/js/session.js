@@ -8,6 +8,8 @@ class Session extends EventTarget {
   registration = false;
   /** Pełne utwory i pobieranie; false = tylko demo. Uprawnień pilnuje serwer. */
   canDownload = false;
+  /** Limit pobrań konta: {count, period, used, left, resets_at} albo null. */
+  quota = null;
   /** Serwer wysyła pocztę, więc hasło można odzyskać samemu. */
   mail = false;
   /** Funkcje, które serwer już obsługuje (docs/KONTA.md). Starszy serwer nie zgłasza żadnej. */
@@ -37,6 +39,7 @@ class Session extends EventTarget {
     this.setup = me.setup;
     this.registration = me.registration;
     this.canDownload = me.access === 'full';
+    this.quota = me.quota || null;
     this.features = new Set(me.features);
     this.mail = !!me.mail;
     this.#setNews(me.news);
@@ -49,6 +52,7 @@ class Session extends EventTarget {
   async refresh() {
     const me = await accounts.me();
     this.registration = me.registration;
+    this.quota = me.quota || null;
     if (me.user && me.user.id === this.user?.id) {
       const answered = (me.news?.requests || 0) > this.news.requests;
       this.#setNews(me.news);
@@ -103,6 +107,7 @@ class Session extends EventTarget {
   expire() {
     this.user = null;
     this.canDownload = false;
+    this.quota = null;
     this.#clear();
   }
 

@@ -4,11 +4,12 @@ import { h } from '../util.js';
 export const PASSWORD_MIN = 6; // tyle samo wymaga backend i melodex-cli
 
 /** field('id', 'Etykieta', {type, hint, multiline, …atrybuty}) -> {el, input, value, setError} */
-export function field(id, label, { hint, multiline = false, ...attrs } = {}) {
+export function field(id, label, { hint, multiline = false, value, ...attrs } = {}) {
   const input = h(multiline ? 'textarea.field' : 'input.field', {
     id, name: id, testid: id, type: multiline ? null : 'text', rows: multiline ? 3 : null,
     'aria-describedby': `${id}-err${hint ? ` ${id}-hint` : ''}`, ...attrs,
   });
+  if (value != null) input.value = value; // właściwość, nie atrybut: textarea nie ma atrybutu value
   const err = h('p.field-error', { id: `${id}-err`, role: 'alert', testid: `${id}-error` });
   const el = h('div.form-field', h('label.label', { for: id, text: label }), input,
     hint ? h('p.hint', { id: `${id}-hint`, text: hint }) : null, err);

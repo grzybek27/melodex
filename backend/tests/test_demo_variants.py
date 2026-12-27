@@ -318,3 +318,10 @@ def test_settings(shop):
     r = shop.put(SETTINGS, json={"keys": None, "daily_keys": None, "daily_instrumental": 3}).json()
     assert (r["keys"], r["daily_keys"], r["daily_instrumental"], r["instrumental"]) == ("all", None, 3, "all")
     assert other(shop).get(SETTINGS).status_code == 401 and make_user(shop).put(SETTINGS, json={"keys": "all"}).status_code == 403
+
+
+def test_administrator_can_repeat_failed_versions():
+    s = demo_variants.StemDemos(None, None)
+    job = s._jobs[7, 0, "instrumental"] = demo_variants.Job(7, 0, "instrumental", {1}, status="error", error="x", fails=3, sent=3)
+    assert s.failed() == {7} and s.retry(8) is False
+    assert s.retry(7) and (job.status, job.error, job.fails, job.sent, job.users) == ("queued", None, 0, 0, {1}) and s.failed() == set()

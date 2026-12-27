@@ -5,15 +5,22 @@
 // Dodatkowe przełączniki QA (wymagają ?mock=1):
 //   &empty=1           → biblioteka z 0 utworów (pusty stan)
 //   &fail=stats,tracks → endpointy, których ścieżka zawiera któreś słowo, zwracają HTTP 500
+//   &todo=none | all   → pulpit bez spraw albo ze wszystkimi rodzajami naraz
 //   &server=problems → problemy w „Stanie serwera” i znacznik w menu; &server=empty → brak danych
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
+//   &queue=many        → stan kolejki separacji, lista w queue-mock.js
 
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads } from './accounts-mock.js';
 import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
+import { dashboard } from './dashboard-mock.js';
+import { queueFetch } from './queue-mock.js';
+import { backupFetch } from './backup-mock.js';
+import { brandFetch, BRAND_PATHS } from './brand-mock.js';
+import { homeFetch } from './home-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { qualityFetch } from './quality-mock.js';
@@ -446,15 +453,14 @@ const demos = new Map(); // id -> {manual, readyAt}
 const pitchJobs = new Map(); // `${id}:${n}` -> {start}
 const PITCH_MS = 3000;
 
+const mixJobs = new Map(); // `${id}:${nazwa}` -> czas zlecenia
 const stemJobs = new Map(); // id utworu -> czas zlecenia
 const STEMS_WORKER = {
-  version: '1.0.0-mock', config: { threads: 0, output: 'flac', cache_mb: 8192, max_queue: 4 },
+  version: '1.0.0-mock', config: { threads: 0, output: 'flac', cache_mb: 8192, max_queue: 4, level: true },
   model: { name: 'Mel-Band RoFormer', author: 'Kimberley Jensen', license: 'MIT', source_url: 'https://huggingface.co/KimberleyJSN/melbandroformer', ready: true },
   system: { cpus: 4, memory: { total: 8589934592, available: 7900000000 }, disk: { total: 21474836480, free: 17000000000 } },
   jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
 };
-const STEMS_QUEUE = { state: 'online', paused: false, items: Array.from({ length: 14 }, (_, i) => ({ kind: i % 2 ? 'lyrics' : 'stems', key: `${i + 1}_1`, track_id: i + 1, title: TRACKS[i].title, artist: TRACKS[i].artist,
-  part: i === 2, status: !i ? 'processing' : i === 13 ? 'error' : 'queued', progress: i ? 0 : 0.42, error: i === 13 ? 'Nie udało się rozpoznać tekstu' : null, background: i > 7 && i < 13, duration: 200 })) };
 // Rozpoznawanie tekstu (symulowane): 4 s na utwór, utwór 2 zawsze kończy się błędem.
 const asrJobs = new Map(), asrTexts = new Map(), asrManual = new Map(), asrModel = new Map();
 const ASR_MODELS = [{ id: 'cohere', name: 'Cohere Transcribe 2.0', ready: true, languages: ['en', 'pl'] }, { id: 'whisper', name: 'Whisper large-v3', ready: true, languages: [] }];
@@ -531,11 +537,14 @@ export async function mockFetch(input, init = {}) {
     keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')) });
   if (forAccounts) return forAccounts;
   if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');
+  if (method === 'HEAD' && /\/(download|file)$/.test(path)) { const why = takeDownloads([path], true); return why ? err(429, why) : empty(200); }
 
   const tooManyFails = () => (state.loginFails = state.loginFails.filter((x) => Date.now() - x < 60000)).length >= 5;
   let m;
   const needAuth = () => (isAdmin() ? null : err(401, 'Wymagane zalogowanie administratora.'));
 
+  if (['/api/home', '/api/settings/home', '/api/settings/notice'].includes(path)) return homeFetch({ path, method, body, json, err, ask: async (p) => (await mockFetch(p)).json() });
+  if (BRAND_PATHS.test(path)) return (path.startsWith('/api/settings/') && needAuth()) || brandFetch({ path, method, body, url: u, json, err });
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
   // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 12 s na utwór) ----
@@ -554,6 +563,19 @@ export async function mockFetch(input, init = {}) {
   if ((m = /^\/api\/tracks\/(\d+)\/karaoke$/.exec(path))) {
     if (!offered('karaoke')) return err(403, 'Karaoke jest wyłączone');
     return json({ lines: Number(m[1]) === 3 ? [] : ASR_LINES.map((text, i) => ({ start: 2 + i * 2 + (i > 1 ? 8 : 0), end: 4 + i * 2 + (i > 1 ? 8 : 0), text })) });
+  }
+  // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
+  if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvi-]+))?$/.exec(path))) {
+    if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
+    const levels = body && body.vocals != null ? [body.vocals, body.instrumental] : null;
+    const name = m[2] || `${body.semitones}${levels ? `v${levels[0]}i${levels[1]}` : ''}`;
+    const n = parseInt(name, 10), v = /v(\d+)i(\d+)/.exec(name), id = `${m[1]}:${name}`;
+    if (body && !mixJobs.has(id)) mixJobs.set(id, Date.now());
+    const label = [v && (v[1] === '0' && v[2] === '100' ? 'bez wokalu' : v[2] === '0' && v[1] === '100' ? 'sam wokal' : `wokal ${v[1]}%, podkład ${v[2]}%`), n && pitchLabel(n)].filter(Boolean).join(', ');
+    const p = mixJobs.has(id) ? Math.min(1, (Date.now() - mixJobs.get(id)) / PITCH_MS) : 0;
+    const status = !mixJobs.has(id) ? 'none' : m[1] === '7' && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
+    if (status === 'error') mixJobs.delete(id);
+    return json({ name, label, status, progress: p, error: status === 'error' ? 'Nie udało się przetworzyć utworu' : null, url: status === 'ready' ? `/api/tracks/${m[1]}/mixes/${name}/file` : null }, body && status !== 'ready' ? 202 : 200);
   }
   if ((m = /^\/api\/tracks\/(\d+)\/lyrics$/.exec(path))) {
     const a = needAuth(); if (a) return a;
@@ -677,6 +699,13 @@ export async function mockFetch(input, init = {}) {
     const b = state.statsBackup;
     return json({ ...sum(visibleTracks()), undo: b ? { at: b.at, ...sum(b.items) } : null });
   }
+  if (path.startsWith('/api/settings/backup')) {
+    const a = needAuth(); if (a) return a;
+    const r = backupFetch({ path, method, body, json, err, password: adminPassword(), limited: tooManyFails, failed: () => state.loginFails.push(Date.now()),
+      logout: () => accountsFetch(new URL('/api/auth/logout', location.href), 'POST', null, { json, err, empty }) });
+    if (r) return r;
+  }
+  if (path === '/api/settings/dashboard') return needAuth() || json(await dashboard(mockFetch));
   if (path === '/api/settings/status') return needAuth() || json(serverStatus());
   if (path.startsWith('/api/settings/update')) {
     const a = needAuth(); if (a) return a;
@@ -698,18 +727,7 @@ export async function mockFetch(input, init = {}) {
     if (method === 'PUT') { const { worker, ...rest } = body; Object.assign(state.stems, rest); Object.assign(STEMS_WORKER.config, worker); }
     return json({ ...state.stems, state: 'online', worker: STEMS_WORKER });
   }
-  if (path.startsWith('/api/settings/stems/queue')) {
-    const a = needAuth(); if (a) return a;
-    const [, kind, key, first] = /queue(?:\/(\w+)\/(\w+)(\/first)?)?$/.exec(path);
-    const i = STEMS_QUEUE.items.findIndex((x) => x.kind === kind && x.key === key);
-    if (method === 'PUT') STEMS_QUEUE.paused = body.paused;
-    else if (first) {
-      if (STEMS_QUEUE.items[i]?.status !== 'queued') return err(409, 'To zadanie już nie czeka');
-      const [x] = STEMS_QUEUE.items.splice(i, 1);
-      STEMS_QUEUE.items.splice(STEMS_QUEUE.items.filter((q) => q.status === 'processing').length, 0, { ...x, background: false });
-    } else if (method === 'DELETE') STEMS_QUEUE.items = STEMS_QUEUE.items.filter((x, n) => (kind ? n !== i : x.status === 'processing'));
-    return json({ ...STEMS_QUEUE, total: STEMS_QUEUE.items.length });
-  }
+  if (path.startsWith('/api/settings/stems/queue')) return needAuth() || queueFetch({ path, method, body, url: u, tracks: TRACKS, json, err });
   if (path === '/api/settings/stems/cache') {
     const a = needAuth(); if (a) return a;
     const removed = STEMS_WORKER.jobs.cache_items; STEMS_WORKER.jobs.cache_items = 0; STEMS_WORKER.jobs.cache_bytes = 0;
@@ -814,6 +832,8 @@ export async function mockFetch(input, init = {}) {
     const ids = (body && body.ids) || [];
     if (!ids.length) return err(422, 'Lista ids jest pusta.');
     if (ids.length > 200) return err(422, 'Maksymalnie 200 utworów w jednym archiwum.');
+    const why = takeDownloads(ids.map((id) => `/api/tracks/${id}/download`));
+    if (why) return err(429, why);
     const files = ids.map((id) => TRACKS.find((t) => t.id === id)).filter(Boolean).map((t) => {
       t.downloads++;
       return { name: `${t.artist} - ${t.title}.${t.format}.txt`, data: new TextEncoder().encode(`Melodex – plik demonstracyjny (tryb mock)\n${t.artist} – ${t.title}\n`) };
@@ -964,7 +984,8 @@ export function mockCoverUrl(id) {
 }
 
 export async function mockTrackFile(track) {
-  const t = TRACKS.find((x) => x.id === track.id);
+  const t = TRACKS.find((x) => x.id === track.id), why = takeDownloads([track.download_url]);
+  if (why) throw new Error(why);
   if (t) t.downloads++;
   return { blob: makeWav(track.id * 31337, 8), filename: `${track.artist} - ${track.title} (demo).wav` };
 }

@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import db, processing, stems
+from . import access, db, edits, processing, stems, tagcopy
 from .config import Settings
 
 
@@ -17,12 +17,12 @@ class StemsSettingsUpdate(BaseModel):
     enabled: bool | None = None
     access: Literal["admin", "everyone"] | None = None
     max_minutes: int | None = Field(None, ge=1, le=60)
-    worker: dict[str, str | int] | None = None
+    worker: dict[str, str | int | bool] | None = None
 
 
 def register(app: FastAPI) -> None:
     from .main import (  # main importuje ten moduł
-        content_disposition, count_downloads, download_name, get_conn, has_full_access, is_admin, load_track, require_admin)
+        content_disposition, download_name, get_conn, has_full_access, is_admin, load_track, require_admin, send_download, serve_file)
 
     S: Settings = app.state.settings
     W: stems.StemsClient = app.state.stems
@@ -93,7 +93,7 @@ def register(app: FastAPI) -> None:
             raise HTTPException(401, "Separację może zlecić tylko administrator")
         if not r["duration"] or r["duration"] > cfg["max_minutes"] * 60:
             raise HTTPException(422, f"Separacja działa dla utworów do {cfg['max_minutes']} min")
-        job = W.order(r)
+        job = W.order(edits.in_file(conn, r))
         return JSONResponse(job_out(r, job), status_code=200 if job["status"] == "ready" else 202)
 
     @app.get("/api/tracks/{track_id}/stems")
@@ -109,20 +109,26 @@ def register(app: FastAPI) -> None:
         W.cancel(load_track(conn, track_id, S))
         return Response(status_code=204)
 
+    def stem_name(r, stem: str, media_type: str | None) -> str:
+        return f"{download_name(r).rsplit('.', 1)[0]} ({stems.STEMS[stem]}).{'flac' if media_type == 'audio/flac' else 'mp3'}"
+
     def serve(track_id: int, stem: str, request: Request, conn, attachment: bool) -> Response:
         if stem not in stems.STEMS:
             raise HTTPException(404, "Nieznana ścieżka")
         r = track(track_id, conn)
-        rng = request.headers.get("range")
+        item = f"stem:{track_id}:{stem}"
+        if attachment:
+            access.charge(request, conn, [item], check=True)  # przed otwarciem pliku w kontenerze separacji
+            if changes := edits.for_download(conn, r, S.cover_edits, stems.STEMS[stem]):
+                src = stems.StemSource(W, r, stem)
+                if copy := tagcopy.make(src, changes) if src.size else None:
+                    return send_download(request, conn, serve_file(request, None, src.media_type, stem_name(r, stem, src.media_type), copy=copy), item, track_id)
         code, headers, chunks = W.open_file(r, stem, request.method, request.headers)
         headers["Cache-Control"] = "no-cache"
         if attachment and code < 400:
-            if request.method == "GET" and (not rng or rng.replace(" ", "").startswith("bytes=0-")):
-                count_downloads(request, conn, [track_id])
-            ext = "flac" if headers.get("content-type") == "audio/flac" else "mp3"
-            headers["Content-Disposition"] = content_disposition(
-                f"{download_name(r).rsplit('.', 1)[0]} ({stems.STEMS[stem]}).{ext}")
-        return StreamingResponse(chunks, status_code=code, headers=headers)
+            headers["Content-Disposition"] = content_disposition(stem_name(r, stem, headers.get("content-type")))
+        response = StreamingResponse(chunks, status_code=code, headers=headers)
+        return send_download(request, conn, response, item, track_id) if attachment else response
 
     @app.api_route("/api/tracks/{track_id}/stems/mix/stream", methods=["GET", "HEAD"])
     def mix_stream(track_id: int, request: Request, conn=Depends(get_conn)):
