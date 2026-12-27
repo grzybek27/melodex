@@ -87,7 +87,7 @@ def test_color_keeps_its_hue():
 
 @needs_web
 def test_same_tokens_as_in_css():
-    css = (WEB / "css" / "app.css").read_text("utf-8")
+    css = re.sub(r"/\*.*?\*/", "", (WEB / "css" / "app.css").read_text("utf-8"), flags=re.S)
     dark, light = (re.search(re.escape(start) + r" \{(.*?)\n\}", css, re.S)[1] for start in ("\n:root", ':root[data-theme="light"]'))
     for name, block in (("dark", dark), ("light", light)):
         found = dict(re.findall(r"(--[\w-]+):\s*([^;]+);", block))
