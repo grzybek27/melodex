@@ -51,12 +51,14 @@ a.access-note:hover { color: var(--text); }
 /* Kończące się dostępy (views/ending.js) i wyszukiwania bez wyników (views/missing.js) */
 [data-testid="settings-ending"] h3 { margin: var(--s-5) 0 0; font-size: 16px; }
 [data-testid="ending-list"]:focus-visible, [data-testid="missing-list"]:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--radius-sm); }
-.ending-list { margin-top: var(--s-2); }
+.ending-list { grid-template-columns: minmax(0, 1fr); margin-top: var(--s-2); }
 .ending-list li { padding: 0; }
 .ending-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) 0; cursor: pointer; }
 .ending-row input, .ending-all input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 .ending-row input:focus-visible, .ending-all input:focus-visible { box-shadow: var(--focus); }
 .ending-row .t-sub { display: block; }
+.ending-row .t-title { white-space: normal; overflow-wrap: anywhere; }
+.ending-plan b { font-weight: 650; }
 .ending-when { flex: none; text-align: right; font-size: 14px; }
 .ending-when > * { display: block; }
 .ending-when .muted { font-size: 13px; }
@@ -74,6 +76,7 @@ a.access-note:hover { color: var(--text); }
   .ending-list li { flex-direction: row; }
   .ending-row { flex-wrap: wrap; gap: var(--s-1) var(--s-3); }
   .ending-row .t-text { flex: 1 1 calc(100% - 40px); }
+  .ending-plan li { flex-direction: column; }
   .ending-when { margin-left: 32px; text-align: left; }
   .ending-when > * { display: inline; margin-right: var(--s-2); }
   [data-testid="settings-ending"] .btn, [data-testid="settings-missing"] .btn { min-height: 44px; }

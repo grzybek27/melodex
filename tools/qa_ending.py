@@ -37,6 +37,16 @@ def _seed(page, q, name):
     _settings(page, q)
 
 
+def looks(page, q, name, shot, root):
+    """Zrzuty w jasnym motywie i w dużym kontraście oraz pilnowanie, że wiersze mieszczą się w karcie."""
+    for theme, high in (("light", False), ("dark", True)):
+        page.evaluate("([t, h]) => { const d = document.documentElement.dataset; d.theme = t; if (h) d.contrast = 'high'; else delete d.contrast; }", [theme, high]); page.wait_for_timeout(250)
+        page.locator(root).screenshot(path=q.OUT / f"{shot}-{name}-{'kontrast' if high else 'jasny'}.png")
+    page.evaluate("() => { const d = document.documentElement.dataset; d.theme = 'dark'; delete d.contrast; }")
+    wide = page.evaluate("root => { const b = document.querySelector(root).getBoundingClientRect(); return [...document.querySelectorAll(`${root} li`)].filter((e) => e.getBoundingClientRect().right > b.right - 8).length; }", root)
+    q.check(not wide, f"{name}: wiersze mieszczą się w karcie")
+
+
 def _rows(page):
     return page.locator(f"{CARD} [data-testid=ending-row]")
 
@@ -58,6 +68,11 @@ def _list(page, q, name):
     q.check(tid("ending-soon-all").evaluate("e => e.indeterminate && !e.checked"), f"{name}: część zaznaczona widoczna na „Zaznacz wszystkie”")
     tid("ending-soon-all").check(); expect(tid("ending-picked")).to_have_text("Zaznaczono: 14 osób")
     _look(page, q, name, "kończące się dostępy", "ending-1-lista", CARD)
+    if name == "telefon":
+        page.set_viewport_size({"width": 320, "height": 844})
+    looks(page, q, name, "ending", CARD)
+    if name == "telefon":
+        page.set_viewport_size({"width": 390, "height": 844})
     tid("ending-clear").click(); expect(tid("ending-bulk")).to_be_hidden()
     q.check(page.evaluate("document.activeElement.dataset.testid") == "ending-list", f"{name}: po odznaczeniu fokus na liście")
 
@@ -77,6 +92,7 @@ def _extend(page, q, name):
     q.check(_day(33)[1] in said and _day(30)[1] in said and "Termin ustala grupa „Radio lokalne”" in said, f"{name}: od końca, od dzisiaj i grupa bez zmian {said!r}")
     expect(tid("ending-yes")).to_have_text("Przedłuż: 2 osoby"); expect(tid("ending-summary")).to_contain_text("Zmieni się: 2 osoby, bez zmian: 1")
     _look(page, q, name, "podgląd przedłużenia", "ending-2-podglad", "[data-testid=ending-dialog]")
+    looks(page, q, name, "ending-okno", "[data-testid=ending-dialog]")
     tid("ending-no").click()
     expect(_rows(page).first).to_contain_text(_day(3)[1]); expect(tid("ending-picked")).to_have_text("Zaznaczono: 3 osoby")
     tid("ending-extend").click(); expect(rows).to_have_count(3); tid("ending-yes").click()
@@ -84,8 +100,7 @@ def _extend(page, q, name):
     _look(page, q, name, "wynik przedłużenia", "ending-3-wynik", "[data-testid=ending-dialog]")
     page.keyboard.press("Escape")
     expect(tid("ending-list")).not_to_contain_text("ola@"); expect(tid("ending-list")).to_contain_text("nikomu nie skończył się dostęp")
-    log = tid("users-log-row").all_inner_texts()
-    q.check(any(f"Dano pełny dostęp do {_day(33)[1]}: Ola" in t for t in log), f"{name}: przedłużenie w dzienniku {log[:2]}")
+    expect(tid("users-log")).to_contain_text(f"Dano pełny dostęp do {_day(33)[1]}: Ola")
 
 
 def _date(page, q, name):
@@ -108,7 +123,7 @@ def _group(page, q, name):
     _look(page, q, name, "osoba z grupy", "ending-4-grupa", "[data-testid=ending-dialog]")
     tid("ending-yes").click(); expect(tid("ending-summary")).to_contain_text("1 osoba"); tid("ending-no").click()
     expect(tid("ending-list")).not_to_contain_text("osoba16@")
-    q.check("Wypisano z grupy: Osoba 16" in tid("users-log").inner_text(), f"{name}: wypisanie z grupy w dzienniku")
+    expect(tid("users-log")).to_contain_text("Wypisano z grupy: Osoba 16")
 
 
 def _reminder(page, q, name):

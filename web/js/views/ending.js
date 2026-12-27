@@ -95,7 +95,7 @@ export function endingCard(signal, failed, onChange) {
         h('span.muted', { text: 'Ich termin ustala grupa. Zostaną z niej wypisane, a limit pobrań się nie zmieni. Całą grupę przedłużysz w karcie „Grupy kont”.' }))) : null);
     const body = h('div.ending-dialog', form, say, plan, err);
     const rows = (r) => h('ul.ending-plan', r.people.map((p) => h('li', { testid: 'ending-plan-row', class: p.reason ? 'skip' : '' }, h('b', { text: p.name || 'Usunięte konto' }),
-      p.reason ? h('span.muted', { text: `bez zmian: ${p.reason}` }) : h('span', `${until(p.from)} `, h('span', { 'aria-hidden': 'true', text: '→' }), h('span.sr-only', { text: ' zmieni się na ' }), ' ', h('b', { text: until(p.to) }), p.group ? h('span.muted', { text: `, poza grupą „${p.group}”` }) : null))));
+      p.reason ? h('span.muted', { text: `Bez zmian. ${p.reason}` }) : h('span', `${until(p.from)} `, h('span', { 'aria-hidden': 'true', text: '→' }), h('span.sr-only', { text: ' zmieni się na ' }), ' ', h('b', { text: until(p.to) }), p.group ? h('span.muted', { text: `, poza grupą „${p.group}”` }) : null))));
     let turn = 0, ctrl = null;
 
     async function preview() {

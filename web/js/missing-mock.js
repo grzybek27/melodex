@@ -1,7 +1,7 @@
 // Atrapa „Czego szukają klienci” (docs/API.md, /api/search/missing i /api/settings/missing). Woła ją accounts-mock.js.
 import { day } from './users-mock.js';
 
-const seed = () => ({ enabled: true, rows: [['bohemian rhapsody', 6, 0], ['zenek martyniuk - przez twe oczy', 4, -2], ['abba dancing queen', 3, -1], ['latarnie', 2, -5], ['kolęda na trąbkę', 1, -20], ['stary hit z wakacji', 5, -60]].map(([phrase, count, at]) => ({ phrase, count, day: day(at) })) });
+const seed = () => ({ enabled: true, rows: [['bohemian rhapsody', 6, 0], ['zenek martyniuk - przez twe oczy', 4, -2], ['abba dancing queen', 3, -1], ['kryzysowa narzeczona', 2, -5], ['kolęda na trąbkę', 1, -20], ['stary hit z wakacji', 5, -60]].map(([phrase, count, at]) => ({ phrase, count, day: day(at) })) });
 export const missingOf = (db) => (db.missing ||= seed());
 export const missingFeatures = (db, admin) => (!admin && missingOf(db).enabled ? ['missing-searches'] : []);
 

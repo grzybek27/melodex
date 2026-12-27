@@ -1,6 +1,7 @@
 """Czego szukają klienci na atrapie: co strona zgłasza podczas pisania, karta administratora, włącznik, usuwanie i przejście do zgłoszeń."""
 from playwright.sync_api import expect
 
+from qa_ending import looks
 from qa_limits import ADMIN, OLA, _as, _look
 from qa_requests import CALL
 
@@ -23,9 +24,7 @@ def _typing(page, q, name):
     _as(page, q, OLA, "#/")
     page.evaluate(SPY)
     sent = lambda: page.evaluate("window.__sent")  # noqa: E731
-    box = page.locator("input[type=search]:visible").first
-    if not box.count():
-        q.go(page, "/?mock=1#/?q=a", 400); page.evaluate(SPY); box = page.locator("input[type=search]:visible").first
+    box = q.tid(page, "search-input")
     box.fill(""); box.press_sequentially("qwerty nocny ekspres", delay=70)
     expect(page.locator("main")).to_contain_text("Nic nie znaleziono")
     page.wait_for_timeout(700)
@@ -52,9 +51,10 @@ def _card(page, q, name):
     rows = tid("missing-row"); expect(rows).to_have_count(6)
     expect(rows.first).to_contain_text("bohemian rhapsody"); expect(rows.first).to_contain_text("6 razy, ostatnio")
     q.check("qwerty nocny ekspres" in tid("missing-list").inner_text() and "Nigdy nie wiadomo, kto szukał" in tid("settings-missing").inner_text(), f"{name}: fraza klienta na liście, opis mówi o prywatności")
-    here = rows.filter(has_text="latarnie"); expect(q.tid(here, "missing-found")).to_contain_text("Teraz ta fraza znajduje")
-    q.check(q.tid(here, "missing-request").count() == 0 and q.tid(here, "missing-open").get_attribute("href") == "#/?q=latarnie", f"{name}: fraza, która już coś znajduje, prowadzi do wyników")
+    here = rows.filter(has_text="kryzysowa"); expect(q.tid(here, "missing-found")).to_contain_text("Teraz ta fraza znajduje")
+    q.check(q.tid(here, "missing-request").count() == 0 and q.tid(here, "missing-open").get_attribute("href") == "#/?q=kryzysowa+narzeczona", f"{name}: fraza, która już coś znajduje, prowadzi do wyników")
     _look(page, q, name, "czego szukają klienci", "missing-1-karta", CARD)
+    looks(page, q, name, "missing", CARD)
     tid("missing-period-90").click(); expect(rows).to_have_count(7); expect(rows.nth(1)).to_contain_text("stary hit z wakacji")
     tid("missing-period-30").click(); expect(rows).to_have_count(6)
     q.tid(rows.filter(has_text="zenek"), "missing-request").click()
