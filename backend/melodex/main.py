@@ -20,9 +20,11 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, edits, edits_api,
-               groups_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, panel, panel_api, pitch,
-               pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api, status_api, stems, stems_api, stems_queue_api, tagcopy, text, trends, trends_api,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, content, content_api, dashboard_api, db,
+               demo_api, edits, edits_api,
+               groups_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, panel,
+               panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
+               status_api, stems, stems_api, stems_queue_api, tagcopy, text, trends, trends_api,
                update_api, users_api)
 from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -132,6 +134,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             app.state.demo.start(lambda: scanner.state.running)
             app.state.asr.start()
             app.state.keys.start()
+            app.state.content.start()
             app.state.processing.start()
             app.state.notices.start()
             app.state.backup.start()
@@ -147,6 +150,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.demo_variants.stop()
         app.state.demo.stop()
         app.state.keys.stop()
+        app.state.content.stop()
         app.state.asr.stop()
         app.state.mail.stop()
         app.state.notices.stop()
@@ -179,6 +183,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     stems_queue_api.register(app)
     quality_api.register(app)
     edits_api.register(app)
+    content_api.register(app)
 
     def after_scan() -> None:
         genres.after_scan()
@@ -335,11 +340,12 @@ def tracks_out(app: FastAPI, conn: sqlite3.Connection, rows: list[sqlite3.Row]) 
     """Lista `Track` z fragmentem demo; dema całej strony wyników czyta jedno zapytanie."""
     D = app.state.demo
     loaded, seconds = D.load_many(conn, [r["id"] for r in rows]), D.settings(conn)["duration"]
+    marks = processing.features(conn)["content"]
     out = []
     for r in rows:
         plan = D.plan(loaded[r["id"]], seconds) if r["id"] in loaded else None  # brak: usunięty przez skan w tej chwili
         demo = {"start": plan.start, "duration": plan.duration, "source": plan.source} if plan and plan.start is not None else None
-        out.append({**track_out(r), "demo": demo})
+        out.append({**track_out(r), "demo": demo, **({"content": content.public(r)} if marks else {})})
     return out
 
 
@@ -474,7 +480,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
 
     @app.get("/api/tracks")
     def list_tracks(
-        conn=Depends(get_conn),
+        request: Request, conn=Depends(get_conn),
         q: str | None = Query(None, max_length=500),
         artist: str | None = Query(None, max_length=500),
         genre: str | None = Query(None, max_length=200),
@@ -493,7 +499,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
                 raise HTTPException(422, f"Nieznana kategoria: {category}")
             where.append(f"({cat_where})")
             params += cat_params
-        query = search.parse(q) if q and q.strip() else search.Query(incomplete=True)
+        query = search.parse(q, processing.features(conn)["content"] or is_admin(request, conn)) if q and q.strip() else search.Query(incomplete=True)
         out = {"total": 0, "limit": limit, "offset": offset, "items": []}
         if q and q.strip():
             out["query"] = query.out()

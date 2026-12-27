@@ -1,4 +1,4 @@
-// Szybkie filtry kategorii: lata, jakość, „z tekstem”. Stan jest w adresie, a serwer dostaje go w składni wyszukiwarki (`q`).
+// Szybkie filtry kategorii: lata, jakość, „z tekstem”, treść. Stan jest w adresie, a serwer dostaje go w składni wyszukiwarki (`q`).
 import { h } from '../util.js';
 import { icon } from './icons.js';
 import { parseHash } from '../router.js';
@@ -7,20 +7,21 @@ import { applyQuery } from './sort-control.js';
 const LOSSLESS = ['flac', 'wav'];
 const lossless = (t) => LOSSLESS.includes(t.format);
 const good = (t) => t.bitrate >= 256 || lossless(t); // jak kategoria „Hi-Fi” na serwerze
-const NONE = { year: '', quality: '', lyrics: '' };
+const NONE = { year: '', quality: '', lyrics: '', content: '' };
 
 /** Filtry z adresu; wartości spoza listy są pomijane. */
 export function readFilters(query) {
   const ok = (key, re) => { const v = query.get(key) || ''; return re.test(v) ? v : ''; };
-  return { year: ok('year', /^\d{4}(-\d{4})?$/), quality: ok('quality', /^(256|lossless)$/), lyrics: ok('lyrics', /^1$/) };
+  return { year: ok('year', /^\d{4}(-\d{4})?$/), quality: ok('quality', /^(256|lossless)$/), lyrics: ok('lyrics', /^1$/), content: ok('content', /^(polite|checked)$/) };
 }
 
 /** Filtry -> `q`. Same pola, bez słów, więc serwer zostawia domyślną kolejność kategorii. */
-export const filterQuery = ({ year, quality, lyrics }) => [
+export const filterQuery = ({ year, quality, lyrics, content }) => [
   year && `rok:${year}`,
   quality === '256' && `bitrate:>=256 LUB format:${LOSSLESS}`,
   quality === 'lossless' && `format:${LOSSLESS}`,
   lyrics && 'ma:tekst',
+  content && `treść:${content === 'polite' ? 'bez-wulgaryzmów' : 'sprawdzona'}`,
 ].filter(Boolean).join(' ');
 
 /** Co da się zawęzić: opcja ma sens, gdy pasuje do części utworów, a nie do żadnego albo do wszystkich. */
@@ -31,7 +32,8 @@ export function filterFacts({ items, total }) {
   const decades = [...new Set(all.map((y) => Math.floor(y / 10) * 10))];
   const years = decades.length > 1 ? decades.map((d) => `${d}-${d + 9}`) : all.length > 1 ? all.map(String) : [];
   const hq = count(good), exact = count(lossless);
-  return { total, years, 256: some(hq) && hq !== exact, lossless: some(exact), lyrics: some(count((t) => t.has_lyrics)) };
+  return { total, years, 256: some(hq) && hq !== exact, lossless: some(exact), lyrics: some(count((t) => t.has_lyrics)),
+    polite: some(count((t) => t.content?.checked && !t.content.kinds.includes('vulgar'))), checked: some(count((t) => t.content?.checked)) };
 }
 
 function yearLabel(v) {
@@ -43,7 +45,8 @@ function yearLabel(v) {
 export function quickFilters(facts) {
   let state = NONE;
   const year = h('select.field', { 'aria-label': 'Rok wydania', testid: 'filter-year', on: { change: () => set({ year: year.value }) } });
-  const toggles = [['quality', '256', 'Od 256 kb/s', 'filter-256'], ['quality', 'lossless', 'Bezstratne', 'filter-lossless'], ['lyrics', '1', 'Z tekstem', 'filter-lyrics']].map(([key, value, text, testid]) => ({
+  const toggles = [['quality', '256', 'Od 256 kb/s', 'filter-256'], ['quality', 'lossless', 'Bezstratne', 'filter-lossless'], ['lyrics', '1', 'Z tekstem', 'filter-lyrics'],
+    ['content', 'polite', 'Bez wulgaryzmów', 'filter-polite'], ['content', 'checked', 'Tylko sprawdzone', 'filter-checked']].map(([key, value, text, testid]) => ({
     key, value, offered: facts?.[key === 'lyrics' ? key : value],
     b: h('button.chip', { type: 'button', testid, on: { click: () => set({ [key]: state[key] === value ? '' : value }) } }, icon('check'), h('span', { text })),
   }));
