@@ -1,6 +1,6 @@
 // Mikser: wokal i podkład grają razem z jednego pliku, a jeden suwak przechodzi między nimi na żywo.
 import { api } from '../api.js';
-import { h, clamp } from '../util.js';
+import { h, clamp, store } from '../util.js';
 import { icon } from './icons.js';
 import { onDownloadClick } from './actions.js';
 import { playButton, keyOf, isCurrent, semitoneLabel, syncPlayState } from './product.js';
@@ -13,7 +13,7 @@ const POLL_MS = 1000;
 const PRESETS = [['Sam wokal', -1], ['Całość', 0], ['Bez wokalu', 1]]; // w kolejności suwaka
 
 /** Oba tory jako osobna wersja utworu dla odtwarzacza. */
-const mixOf = (t, url, n = 0) => ({ ...t, _key: `${t.id}#mix${n || ''}`, title: `${t.title} (mikser${n ? `, ${semitoneLabel(n)}` : ''})`, format: 'flac', mix: true, stream_url: url });
+const mixOf = (t, url, n = 0, levelled = false) => ({ ...t, _key: `${t.id}#mix${n || ''}${levelled ? 'w' : ''}`, title: `${t.title} (mikser${n ? `, ${semitoneLabel(n)}` : ''})`, format: 'flac', mix: true, stream_url: url });
 
 /** Głośność jednej ścieżki (karaoke). */
 export function partSlider(id, label) {
@@ -33,12 +33,15 @@ export function partSlider(id, label) {
 }
 
 /**
- * mixPanel(t, url, signal, cleanups): mikser, tonacja miksera i karaoke oraz pobieranie własnego miksu, nad osobnymi ścieżkami.
- * setKaraoke(open) dodaje przycisk; `open` dostaje wersję w wybranej tonacji.
+ * mixPanel(t, url, levelUrl, signal, cleanups): mikser, tonacja i podkład miksera i karaoke oraz pobieranie własnego miksu.
+ * `levelUrl`: plik z wyrównanym podkładem albo null, wtedy nie ma wyboru podkładu.
+ * setKaraoke(open) dodaje przycisk; `open` dostaje wersję w wybranej tonacji i z wybranym podkładem oraz przełącznik podkładu.
  */
-export function mixPanel(t, url, signal, cleanups) {
+export function mixPanel(t, url, levelUrl, signal, cleanups) {
   const has = (f) => session.features.has(f);
-  let variant = mixOf(t, url), alive = true, seq = 0, karaoke = null;
+  let levelled = !!levelUrl && store.get('mixLevelled', false) === true;   // podkład, który teraz gra
+  const source = (w) => (w ? levelUrl : url);
+  let variant = mixOf(t, source(levelled), 0, levelled), alive = true, seq = 0, karaoke = null;
   cleanups.push(() => { alive = false; });
   const row = has('mixer') ? mixerRow(variant, cleanups) : null;
   const note = h('p.muted.mix-note', { role: 'status', testid: 'mix-note' });
@@ -59,42 +62,67 @@ export function mixPanel(t, url, signal, cleanups) {
   }
 
   // ---------- tonacja ----------
+  const backings = new Set();
+  let want = levelled;   // podkład wybrany w menu; gra dopiero, gdy plik jest gotowy
   let semitones = 0;   // tonacja, która teraz gra; menu może już pokazywać następną
   const select = h('select.field', { id: 'mix-key', testid: 'mix-key' });
   for (let n = 6; n >= -6; n--) select.append(h('option', { value: String(n) }));
   select.value = '0';
   const name = (n) => { const k = knownKey(t.id); return k ? `${keyName(k, n)} · ${n ? semitoneLabel(n) : 'oryginał'}` : semitoneLabel(n); };
   const names = () => { for (const o of select.options) o.textContent = name(Number(o.value)); };
-  const use = (n, src) => {
+  const use = (n, w, src) => {
     const old = variant;
     semitones = n;
-    variant = mixOf(t, src, n);
+    levelled = w;
+    variant = mixOf(t, src, n, w);
     row?.setVariant(variant);
     // Zmiana w trakcie grania: dalej od tej samej chwili, a zatrzymany utwór zostaje zatrzymany.
     if (isCurrent(old) && player.active) player.playTrack(variant, player.time);
     syncPlayState();
     syncDownload();
+    for (const b of backings) b.changed?.(variant);
   };
-  const busyKey = (on) => { select.setAttribute('aria-busy', String(on)); if (karaoke) karaoke.disabled = on; };
-  async function pick(n) {
-    const mine = ++seq;
-    note.textContent = '';
-    if (n === semitones) { busyKey(false); return; }
-    if (!n) { use(0, url); busyKey(false); return; }
+  const say = (text) => { note.textContent = text; for (const b of backings) b.say?.(text); };
+  const busyKey = (on) => {
+    for (const x of [select, ...[...backings].map((b) => b.el)]) x.setAttribute('aria-busy', String(on));
+    if (karaoke) karaoke.disabled = on;
+  };
+  /** Tonacja i podkład razem: oba wybierają plik, który ma grać. */
+  async function pick(n, w) {
+    const mine = ++seq, what = () => [n || w === levelled ? name(n) : '', levelUrl && (w !== levelled || w) ? (w ? 'podkład wyrównany' : 'podkład oryginalny') : ''].filter(Boolean).join(', ');
+    const label = what();
+    want = w;
+    for (const b of backings) b.set(w);
+    say('');
+    if (n === semitones && w === levelled) { busyKey(false); return; }
+    if (!n) { use(0, w, source(w)); busyKey(false); return; }
     busyKey(true);
     try {
-      const job = await make({ semitones: n }, () => mine === seq, (p) => { note.textContent = `Przygotowuję ${name(n)}: ${p}`; });
+      const job = await make({ semitones: n, levelled: w }, () => mine === seq, (p) => say(`Przygotowuję ${label}: ${p}`));
       if (!job) return;
-      use(n, job.url);
-      note.textContent = `Gotowe: ${name(n)}`;
+      use(n, w, job.url);
+      say(`Gotowe: ${label}`);
     } catch (e) {
       if (!alive || mine !== seq || e.name === 'AbortError') return;
       select.value = String(semitones);
-      note.textContent = e.message;
+      want = levelled;
+      for (const b of backings) b.set(levelled);
+      say(e.message);
     }
     busyKey(false);
   }
-  select.addEventListener('change', () => pick(Number(select.value)));
+  select.addEventListener('change', () => pick(Number(select.value), want));
+
+  // ---------- podkład ----------
+  /** Przełącznik podkładu; ten w oknie karaoke pokazuje to samo co ten przy mikserze. */
+  function backing(id, on = {}) {
+    const el = h('select.field', { id, testid: id, 'aria-label': 'Podkład' }, h('option', { value: '', text: 'Podkład oryginalny' }), h('option', { value: 'w', text: 'Podkład wyrównany' }));
+    const b = { el, set: (w) => { el.value = w ? 'w' : ''; }, destroy: () => backings.delete(b), ...on };
+    b.set(want);
+    el.addEventListener('change', () => { store.set('mixLevelled', el.value === 'w'); pick(Number(select.value), el.value === 'w'); });
+    backings.add(b);
+    return b;
+  }
   if (has('pitch')) {
     names();
     const onKey = (e) => { if (e.detail === t.id) names(); };
@@ -104,11 +132,13 @@ export function mixPanel(t, url, signal, cleanups) {
     // Zapamiętana tonacja włącza się sama tylko wtedy, gdy jej plik już jest: samo wejście na stronę nie obciąża serwera.
     const own = session.keys.get(t.id);
     if (own && Math.abs(own) <= 6) {
-      api.mixStatus(t.id, String(own), signal).then((job) => {
-        if (alive && !seq && job.status === 'ready') { select.value = String(own); use(own, job.url); }
+      api.mixStatus(t.id, `${own}${levelled ? 'w' : ''}`, signal).then((job) => {
+        if (alive && !seq && job.status === 'ready') { select.value = String(own); use(own, levelled, job.url); }
       }).catch(() => {});
     }
   }
+
+  if (levelUrl) tools.append(backing('mix-backing').el);   // po tonacji: jej etykieta zostaje przy menu
 
   // ---------- pobieranie ----------
   let making = false;
@@ -117,7 +147,7 @@ export function mixPanel(t, url, signal, cleanups) {
   const levels = () => ['vocals', 'instrumental'].map((id) => Math.round(player.levels[id] * 20) * 5);
   function syncDownload() {
     const [v, i] = levels();
-    const why = v === 100 && i === 100 && !semitones ? 'Przesuń suwak albo zmień tonację, żeby pobrać własny miks.' : '';
+    const why = v === 100 && i === 100 && !semitones && !levelled ? 'Przesuń suwak, zmień tonację albo podkład, żeby pobrać własny miks.' : '';
     download.disabled = !making && !!why;
     download.title = why || 'Plik z ustawioną teraz głośnością i tonacją';
   }
@@ -128,7 +158,7 @@ export function mixPanel(t, url, signal, cleanups) {
     download.setAttribute('aria-busy', 'true');
     text.textContent = 'Przygotowuję…';
     try {
-      const job = await make({ semitones, vocals, instrumental, ...(cleanOn(t.id) && has('cleanmix') && vocals ? { remove: ['vulgar'] } : {}) }, () => true, (p) => { text.textContent = `Przygotowuję: ${p}`; });
+      const job = await make({ semitones, vocals, instrumental, levelled, ...(cleanOn(t.id) && has('cleanmix') && vocals ? { remove: ['vulgar'] } : {}) }, () => true, (p) => { text.textContent = `Przygotowuję: ${p}`; });
       if (job) {
         const a = h('a', { href: job.url, download: '', hidden: true });
         a.addEventListener('click', (e) => onDownloadClick(e, { ...t, title: `${t.title} (${job.label})`, download_url: job.url }));
@@ -154,7 +184,7 @@ export function mixPanel(t, url, signal, cleanups) {
   return {
     el: h('div.mix-panel', { testid: 'mix-panel' }, row, tools, note),
     setKaraoke(open) {
-      karaoke = karaokeButton(() => open(variant));
+      karaoke = karaokeButton(() => open(variant, levelUrl ? (on) => backing('karaoke-backing', on) : null));
       karaoke.disabled = select.getAttribute('aria-busy') === 'true';
       tools.append(karaoke);
     },

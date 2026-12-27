@@ -494,6 +494,7 @@ function stemJob(t) {
   const flac = STEMS_WORKER.config.output === 'flac';
   return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0,
     mix_url: status === 'ready' ? `${base}/mix/stream` : null,
+    mix_level_url: status === 'ready' && STEMS_WORKER.config.level ? `${base}/mix_level/stream` : null,
     stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład'], ...(STEMS_WORKER.config.level ? [['instrumental_level', 'Podkład wyrównany']] : [])].map(([id, label]) => (
       { id, label, size: flac ? 26000000 : 9600000, format: flac ? 'flac' : 'mp3', stream_url: `${base}/${id}/stream`, download_url: `${base}/${id}/download` })) };
 }
@@ -575,14 +576,14 @@ export async function mockFetch(input, init = {}) {
     return json({ lines: Number(m[1]) === 3 ? [] : ASR_LINES.map((text, i) => ({ start: 2 + i * 2 + (i > 1 ? 8 : 0), end: 4 + i * 2 + (i > 1 ? 8 : 0), text })) });
   }
   // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
-  if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvic-]+))?$/.exec(path))) {
+  if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvicw-]+))?$/.exec(path))) {
     if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
     if (body?.remove?.length && !cleanMix(m[1], body.remove)) return err(409, 'Najpierw przygotuj wersję z wyciszeniami na stronie utworu');
     const levels = body && body.vocals != null ? [body.vocals, body.instrumental] : null;
-    const name = m[2] || `${body.semitones}${levels ? `v${levels[0]}i${levels[1]}` : ''}${body.remove?.length ? 'c1' : ''}`;
+    const name = m[2] || `${body.semitones}${levels ? `v${levels[0]}i${levels[1]}` : ''}${body.levelled ? 'w' : ''}${body.remove?.length ? 'c1' : ''}`;
     const n = parseInt(name, 10), v = /v(\d+)i(\d+)/.exec(name), id = `${m[1]}:${name}`;
     if (body && !mixJobs.has(id)) mixJobs.set(id, Date.now());
-    const label = [v && (v[1] === '0' && v[2] === '100' ? 'bez wokalu' : v[2] === '0' && v[1] === '100' ? 'sam wokal' : `wokal ${v[1]}%, podkład ${v[2]}%`), n && pitchLabel(n), /c\d/.test(name) && 'wyciszone: wulgaryzmy'].filter(Boolean).join(', ');
+    const label = [v && (v[1] === '0' && v[2] === '100' ? 'bez wokalu' : v[2] === '0' && v[1] === '100' ? 'sam wokal' : `wokal ${v[1]}%, podkład ${v[2]}%`), v && v[2] !== '0' && name.includes('w') && 'podkład wyrównany', n && pitchLabel(n), /c\d/.test(name) && 'wyciszone: wulgaryzmy'].filter(Boolean).join(', ');
     const p = mixJobs.has(id) ? Math.min(1, (Date.now() - mixJobs.get(id)) / PITCH_MS) : 0;
     const status = !mixJobs.has(id) ? 'none' : m[1] === '7' && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
     if (status === 'error') mixJobs.delete(id);

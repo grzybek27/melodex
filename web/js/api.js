@@ -159,7 +159,7 @@ export const api = {
   /** Mikser w innej tonacji ({semitones}) albo gotowy miks do pobrania (z `vocals` i `instrumental` 0–100, co 5): {name, label, status, progress, error, url}. */
   mixOrder: (id, d) => req(`/api/tracks/${id}/mixes`, json('POST', d)),
   /** Utwór z wyciszonymi słowami: {status, step, progress, muted, unplaced, missing, can_order, message, url, download_url}. Jedno zlecenie robi wszystkie brakujące kroki. */
-  clean: (id, { kinds = ['vulgar'], semitones = 0, mixer = false } = {}, signal) => req(`/api/tracks/${id}/clean?${kinds.map((k) => `kinds=${k}&`).join('')}${qs({ semitones, mixer })}`, { signal }),
+  clean: (id, { kinds = ['vulgar'], semitones = 0, mixer = false, levelled = false } = {}, signal) => req(`/api/tracks/${id}/clean?${kinds.map((k) => `kinds=${k}&`).join('')}${qs({ semitones, mixer, levelled: levelled || null })}`, { signal }),
   orderClean: (id, d = {}) => req(`/api/tracks/${id}/clean`, json('POST', d)),
   cleanPlaces: (id, signal) => req(`/api/tracks/${id}/clean/places`, { signal }),
   saveCleanPlaces: (id, d) => req(`/api/tracks/${id}/clean/places`, json('PUT', d)),

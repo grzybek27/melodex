@@ -48,16 +48,16 @@ export function cleanFetch({ t, places, method, body, params, offered, admin, fu
     if (method === 'PUT') own.set(t.id, body);
     return json(placesOf(t));
   }
-  const kinds = body ? body.kinds || ['vulgar'] : params.getAll('kinds'), semitones = Number(body ? body.semitones || 0 : params.get('semitones') || 0), mixer = body ? !!body.mixer : params.get('mixer') === 'true';
+  const kinds = body ? body.kinds || ['vulgar'] : params.getAll('kinds'), semitones = Number(body ? body.semitones || 0 : params.get('semitones') || 0), mixer = body ? !!body.mixer : params.get('mixer') === 'true', levelled = body ? !!body.levelled : params.get('levelled') === 'true';
   if (!offered('cleanmix') && !(offered('clean') && kinds.join() === 'vulgar')) return err(403, 'Wersje z wyciszonymi słowami są wyłączone');
-  const may = admin || (full && everyone), tail = `${semitones}|${mixer}|${kinds.join()}`, look = () => stateOf(t, kinds, tail, { stemJobs, may });
+  const may = admin || (full && everyone), tail = `${semitones}|${mixer}|${levelled}|${kinds.join()}`, look = () => stateOf(t, kinds, tail, { stemJobs, may });
   let s = look();
   if (method === 'POST' && ['none', 'unchecked', 'error'].includes(s.status)) {
     if (!full || !s.can_order) return err(403, s.message);
     orders.set(`${t.id}|${tail}`, Date.now());
     s = look();
   }
-  const base = `/api/tracks/${t.id}/mixes/${semitones}${mixer ? '' : 'v100i100'}c1`, done = s.status === 'ready' && full;
+  const base = `/api/tracks/${t.id}/mixes/${semitones}${mixer ? '' : 'v100i100'}${levelled ? 'w' : ''}c1`, done = s.status === 'ready' && full;
   return json({ ...s, name: 'c1', url: done ? `${base}/stream` : null, download_url: done && !mixer && offered('cleanmix') ? `${base}/file` : null }, method === 'POST' && s.status !== 'ready' ? 202 : 200);
 }
 

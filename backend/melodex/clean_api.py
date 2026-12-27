@@ -15,10 +15,11 @@ Kinds = Annotated[list[Kind], Field(max_length=20)]
 
 
 class CleanOrder(BaseModel):
-    """`mixer`: plik z osobnym wokalem i podkładem dla miksera, inaczej zwykły utwór."""
+    """`mixer`: plik z osobnym wokalem i podkładem dla miksera, inaczej zwykły utwór. `levelled`: mikser z wyrównanym podkładem."""
     kinds: Annotated[list[Kind], Field(min_length=1, max_length=20)] = ["vulgar"]
     semitones: int = Field(0, ge=pitch.MIN_SEMITONES, le=pitch.MAX_SEMITONES)
     mixer: bool = False
+    levelled: bool = False
 
 
 class Moment(BaseModel):
@@ -58,8 +59,8 @@ def register(app: FastAPI) -> None:
         if spec.semitones and not on["pitch"]:
             raise HTTPException(404, "Zmiana tonacji jest wyłączona")
 
-    def make(kinds: list[str], semitones: int, mixer: bool) -> mixes.Spec:
-        return mixes.Spec(semitones, None if mixer else (100, 100), content.mask(kinds))
+    def make(kinds: list[str], semitones: int, mixer: bool, levelled: bool) -> mixes.Spec:
+        return mixes.Spec(semitones, None if mixer else (100, 100), content.mask(kinds), levelled=mixer and levelled)
 
     def may_order(request: Request, conn) -> bool:
         """Rozdzielanie i rozpoznawanie są drogie, więc prawo do nich jest takie samo jak do separacji."""
@@ -76,16 +77,16 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/tracks/{track_id}/clean")
     def status(track_id: int, request: Request, kinds: Annotated[list[Kind], Query(min_length=1, max_length=20)] = ["vulgar"],
-               semitones: int = Query(0, ge=pitch.MIN_SEMITONES, le=pitch.MAX_SEMITONES), mixer: bool = False, conn=Depends(get_conn)):
+               semitones: int = Query(0, ge=pitch.MIN_SEMITONES, le=pitch.MAX_SEMITONES), mixer: bool = False, levelled: bool = False, conn=Depends(get_conn)):
         """Co wiadomo o tej wersji i czego jej brakuje. Bez cytatów, dla każdego."""
-        spec = make(kinds, semitones, mixer)
+        spec = make(kinds, semitones, mixer, levelled)
         allowed(request, conn, spec)
         return JSONResponse(out(request, conn, load_track(conn, track_id, S), spec), headers={"Cache-Control": "no-store"})
 
     @app.post("/api/tracks/{track_id}/clean")
     def order(track_id: int, body: CleanOrder, request: Request, conn=Depends(get_conn)):
         """Jedno zlecenie na wszystko: rozpoznanie czasów słów, rozdzielenie i miks, po kolei. Robi tylko to, czego brakuje."""
-        spec = make(body.kinds, body.semitones, body.mixer)
+        spec = make(body.kinds, body.semitones, body.mixer, body.levelled)
         allowed(request, conn, spec)
         track = load_track(conn, track_id, S)
         now = C.state(conn, track, spec, may_order=may_order(request, conn))

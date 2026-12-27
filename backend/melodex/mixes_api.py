@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, StrictInt
+from pydantic import BaseModel, StrictBool, StrictInt
 
 from . import access, clean, content, db, edits, mixes, pitch, processing, stems, tagcopy
 from .clean_api import Kinds
@@ -13,10 +13,11 @@ from .config import MIME_TYPES, Settings
 
 
 class MixRequest(BaseModel):
-    """Bez głośności: plik dla odtwarzacza (dwa tory). Z obiema: gotowy miks do pobrania."""
+    """Bez głośności: plik dla odtwarzacza (dwa tory). Z obiema: gotowy miks do pobrania. `levelled`: z wyrównanym podkładem."""
     semitones: StrictInt = 0
     vocals: StrictInt | None = None
     instrumental: StrictInt | None = None
+    levelled: StrictBool = False
     remove: Kinds = []      # rodzaje treści, na których wokal cichnie
 
 
@@ -36,7 +37,7 @@ def register(app: FastAPI) -> None:
             raise HTTPException(404, "Separacja jest wyłączona")
         if spec.semitones and not on["pitch"]:
             raise HTTPException(404, "Zmiana tonacji jest wyłączona")
-        if spec.clean and spec.levels == (100, 100):    # sam utwór z wyciszeniami, bez zmiany głośności
+        if spec.clean and spec.levels == (100, 100) and not spec.levelled:    # sam utwór z wyciszeniami, bez zmiany głośności
             return
         wanted = ("mixdown",) if spec.levels else ("mixer", "karaoke")
         if not (is_admin(request, conn) or any(on[f] for f in wanted)):
@@ -53,10 +54,12 @@ def register(app: FastAPI) -> None:
     def item(track_id: int, spec: mixes.Spec) -> str:
         return f"mix:{track_id}:{spec.name}"
 
-    def ready_stems(track: dict) -> dict:
-        job = W.job(track)
-        if job is None or job["status"] != "ready" or not W.status().get("mix"):
+    def ready_stems(track: dict, spec: mixes.Spec) -> dict:
+        job, worker = W.job(track), W.status()
+        if job is None or job["status"] != "ready" or not worker.get("mix"):
             raise HTTPException(409, "Najpierw rozdziel utwór na wokal i podkład")
+        if spec.levelled and not (spec.backing in job["files"] and worker.get("mix_level")):
+            raise HTTPException(409, "Ten utwór nie ma wyrównanego podkładu. Rozdziel go ponownie")
         return job
 
     def out(track: dict, spec: mixes.Spec, job: pitch.Job | None) -> dict:
@@ -78,7 +81,8 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, "Podaj głośność wokalu i podkładu")
         if min(body.vocals or 0, body.instrumental or 0) < 0:
             raise HTTPException(422, "Głośność nie może być ujemna")
-        spec = checked(mixes.Spec(body.semitones, None if body.vocals is None else (body.vocals, body.instrumental), content.mask(body.remove)))
+        spec = checked(mixes.Spec(body.semitones, None if body.vocals is None else (body.vocals, body.instrumental), content.mask(body.remove),
+                                  levelled=body.levelled))
         allowed(request, conn, spec)
         r = dict(load_track(conn, track_id, S))
         if spec.clean:
@@ -91,12 +95,12 @@ def register(app: FastAPI) -> None:
         try:
             if spec.clean:
                 if (made := clean_out(conn, r, spec))["status"] in ("none", "unchecked", "error"):
-                    if C.missing(conn, r, known, spec.clean):       # drogie kroki zleca tylko /clean
+                    if C.missing(conn, r, known, spec):       # drogie kroki zleca tylko /clean
                         raise clean.Problem("Najpierw przygotuj wersję z wyciszeniami na stronie utworu")
                     C.order(conn, r, spec)
                     made = clean_out(conn, r, spec)
                 return JSONResponse(made, status_code=200 if made["status"] == "ready" else 202)
-            job = mixes.request(P, W, edits.in_file(conn, r), spec, ready_stems(r))
+            job = mixes.request(P, W, edits.in_file(conn, r), spec, ready_stems(r, spec))
         except clean.Problem as exc:
             raise HTTPException(409, str(exc))
         except pitch.TooBusy:
@@ -110,7 +114,7 @@ def register(app: FastAPI) -> None:
         if spec.clean:
             spec = C.spec(conn, r, spec)
             return r, spec, mixes.status(P, r, spec, None) if spec.spans else None
-        return r, spec, mixes.status(P, r, spec, ready_stems(r))
+        return r, spec, mixes.status(P, r, spec, ready_stems(r, spec))
 
     @app.get("/api/tracks/{track_id}/mixes/{name}")
     def status(track_id: int, request: Request, name: str = Path(max_length=32), conn=Depends(get_conn)):

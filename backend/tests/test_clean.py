@@ -176,12 +176,13 @@ def test_gain_is_smooth():
 
 
 def test_names():
-    for name in ("0v100i100c1", "-3c1", "2v0i100c127", "0c5"):
+    for name in ("0v100i100c1", "-3c1", "2v0i100c127", "0c5", "0wc1", "-12v100i100wc127"):
         assert mixes.parse(name).name == name and mixes.parse(name).problem is None
     assert mixes.parse("0v100i100c0") is None and mixes.parse("0c999").problem and mixes.parse("0v100i100").problem
     assert mixes.Spec(2, (100, 100), V | S).label == "+2 półtony, wyciszone: wulgaryzmy, seks"
     a, b = (mixes.suffix(mixes.Spec(0, (100, 100), V, s), None) for s in (SPANS, SPANS[:1]))
-    assert a != b and mixes.pitch.FILE_RE.fullmatch(f"5_-7_+0{a}.mp3")
+    levelled = mixes.suffix(mixes.Spec(0, (100, 100), V, SPANS, levelled=True), None)
+    assert len({a, b, levelled}) == 3 and mixes.pitch.FILE_RE.fullmatch(f"5_-7_+0{a}.mp3")
 
 
 # --- trasy i kroki --------------------------------------------------------------------------------
@@ -196,7 +197,7 @@ class Worker(Handler):
     def do_GET(self):
         st, m = self.state, re.fullmatch(r"/lyrics/([^/?]+)", self.path)
         if self.path == "/status":
-            return self.reply(200, {"version": "t", "config": st["config"], "mix": True, "lyrics_model": {"ready": True}, **({"lyrics_words": True} if st["words"] else {})})
+            return self.reply(200, {"version": "t", "config": st["config"], "mix": True, "mix_level": bool(st.get("mix_level")), "lyrics_model": {"ready": True}, **({"lyrics_words": True} if st["words"] else {})})
         if not m:
             return super().do_GET()
         if m[1] not in st["lyrics"]:
@@ -314,6 +315,22 @@ def test_old_container(shop):
     j = finish(shop, f"{shop.base}/clean")
     assert j["status"] == "ready" and j["muted"] == 1
     assert shop.get(f"{shop.base}/clean/places").json()["places"][0]["source"] == "line"
+
+
+def test_levelled_backing(shop):
+    write(shop, TEXT)
+    url, want = f"{shop.base}/clean", {"mixer": True, "levelled": True}
+    Handler.state["ready"] = True
+    assert shop.post(url, json={}).status_code == 202 and finish(shop, url)["status"] == "ready"
+    j = shop.get(url, params=want).json()
+    assert j["name"] == "0wc1" and j["status"] == "none" and not j["can_order"] and "wyrównanego" in j["message"]
+    assert shop.post(url, json=want).status_code == 409
+    assert shop.post(f"{shop.base}/mixes", json={"levelled": True, "remove": ["vulgar"]}).status_code == 409
+    Handler.state["mix_level"] = True
+    assert shop.post(url, json=want).status_code in (200, 202)
+    j = finish(shop, url, **want)
+    assert j["url"].split("?")[0].endswith("/0wc1/stream") and shop.get(j["url"]).status_code == 200 and Handler.state["served"] == "mix_level"
+    assert finish(shop, url, mixer=True)["name"] == "0c1" if shop.post(url, json={"mixer": True}).status_code < 300 else False
 
 
 def test_no_text_and_failed_recognition(shop):

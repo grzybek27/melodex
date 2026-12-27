@@ -78,7 +78,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
     lead.textContent = j.stems.some((s) => s.id === 'instrumental_level')
       ? 'Osobna ścieżka wokalu i dwa podkłady do wyboru: oryginalny oraz wyrównany, z podgłośnionymi miejscami, w których muzyka cichnie pod wokalem.'
       : 'Osobna ścieżka wokalu i podkład bez wokalu.';
-    const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) && ['mixer', 'karaoke'].some((f) => session.features.has(f)) ? mixPanel(t, j.mix_url, signal, cleanups) : null;
+    const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) && ['mixer', 'karaoke'].some((f) => session.features.has(f)) ? mixPanel(t, j.mix_url, j.mix_level_url, signal, cleanups) : null;
     if (mix && session.features.has('karaoke')) offerKaraoke(mix);
     out.replaceChildren(h('div.pitch-out.stems-list', mix?.el, j.stems.map((s) => {
       const variant = { ...t, _key: `${t.id}#${s.id}`, title: `${t.title} (${s.label.toLowerCase()})`, format: s.format,
@@ -100,7 +100,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
       return;
     }
     let open = null;
-    mix.setKaraoke((variant) => { open = openKaraoke(t, variant, lines); });
+    mix.setKaraoke((variant, backing) => { open = openKaraoke(t, variant, lines, backing); });
     cleanups.push(() => open?.close());
   }
 

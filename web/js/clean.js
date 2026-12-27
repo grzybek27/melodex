@@ -31,17 +31,17 @@ export function cleanSummary({ status, muted: n, unplaced, message }) {
 const STEP = { words: 'Rozpoznaję czasy słów', stems: 'Rozdzielam wokal i podkład', mix: 'Przygotowuję plik' };
 export const cleanStep = (s) => `${STEP[s.step] || 'Przygotowuję'}: ${s.status === 'queued' ? (s.queue_position ? `w kolejce (pozycja ${s.queue_position})` : 'w kolejce') : `${Math.round((s.progress || 0) * 100)}%`}`;
 
-/** Która wersja: „12”, „12@-3”, „12#mix2”. Podkład nie ma słów (undefined), sam wokal nie ma wersji (null). */
+/** Która wersja: „12”, „12@-3”, „12#mix2”, „12#mix2w” (wyrównany podkład). Podkład nie ma słów (undefined); sam wokal i wersje nieznane tutaj nie mają odmiany (null), więc nie zagrają po cichu. */
 function versionOf(t) {
-  const m = /^\d+(?:@(-?\d+)|#mix(-?\d+)?|(#\w+))?$/.exec(t._key || String(t.id));
-  if (!m || m[3]) return m?.[3] === '#vocals' ? null : undefined;
-  return { semitones: Number(m[1] || m[2] || 0), mixer: !!t.mix };
+  const m = /^\d+(?:@(-?\d+)|#mix(-?\d+)?(w)?|(#\w+))?$/.exec(t._key || String(t.id));
+  if (!m || m[4]) return m?.[4].startsWith('#instrumental') ? undefined : null;
+  return { semitones: Number(m[1] || m[2] || 0), mixer: !!t.mix, levelled: !!m[3] };
 }
 
 /** Adres do odtworzenia: {src}, a src undefined = gra oryginał, bo nie ma czego wyciszać. null, gdy przestało być potrzebne. Czeka tylko na sam miks. */
 export async function prepareClean(t, cancelled) {
   const want = versionOf(t);
-  if (want === null) throw new Refused('Sam wokal nie ma wersji bez wulgaryzmów.');
+  if (want === null) throw new Refused('Ta wersja utworu nie ma odmiany bez wulgaryzmów.');
   if (!want) return {};
   const until = Date.now() + GIVE_UP_MS;
   let ordered = false;

@@ -207,6 +207,7 @@ REASON = {"no_text": "nie mamy tekstu tego utworu", "language": "umiemy sprawdza
 OLD_STEMS = "Kontener separacji nie podaje czasów słów. Zaktualizuj go w Ustawieniach, w kategorii System."
 NO_PLACE = "W tekście są takie treści, ale nie wiadomo, w którym miejscu nagrania."
 OFFLINE = "Kontener separacji jest niedostępny."
+NO_LEVEL = "Ten utwór nie ma wyrównanego podkładu. Wybierz oryginalny albo rozdziel go ponownie."
 
 
 def unknown(a: Analysis) -> str:
@@ -270,12 +271,12 @@ class CleanService:
             return "Rozpoznawanie tekstu jest niedostępne."
         return None if self.worker.status().get("lyrics_words") else OLD_STEMS
 
-    def missing(self, conn: sqlite3.Connection, track, a: Analysis, mask: int) -> list[str]:
+    def missing(self, conn: sqlite3.Connection, track, a: Analysis, spec: mixes.Spec) -> list[str]:
         """Drogie kroki przed samym miksem: words | stems. Problem, gdy któregoś nie da się wykonać."""
         cfg = self.settings(conn)
         if not cfg["enabled"]:
             raise Problem("Separacja jest wyłączona.")
-        out, spans = [], a.spans(mask, track["duration"])
+        out, spans = [], a.spans(spec.clean, track["duration"])
         if not a.timed:
             why = self._words_problem(conn, track)
             if why is None:
@@ -291,7 +292,13 @@ class CleanService:
             out.append("stems")
         elif not self.worker.status().get("mix"):
             raise Problem("Kontener separacji wymaga aktualizacji.")
+        else:
+            self._backing(job, spec)
         return out
+
+    def _backing(self, job: dict, spec: mixes.Spec) -> None:
+        if spec.levelled and not (spec.backing in job["files"] and self.worker.status().get("mix_level")):
+            raise Problem(NO_LEVEL)
 
     # --- stan i zlecenie -------------------------------------------------------------------
 
@@ -315,7 +322,7 @@ class CleanService:
         if not a.checked:
             out["message"] = unknown(a)
         try:
-            out["missing"] = self.missing(conn, track, a, mask)
+            out["missing"] = self.missing(conn, track, a, spec)
             out["can_order"] = may_order or not out["missing"]
             if a.checked:
                 out["message"] = "Wersja z wyciszonymi słowami nie jest jeszcze przygotowana." + ("" if out["can_order"] else " Może ją przygotować administrator.")
@@ -331,7 +338,7 @@ class CleanService:
         a = self.analysis(conn, track)
         if a.checked and not a.found(spec.clean):
             return
-        if not self.missing(conn, track, a, spec.clean):
+        if not self.missing(conn, track, a, spec):
             self._mix(conn, track, spec)
             conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND name = ?", (track["id"], spec.name))
             return
@@ -437,6 +444,7 @@ class CleanService:
             return False
         if job["status"] != "ready":
             return show("stems", job)
+        self._backing(job, spec)
         file = self._mix(conn, track, spec)
         if file.status == "error":
             raise Problem(file.error)
@@ -468,7 +476,7 @@ class CleanService:
         if file and file.status in ("queued", "processing"):
             return "processing", None, info
         try:
-            blocked = bool(self.missing(conn, track, a, VULGAR))
+            blocked = bool(self.missing(conn, track, a, spec))
         except (Problem, stems.Offline, stems.WorkerError):
             blocked = True
         if blocked:

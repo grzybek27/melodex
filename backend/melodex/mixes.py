@@ -16,7 +16,7 @@ from typing import Iterator
 
 from . import content_rules, pitch, stems
 
-NAME = re.compile(r"(0|-?[1-9]\d?)(?:v(\d{1,3})i(\d{1,3}))?(?:c([1-9]\d{0,2}))?")
+NAME = re.compile(r"(0|-?[1-9]\d?)(?:v(\d{1,3})i(\d{1,3}))?(w)?(?:c([1-9]\d{0,2}))?")
 STEP = 5   # procent; drobniejsze kroki tylko mnożyłyby prawie takie same pliki
 RATE = 44100         # ścieżki z separacji mają zawsze tyle
 FADE = 0.03          # s; tyle trwa ściszenie i powrót wokalu, żeby nic nie trzasnęło
@@ -30,10 +30,15 @@ class Spec:
     levels: tuple[int, int] | None = None
     clean: int = 0                                  # rodzaje treści do wyciszenia, bity z content_rules
     spans: tuple[tuple[float, float], ...] = ()     # kiedy wokal milczy, w sekundach
+    levelled: bool = False                          # podkład wyrównany (instrumental_level) zamiast oryginalnego
 
     @property
     def name(self) -> str:
-        return f"{self.semitones}" + ("v%di%d" % self.levels if self.levels else "") + (f"c{self.clean}" if self.clean else "")
+        return f"{self.semitones}" + ("v%di%d" % self.levels if self.levels else "") + "w" * self.levelled + (f"c{self.clean}" if self.clean else "")
+
+    @property
+    def backing(self) -> str:
+        return "instrumental_level" if self.levelled else "instrumental"
 
     @property
     def problem(self) -> str | None:
@@ -47,7 +52,8 @@ class Spec:
             return f"Głośność musi być od 0 do 100, co {STEP}"
         if not any(self.levels):
             return "Ustaw głośność wokalu albo podkładu"
-        return "To jest cały oryginalny utwór. Zmień głośność albo tonację" if not self.semitones and not self.clean and self.levels == (100, 100) else None
+        whole = not self.semitones and self.levels == (100, 100) and not self.levelled and not self.clean
+        return "To jest cały oryginalny utwór. Zmień głośność albo tonację" if whole else None
 
     @property
     def label(self) -> str:
@@ -55,6 +61,8 @@ class Spec:
         if self.levels and not (self.clean and self.levels == (100, 100)):
             v, i = self.levels
             parts.append("bez wokalu" if not v and i == 100 else "sam wokal" if not i and v == 100 else f"wokal {v}%, podkład {i}%")
+            if self.levelled and i:
+                parts.append("podkład wyrównany")
         if self.semitones:
             parts.append(pitch.label(self.semitones))
         if self.clean:      # nigdy „czysta”: automat mógł coś przeoczyć
@@ -65,7 +73,7 @@ class Spec:
 
 def parse(name: str) -> Spec | None:
     m = NAME.fullmatch(name)
-    return Spec(int(m[1]), (int(m[2]), int(m[3])) if m[2] else None, int(m[4] or 0)) if m else None
+    return Spec(int(m[1]), (int(m[2]), int(m[3])) if m[2] else None, int(m[5] or 0), levelled=bool(m[4])) if m else None
 
 
 def version(spec: Spec) -> str:
@@ -76,10 +84,10 @@ def version(spec: Spec) -> str:
 def suffix(spec: Spec, job: dict | None) -> str:
     """Końcówka nazwy pliku. Ponownie rozdzielony utwór ma inne ścieżki, więc i inną końcówkę.
     Plik z wyciszeniami nie zależy od ścieżek: ma działać także wtedy, gdy kontener separacji już je usunął albo jest wyłączony."""
-    kind = "v%di%d" % spec.levels if spec.levels else "mix"
+    kind = ("v%di%d" % spec.levels if spec.levels else "mix") + "w" * spec.levelled
     if spec.clean:
         return f"_{kind}c{spec.clean}-{version(spec)}"
-    sizes = ",".join(str(job["files"][s]["size"]) for s in stems.PARTS)
+    sizes = ",".join(str(job["files"][s]["size"]) for s in ("vocals", spec.backing))
     return f"_{kind}-{zlib.crc32(sizes.encode()):08x}"
 
 
@@ -149,7 +157,7 @@ def request(service: pitch.PitchService, worker: stems.StemsClient, track: dict,
     def render(pending: pitch.Job, tmp: Path) -> None:
         source = tmp.with_name(tmp.name.removesuffix(".part") + ".move")   # po przerwaniu sprząta go PitchService
         try:
-            worker.save(key, "mix", source)
+            worker.save(key, "mix_level" if spec.levelled else "mix", source)
             service.run_ffmpeg(pending, track, command(spec, track, source, tmp, service.rubberband), gain(spec.spans) if spec.spans else None)
         finally:
             source.unlink(missing_ok=True)
