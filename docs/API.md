@@ -99,7 +99,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "new_access": {"can_download": false, "days": null, "download_limit": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
-`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at}`; `avatar_url` to gotowy adres obrazu albo `null`.
+`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean}`; `clean`: odtwarzaj bez wulgaryzmów; `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
 
@@ -872,6 +872,35 @@ Czasy pochodzą wyłącznie z ostatnio ukończonych zadań tego samego rodzaju (
 Liczbę rdzeni, RAM i dysk samego kontenera zmienia skrypt hosta (`bash melodex-stems.sh`): kontener celowo nie ma władzy nad hostem.
 Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku kontenera zostaje mało wolnego miejsca.
 
+## Bez wybranych treści
+
+Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,12 s przed i 0,15 s po), pozostałe rodzaje jako cały wers.
+Miejsca pochodzą ze słów rozpoznanych w nagraniu i z tekstu utworu ułożonego obok nich; tekst z pliku zostaje nietknięty. Wynik nigdy nie jest obietnicą, że utwór jest czysty: `unplaced` mówi, ile znalezionych treści nie dało się umiejscowić (więc je słychać), a automat mógł coś przeoczyć.
+Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words` w jego stanie). Ze starszym wystarczą czasy wersów, a bez nich odpowiedź prosi o aktualizację kontenera.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/clean?kinds=vulgar&kinds=sex&semitones=0&mixer=false` | Clean. Dla każdego, bez cytatów; adresy plików tylko z pełnym dostępem. `403`, gdy funkcja jest wyłączona |
+| POST | `/api/tracks/{id}/clean` | `{"kinds":["vulgar"],"semitones":0,"mixer":false}`. Jedno zlecenie robi po kolei to, czego brakuje: czasy słów, rozdzielenie, plik. Gdy rozpoznanie nic nie znajdzie, kończy się bez rozdzielania. `200` gotowe, `202` w toku, `403` bez prawa do separacji (sam brakujący plik może zlecić każdy z pełnym dostępem), `409` z powodem, `429` |
+| GET 🔒 | `/api/tracks/{id}/clean/places` | `{"checked":true,"timed":true,"places":[Place],"skipped":[Place],"unplaced":[{"kind":"vulgar","text":"…"}],"edits":Edits}`; Place = `{start, end, kind, text, source: "word"\|"line"\|"manual"}` |
+| PUT 🔒 | `/api/tracks/{id}/clean/places` | Edits: `{"add":[{"start":12.3,"end":12.8,"kind":"vulgar"}],"skip":[…],"done":[{"kind":"vulgar","text":"…"}]}`, zawsze całość. Zostają po ponownym rozpoznaniu, a przestają obowiązywać po podmianie nagrania |
+| GET | `/api/tracks/{id}/mixes/{name}/stream` | odtwarzanie gotowej wersji z Range; nie liczy się do pobrań |
+
+```json
+// Clean
+{"status": "none",          // unchecked (nie wiemy, co jest w tekście) | clean (nic nie znaleziono: gra oryginał) | none | queued | processing | ready | error
+ "step": null,              // w toku: words | stems | mix
+ "progress": 0, "queue_position": 0,
+ "found": ["vulgar"], "muted": 12, "unplaced": 1,
+ "missing": ["words", "stems"], "can_order": true, "message": "…",
+ "name": "0v100i100c1", "label": "wyciszone: wulgaryzmy",
+ "url": null, "download_url": null}   // download_url tylko przy włączonym cleanmix; pobranie liczy się do limitu
+```
+
+`POST /api/tracks/{id}/mixes` przyjmuje też `"remove": ["vulgar"]` i łączy wyciszenia z głośnością i tonacją; `409`, gdy brakuje czasów słów lub ścieżek. Nazwa pliku ma wtedy końcówkę `c<rodzaje>`.
+Demo: `/demo?clean=true` i `/demo/info?clean=true`. Info ma dodatkowo `muted`, `unplaced`, `message` i status `refused`, gdy nie wiadomo, co wyciszyć, albo nie ma jeszcze wersji (`409` przy pliku).
+Włączniki: `clean` (odtwarzanie, także dla gości) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze.
+
 ## Funkcje i przygotowywanie na zapas 🔒
 
 Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy ktoś sięgnie po utwór. Przebieg biblioteki pomija to, co gotowe.
@@ -886,8 +915,8 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "mixer": true, "karaoke": false, "tempo": true,
-               "mixdown": true, "stage": true, "stage_text": false},
-               // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke, tempo, mixdown i stage_text dotyczą użytkowników z pełnym dostępem, a stage każdego konta
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true},
+               // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean także gości
                // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku

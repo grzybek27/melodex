@@ -50,6 +50,7 @@ def register(app: FastAPI) -> None:
         saved = db.get_setting(conn, "demo", {})
     default_mb = int(os.environ.get("MELODEX_DEMO_CACHE_MB", "1024"))
     D = app.state.demo = demo.DemoService(S.data_dir / "cache" / "demo", lambda: db.connect(S.db_path), saved.get("limit_mb", default_mb))
+    C = app.state.clean
     V = app.state.demo_variants = demo_variants.StemDemos(D, app.state.stems)
 
     def check_semitones(n: int) -> None:
@@ -121,9 +122,49 @@ def register(app: FastAPI) -> None:
             demo_variants.refund(conn, *entry)
         return job
 
-    def serve_demo(request: Request, conn, track_id: int, semitones: int = 0, variant: str = "") -> Response:
+    def muted(request: Request, conn, track: dict, plan: demo.Plan, semitones: int, variant: str, order: bool):
+        """Wersja bez wulgaryzmów: (status, plik, opis) z CleanService.demo; None, gdy zwykła jest w porządku."""
+        if not (processing.features(conn)["clean"] or is_admin(request, conn)):
+            raise HTTPException(403, "Odtwarzanie bez wulgaryzmów jest wyłączone")
+        if variant == "instrumental":       # nie ma w nim słów
+            return None
+        if variant:
+            return "refused", None, {"muted": 0, "unplaced": 0, "message": "Sam wokal nie ma wersji bez wulgaryzmów."}
+        if plan.start is None:              # najpierw trzeba wiedzieć, który to fragment
+            return None if not order else ("processing", None, {})
+        found = C.demo(conn, D, track, plan, semitones, order=order and not semitones)
+        if order and semitones and found[0] in ("none", "error"):
+            user = current_user(request, conn)
+            if user and not has_full_access(request, conn):     # ten sam dzienny limit nowych tonacji co w zwykłym demie
+                try:
+                    demo_variants.charge(conn, user["id"], "keys", track["id"], semitones)
+                except demo_variants.LimitReached:
+                    raise HTTPException(429, "Dzienny limit nowych tonacji jest wykorzystany. Gotowe wersje nadal działają.")
+            found = C.demo(conn, D, track, plan, semitones, order=True)
+        return None if found[0] == "plain" else found
+
+    def serve_demo(request: Request, conn, track_id: int, semitones: int = 0, variant: str = "", clean: bool = False) -> Response:
         allowed(request, conn, semitones, variant)
         track, plan = load(conn, track_id)
+        if clean:
+            app.state.processing.listened(conn, track_id, demo=True)    # bez tekstu nie wiadomo, co wyciszyć: rozpozna się w tle
+            try:
+                found = muted(request, conn, track, plan, semitones, variant, True)
+            except pitch.TooBusy:
+                raise HTTPException(429, "Serwer przygotowuje już inne utwory. Spróbuj za chwilę.")
+            if found:
+                status, path, about = found
+                if status == "ready":
+                    try:
+                        os.utime(path)
+                        return serve_file(request, path, "audio/mpeg", None)
+                    except FileNotFoundError:  # usunięty przez sprzątanie w tej samej chwili: następne żądanie zrobi go od nowa
+                        pass
+                if status in ("refused", "error"):
+                    raise HTTPException(409, about["message"] or "Nie udało się przygotować wersji bez wulgaryzmów")
+                if plan.start is None and D.request(track_id, 0).status == "error":
+                    raise HTTPException(422, "Nie udało się przygotować dema tego utworu")
+                return JSONResponse({"status": "processing"}, status_code=202, headers={"Cache-Control": "no-store"})
         if not variant and plan.source != "manual":  # refren z tekstu jest pewniejszy: brakujący tekst rozpozna się w tle, a demo poprawi samo
             app.state.processing.listened(conn, track_id, demo=True)
         if path := D.ready(track, plan, semitones, variant):
@@ -145,9 +186,9 @@ def register(app: FastAPI) -> None:
     app.state.serve_demo = serve_demo  # to samo oddaje /stream osobom bez pełnego dostępu (main.py)
 
     @app.api_route("/api/tracks/{track_id}/demo", methods=["GET", "HEAD"])
-    def get_demo(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), conn=Depends(get_conn)):
+    def get_demo(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), clean: bool = False, conn=Depends(get_conn)):
         check_semitones(semitones)
-        return serve_demo(request, conn, track_id, semitones, variant)
+        return serve_demo(request, conn, track_id, semitones, variant, clean)
 
     @app.post("/api/tracks/{track_id}/demo", dependencies=[Depends(require_user)])
     def order_demo(track_id: int, body: DemoOrder, request: Request, conn=Depends(get_conn)):
@@ -194,10 +235,16 @@ def register(app: FastAPI) -> None:
                              "items": items}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/tracks/{track_id}/demo/info")
-    def demo_info(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), conn=Depends(get_conn)):
+    def demo_info(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), clean: bool = False, conn=Depends(get_conn)):
+        """`clean`: wersja bez wulgaryzmów. `refused` = nie wiadomo, co wyciszyć; `muted` = 0 znaczy, że gra zwykłe demo."""
         check_semitones(semitones)
         allowed(request, conn, semitones, variant)
-        return info(conn, track_id, semitones, variant)
+        out = info(conn, track_id, semitones, variant)
+        if clean:
+            out |= {"muted": 0, "unplaced": 0, "message": None}
+            if found := muted(request, conn, *load(conn, track_id), semitones, variant, False):
+                out |= {**found[2], "status": found[0]}
+        return out
 
     def changed(conn, track_id: int) -> dict:
         """Nowe demo robi się od razu; pełna kolejka nie szkodzi, bo zrobi się przy pierwszym odsłuchu."""

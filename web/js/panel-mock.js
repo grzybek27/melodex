@@ -144,7 +144,7 @@ export function panelFetch({ path, method, body, url, u, db, done, json, err, em
 
   // ---------- profil ----------
   const wrong = () => { if (limited()) return err(429, 'Za dużo nieudanych prób. Spróbuj za minutę.'); if (body.password === u.password) return null; db.fails.push(Date.now()); return done(err(403, 'Nieprawidłowe obecne hasło')); };
-  if (at('PATCH', '/api/me')) { if (!body.name?.trim() || body.name.trim().length > 40) return err(422, 'Nazwa musi mieć od 1 do 40 znaków'); u.name = body.name.trim(); return done(json(pubUser(u))); }
+  if (at('PATCH', '/api/me')) { if ('clean' in body) u.clean = body.clean; if (body.name === undefined && 'clean' in body) return done(json(pubUser(u))); if (!body.name?.trim() || body.name.trim().length > 40) return err(422, 'Nazwa musi mieć od 1 do 40 znaków'); u.name = body.name.trim(); return done(json(pubUser(u))); }
   if (at('PUT', '/api/me/email')) {
     const e = wrong(); if (e) return e;
     const mail = body.email.trim().toLowerCase();

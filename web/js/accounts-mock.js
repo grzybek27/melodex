@@ -65,12 +65,12 @@ export function takeDownloads(items, check = false) {
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-export const switches = { demo: true, pitch: true, content: true, tempo: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false };
-const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
-export const offered = (f) => isAdmin() || ((f === 'stage' ? signedIn() : canDownload()) && switches[f]);
+export const switches = { demo: true, pitch: true, content: true, tempo: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true };
+const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
+export const offered = (f) => isAdmin() || ((f === 'clean' || (f === 'stage' ? signedIn() : canDownload())) && switches[f]);
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
 
-const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
+const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean });
 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
 export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks, keyOf, textOf }) {

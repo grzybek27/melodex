@@ -6,6 +6,7 @@ import { onDownloadClick } from './actions.js';
 import { playButton, keyOf, isCurrent, semitoneLabel, syncPlayState } from './product.js';
 import { player } from '../player.js';
 import { session } from '../session.js';
+import { cleanOn } from '../clean.js';
 import { keyName, knownKey } from '../views/pitch.js';
 
 const POLL_MS = 1000;
@@ -127,14 +128,14 @@ export function mixPanel(t, url, signal, cleanups) {
     download.setAttribute('aria-busy', 'true');
     text.textContent = 'Przygotowuję…';
     try {
-      const job = await make({ semitones, vocals, instrumental }, () => true, (p) => { text.textContent = `Przygotowuję: ${p}`; });
+      const job = await make({ semitones, vocals, instrumental, ...(cleanOn(t.id) && has('cleanmix') && vocals ? { remove: ['vulgar'] } : {}) }, () => true, (p) => { text.textContent = `Przygotowuję: ${p}`; });
       if (job) {
         const a = h('a', { href: job.url, download: '', hidden: true });
         a.addEventListener('click', (e) => onDownloadClick(e, { ...t, title: `${t.title} (${job.label})`, download_url: job.url }));
         document.body.append(a);
         a.click();
         a.remove();
-        note.textContent = `Gotowe: ${job.label}`;
+        note.textContent = `Gotowe: ${job.label}${job.unplaced ? '. Części słów nie udało się umiejscowić.' : ''}`;
       }
     } catch (e) { if (alive && e.name !== 'AbortError') note.textContent = e.message; } finally {
       making = false;

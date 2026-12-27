@@ -57,6 +57,8 @@ export const accounts = {
   listened: (trackId, seconds) => req('/api/me/listened', { ...json('POST', { track_id: trackId, seconds }), keepalive: true }),
   myStats: (days, signal) => req(`/api/me/stats?days=${days}`, { signal }),
   rename: (name) => req('/api/me', json('PATCH', { name })),
+  /** Odtwarzaj bez wulgaryzmów. */
+  saveClean: (clean) => req('/api/me', json('PATCH', { clean })),
   /** 403 = złe hasło, 409 = adres zajęty. */
   changeEmail: (email, password) => req('/api/me/email', json('PUT', { email, password })),
   saveAvatar: (blob) => req('/api/me/avatar', { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob }),

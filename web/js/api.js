@@ -126,10 +126,10 @@ export const api = {
   /** Kafle, wykonawcy i listy znają tylko id utworu, więc ich okładka nie ma wersji w adresie: podmieniamy ją w pamięci przeglądarki. */
   refreshCover: (id) => (mock ? null : Promise.allSettled([64, 150, 300, 400].map((size) => fetch(`/api/tracks/${id}/cover?size=${size}`, { cache: 'reload' })))),
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
-  demoInfo: (id, semitones = 0, variant = '') => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant })}`),
-  orderDemo: (id, semitones = 0) => req(`/api/tracks/${id}/demo?${qs({ semitones })}`, { headers: { Range: 'bytes=0-0' } }),
+  demoInfo: (id, semitones = 0, variant = '', clean = false) => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant, clean: clean || null })}`),
+  orderDemo: (id, semitones = 0, clean = false) => req(`/api/tracks/${id}/demo?${qs({ semitones, clean: clean || null })}`, { headers: { Range: 'bytes=0-0' } }),
   /** Fragment w adresie: po zmianie dema przeglądarka nie odtworzy starego z pamięci podręcznej. */
-  demoSrc: (t, semitones, info, variant = '') => (mock ? mock.mockStreamUrl(t) : `/api/tracks/${t.id}/demo?${qs({ semitones, variant, v: `${info.start}-${info.duration}` })}`),
+  demoSrc: (t, semitones, info, variant = '', clean = false) => (mock ? mock.mockStreamUrl(t) : `/api/tracks/${t.id}/demo?${qs({ semitones, variant, clean: clean || null, v: `${info.start}-${info.duration}` })}`),
   /** Inne wersje dema dla kont: {keys, variants, available, left, items: [{semitones, variant, status, error}]}. Zlecenie: 200 gotowe, 202 w toku. */
   demoVersions: (id, signal) => req(`/api/tracks/${id}/demo/variants`, { signal }),
   orderDemoVersion: (id, semitones, variant) => req(`/api/tracks/${id}/demo`, json('POST', { semitones, variant })),
@@ -154,6 +154,11 @@ export const api = {
   karaoke: (id, signal) => req(`/api/tracks/${id}/karaoke`, { signal }),
   /** Mikser w innej tonacji ({semitones}) albo gotowy miks do pobrania (z `vocals` i `instrumental` 0–100, co 5): {name, label, status, progress, error, url}. */
   mixOrder: (id, d) => req(`/api/tracks/${id}/mixes`, json('POST', d)),
+  /** Utwór z wyciszonymi słowami: {status, step, progress, muted, unplaced, missing, can_order, message, url, download_url}. Jedno zlecenie robi wszystkie brakujące kroki. */
+  clean: (id, { kinds = ['vulgar'], semitones = 0, mixer = false } = {}, signal) => req(`/api/tracks/${id}/clean?${kinds.map((k) => `kinds=${k}&`).join('')}${qs({ semitones, mixer })}`, { signal }),
+  orderClean: (id, d = {}) => req(`/api/tracks/${id}/clean`, json('POST', d)),
+  cleanPlaces: (id, signal) => req(`/api/tracks/${id}/clean/places`, { signal }),
+  saveCleanPlaces: (id, d) => req(`/api/tracks/${id}/clean/places`, json('PUT', d)),
   mixStatus: (id, name, signal) => req(`/api/tracks/${id}/mixes/${name}`, { signal }),
   stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
   /** Przy literówce: {suggestion: {q, total} | null}. */

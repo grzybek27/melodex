@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from . import db, lyrics, stems
+from .scanner import utcnow
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +102,13 @@ class AsrService:
                      (model, track_id))
         self.wake()
 
+    def order_words(self, conn: sqlite3.Connection, track) -> None:
+        """Rozpoznanie dla samych czasów słów. Tekst z pliku i ręczna poprawka zostają, bo lyrics.save() nie nadpisuje ich rozpoznaniem.
+        Rozpoznany wcześniej tekst liczymy tym samym modelem, żeby nie zmienić go przy okazji."""
+        old = conn.execute("SELECT j.model FROM asr_jobs j JOIN lyrics l ON l.track_id = j.track_id WHERE j.track_id = ? AND l.source = 'asr'", (track["id"],)).fetchone()
+        self._forget(track)      # kontener oddałby zapamiętany wynik, a w starszych nie ma czasów słów
+        self.order(conn, track["id"], old["model"] if old and self.ready(old["model"]) else DEFAULT_MODEL)
+
     def demand(self, conn: sqlite3.Connection, track_id: int) -> bool:
         """Zlecenie po odsłuchu: tylko utwór bez tekstu i bez wcześniejszej próby. Kontrola jest tania, bo pyta o nią każdy odsłuch."""
         cfg = config(conn)
@@ -166,7 +174,16 @@ class AsrService:
                 self._save(conn, track["id"], json.loads(row["result"]))
             return True
         conn.execute("UPDATE asr_jobs SET result=NULL WHERE track_id=?", (track["id"],))
+        conn.execute("DELETE FROM track_words WHERE track_id = (SELECT track_id FROM lyrics WHERE track_id = ? AND source = 'asr')", (track["id"],))
         return lyrics.delete(conn, track["id"], source="asr")
+
+    @staticmethod
+    def _keep_words(conn: sqlite3.Connection, r, res: dict) -> None:
+        """Czasy słów do osobnej tabeli, także gdy utwór ma tekst z pliku. Starszy kontener ich nie podaje: wtedy zostają poprzednie."""
+        words = [line.pop("words", None) for line in res["lines"]]
+        if None not in words:
+            conn.execute(f"INSERT OR REPLACE INTO track_words(track_id, mark, lines, at) SELECT t.id, {_MARK}, ?, ? FROM tracks t WHERE t.id = ?",
+                         (json.dumps(words, ensure_ascii=False, separators=(",", ":")), utcnow(), r["id"]))
 
     @staticmethod
     def _save(conn: sqlite3.Connection, track_id: int, res: dict) -> None:
@@ -295,6 +312,7 @@ class AsrService:
         if conn.execute("SELECT 1 FROM asr_jobs WHERE track_id=? AND state='waiting' AND model=?", (r["id"], r["model"])).fetchone() is None:
             return True  # anulowane albo zlecone innym modelem w tej chwili
         res = job["result"]
+        self._keep_words(conn, r, res)
         conn.execute("UPDATE asr_jobs SET result=? WHERE track_id=?", (json.dumps(res, ensure_ascii=False), r["id"]))
         self._save(conn, r["id"], res)
         self._finish(conn, r, "done")

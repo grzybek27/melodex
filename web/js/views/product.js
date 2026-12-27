@@ -28,6 +28,7 @@ import { loadStemsPanel } from './stems.js';
 import { loadLyricsPanel } from './lyrics-asr.js';
 import { contentLine } from '../components/content-mark.js';
 import { loadContentPanel } from '../components/content-panel.js';
+import { cleanPanel } from '../components/clean-panel.js';
 
 export async function productView(root, { params, signal }) {
   let t;
@@ -47,6 +48,7 @@ export async function productView(root, { params, signal }) {
   const versions = demoVersions(t, signal, cleanups);
   page.append(listen(t, cleanups, () => versions?.show(playsDemo(t))));
   if (versions) page.append(versions.el);
+  if (['clean', 'cleanmix'].some((f) => session.features.has(f))) page.append(cleanPanel(t, signal, cleanups));
   if (session.canDownload && session.offers('pitch')) page.append(pitchPanel(t, signal, cleanups));
 
   // Sekcje dodatkowe ładują się obok siebie i nie blokują strony produktu; błąd jednej nie psuje reszty.

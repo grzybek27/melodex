@@ -12,9 +12,10 @@ import shutil
 import subprocess
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 log = logging.getLogger(__name__)
 
@@ -186,10 +187,12 @@ class PitchService:
         self.run_ffmpeg(job, track, cmd)
 
     @staticmethod
-    def run_ffmpeg(job: Job, track: dict, cmd: list[str]) -> None:
-        """Uruchamia `cmd` z „-progress pipe:1” i przekazuje postęp do zadania."""
+    def run_ffmpeg(job: Job, track: dict, cmd: list[str], feed: Iterator[bytes] | None = None) -> None:
+        """Uruchamia `cmd` z „-progress pipe:1” i przekazuje postęp do zadania. `feed` trafia na wejście, dopóki ffmpeg czyta."""
         duration = track.get("duration") or 0
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if feed else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if feed:
+            threading.Thread(target=_pour, args=(feed, proc.stdin.buffer), name=f"feed-{job.key}", daemon=True).start()
         deadline = time.monotonic() + max(RENDER_TIMEOUT, duration * 0.5)
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -295,6 +298,17 @@ class PitchService:
                 break
             if p != keep and _discard(p):
                 total -= st.st_size
+
+
+def _pour(feed: Iterator[bytes], pipe) -> None:
+    try:
+        for data in feed:
+            pipe.write(data)
+    except (OSError, ValueError):   # ffmpeg skończył
+        pass
+    finally:
+        with suppress(OSError, ValueError):
+            pipe.close()
 
 
 def _discard(p: Path) -> bool:

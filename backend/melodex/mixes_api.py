@@ -1,11 +1,14 @@
 """Mikser w innej tonacji i pobieranie własnego miksu (/api/tracks/{id}/mixes)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictInt
 
-from . import access, db, edits, mixes, pitch, processing, stems, tagcopy
+from . import access, clean, content, db, edits, mixes, pitch, processing, stems, tagcopy
+from .clean_api import Kinds
 from .config import MIME_TYPES, Settings
 
 
@@ -14,6 +17,7 @@ class MixRequest(BaseModel):
     semitones: StrictInt = 0
     vocals: StrictInt | None = None
     instrumental: StrictInt | None = None
+    remove: Kinds = []      # rodzaje treści, na których wokal cichnie
 
 
 def register(app: FastAPI) -> None:
@@ -22,13 +26,18 @@ def register(app: FastAPI) -> None:
     S: Settings = app.state.settings
     P: pitch.PitchService = app.state.pitch
     W: stems.StemsClient = app.state.stems
+    C: clean.CleanService = app.state.clean
 
-    def allowed(request: Request, conn, spec: mixes.Spec) -> None:
+    def allowed(request: Request, conn, spec: mixes.Spec, play: bool = False) -> None:
         on = processing.features(conn)
-        if not {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}["enabled"]:
+        if spec.clean and not is_admin(request, conn) and not (on["cleanmix"] or play and spec.clean == clean.VULGAR and on["clean"]):
+            raise HTTPException(403, "Wersje z wyciszonymi słowami są wyłączone")
+        if not spec.clean and not {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}["enabled"]:
             raise HTTPException(404, "Separacja jest wyłączona")
         if spec.semitones and not on["pitch"]:
             raise HTTPException(404, "Zmiana tonacji jest wyłączona")
+        if spec.clean and spec.levels == (100, 100):    # sam utwór z wyciszeniami, bez zmiany głośności
+            return
         wanted = ("mixdown",) if spec.levels else ("mixer", "karaoke")
         if not (is_admin(request, conn) or any(on[f] for f in wanted)):
             raise HTTPException(403, "Pobieranie miksu jest wyłączone" if spec.levels else "Mikser jest wyłączony")
@@ -57,36 +66,70 @@ def register(app: FastAPI) -> None:
         url = f"/api/tracks/{track['id']}/mixes/{spec.name}/file" if ready else None
         return {"name": spec.name, "label": spec.label, "status": job.status, "progress": round(job.progress, 3), "error": job.error, "url": url}
 
+    def clean_out(conn, track: dict, spec: mixes.Spec) -> dict:
+        found = C.state(conn, track, spec, may_order=False)
+        url = f"/api/tracks/{track['id']}/mixes/{spec.name}/file" if found["status"] == "ready" else None
+        return {"name": spec.name, "label": spec.label, "status": found["status"], "progress": found["progress"], "url": url,
+                "error": found["message"] if found["status"] in ("error", "none", "unchecked") else None, "muted": found["muted"], "unplaced": found["unplaced"]}
+
     @app.post("/api/tracks/{track_id}/mixes")
     def order(track_id: int, body: MixRequest, request: Request, conn=Depends(get_conn)):
         if (body.vocals is None) != (body.instrumental is None):
             raise HTTPException(422, "Podaj głośność wokalu i podkładu")
         if min(body.vocals or 0, body.instrumental or 0) < 0:
             raise HTTPException(422, "Głośność nie może być ujemna")
-        spec = checked(mixes.Spec(body.semitones, None if body.vocals is None else (body.vocals, body.instrumental)))
+        spec = checked(mixes.Spec(body.semitones, None if body.vocals is None else (body.vocals, body.instrumental), content.mask(body.remove)))
         allowed(request, conn, spec)
         r = dict(load_track(conn, track_id, S))
+        if spec.clean:
+            known = C.analysis(conn, r)
+            if known.checked and not known.found(spec.clean):       # nie ma czego wyciszać: zwykły miks
+                spec = checked(replace(spec, clean=0))
+                allowed(request, conn, spec)
         if spec.levels:
             access.charge(request, conn, [item(track_id, spec)], check=True)   # nie licz pliku, którego konto i tak nie pobierze
         try:
+            if spec.clean:
+                if (made := clean_out(conn, r, spec))["status"] in ("none", "unchecked", "error"):
+                    if C.missing(conn, r, known, spec.clean):       # drogie kroki zleca tylko /clean
+                        raise clean.Problem("Najpierw przygotuj wersję z wyciszeniami na stronie utworu")
+                    C.order(conn, r, spec)
+                    made = clean_out(conn, r, spec)
+                return JSONResponse(made, status_code=200 if made["status"] == "ready" else 202)
             job = mixes.request(P, W, edits.in_file(conn, r), spec, ready_stems(r))
+        except clean.Problem as exc:
+            raise HTTPException(409, str(exc))
         except pitch.TooBusy:
             raise HTTPException(429, "Serwer przetwarza już inne utwory. Spróbuj za chwilę.")
         return JSONResponse(out(r, spec, job), status_code=200 if job.status == "ready" else 202)
 
-    def find(track_id: int, name: str, request: Request, conn) -> tuple[dict, mixes.Spec, pitch.Job | None]:
+    def find(track_id: int, name: str, request: Request, conn, play: bool = False) -> tuple[dict, mixes.Spec, pitch.Job | None]:
         spec = checked(name)
-        allowed(request, conn, spec)
+        allowed(request, conn, spec, play)
         r = dict(load_track(conn, track_id, S))
+        if spec.clean:
+            spec = C.spec(conn, r, spec)
+            return r, spec, mixes.status(P, r, spec, None) if spec.spans else None
         return r, spec, mixes.status(P, r, spec, ready_stems(r))
 
     @app.get("/api/tracks/{track_id}/mixes/{name}")
-    def status(track_id: int, request: Request, name: str = Path(max_length=12), conn=Depends(get_conn)):
+    def status(track_id: int, request: Request, name: str = Path(max_length=32), conn=Depends(get_conn)):
         r, spec, job = find(track_id, name, request, conn)
-        return JSONResponse(out(r, spec, job), headers={"Cache-Control": "no-store"})
+        return JSONResponse(clean_out(conn, r, spec) if spec.clean else out(r, spec, job), headers={"Cache-Control": "no-store"})
+
+    @app.api_route("/api/tracks/{track_id}/mixes/{name}/stream", methods=["GET", "HEAD"])
+    def stream(track_id: int, request: Request, name: str = Path(max_length=32), conn=Depends(get_conn)):
+        """Odtwarzanie utworu z wyciszonymi słowami. Własne głośności tylko do pobrania, bo to liczy limit."""
+        r, spec, job = find(track_id, name, request, conn, play=True)
+        if not spec.clean or spec.levels not in (None, (100, 100)):
+            raise HTTPException(404, "Ten miks można tylko pobrać")
+        if job is None or job.status != "ready":
+            raise HTTPException(409, "Ta wersja nie jest jeszcze gotowa")
+        P.touch(job)
+        return serve_file(request, job.out_path, MIME_TYPES[mixes.extension(spec, r)], None)
 
     @app.api_route("/api/tracks/{track_id}/mixes/{name}/file", methods=["GET", "HEAD"])
-    def file(track_id: int, request: Request, name: str = Path(max_length=12), conn=Depends(get_conn)):
+    def file(track_id: int, request: Request, name: str = Path(max_length=32), conn=Depends(get_conn)):
         """Plik miksera do odtwarzacza albo gotowy miks jako pobranie."""
         r, spec, job = find(track_id, name, request, conn)
         if job is None or job.status != "ready":

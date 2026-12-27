@@ -39,7 +39,7 @@ VARIANTS = ("instrumental", "vocals")   # fragment bez wokalu i sam wokal (demo_
 MAX_PER_USER = 3              # tyle innych tonacji jedno konto przygotowuje naraz, żeby nie zająć całej kolejki
 MAX_FAILS = 3                 # po tylu błędach z rzędu „Spróbuj ponownie” czeka RETRY_AFTER
 # Grupa 1: utwór i fragment (wspólne dla tonacji i wersji), grupa 2: id utworu.
-FILE_RE = re.compile(r"((\d+)_\d+_\d+_\d+)_[+-]\d{1,2}(?:_(?:" + "|".join(VARIANTS) + r"))?\.mp3")
+FILE_RE = re.compile(r"((\d+)_\d+_\d+_\d+)_[+-]\d{1,2}(?:_(?:" + "|".join(VARIANTS) + r"|clean-[0-9a-f]{8}))?\.mp3")   # clean: z wyciszonymi słowami (clean.py)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS track_demos (
@@ -923,7 +923,7 @@ class DemoService:
         if source is None:
             source, start = Path(track["path"]), plan.start
         else:  # ścieżki z separacji mają zawsze 44,1 kHz
-            track = {**track, "path": str(source), "sample_rate": 44100, "title": f"{track['title']} ({variant})"}
+            track = {**track, "path": str(source), "sample_rate": 44100, "title": f"{track['title']} ({'wyciszone wulgaryzmy' if variant.startswith('clean') else variant})"}
         try:
             self._call(render_command({**track, "path": str(source)}, start, plan.duration, semitones, bool(self.rubberband), tmp), RENDER_TIMEOUT)
             if not tmp.is_file() or tmp.stat().st_size < 1000:

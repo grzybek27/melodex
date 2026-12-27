@@ -26,6 +26,8 @@ class Features(BaseModel):
     tempo: bool | None = None
     stage: bool | None = None
     stage_text: bool | None = None
+    clean: bool | None = None
+    cleanmix: bool | None = None
 
 
 class Schedule(BaseModel):

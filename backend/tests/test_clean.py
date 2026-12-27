@@ -1,0 +1,458 @@
+"""Utwór z wyciszonymi słowami: szukanie miejsc, prawdziwy ffmpeg na sztucznych tonach, trasy i kroki zlecenia z atrapą kontenera separacji."""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import subprocess
+import threading
+import time
+from array import array
+
+import pytest
+
+import test_stems
+from melodex import clean, content_rules, db, mixes
+from test_accounts import make_admin, make_user, me
+from test_api import library  # noqa: F401 — fixture library
+from test_mixes import LEN, SR, onset, pcm, quad  # noqa: F401 — fixture quad
+from test_stems import Handler, Server, env, first  # noqa: F401 — fixture env
+
+V, S, A = (content_rules.BITS[k] for k in ("vulgar", "sex", "alcohol"))
+
+
+def line(start, *words, step=0.5):
+    """Rozpoznana linijka: każde słowo trwa 0,4 s, następne zaczyna się po `step`."""
+    return [[round(start + i * step, 2), round(start + i * step + 0.4, 2), w] for i, w in enumerate(words)]
+
+
+def look(text="", words=None, lines=None, manual=None, own=None, language=None):
+    return clean.analyse(text, language, json.dumps(lines) if lines else None, json.dumps(words) if words is not None else None, manual, json.dumps(own) if own else None)
+
+
+def marks(a):
+    return [(p.start, p.end, p.kind, p.source) for p in a.places]
+
+
+# --- szukanie miejsc ---------------------------------------------------------------------------
+
+def test_word_from_recognition():
+    a = look("jedzie kurwa pociąg nocny", [line(1, "jedzie", "kurwa", "pociąg", "nocny")])
+    assert marks(a) == [(1.5, 1.9, "vulgar", "word")] and a.checked and a.timed and a.lost == ()
+    assert a.spans(V, 100) == ((1.38, 2.05),) and a.spans(S, 100) == () and a.found(V | S) == ["vulgar"]
+    assert a.spans(V, 1.6) == ((1.38, 1.6),)
+
+
+def test_other_kinds_mute_the_whole_line():
+    a = look("", [line(1, "nowy", "dzień"), line(5, "seks", "w", "wielkim", "mieście"), line(9, "koniec")])
+    assert marks(a) == [(5, 6.9, "sex", "line")]
+
+
+def test_text_from_file_finds_misheard_and_missing_words():
+    heard = [line(1, "jedzie", "kurka", "pociąg", "nocny"), line(4, "stoi", "peron")]
+    a = look("jedzie kurwa pociąg nocny\nstoi zjebany peron", heard)
+    assert marks(a) == [(1.5, 1.9, "vulgar", "word"), (4, 4.9, "vulgar", "word")]       # przesłyszane słowo; brakujące sklejone z sąsiadami
+
+
+def test_line_time_when_the_word_is_unknown():
+    text, lines = "jedzie pociąg\nzostaw to kurwa", [{"start": 1, "end": 3, "text": ""}, {"start": 4, "end": 7, "text": ""}]
+    a = look(text, None, lines)
+    assert marks(a) == [(4, 7, "vulgar", "line")] and not a.timed and a.lost == ()
+    a = look(text, [line(20, "zupełnie", "inny", "tekst")])
+    assert a.places == () and a.lost == (("vulgar", "zostaw to kurwa"),) and a.unplaced(V) == 1 and a.unplaced(S) == 0
+
+
+def test_weak_hits_count_only_for_a_marked_kind():
+    words = [line(1, "polej", "zimna"), line(5, "ciepły", "wiatr")]
+    text = "polej zimna\nciepły wiatr"
+    weak = [h for h in content_rules.find(text) if not h.strong]
+    assert weak and look(text, words).places == ()
+    assert [p.kind for p in look(text, words, manual=A).places] == ["alcohol"]
+
+
+def test_admin_decision_and_silence_without_text():
+    assert look("jedzie kurwa pociąg", [line(1, "jedzie", "kurwa", "pociąg")], manual=0).found(V) == []
+    a = look("zwykły tekst o niczym", [line(1, "zwykły", "tekst")], manual=S)
+    assert a.lost == (("sex", ""),) and a.unplaced(S) == 1
+    assert look().reason == "no_text" and look("", []).reason == "no_text"        # pusty wynik rozpoznania to nie dowód
+    assert not look("ich weiß nicht was soll es bedeuten dass ich so traurig bin ein märchen aus alten zeiten das kommt mir nicht aus dem sinn").checked
+    ok = look("jedzie pociąg z daleka i nikogo nie czeka", None)
+    assert ok.checked and ok.found(content_rules.ALL) == []
+
+
+def test_manual_places():
+    words = [line(1, "jedzie", "kurwa", "pociąg"), line(5, "kurwa", "mać")]
+    a = look("", words, own={"skip": [[1.45, 1.92, "vulgar"]], "add": [[8, 9, "vulgar"]]})
+    assert [p.start for p in a.places] == [5, 8] and [p.start for p in a.skipped] == [1.5]
+    lost = look("jedzie\nkurwa", [line(1, "nic", "podobnego")], own={"done": [["vulgar", "kurwa"]]})
+    assert lost.lost == () and lost.places == ()
+
+
+def test_neighbours_join_and_repeated_word_is_not_lost():
+    a = look("kurwa kurwa ja kurwa", [line(1, "kurwa", "ja", "kurwa")])
+    assert a.spans(V, 60)[-1][1] == pytest.approx(2.55)
+    assert look("", [line(1, "kurwa", "kurwa", "kurwa")]).spans(V, 60) == ((0.88, 2.55),)
+
+
+def test_long_text_is_quick():
+    began = time.monotonic()
+    look("\n".join(["la la la kurwa la la"] * 400), [line(i * 4, *["la"] * 6) for i in range(380)])
+    assert time.monotonic() - began < 20
+
+
+# --- dźwięk ----------------------------------------------------------------------------------------
+
+def render(quad, tmp_path, spec, track=None):  # noqa: F811
+    src = tmp_path / "src.wav"
+    if not src.exists():
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(quad), "-af", "pan=stereo|c0=c0|c1=c1", str(src)], check=True)
+    track = {"id": 1, "path": str(src), "format": "flac", "title": "t", "artist": "a", "duration": LEN, "sample_rate": SR, "bitrate": 900, **(track or {})}
+    out = tmp_path / f"{spec.name}.out"
+    rubber = "rubberband" in subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
+    job = mixes.pitch.Job("k", 1, spec.semitones, out)
+    mixes.pitch.PitchService.run_ffmpeg(job, track, mixes.command(spec, track, quad, out, rubber), mixes.gain(spec.spans) if spec.spans else None)
+    return pcm(out.read_bytes(), tmp_path)
+
+
+def peak(ch, a, b):
+    return max(abs(v) for v in ch[round(a * SR):round(b * SR)]) / 32768
+
+
+SPANS = ((1.5, 2.0), (2.6, 3.1))
+
+
+def test_only_the_vocal_goes_silent(quad, tmp_path):  # noqa: F811
+    plain, muted = (render(quad, tmp_path, mixes.Spec(0, None, V, s)) for s in (((100.0, 101.0),), SPANS))
+    assert len(muted) == 4 and len(muted[0]) == len(plain[0]) == LEN * SR
+    assert muted[2] == plain[2] and muted[3] == plain[3]                     # podkład co do próbki
+    for ch in (0, 1):
+        for a, b in SPANS:
+            assert peak(muted[ch], a, b) == 0
+        assert muted[ch][:round(1.46 * SR)] == plain[ch][:round(1.46 * SR)]     # poza oknami i brzegami bez zmian
+        assert muted[ch][round(2.04 * SR):round(2.56 * SR)] == plain[ch][round(2.04 * SR):round(2.56 * SR)]
+        assert muted[ch][round(3.14 * SR):] == plain[ch][round(3.14 * SR):]
+    # Bez trzasku: kolejne próbki nigdy nie skaczą bardziej niż w samym nagraniu.
+    jump = lambda x: max(abs(a - b) for a, b in zip(x[round(1.2 * SR):], x[round(1.2 * SR) + 1:]))  # noqa: E731
+    assert jump(muted[0]) <= jump(plain[0]) + 40
+
+
+def test_stereo_with_other_volume_and_key(quad, tmp_path):  # noqa: F811
+    loud = render(quad, tmp_path, mixes.Spec(0, (100, 0), V, SPANS))
+    assert len(loud) == 2 and len(loud[0]) == LEN * SR and peak(loud[0], 1.52, 1.98) < 0.001 < 0.1 < peak(loud[0], 2.1, 2.5)
+    moved = render(quad, tmp_path, mixes.Spec(3, (100, 0), V, SPANS))
+    assert abs(len(moved[0]) / SR - LEN) < 0.1 and abs(onset(moved[0]) - 1) < 0.06
+    assert peak(moved[0], 1.6, 1.9) < 0.02 and peak(moved[0], 2.2, 2.45) > 0.1 and peak(moved[0], 2.7, 3.0) < 0.02   # tonacja nie przesuwa czasu
+
+
+def test_three_hundred_places(quad, tmp_path):  # noqa: F811
+    """Dwie minuty nagrania i 300 wyciszeń; po nich jeszcze takie, których nagranie nie obejmuje."""
+    seconds, out = 125, tmp_path / "out.flac"
+    long = tmp_path / "long.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=440:r={SR}:d={seconds}", "-filter_complex", "[0]volume=4,asplit=4[a][b][c][d];[a][b][c][d]amerge=4,channelmap=map=0|1|2|3:channel_layout=quad", "-sample_fmt", "s16", str(long)], check=True)
+    spans = tuple((round(1 + i * 0.4, 3), round(1.1 + i * 0.4, 3)) for i in range(300))
+    spec = mixes.Spec(0, None, V, spans + tuple((200.0 + i, 200.4 + i) for i in range(50)))
+    cmd = mixes.command(spec, {"path": "x", "format": "flac"}, long, out, False)
+    assert sum(map(len, cmd)) < 2000
+    mixes.pitch.PitchService.run_ffmpeg(mixes.pitch.Job("k", 1, 0, out), {"duration": seconds}, cmd, mixes.gain(spec.spans))
+    vocal, backing, before = (array("h", subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-af", f"pan=mono|c0=c{c}", "-f", "s16le", "-"], capture_output=True, check=True).stdout)
+                              for f, c in ((out, 0), (out, 2), (long, 2)))
+    assert len(vocal) == seconds * SR and backing == before
+    for a, b in spans:
+        assert not any(vocal[round(a * SR):round(b * SR)]), a
+        assert max(vocal[round((b + 0.05) * SR):round((b + 0.2) * SR)]) > 8000, b
+
+
+def test_gain_is_smooth():
+    def take(spans, seconds):
+        data, stream = b"", mixes.gain(spans)
+        while len(data) < seconds * SR * 4:
+            data += next(stream)
+        return memoryview(data[:int(seconds * SR) * 4]).cast("f")
+    for spans in (((0.0, 0.5),), SPANS):
+        x = take(spans, 4)
+        for a, b in spans:
+            assert not any(x[round(a * SR):round(b * SR)])
+        assert x[-1] == 1 and max(abs(p - q) for p, q in zip(x, x[1:])) < 0.002
+
+
+def test_names():
+    for name in ("0v100i100c1", "-3c1", "2v0i100c127", "0c5"):
+        assert mixes.parse(name).name == name and mixes.parse(name).problem is None
+    assert mixes.parse("0v100i100c0") is None and mixes.parse("0c999").problem and mixes.parse("0v100i100").problem
+    assert mixes.Spec(2, (100, 100), V | S).label == "+2 półtony, wyciszone: wulgaryzmy, seks"
+    a, b = (mixes.suffix(mixes.Spec(0, (100, 100), V, s), None) for s in (SPANS, SPANS[:1]))
+    assert a != b and mixes.pitch.FILE_RE.fullmatch(f"5_-7_+0{a}.mp3")
+
+
+# --- trasy i kroki --------------------------------------------------------------------------------
+
+TEXT = "jedzie kurwa pociąg nocny przez las"
+HEARD = [line(1.0, "jedzie", "kurwa", "pociąg", "nocny")]
+
+
+class Worker(Handler):
+    """Atrapa separacji z rozpoznawaniem tekstu."""
+
+    def do_GET(self):
+        st, m = self.state, re.fullmatch(r"/lyrics/([^/?]+)", self.path)
+        if self.path == "/status":
+            return self.reply(200, {"version": "t", "config": st["config"], "mix": True, "lyrics_model": {"ready": True}, **({"lyrics_words": True} if st["words"] else {})})
+        if not m:
+            return super().do_GET()
+        if m[1] not in st["lyrics"]:
+            return self.reply(404, {"detail": "Brak zadania"})
+        lines = [{"start": x[0][0], "end": x[-1][1], "text": " ".join(w[2] for w in x), **({"words": x} if st["words"] else {})} for x in st["heard"]]
+        done = {"text": "\n".join(x["text"] for x in lines), "lines": lines, "language": None, "model": "atrapa"}
+        self.reply(200, {"status": "ready", "progress": 1, "queue_position": 0, "error": None, "result": done})
+
+    do_HEAD = Handler.do_HEAD
+
+    def do_POST(self):
+        if not self.path.startswith("/lyrics/"):
+            return super().do_POST()
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.state["lyrics"].add(self.path.split("?")[0].split("/")[2])
+        self.state["asked"] = self.state.get("asked", 0) + 1
+        self.reply(202, {})
+
+    def do_DELETE(self):
+        if self.path.startswith("/lyrics/"):
+            self.state["lyrics"].discard(self.path.split("/")[2])
+            return self.reply(204)
+        super().do_DELETE()
+
+
+@pytest.fixture()
+def shop(env, quad, monkeypatch):  # noqa: F811
+    c, sock = env
+    sock.parent.mkdir()
+    monkeypatch.setattr(test_stems, "AUDIO", quad.read_bytes())
+    Handler.state = {"jobs": {}, "ready": False, "config": {}, "lyrics": set(), "heard": HEARD, "words": True}
+    srv = Server(str(sock), Worker)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    c.app_settings = c.app.state.settings
+    c.user = make_admin(c)
+    sql(c, "UPDATE tracks SET duration = ?", LEN)      # tyle trwa nagranie z atrapy
+    c.track = first(c)
+    c.base = f"/api/tracks/{c.track['id']}"
+    yield c
+    srv.shutdown()
+    srv.server_close()
+
+
+def sql(c, query, *args):
+    with db.closing(db.connect(c.app_settings.db_path)) as conn:
+        return conn.execute(query, args).fetchall()
+
+
+def write(c, text, source="file"):
+    sql(c, "INSERT OR REPLACE INTO lyrics(track_id, text, source, updated_at) VALUES(?, ?, ?, '2026')", c.track["id"], text, source)
+
+
+def turn(c, times=1):
+    """Tyle obiegów pętli rozpoznawania i wyciszeń; w testach nie działają w tle."""
+    for _ in range(times):
+        with db.closing(db.connect(c.app_settings.db_path)) as conn:
+            c.app.state.asr.step(conn)
+            c.app.state.clean.step(conn)
+
+
+def finish(c, url, **params):
+    for _ in range(150):
+        turn(c)
+        j = c.get(url, params=params).json()
+        if j["status"] in ("ready", "error", "clean"):
+            return j
+        time.sleep(0.1)
+    raise AssertionError(j)
+
+
+def test_one_order_does_every_step(shop, tmp_path):
+    write(shop, TEXT)
+    url = f"{shop.base}/clean"
+    j = shop.get(url).json()
+    assert (j["status"], j["missing"], j["can_order"], j["found"], j["muted"], j["unplaced"]) == ("none", ["words", "stems"], True, ["vulgar"], 0, 1)
+    assert shop.post(url, json={}).status_code == 202
+    turn(shop)
+    assert shop.get(url).json()["step"] == "words"
+    turn(shop, 3)
+    j = shop.get(url).json()
+    assert j["step"] == "stems" and j["status"] == "queued" and len(Handler.state["jobs"]) == 1
+    Handler.state["ready"] = True
+    j = finish(shop, url)
+    assert j["status"] == "ready" and (j["muted"], j["unplaced"], j["name"]) == (1, 0, "0v100i100c1") and Handler.state["asked"] == 1
+    assert sql(shop, "SELECT text, source FROM lyrics")[0][:] == (TEXT, "file") and sql(shop, "SELECT * FROM clean_jobs") == []    # tekst z pliku nietknięty
+    r = shop.get(j["url"], headers={"Range": "bytes=0-99"})
+    assert r.status_code == 206 and "content-disposition" not in r.headers
+    r = shop.get(j["download_url"])
+    assert "attachment" in r.headers["content-disposition"] and "wyciszone" in r.headers["content-disposition"]
+    assert len(pcm(r.content, tmp_path)) == 2
+    assert shop.post(url, json={}).status_code == 200                       # gotowe drugi raz się nie robi
+    Handler.state["jobs"].clear()                                              # kontener usunął ścieżki: plik dalej działa
+    assert shop.get(url).json()["status"] == "ready" and shop.get(j["url"]).status_code == 200
+
+
+def test_nothing_found_ends_without_separation(shop):
+    Handler.state["heard"] = [line(1, *"jedzie pociąg z daleka i na nikogo nie czeka konduktorze łaskawy byle nie do Warszawy tak to jest że nie ma mnie tu".split(), step=0.1)]
+    url = f"{shop.base}/clean"
+    assert shop.get(url).json()["status"] == "unchecked"
+    assert shop.post(url, json={}).status_code == 202
+    assert finish(shop, url)["status"] == "clean" and Handler.state["jobs"] == {}
+    r = shop.post(f"{shop.base}/mixes", json={"vocals": 100, "instrumental": 100, "remove": ["vulgar"]})
+    assert r.status_code == 422                                                 # nie ma czego usuwać: to byłby oryginał
+
+
+def test_old_container(shop):
+    Handler.state["words"] = False
+    write(shop, TEXT)
+    j = shop.get(f"{shop.base}/clean").json()
+    assert j["status"] == "none" and not j["can_order"] and "Zaktualizuj" in j["message"]
+    assert shop.post(f"{shop.base}/clean", json={}).status_code == 409 and sql(shop, "SELECT * FROM clean_jobs") == []
+    sql(shop, "UPDATE lyrics SET lines = ?", json.dumps([{"start": 1, "end": 3, "text": TEXT}]))
+    Handler.state["ready"] = True
+    assert shop.post(f"{shop.base}/clean", json={}).status_code == 202         # czas wersu wystarczy: cichnie cały wers
+    j = finish(shop, f"{shop.base}/clean")
+    assert j["status"] == "ready" and j["muted"] == 1
+    assert shop.get(f"{shop.base}/clean/places").json()["places"][0]["source"] == "line"
+
+
+def test_no_text_and_failed_recognition(shop):
+    Handler.state["heard"] = []
+    url = f"{shop.base}/clean"
+    assert shop.post(url, json={}).status_code == 202
+    j = finish(shop, url)
+    assert j["status"] == "error" and "nie mamy tekstu" in j["message"] and j["url"] is None
+
+
+def test_kinds_volume_and_places(shop):
+    Handler.state["ready"] = True
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
+    write(shop, "")
+    url = f"{shop.base}/clean"
+    shop.post(url, json={"kinds": ["vulgar", "sex"]})
+    both = finish(shop, url, kinds=["vulgar", "sex"])
+    assert both["muted"] == 2 and both["name"].endswith("c3") and both["label"] == "wyciszone: wulgaryzmy, seks"
+    one = shop.get(url).json()
+    assert one["missing"] == [] and one["can_order"] and one["muted"] == 1
+    r = shop.post(f"{shop.base}/mixes", json={"semitones": 2, "vocals": 50, "instrumental": 100, "remove": ["vulgar"]})
+    assert r.status_code in (200, 202) and r.json()["name"] == "2v50i100c1", r.text
+    assert finish(shop, f"{shop.base}/mixes/2v50i100c1")["url"].endswith("/2v50i100c1/file")
+    assert shop.get(f"{shop.base}/mixes/2v50i100c1/stream").status_code == 404    # własna głośność tylko jako pobranie
+
+    p = shop.get(f"{url}/places").json()
+    assert [(x["kind"], x["text"]) for x in p["places"]] == [("vulgar", "kurwa"), ("sex", "seks")]
+    vulgar = {k: p["places"][0][k] for k in ("start", "end", "kind")}
+    p = shop.put(f"{url}/places", json={"skip": [vulgar], "add": [{"start": 2.5, "end": 2.9, "kind": "vulgar"}]}).json()
+    assert [x["source"] for x in p["places"]] == ["manual", "line"] and len(p["skipped"]) == 1
+    assert shop.get(url, params={"kinds": ["vulgar", "sex"]}).json()["status"] == "none"       # inna lista, inny plik
+    with db.closing(db.connect(shop.app_settings.db_path)) as conn:                         # ponowne rozpoznanie nie rusza poprawek
+        shop.app.state.asr.order_words(conn, conn.execute("SELECT * FROM tracks WHERE id = ?", (shop.track["id"],)).fetchone())
+    turn(shop, 3)
+    assert shop.get(f"{url}/places").json()["edits"] == p["edits"] and Handler.state["asked"] == 2
+    for bad in ({"add": [{"start": 3, "end": 2, "kind": "vulgar"}]}, {"add": [{"start": 9999, "end": 10000, "kind": "vulgar"}]}, {"add": [{"start": 1, "end": 2, "kind": "x"}]}):
+        assert shop.put(f"{url}/places", json=bad).status_code == 422
+    sql(shop, "UPDATE tracks SET fingerprint = 'inne nagranie', size = size + 1")               # podmiana pliku unieważnia czasy i poprawki
+    p = shop.get(f"{url}/places").json()
+    assert not p["timed"] and p["edits"] == {"add": [], "skip": [], "done": []}
+
+
+def test_rights_and_switches(shop):
+    write(shop, TEXT)
+    put = lambda **f: shop.put("/api/settings/processing", json={"features": f})  # noqa: E731
+    full = make_user(shop, can_download=True)
+    poor = make_user(shop, {"email": "druga@example.com", "name": "Druga", "password": "haslo-haslo-1"})
+    url = f"{shop.base}/clean"
+    for c in (full, poor):
+        j = c.get(url).json()
+        assert not j["can_order"] and "administrator" in j["message"].lower() and "kurwa" not in json.dumps(j) and c.get(f"{url}/places").status_code == 403
+        assert c.post(url, json={}).status_code == 403
+    shop.put("/api/settings/stems", json={"access": "everyone"})
+    assert full.get(url).json()["can_order"] and not poor.get(url).json()["can_order"]
+    shop.put("/api/settings/stems", json={"access": "admin"})
+    Handler.state["ready"] = True
+    shop.post(url, json={})
+    ready = finish(shop, url)
+    assert full.get(url).json()["url"] == ready["url"] and full.get(ready["url"]).status_code == 200
+    assert poor.get(url).json()["url"] is None and poor.get(ready["url"]).status_code == 403
+    r = full.post(url, json={"semitones": 2})                                    # sam miks jest tani, więc słuchacz może go zlecić
+    assert r.status_code == 202, r.text
+    assert finish(shop, url, semitones=2)["status"] == "ready"
+
+    put(cleanmix=False)
+    assert {"clean"} == {"clean", "cleanmix"} & set(me(full)["features"]) == {"clean", "cleanmix"} & set(me(poor)["features"])
+    assert full.get(ready["url"]).status_code == 200 and full.get(ready["download_url"]).status_code == 403 and full.get(url).json()["download_url"] is None
+    assert full.get(url, params={"kinds": ["sex"]}).status_code == 403
+    put(clean=False)
+    assert full.get(url).status_code == 403 and full.get(ready["url"]).status_code == 403 and shop.get(url).status_code == 200
+    put(clean=True, cleanmix=True)
+
+    assert me(full)["user"]["clean"] is False and full.patch("/api/me", json={"clean": True}).json()["clean"] is True
+    assert me(full)["user"]["clean"] and full.patch("/api/me", json={"name": "Nowa"}).json()["name"] == "Nowa" and me(full)["user"]["clean"]
+    assert full.patch("/api/me", json={"clean": 1}).status_code == 422 and full.patch("/api/me", json={}).status_code == 422
+
+
+def test_download_counts_once(shop):
+    write(shop, TEXT)
+    Handler.state["ready"] = True
+    shop.post(f"{shop.base}/clean", json={})
+    ready = finish(shop, f"{shop.base}/clean")
+    c = make_user(shop, can_download=True)
+    shop.patch(f"/api/users/{c.user['id']}", json={"download_limit": {"count": 1, "period": "day"}})
+    for _ in range(3):
+        assert c.get(ready["url"]).status_code == 200                        # odtwarzanie nie zużywa limitu
+    assert me(c)["quota"]["left"] == 1
+    assert c.get(ready["download_url"]).status_code == 200 and c.get(ready["download_url"]).status_code == 200 and me(c)["quota"]["left"] == 0
+    assert c.get(f"{shop.base}/download").status_code == 429
+
+
+def test_demo(shop, tmp_path):
+    url, info = f"{shop.base}/demo", f"{shop.base}/demo/info"
+    assert shop.put(url, json={"start": 0, "duration": LEN}).status_code == 200
+    assert shop.get(url, params={"clean": True}).status_code == 409 and shop.get(info, params={"clean": True}).json()["status"] == "refused"
+    write(shop, TEXT)
+    j = shop.get(info, params={"clean": True}).json()
+    assert j["status"] == "refused" and "kurwa" not in json.dumps(j)
+    assert shop.get(info, params={"clean": True, "variant": "instrumental"}).json()["status"] != "refused"
+    Handler.state["ready"] = True
+    shop.post(f"{shop.base}/clean", json={})
+    finish(shop, f"{shop.base}/clean")
+    for _ in range(100):
+        r = shop.get(url, params={"clean": True})
+        if r.status_code != 202:
+            break
+        time.sleep(0.1)
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg", r.text
+    j = shop.get(info, params={"clean": True}).json()
+    assert j["status"] == "ready" and j["muted"] == 1 and j["unplaced"] == 0
+    assert any("_clean-" in p.name for p in shop.app.state.demo.cache_dir.iterdir())
+    guest = type(shop)(shop.app)
+    assert guest.get(url, params={"clean": True}).content == r.content
+    write(shop, "jedzie pociąg z daleka i na nikogo nie czeka", "manual")
+    sql(shop, "UPDATE track_words SET lines = '[]'")
+    assert shop.get(info, params={"clean": True}).json()["muted"] == 0 and shop.get(url, params={"clean": True}).content != r.content
+
+
+def test_queue_is_full_and_survives_restart(shop):
+    write(shop, TEXT)
+    url = f"{shop.base}/clean"
+    shop.post(url, json={})
+    turn(shop, 3)
+    Handler.state["jobs"].clear()
+    Handler.state["full"] = True
+    sql(shop, "UPDATE clean_jobs SET asked_stems = 0")
+    turn(shop, 2)
+    assert shop.get(url).json()["status"] == "queued"                             # pełna kolejka: czeka, a nie zgłasza błąd
+    Handler.state.update(full=False, ready=True)
+    shop.app.state.clean = clean.CleanService(shop.app_settings.db_path, shop.app.state.stems, shop.app.state.asr, shop.app.state.pitch)
+    assert finish(shop, url)["status"] == "ready"
+
+
+def test_migration(shop):
+    write(shop, TEXT)
+    path = shop.app_settings.db_path
+    with db.closing(sqlite3.connect(path)) as conn:
+        conn.executescript("DROP TABLE track_words; DROP TABLE clean_edits; DROP TABLE clean_jobs; ALTER TABLE users DROP COLUMN clean; PRAGMA user_version = 28;")
+    db.init(path)
+    db.init(path)
+    assert sql(shop, "PRAGMA user_version")[0][0] == db.SCHEMA_VERSION >= 29 and sql(shop, "SELECT text FROM lyrics")[0][0] == TEXT
+    assert shop.get(f"{shop.base}/clean").json()["status"] == "none"

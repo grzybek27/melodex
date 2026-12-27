@@ -11,6 +11,7 @@ import { actionFailed } from '../components/track-actions.js';
 import { navigate, render } from '../router.js';
 import { session } from '../session.js';
 import { themeCard } from '../theme.js';
+import { cleanCard } from '../components/clean-panel.js';
 import { dayName, quotaText } from '../components/access-fields.js';
 
 const AVATAR_PX = 256;
@@ -31,7 +32,7 @@ export function account(body, signal) {
   body.append(
     h('section.card-panel.row', h('div', h('h2', { text: u.name }), h('p.muted', { text: `${u.email} · ${u.role === 'admin' ? 'administrator' : 'użytkownik'} · konto od ${fmtDate(u.created_at)}` }),
       accessInfo(u)), out),
-    themeCard(signal), ...(rich ? [profile(), email()] : []), password(), ...(rich ? [devices(signal), removal()] : []));
+    themeCard(signal), ...(session.features.has('clean') ? [cleanCard()] : []), ...(rich ? [profile(), email()] : []), password(), ...(rich ? [devices(signal), removal()] : []));
 }
 
 /** Do kiedy jest pełny dostęp i ile pobrań zostało; stan z chwili otwarcia zakładki. */

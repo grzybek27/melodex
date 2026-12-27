@@ -17,7 +17,7 @@ from test_api import PASSWORD, by_title, client, library, login as old_login  # 
 
 ADMIN = {"email": "szef@example.com", "name": "Szef", "password": PASSWORD}
 OLA = {"email": "ola@example.com", "name": "Ola", "password": "haslo-oli"}
-USER_KEYS = {"id", "name", "email", "role", "can_download", "access_until", "download_limit", "avatar_url", "created_at"}
+USER_KEYS = {"id", "name", "email", "role", "can_download", "access_until", "download_limit", "avatar_url", "created_at", "clean"}
 
 
 def query(c, sql, *params):
@@ -76,7 +76,7 @@ def admin(client):
 def test_new_installation(fresh):
     assert me(fresh) == {"user": None, "setup": "new", "registration": False, "mail": False, "access": "full",
                          "features": ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend",
-                                      "track-key", "ratings", "mail", "comments", "requests", "demo", "pitch", "content", "mixer", "tempo", "mixdown"]}
+                                      "track-key", "ratings", "mail", "comments", "requests", "demo", "pitch", "content", "mixer", "tempo", "mixdown", "clean", "cleanmix"]}
     for bad in ({"email": "bez-malpy"}, {"email": "a b@c.pl"}, {"name": "  "}, {"name": "x" * 41}, {"name": "a\u202eb"},
                 {"password": "12345"}, {"password": "x" * 513}):
         r = fresh.post("/api/auth/setup", json={**ADMIN, **bad})
