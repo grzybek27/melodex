@@ -6,6 +6,7 @@ import { openModal } from './modal.js';
 import { spinner } from './ui.js';
 import { field, bindForm, required } from './form.js';
 import { session } from '../session.js';
+import { stageOf } from '../stage-data.js';
 
 const CHUNK = 500; // tyle pozycji przyjmuje jedno zapytanie
 const MAX_ITEMS = 5000;
@@ -16,7 +17,10 @@ const MAX_BYTES = 5 * 1024 * 1024;
 export const csvCell = (v) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
 
 const FORMATS = {
-  csv: (items) => ['\ufeffWykonawca;Tytuł;Album;Czas', ...items.map(({ track: t, artist, title }) => [t?.artist ?? artist, t?.title ?? title, t?.album, t ? fmtTime(t.duration) : ''].map(csvCell).join(';'))].join('\r\n'),
+  csv: (items) => {
+    const stage = stageOf(items).length > 0; // notatki i tonacje na występ wracają przy imporcie tego pliku
+    return [`\ufeffWykonawca;Tytuł;Album;Czas${stage ? ';Notatka;Półtony' : ''}`, ...items.map(({ track: t, artist, title, note, semitones }) => [t?.artist ?? artist, t?.title ?? title, t?.album, t ? fmtTime(t.duration) : '', ...(stage ? [note, semitones] : [])].map(csvCell).join(';'))].join('\r\n');
+  },
   m3u8: (items) => ['#EXTM3U', ...items.flatMap(({ track: t, artist, title }) => {
     const label = `${t?.artist ?? artist} - ${t?.title ?? title}`.replace(/[\r\n]+/g, ' ');
     return [`#EXTINF:${Math.round(t?.duration || -1)},${label}`, `${label.replace(/[\\/:*?"<>|]/g, '_')}.${t?.format || 'mp3'}`];
@@ -39,7 +43,7 @@ export function exportDialog(name, items) {
     return h('li', b);
   };
   const m = openModal({ title: 'Eksportuj listę', testid: 'export-dialog', body: [
-    h('p.muted.dialog-what', { text: 'Plik zawiera nazwy utworów, bez muzyki.' }),
+    h('p.muted.dialog-what', { text: `Plik zawiera nazwy utworów, bez muzyki.${stageOf(items).length ? ' W arkuszu są też notatki i tonacje na występ.' : ''}` }),
     h('ul.list-picks.dialog-end', choice('csv', 'Arkusz (CSV)', 'Do Excela, LibreOffice i Google Sheets'), choice('m3u8', 'Playlista (M3U8)', 'Do odtwarzaczy muzyki')),
   ] });
 }
@@ -81,7 +85,7 @@ function csvRows(text, sep) {
   return rows;
 }
 
-const HEADS = { artist: ['wykonawca', 'artysta', 'artist', 'artist name', 'artist name(s)', 'artists'], title: ['tytul', 'utwor', 'title', 'track name', 'track', 'name', 'song'], path: ['sciezka', 'plik', 'path', 'file', 'location'] };
+const HEADS = { artist: ['wykonawca', 'artysta', 'artist', 'artist name', 'artist name(s)', 'artists'], title: ['tytul', 'utwor', 'title', 'track name', 'track', 'name', 'song'], path: ['sciezka', 'plik', 'path', 'file', 'location'], note: ['notatka'], semitones: ['poltony'] };
 
 function parseCsv(text) {
   const first = text.split('\n', 1)[0];
@@ -91,7 +95,9 @@ function parseCsv(text) {
   const at = Object.fromEntries(Object.entries(HEADS).map(([k, list]) => [k, names.findIndex((n) => list.includes(n))]));
   if (at.title < 0 && at.path < 0) throw new Error('Nie rozpoznano kolumn. Pierwszy wiersz musi zawierać nagłówki, np. „Wykonawca” i „Tytuł”.');
   const get = (r, k) => (at[k] < 0 ? '' : (r[at[k]] || '').trim().replace(/^'(?=[=+\-@])/, ''));
-  return rows.map((r) => ({ path: get(r, 'path'), artist: get(r, 'artist'), title: get(r, 'title') })).filter((e) => e.title || e.path);
+  const shift = (v) => (/^[+-]?\d{1,2}$/.test(v) && Math.abs(v) <= 12 ? Number(v) : null);
+  const note = (v) => [...v.replace(/\p{C}/gu, ' ').trim().replace(/\s+/g, ' ')].slice(0, 200).join('').trim() || null;
+  return rows.map((r) => ({ path: get(r, 'path'), artist: get(r, 'artist'), title: get(r, 'title'), note: note(get(r, 'note')), semitones: shift(get(r, 'semitones')) })).filter((e) => e.title || e.path);
 }
 
 /** Treść pliku → [{path, artist, title}]; rzuca Error z opisem dla użytkownika. */
@@ -105,11 +111,11 @@ export function parseListFile(name, buf) {
 
 const chunks = (a) => Array.from({ length: Math.ceil(a.length / CHUNK) }, (_, i) => a.slice(i * CHUNK, (i + 1) * CHUNK));
 
-/** Tworzy listę z utworami. `made` pamięta listę z nieudanej próby, żeby ponowienie nie utworzyło drugiej. */
-export async function createWithTracks(d, trackIds, made = {}) {
+/** Tworzy listę z utworami; `stage`: notatki i tonacje jak w accounts.addToList. `made` pamięta listę z nieudanej próby, żeby ponowienie nie utworzyło drugiej. */
+export async function createWithTracks(d, trackIds, made = {}, stage = []) {
   made.list ||= await accounts.createList(d);
   if (made.list.name !== d.name) made.list = await accounts.updateList(made.list.id, d);
-  for (const ids of chunks(trackIds)) await accounts.addToList(made.list.id, ids); // powtórzone utwory serwer pomija
+  for (const ids of chunks(trackIds)) await accounts.addToList(made.list.id, ids, stage.filter((s) => ids.includes(s.track_id))); // powtórzone utwory serwer pomija
   await session.refreshLibrary();
   return made.list;
 }
@@ -131,7 +137,7 @@ export function importDialog(onDone) {
       const entries = parseListFile(f.name, await f.arrayBuffer());
       const ids = [];
       for (const part of chunks(entries)) {
-        ids.push(...(await accounts.matchTracks(part)).track_ids);
+        ids.push(...(await accounts.matchTracks(part.map(({ path, artist, title }) => ({ path, artist, title })))).track_ids);
         if (mine !== turn) return;
       }
       if (mine === turn) result(f.name.replace(/\.\w+$/, ''), entries, ids);
@@ -140,6 +146,8 @@ export function importDialog(onDone) {
 
   function result(name, entries, ids) {
     const found = [...new Set(ids.filter(Boolean))], missing = entries.filter((_, i) => !ids[i]);
+    // Utwór powtórzony w pliku trafia na listę raz, z notatką z pierwszego wystąpienia.
+    const stage = stageOf(entries.map((e, i) => ({ track: ids[i] && ids.indexOf(ids[i]) === i ? { id: ids[i] } : null, note: e.note, semitones: e.semitones })));
     const kids = [h('p', { testid: 'import-count' }, h('b', { text: `Znaleziono ${entries.length - missing.length} z ${entries.length}.` }), found.length ? '' : ' Żadnego z tych utworów nie ma w bibliotece.')];
     if (missing.length) {
       kids.push(h('details.missing', { testid: 'import-missing' }, h('summary', { text: `Nieznalezione: ${nTracks(missing.length)}` }),
@@ -152,7 +160,7 @@ export function importDialog(onDone) {
       const made = {};
       bindForm(form, save, {
         check: () => [required(title, 'Wpisz nazwę listy.')],
-        send: async () => { const l = await createWithTracks({ name: title.value.trim(), description: '' }, found, made); m.close(); onDone(l); },
+        send: async () => { const l = await createWithTracks({ name: title.value.trim(), description: '' }, found, made, stage); m.close(); onDone(l); },
       });
       kids.push(form);
     }

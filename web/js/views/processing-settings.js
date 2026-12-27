@@ -15,6 +15,8 @@ const FEATURES = [
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
   ['mixer', 'Mikser dla użytkowników', 'Wokal i podkład naraz, z osobną głośnością. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],
+  ['stage', 'Lista na występ', 'Widok własnej listy na scenę: tonacja, notatka i następny utwór. Dla każdego konta, bez tekstów piosenek.'],
+  ['stage_text', 'Teksty na liście na występ', 'Pełne teksty wszystkich utworów z listy w widoku na scenę, dla kont z dostępem do pełnych utworów. Teksty chroni prawo autorskie, więc włącz tylko, jeśli wolno Ci je pokazywać.'],
 ];
 const TASKS = [['lyrics', 'Teksty piosenek', 'lyrics'], ['key', 'Tonacje', 'pitch'], ['demo', 'Dema z refrenem', 'demo']];
 const WHEN = [['off', 'Wyłączony (tylko na żądanie)'], ['scan', 'Po każdym skanowaniu biblioteki'], ['daily', 'Codziennie'], ['weekly', 'Raz w tygodniu'], ['once', 'Jednorazowo']];
@@ -42,7 +44,7 @@ export function processingSettings(signal, onUnauthorized) {
 
   // ---------- funkcje ----------
   function drawSwitches() {
-    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser i karaoke administrator ma zawsze. Ich przełączniki decydują, czy dostaną je konta z dostępem do pełnych utworów.' }), ...FEATURES.map(([id, name, text]) => {
+    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser, karaoke i listę na występ administrator ma zawsze. Ich przełączniki decydują, czy dostaną je pozostałe konta.' }), ...FEATURES.map(([id, name, text]) => {
       const box = h('input', { type: 'checkbox', id: `${id}-enabled`, testid: `${id}-enabled`, checked: state.features[id] });
       box.addEventListener('change', async () => {
         box.disabled = true;

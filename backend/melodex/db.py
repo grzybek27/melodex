@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 18
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -296,6 +296,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                      "WHERE s.user_id = users.id), created_at)")
     if "cover_edit" not in cols:  # v14: nazwa okładki przesłanej przez administratora, kopia z track_edits
         conn.execute("ALTER TABLE tracks ADD COLUMN cover_edit TEXT")
+    if "note" not in {r["name"] for r in conn.execute("PRAGMA table_info(list_items)")}:  # v18: lista na występ (stage.py)
+        conn.execute("ALTER TABLE list_items ADD COLUMN note TEXT")
+        conn.execute("ALTER TABLE list_items ADD COLUMN semitones INTEGER")  # NULL = „Moja tonacja” oglądającego albo oryginał
 
 
 # Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.

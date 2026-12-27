@@ -8,7 +8,7 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Formaty: MP3, FLAC, M4A/AAC, OGG/Opus, WAV
 - Folder z muzyką montowany **tylko do odczytu**: Melodex nigdy nie zmienia Twoich plików
 - Wyszukiwanie bez polskich znaków (`zycie` znajdzie „Życie”), z filtrami i po słowach piosenki (z tagów albo z pliku `.lrc`/`.txt` obok utworu)
-- Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport), role i zgoda na pełne utwory
+- Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport, widok na występ z tonacją i notatkami), role i zgoda na pełne utwory
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)

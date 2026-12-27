@@ -22,6 +22,8 @@ class Features(BaseModel):
     mixer: bool | None = None
     karaoke: bool | None = None
     tempo: bool | None = None
+    stage: bool | None = None
+    stage_text: bool | None = None
 
 
 class Schedule(BaseModel):
