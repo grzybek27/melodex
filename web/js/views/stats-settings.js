@@ -12,7 +12,7 @@ import { trendsSettings } from './trends.js';
 
 /** Karty kategorii: przegląd i liczniki. */
 export function statsSettings(signal, onUnauthorized) {
-  const overview = statsOverview(signal, onUnauthorized), trends = trendsSettings(signal, onUnauthorized);
+  const overview = statsOverview(signal, onUnauthorized), trends = trendsSettings(signal, onUnauthorized, overview.reload);
   const body = h('div', spinner('Wczytywanie…'));
   const root = h('section.card-panel', { testid: 'settings-stats' },
     h('div.panel-head', h('div', h('h2', { text: 'Liczniki' }), h('p.muted', { text: 'Suma odsłuchów i pobrań. Z nich powstają rankingi utworów.' }))),

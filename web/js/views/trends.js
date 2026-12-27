@@ -17,8 +17,8 @@ const num = (v) => (v == null ? '–' : v.toLocaleString('pl-PL', { maximumFract
 const day = (iso, opts = { day: 'numeric', month: 'short' }) => new Date(`${iso}T12:00:00`).toLocaleDateString('pl-PL', opts); // data lokalna, nie UTC
 const full = (iso) => day(iso, { day: 'numeric', month: 'short', year: 'numeric' });
 
-/** {el, options, reload()}: karta z wykresami i karta ustawień zbierania. */
-export function trendsSettings(signal, onUnauthorized) {
+/** {el, options, reload()}: karta z wykresami i karta ustawień zbierania. Dane pobiera dopiero po pokazaniu kategorii i wtedy woła `onShow`. */
+export function trendsSettings(signal, onUnauthorized, onShow) {
   let period = store.get('trends.period', '30'), top = 'plays', seq = 0, data = null;
   if (!PERIODS.some(([p]) => p === period)) period = '30';
   const body = h('div', spinner('Wczytywanie…'));
@@ -111,6 +111,7 @@ export function trendsSettings(signal, onUnauthorized) {
     if (!entries.some((e) => e.isIntersecting)) return;
     seen.disconnect();
     reload();
+    onShow();
   });
   seen.observe(el);
   signal.addEventListener('abort', () => seen.disconnect(), { once: true });

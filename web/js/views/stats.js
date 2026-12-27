@@ -7,7 +7,7 @@ import { productHref, categoryHref } from '../components/product.js';
 import { spinner } from '../components/ui.js';
 import { emptyLibrary } from './common.js';
 
-/** Dane pobiera dopiero po pokazaniu kategorii. Zwraca {el, reload()}. */
+/** Zwraca {el, reload()}; pierwsze reload() woła stats-settings.js, gdy kategoria się pokaże. */
 export function statsOverview(signal, onUnauthorized) {
   const body = h('div', spinner('Wczytywanie…'));
   const el = h('section.stats-overview', { testid: 'settings-overview' }, h('h2', { text: 'Przegląd biblioteki' }), body);
@@ -24,13 +24,6 @@ export function statsOverview(signal, onUnauthorized) {
     }
     if (!signal.aborted && my === seq) body.replaceChildren(...next);
   }
-  const seen = new IntersectionObserver((entries) => {
-    if (!entries.some((e) => e.isIntersecting)) return;
-    seen.disconnect();
-    reload();
-  });
-  seen.observe(el);
-  signal.addEventListener('abort', () => seen.disconnect(), { once: true });
   return { el, reload };
 }
 
