@@ -64,14 +64,14 @@ def czysty(browser, q, mobile=False):
     expect(tid("clean-status")).to_contain_text("Wyciszono", timeout=30000)
     text = tid("clean-status").inner_text()
     q.check("Wyciszono 2 miejsca" in text and "nie udało się znaleźć" in text and "mógł coś przeoczyć" in text, f"{name}: opis z liczbą i zastrzeżeniem: {text!r}")
-    page.evaluate("async () => { const { player: p } = await import(performance.getEntriesByType('resource').find(e => e.name.includes('/js/player.js')).name); if (!p.playing) await p.playTrack(p.current); p.seek(5); }")
-    page.wait_for_timeout(400); before = state()["t"]
     kinds = page.evaluate("""async (id) => {
       const { prepareClean: p } = await import(performance.getEntriesByType('resource').find((e) => e.name.includes('/js/clean.js')).name), out = [];
       for (const key of ['#mixw', '#mix2w', '#mix-2', '#instrumental_level', '#vocals', '#nieznana', '*'])
         out.push(await p({ id, _key: id + key, mix: key.startsWith('#mix') && {} }, () => false).then((r) => (r.src ? 'wyciszona' : 'bez słów'), (e) => (e.message.includes('odmiany') ? 'odmowa' : e.message)));
       return out; }""", rude["id"])
     q.check(kinds == ["wyciszona"] * 3 + ["bez słów"] + ["odmowa"] * 3, f"{name}: żadna wersja utworu nie gra po cichu z wulgaryzmami: {kinds}")
+    page.evaluate("async () => { const { player: p } = await import(performance.getEntriesByType('resource').find(e => e.name.includes('/js/player.js')).name); if (!p.playing) await p.playTrack(p.current); p.seek(5); }")
+    page.wait_for_timeout(400); before = state()["t"]
     tid("clean-switch").uncheck(); page.wait_for_timeout(900); tid("clean-switch").check(); page.wait_for_timeout(1200)
     s = state(); q.check(s["playing"] and before - 0.3 <= s["t"] < before + 6, f"{name}: przełączanie zachowuje chwilę ({before:.1f} → {s['t']:.1f})")
 
