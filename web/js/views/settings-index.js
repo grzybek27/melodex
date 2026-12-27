@@ -20,6 +20,7 @@ export const SETTINGS = [
   { cat: 'biblioteka', section: 'settings-scan', target: 'lyrics-note', title: 'Teksty piosenek', text: 'Skąd biorą się słowa do wyszukiwania i ile utworów je ma.', words: 'lyrics lrc txt słowa napisy szukaj wyszukiwarka tekst' },
   { cat: 'biblioteka', section: 'settings-navidrome', target: 'navidrome-url', needs: 'navidrome', title: 'Navidrome', text: 'Adres i konto serwera, gatunki i podobne utwory.', words: 'subsonic gatunki gatunek audiomuse podobne miks połączenie serwer logowanie synchronizacja' },
 
+  { cat: 'dzwiek', section: 'settings-queue', target: 'queue-pause', title: 'Kolejka', text: 'Co kontener separacji liczy teraz i co czeka: kolejność, usuwanie, wstrzymanie.', words: 'melodex stems separacja teksty zadania oczekujące wstrzymaj wznów pauza przerwij anuluj postęp podgląd przetwarzanie' },
   { cat: 'dzwiek', section: 'settings-features', target: 'stems-enabled', title: 'Separacja wokalu i podkładu', text: 'Włącza rozdzielanie utworów na wokal i podkład.', words: 'uvr karaoke instrumental stems roformer model włączona wyłączona włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'demo-enabled', title: 'Odsłuch dem', text: 'Włącza krótkie fragmenty dla gości i kont bez pełnego dostępu.', words: 'refren próbka włącz wyłącz funkcje' },
   { cat: 'dzwiek', section: 'settings-features', target: 'pitch-enabled', title: 'Zmiana tonacji', text: 'Włącza zamawianie utworów w innej tonacji i rozpoznawanie tonacji.', words: 'pitch transpozycja półtony włącz wyłącz funkcje' },

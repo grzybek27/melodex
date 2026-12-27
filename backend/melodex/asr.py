@@ -114,6 +114,14 @@ class AsrService:
         self.wake()
         return True
 
+    def push(self, conn: sqlite3.Connection, track) -> None:
+        """Utwór z kolejki ma być następny: staje się zleceniem administratora i od razu trafia do kontenera."""
+        conn.execute("UPDATE asr_jobs SET manual=1 WHERE track_id=? AND state='waiting'", (track["id"],))
+        r = conn.execute("SELECT t.*, j.manual, j.demand, j.model FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
+                         "WHERE j.track_id=? AND j.state='waiting'", (track["id"],)).fetchone()
+        if r is not None:
+            self._advance(conn, r)
+
     def cancel(self, conn: sqlite3.Connection, track, only_job: bool = False) -> bool:
         """Trwające zadanie tylko przerywa (wcześniejszy tekst zostaje), a bez zadania usuwa rozpoznany tekst.
         `only_job`: nigdy nie usuwa tekstu (zadanie mogło się skończyć tuż przed kliknięciem „Anuluj”).

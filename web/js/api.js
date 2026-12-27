@@ -165,6 +165,12 @@ export const api = {
   stemsSettings: () => req('/api/settings/stems'),
   saveStemsSettings: (s) => req('/api/settings/stems', json('PUT', s)),
   stemsClearCache: () => req('/api/settings/stems/cache', { method: 'DELETE' }),
+  /** Kolejka kontenera separacji; każda zmiana zwraca jej nowy stan. */
+  stemsQueue: (signal) => req('/api/settings/stems/queue', { signal }),
+  stemsQueuePause: (paused) => req('/api/settings/stems/queue', json('PUT', { paused })),
+  stemsQueueFirst: (kind, key) => req(`/api/settings/stems/queue/${kind}/${key}/first`, { method: 'POST' }),
+  stemsQueueRemove: (kind, key) => req(`/api/settings/stems/queue/${kind}/${key}`, { method: 'DELETE' }),
+  stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
   saveUpdates: (enabled) => req('/api/settings/update', json('PUT', { enabled })),
