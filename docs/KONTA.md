@@ -120,6 +120,16 @@ UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `GET /api/auth/me` (takż
   Wykonawca i tytuł są porównywane bez wielkości liter, polskich znaków, dopisków „(Official Video)” i gości „ft.”.
 - Później: własna okładka listy i ZIP list dłuższych niż 200 utworów.
 
+### Listy, które same się uzupełniają (`live-lists`)
+
+Lista z warunkami w `lists.rule` (JSON, schemat 25) i bez wierszy w `list_items`. Endpointy: [API.md](API.md), „Listy, które same się uzupełniają”.
+
+- Warunki to zapytanie wyszukiwarki, kategoria, kolejność i limit. Wyszukiwarka nie zna ulubionych ani ocen konkretnej osoby, więc wynik jest taki sam dla każdego i niczego o właścicielu nie zdradza. Same warunki widzi tylko właściciel, odbiorca linku dostaje `live: true` i utwory.
+- Nie ma ręcznego dodawania, przestawiania ani współtwórców. „Zamień na zwykłą” zapisuje obecne utwory jako pozycje i kasuje warunki.
+- Otwarcie listy liczy ją od nowa. Skrót w `/api/me/library` i na liście publicznych (liczba, czas, okładki) serwer pamięta do 60 s albo do zmiany liczby utworów w bibliotece.
+- Kategoria, która zniknęła, zostaje w warunkach: lista jest pusta i wypełni się, gdy kategoria wróci.
+- Administrator ma włącznik i limit na konto. Wyłączenie blokuje tworzenie i zmianę warunków; istniejące listy, linki i półka na stronie głównej działają dalej.
+
 ### Gatunki z Navidrome (`navidrome`)
 
 Domyślnie gatunki pochodzą z tagów plików. Po połączeniu gatunek z Navidrome ma pierwszeństwo, a utwór bez dopasowania, bez gatunku w Navidrome

@@ -36,7 +36,7 @@ export function shareDialog(list, { onClose }) {
     const radios = Object.entries(VISIBILITY).map(([v, [title, text]]) => {
       const r = h('input', { type: 'radio', name: 'visibility', value: v, testid: `visibility-${v}`, checked: s.visibility === v });
       r.addEventListener('change', () => run(() => accounts.setVisibility(list.id, v), `visibility-${v}`));
-      return h('label.check-row', r, h('span', h('b', { text: title }), h('span.muted', { text })));
+      return h('label.check-row', r, h('span', h('b', { text: title }), h('span.muted', { text: list.live && v === 'private' ? 'Widzisz ją tylko Ty.' : text })));
     });
     const members = s.members.map((u) => h('li.user-row', { testid: 'member-row' }, avatar(u), h('div.t-text', h('span.t-title', { text: u.name })),
       h('button.btn.sm', { type: 'button', testid: 'member-remove', text: 'Usuń', 'aria-label': `Usuń współtwórcę: ${u.name}`, on: { click: () => run(() => accounts.removeMember(list.id, u.id), s.invite_token ? 'invite-close' : 'invite-new') } })));
@@ -45,13 +45,13 @@ export function shareDialog(list, { onClose }) {
       s.visibility !== 'private' && s.share_token ? h('div.link-box', copyField(`#/shared/${s.share_token}`, { label: 'Link do listy', testid: 'share' }),
         button('Utwórz nowy link', 'share-renew', () => accounts.newShareLink(list.id)), h('p.hint', { text: 'Po utworzeniu nowego dotychczasowy link przestanie działać.' }))
         : s.share_token ? h('p.hint', { testid: 'share-paused', text: 'Link jest teraz wyłączony. Po ponownym udostępnieniu zadziała ten sam, także u osób, które już go mają. Żeby je odciąć, utwórz wtedy nowy link.' }) : '',
-      h('h3', { text: 'Współtwórcy' }),
+      ...(list.live ? [h('p.hint', { testid: 'share-live', text: 'Utwory dobierają się same, więc ta lista nie ma współtwórców. Warunków nikt poza Tobą nie widzi.' })] : [h('h3', { text: 'Współtwórcy' }),
       h('p.muted', { text: 'Mogą dodawać i usuwać utwory oraz zmieniać ich kolejność. Potrzebują konta.' }),
       members.length ? h('ul.user-list', members) : '',
       h('div.link-box', s.invite_token
         ? [copyField(`#/invite/${s.invite_token}`, { label: 'Link z zaproszeniem', testid: 'invite', hint: 'Dołączy każdy, kto go otworzy i ma konto. Wyłącz link, gdy wszyscy już dołączą.' }),
           button('Wyłącz link', 'invite-close', () => accounts.closeInvite(list.id), 'invite-new')]
-        : button('Utwórz link z zaproszeniem', 'invite-new', () => accounts.newInvite(list.id), 'invite-url')));
+        : button('Utwórz link z zaproszeniem', 'invite-new', () => accounts.newInvite(list.id), 'invite-url'))]));
   }
 
   accounts.listShare(list.id).then((s) => { if (!closed) { draw(s); body.querySelector('input:checked')?.focus(); } })

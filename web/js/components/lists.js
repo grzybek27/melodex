@@ -9,6 +9,7 @@ import { toast } from './toast.js';
 import { field, bindForm, required } from './form.js';
 import { actionFailed } from './track-actions.js';
 import { session } from '../session.js';
+import { canMakeLive, liveDialog } from './live-list.js';
 
 export const listHref = (l) => `#/list/${l.id}`;
 
@@ -21,7 +22,7 @@ export function listCover(l, size = 300) {
 
 /** Kafel listy; przy cudzej podpisany właścicielem. */
 export const listCard = (l, href = listHref(l)) => h('a.card', { href, testid: 'list-card' }, listCover(l), h('div.card-title', { text: l.name }),
-  h('div.card-sub', { text: `${nTracks(l.track_count)}${l.role === 'owner' ? '' : ` · ${l.owner.name}`}` }));
+  h('div.card-sub', { text: `${nTracks(l.track_count)}${l.live ? ' · sama się uzupełnia' : ''}${l.role === 'owner' ? '' : ` · ${l.owner.name}`}` }));
 
 const nameInput = (value = '') => field('list-name', 'Nazwa listy', { maxlength: 80, autocomplete: 'off', value });
 
@@ -33,6 +34,10 @@ export function listDialog({ list = null, onSaved }) {
   desc.input.value = list?.description || '';
   const save = h('button.btn.primary', { type: 'submit', testid: 'list-save' }, icon('check'), list ? 'Zapisz' : 'Utwórz listę');
   const form = h('form.dialog-form', { testid: 'list-form', novalidate: true }, name.el, desc.el, save);
+  if (!list && canMakeLive()) {
+    form.append(h('p.muted.new-live-hint', { text: 'Zamiast dodawać utwory ręcznie, możesz podać warunki, a lista dobierze je sama.' }),
+      h('button.btn.new-live', { type: 'button', testid: 'list-live', on: { click: () => { m.close(); liveDialog({ name: name.value.trim(), onSaved }); } } }, icon('refresh'), 'Lista, która sama się uzupełnia'));
+  }
   bindForm(form, save, {
     check: () => [required(name, 'Wpisz nazwę listy.')],
     send: async () => {
@@ -75,7 +80,8 @@ export function addToListDialog(tracks, { onAdded = null, skip = null } = {}) {
     onAdded?.();
   }
 
-  const editable = session.lists.filter((l) => l.role !== 'viewer' && l.id !== skip);
+  const editable = session.lists.filter((l) => l.role !== 'viewer' && l.id !== skip && !l.live);
+  const live = session.lists.some((l) => l.live && l.id !== skip) && h('p.muted', { testid: 'add-live-hint', text: 'Nie ma tu list, które same się uzupełniają: utwory dobierają się w nich według warunków.' });
   const rows = editable.map((l) => {
     const b = h('button.list-pick', { type: 'button', testid: 'list-pick' }, h('span.list-pick-cover', listCover(l, 64)),
       h('span.t-text', h('span.t-title', { text: l.name }), h('span.t-sub', { text: nTracks(l.track_count) })), icon('plus'));
@@ -98,5 +104,5 @@ export function addToListDialog(tracks, { onAdded = null, skip = null } = {}) {
     },
   });
   if (!editable.length) name.input.autofocus = true;
-  const m = openModal({ title: 'Dodaj do listy', body: [h('p.muted.dialog-what', { text: what }), rows.length ? h('ul.list-picks', rows) : null, form], testid: 'add-dialog' });
+  const m = openModal({ title: 'Dodaj do listy', body: [h('p.muted.dialog-what', { text: what }), rows.length ? h('ul.list-picks', rows) : null, live || null, form], testid: 'add-dialog' });
 }

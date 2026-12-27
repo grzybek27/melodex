@@ -29,6 +29,13 @@ export const accounts = {
   removeFromList: (id, itemIds) => req(`/api/lists/${id}/items`, json('DELETE', { item_ids: itemIds })),
   /** 409 = lista zmieniła się w międzyczasie. */
   orderList: (id, itemIds) => req(`/api/lists/${id}/order`, json('PUT', { item_ids: itemIds })),
+  // Listy, które same się uzupełniają: {name, description, rule: {q, category, sort, limit}}.
+  livePreview: (d, signal) => req('/api/live-lists/preview', { ...json('POST', d), signal }),
+  createLive: (d) => req('/api/live-lists', json('POST', d)),
+  updateLive: (id, d) => req(`/api/live-lists/${id}`, json('PUT', d)),
+  freezeList: (id) => req(`/api/live-lists/${id}/freeze`, { method: 'POST' }),
+  liveSettings: (signal) => req('/api/settings/live-lists', { signal }),
+  saveLiveSettings: (d) => req('/api/settings/live-lists', json('PUT', d)),
   matchTracks: (entries) => req('/api/lists/match', json('POST', { entries })),
 
   // Udostępnianie: wszystkie zmiany zwracają ListShare {visibility, share_token, invite_token, members}.

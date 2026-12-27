@@ -1,0 +1,27 @@
+/* Listy, które same się uzupełniają */
+.live-note { display: flex; gap: var(--s-3); margin: 0 0 var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); }
+.live-note > .ico { flex: none; width: 20px; height: 20px; margin-top: 1px; color: var(--accent-2-soft); }
+.live-note > div { min-width: 0; }
+.live-note b { color: var(--text); }
+.live-note p { margin: 2px 0 0; font-size: 14px; }
+.live-tags { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); list-style: none; margin: var(--s-2) 0 0; padding: 0; }
+.live-tags li { max-width: 100%; padding: 3px 10px; border: 1px solid var(--line); border-radius: var(--pill); background: var(--surface-3); color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.live-form > .muted { margin: 0; }
+.live-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-3); }
+.live-row.four { grid-template-columns: 90px 90px minmax(0, 1fr) minmax(0, 1fr); }
+.live-preview { min-height: 330px; margin: var(--s-2) 0; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.live-preview[aria-busy] { opacity: .7; }
+.live-sample { list-style: none; margin: var(--s-3) 0 0; padding: 0; }
+.live-sample li { display: flex; align-items: center; gap: var(--s-3); min-width: 0; padding: var(--s-1) 0; }
+.live-sample .t-text { min-width: 0; }
+.live-sample .t-title, .live-sample .t-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-live { justify-self: start; }
+.live-per-user { max-width: 420px; }
+.live-per-user .field { max-width: 140px; }
+.section-head .head-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: flex-end; }
+@media (max-width: 767px) {
+  .live-row, .live-row.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .section-head:has(.head-actions) { flex-wrap: wrap; }
+  .section-head .head-actions .btn { min-height: 44px; }
+  .live-per-user .field { min-height: 44px; }
+}

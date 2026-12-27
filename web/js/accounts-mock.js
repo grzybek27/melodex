@@ -10,6 +10,7 @@ import { usersFetch, manyUsers, fullAccess } from './users-mock.js';
 import { noticesFetch } from './notices-mock.js';
 import { versionRights } from './demo-mock.js';
 import { prefsLook, prefsOptions } from './prefs-mock.js';
+import { liveFetch, liveEntries, liveOptions, liveRefusal, LIVE_PATHS } from './live-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const STAGE = Number(qs.get('stage') || 4);
@@ -70,14 +71,14 @@ export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); }
 export const switches = { demo: true, pitch: true, tempo: true, mixer: true, karaoke: false, mixdown: true };
 const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
 export const offered = (f) => isAdmin() || (canDownload() && switches[f]);
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) : switches[k])), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...(liveOptions(db).on ? ['live-lists'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) : switches[k])), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at });
 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
-export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks }) {
+export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks, find, categoryName }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups)(\/|$)/.test(path) && !PANEL_PATHS.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
@@ -150,12 +151,14 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
     const track = getTrack(i.track_id);
     return { item_id: i.item_id, track, title: track?.title ?? i.title, artist: track?.artist ?? i.artist, added_by: userRef(i.added_by), added_at: i.added_at };
   };
+  const entries = (l) => (l.rule ? liveEntries(l.rule, find) : l.items);
   const summary = (l) => {
-    const tracks = l.items.map((i) => getTrack(i.track_id)).filter(Boolean);
+    const items = entries(l), tracks = items.map((i) => getTrack(i.track_id)).filter(Boolean);
     return {
       id: l.id, name: l.name, description: l.description, visibility: l.visibility || 'private', role: roleIn(l), owner: userRef(l.owner),
-      track_count: l.items.length, total_duration: tracks.reduce((s, t) => s + (t.duration || 0), 0),
+      track_count: items.length, total_duration: tracks.reduce((s, t) => s + (t.duration || 0), 0),
       cover_track_ids: tracks.filter((t) => t.has_cover).slice(0, 4).map((t) => t.id), updated_at: l.updated_at,
+      ...(l.rule && { live: true, ...(roleIn(l) === 'owner' && { rule: { ...l.rule, category_name: l.rule.category && categoryName(l.rule.category) } }) }),
     };
   };
 
@@ -167,7 +170,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
   }
   if ((m = match('GET', /^\/api\/shared\/([\w-]+)$/))) {
     const l = db.lists.find((x) => x.share === m[1] && (x.visibility || 'private') !== 'private');
-    return l ? json({ ...summary(l), items: l.items.map((i) => ({ ...outItem(i), added_by: null })) }) : err(404, 'Nie znaleziono listy');
+    return l ? json({ ...summary(l), items: entries(l).map((i) => ({ ...outItem(i), added_by: null })) }) : err(404, 'Nie znaleziono listy');
   }
   if ((m = /^\/api\/invites\/([\w-]+)$/.exec(path))) {
     const l = db.lists.find((x) => x.invite === m[1]);
@@ -204,6 +207,11 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
   }
 
   const badList = (d) => ('name' in d && (!d.name?.trim() || d.name.trim().length > 80) ? 'Nazwa listy musi mieć od 1 do 80 znaków' : (d.description || '').length > 300 ? 'Opis może mieć najwyżej 300 znaków' : null);
+  if (LIVE_PATHS.test(path)) return liveFetch({ path, method, body, u, db, done, json, err, find, categoryName, describe: outItem, summary, badList, now });
+  if ((m = /^\/api\/lists\/(\d+)\//.exec(path))) {
+    const l = mine().find((x) => x.id === +m[1]), why = l && liveRefusal(l, path, method);
+    if (why) return err(409, why);
+  }
   if (at('GET', '/api/lists')) return json({ items: mine().map(summary) });
   if (at('POST', '/api/lists')) {
     const e = badList({ name: '', ...body });
@@ -242,7 +250,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
     if (!l) return err(404, 'Nie znaleziono listy');
     if (!m[2]) {
       if (method !== 'GET' && l.owner !== u.id) return err(403, 'Tylko właściciel może to zrobić');
-      if (method === 'GET') return json({ ...summary(l), share_token: l.visibility === 'public' ? l.share : null, items: l.items.map(outItem) });
+      if (method === 'GET') return json({ ...summary(l), share_token: l.visibility === 'public' ? l.share : null, items: entries(l).map(outItem) });
       if (method === 'DELETE') { db.lists = db.lists.filter((x) => x !== l); return done(empty()); }
       if (method === 'PATCH') {
         const e = badList(body);

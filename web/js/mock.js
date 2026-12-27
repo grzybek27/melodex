@@ -319,7 +319,8 @@ function suggest(q) {
   return name ? { q: name.toLowerCase(), total: visibleTracks().filter((t) => mainArtist(t.artist) === name).length } : null;
 }
 
-function listTracks(p) {
+/** `out`: json() dla przeglądarki albo sam obiekt dla innych części atrapy. */
+function listTracks(p, out = json) {
   let list = visibleTracks().slice();
   const q = p.get('q')?.trim();
   const query = q ? parseQuery(q) : null;
@@ -360,7 +361,7 @@ function listTracks(p) {
   const offset = Math.max(0, parseInt(p.get('offset') || '0', 10));
   const items = list.slice(offset, offset + limit).map((t) => (rank.get(t) === META_TIERS.length && t._lyrics
     ? { ...pub(t), match: { field: 'lyrics', snippet: snippet(t, query.groups) } } : pub(t)));
-  return json({ total: list.length, limit, offset, items, ...(query ? { query: { filters: query.filters, notes: query.notes } } : {}) });
+  return out({ total: list.length, limit, offset, items, ...(query ? { query: { filters: query.filters, notes: query.notes } } : {}) });
 }
 
 function waveform(t) {
@@ -536,7 +537,8 @@ export async function mockFetch(input, init = {}) {
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
   if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
-  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub) });
+  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
+    find: (p) => listTracks(p, (x) => x), categoryName: (id) => [...FEATURED, COLLECTION].find((c) => c.id === id)?.name || (/^genre:/.test(id) ? id.slice(6) : /^decade:/.test(id) ? `Lata ${id.slice(7)}.` : null) });
   if (forAccounts) return forAccounts;
   if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');
   if (method === 'HEAD' && /\/(download|file)$/.test(path)) { const why = takeDownloads([path], true); return why ? err(429, why) : empty(200); }
