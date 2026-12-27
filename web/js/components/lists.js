@@ -66,12 +66,12 @@ export function addToListDialog(tracks, { onAdded = null, skip = null } = {}) {
 
   async function add(l) {
     const { added } = await accounts.addToList(l.id, ids);
+    if (added) await session.refreshLibrary().catch(() => {}); // przed zamknięciem: okno otwarte zaraz potem zna już nową listę
     m.close();
     const many = tracks.length > 1;
     toast(added ? `Dodano ${many ? `${nTracks(added)} ` : ''}do listy „${l.name}”${added < tracks.length ? ' (reszta już na niej jest)' : ''}`
       : `Lista „${l.name}” ma już ${many ? 'wszystkie te utwory' : 'ten utwór'}`, { type: added ? 'ok' : 'info' });
     onAdded?.();
-    if (added) await session.refreshLibrary();
   }
 
   const editable = session.lists.filter((l) => l.role !== 'viewer' && l.id !== skip);
