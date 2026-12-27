@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 32
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -426,6 +426,14 @@ CREATE TABLE IF NOT EXISTS clean_jobs (
     error       TEXT,
     PRIMARY KEY (track_id, name)
 ) WITHOUT ROWID;
+-- v32: wyszukiwania bez wyników (missing.py); celowo bez konta, adresu i godziny
+CREATE TABLE IF NOT EXISTS missing_searches (
+    phrase TEXT NOT NULL,                 -- małe litery, pojedyncze odstępy
+    day    TEXT NOT NULL,                 -- RRRR-MM-DD w strefie serwera
+    count  INTEGER NOT NULL,
+    PRIMARY KEY (phrase, day)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_missing_searches_day ON missing_searches(day);
 """
 
 

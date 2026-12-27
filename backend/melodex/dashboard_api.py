@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
-from . import db, joining, mail, requests, social, stems, update_api, users
+from . import db, ending, joining, mail, requests, social, stems, update_api, users
 from .stems_queue_api import whole_queue
 
 log = logging.getLogger(__name__)
@@ -91,6 +91,7 @@ def register(app: FastAPI) -> None:
         library = ask("library", lambda: library_part(conn))
         wanted = ask("requests", lambda: requests.page(conn, None, "new", "", "newest", 0, 0)[0])
         asking = ask("access", lambda: joining.waiting(conn))
+        expiring = ask("ending", lambda: ending.due(conn))
         reported = ask("comments", lambda: social.reported(conn, None, 1, 0)[0])
         post = ask("mail", lambda: mail.enabled(conn))
         update = ask("update", lambda: {"last": update_api.last()})
@@ -122,6 +123,7 @@ def register(app: FastAPI) -> None:
             if not known & SAME.get(p["id"], set()):
                 todo.append({"kind": "server", "count": 1, "id": p["id"], "title": p["title"], "hint": p["hint"]})
         add("access", asking)
+        add("ending", expiring)
         add("requests", wanted)
         add("comments", reported)
         add("mail", int(post is False))
