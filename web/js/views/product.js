@@ -10,6 +10,7 @@ import { trackActions } from '../components/track-actions.js';
 import { trackCover, applyGradient } from '../components/cover.js';
 import { soundsLike } from '../components/mix.js';
 import { shareTrackButton } from '../components/share-track.js';
+import { editTrackButton } from '../components/edit-track.js';
 import { remember } from '../components/recent.js';
 import { ratingPanel } from '../components/rating.js';
 import { commentsSection } from '../components/comments.js';
@@ -74,7 +75,7 @@ function hero(t) {
       session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
-        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions),
+        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null),
       h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' })));
   applyGradient(el, t.artist);
   return el;

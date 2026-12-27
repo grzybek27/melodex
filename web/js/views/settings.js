@@ -16,6 +16,7 @@ import { lyricsSettings } from './lyrics-asr.js';
 import { processingSettings } from './processing-settings.js';
 import { demoSettings } from './demo-settings.js';
 import { demoVersionsSettings } from './demo-versions-settings.js';
+import { editsSettings } from './edits-settings.js';
 import { navidromeSettings } from './navidrome-settings.js';
 import { statsSettings } from './stats-settings.js';
 import { claimCard } from './auth.js';
@@ -159,6 +160,7 @@ async function adminPanel(root, signal, cat) {
       h('div.scan-box', scanText, bar, scanSummary),
       h('p.note', { testid: 'lyrics-note', tabindex: '-1' }, icon('info'), h('span', { text: 'Aby szukać po słowach piosenki, połóż obok utworu plik .lrc lub .txt o tej samej nazwie i uruchom skanowanie.' }))),
     ...(session.features.has('navidrome') ? [navidromeSettings(signal, expired)] : []),
+    editsSettings(signal, expired),
     saveBar,
   ];
   const shell = settingsShell({

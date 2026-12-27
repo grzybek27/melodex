@@ -12,6 +12,7 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
+- Tytuł, wykonawcę, album, rok, gatunek i okładkę administrator poprawi na stronie utworu; poprawki zostają w Melodexie, a pliki się nie zmieniają
 
 ## Instalacja
 

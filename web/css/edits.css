@@ -1,0 +1,29 @@
+/* Poprawianie opisów: okno na stronie utworu i lista w Ustawieniach */
+.edit-open { min-height: 44px; }
+.edit-form { display: grid; gap: var(--s-3); padding-bottom: var(--s-4); }
+.edit-form > p { margin: 0; }
+.edit-form .field { height: 44px; max-width: none; margin-top: var(--s-1); }
+.edit-form .btn { min-height: 44px; }
+.edit-form .hint { margin: var(--s-1) 0 0; overflow-wrap: anywhere; }
+.edit-cover { display: flex; align-items: center; gap: var(--s-4); }
+.edit-cover > :last-child { flex: 1; min-width: 0; }
+.edit-cover .actions-inline { margin-top: var(--s-2); }
+.edit-pic { width: 120px; flex: none; }
+/* Przycisk na wysokości pola, pod etykietą; bez niego pole zajmuje całą szerokość */
+.edit-row { display: flex; align-items: flex-start; gap: var(--s-2); }
+.edit-row .form-field { flex: 1; min-width: 0; }
+.edit-row .edit-back { flex: none; margin-top: 30px; }
+.edit-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); padding: var(--s-3) 0; border-top: 1px solid var(--line); background: var(--surface-2); }
+.edit-foot .field-error { flex: 1 0 100%; order: -1; margin: 0; }
+
+.edit-list { list-style: none; margin: var(--s-3) 0; padding: 0; }
+.edit-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.edit-list .t-text { flex: 1 1 220px; min-width: 0; }
+.edit-list .btn { min-height: 44px; }
+.edit-changes { margin: var(--s-1) 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
+
+@media (max-width: 767px) {
+  .edit-form .field { font-size: 16px; }
+  .edit-pic { width: 88px; }
+  .edit-list .t-text { flex-basis: calc(100% - 60px); }
+}

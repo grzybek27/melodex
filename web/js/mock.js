@@ -12,6 +12,7 @@ import { fold } from './util.js';
 
 import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
+import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
 
 const qs = new URLSearchParams(location.search);
@@ -140,6 +141,8 @@ for (const t of TRACKS) if (LYRICS[t.title]) t._lyrics = LYRICS[t.title];
 // Albumy jednego wykonawcy: dwa prawdziwe (w tym różny zapis nazwy), tag bez treści i utwory bez albumu.
 const ALBUMS = { 'Radio Hello': ['Kwadrat', 1], 'My Life Is A Party': ['KWADRAT', 2], 'Summer Air': ['Kwadrat', 3], Pulse: ['Trójkąt & „Koło”', 1], Ekstaza: ['Trójkąt & „Koło”', 2], 'Neon Rain': ['Unknown Album', 1], 'Zimowa fala': ['Unknown Album', 2] };
 for (const t of TRACKS) if (t.artist === 'ItaloBrothers') [t.album, t.track_no] = ALBUMS[t.title] || [null, null];
+
+initEdits(TRACKS);
 
 // ---------- mutable state ----------
 const FS = {
@@ -701,6 +704,8 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });
+  const edited = editsFetch(u, path, method, body, { json, err, denied: needAuth(), pub });
+  if (edited) return edited;
   const versions = versionsFetch(u, path, method, body, { json, err, track: (id) => visibleTracks().find((x) => x.id === id), on: switches, who: { admin: isAdmin(), full: canDownload(), signedIn: signedIn() } });
   if (versions) return versions;
   if ((m = /^\/api\/tracks\/(\d+)\/demo(\/info)?$/.exec(path))) {
