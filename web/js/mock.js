@@ -20,7 +20,7 @@ import { dashboard } from './dashboard-mock.js';
 import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
-import { homeFetch } from './home-mock.js';
+import { homeFetch, trackSections } from './home-mock.js';
 import { inboxFetch, INBOX_PATHS } from './inbox-mock.js';
 import { messagesFetch, MESSAGES_PATHS } from './messages-mock.js';
 import { packsFetch, PACKS_PATHS } from './packs-mock.js';
@@ -562,7 +562,7 @@ export async function mockFetch(input, init = {}) {
   let m;
   const needAuth = () => (isAdmin() ? null : err(401, 'Wymagane zalogowanie administratora.'));
 
-  if (['/api/home', '/api/settings/home', '/api/settings/notice'].includes(path)) return homeFetch({ path, method, body, json, err, tracks: () => visibleTracks().map(pub), ask: async (p) => (await mockFetch(p)).json() });
+  if (['/api/home', '/api/settings/home', '/api/settings/track-page', '/api/settings/notice'].includes(path)) return homeFetch({ path, method, body, json, err, tracks: () => visibleTracks().map(pub), ask: async (p) => (await mockFetch(p)).json() });
   if (PACKS_PATHS.test(path)) return packsFetch({ path, method, body, json, err, empty, tracks: visibleTracks().map(pub) });
   if (PAGES_PATHS.test(path)) return pagesFetch({ path, method, body, json, err });
   if (BRAND_PATHS.test(path)) return (path.startsWith('/api/settings/') && needAuth()) || brandFetch({ path, method, body, url: u, json, err });
@@ -834,7 +834,7 @@ export async function mockFetch(input, init = {}) {
     const sub = m[2];
     if (!sub) {
       const n = visibleTracks().filter(inCollection).length;
-      return json({ ...pub(t), collection: inCollection(t) && n >= 3 ? { id: COLLECTION.id, name: COLLECTION.name, track_count: n } : null });
+      return json({ ...pub(t), sections: trackSections(), collection: inCollection(t) && n >= 3 ? { id: COLLECTION.id, name: COLLECTION.name, track_count: n } : null });
     }
     if (sub === 'versions') {
       const k = songKey(t.title);

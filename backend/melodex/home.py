@@ -1,4 +1,4 @@
-"""Strona główna sklepu: kolejność sekcji, półka wybrana przez sklep i ogłoszenie. Wszystko w ustawieniu `home`."""
+"""Strona główna sklepu: kolejność sekcji, półka wybrana przez sklep i ogłoszenie (ustawienie `home`), oraz kolejność sekcji na stronie utworu (`track_page`)."""
 from __future__ import annotations
 
 import hashlib
@@ -12,6 +12,9 @@ SETTING = "home"
 # Domyślna kolejność; False = sekcja istnieje, ale administrator musi ją włączyć.
 SECTIONS = {"featured": True, "picked": False, "packs": True, "new": True, "popular": False, "recent": True, "foryou": True,
             "mygenres": False, "followed": False, "collection": True, "genre": True, "decade": True}
+TRACK_SETTING = "track_page"
+# Sekcje strony utworu w domyślnej kolejności; nagłówek z okładką i przyciskami zawsze jest pierwszy.
+TRACK_SECTIONS = ("listen", "demo_versions", "clean", "pitch", "stems", "lyrics", "content", "versions", "artist", "similar", "collection", "comments")
 SHELF = 12
 TITLE, TITLE_MAX = "Wybrane przez nas", 60
 TEXT_MAX, LABEL_MAX, LINK_MAX = 300, 30, 500
@@ -52,6 +55,22 @@ def save_sections(conn: sqlite3.Connection, user_id: int, sections: list[dict], 
     if picked and list_id is None:
         raise ValueError("Wybierz listę, z której mają być utwory")
     _save(conn, {"sections": [{"id": s["id"], "on": s["on"]} for s in sections], "list_id": list_id, "title": clean_text(title, "Tytuł półki", TITLE_MAX)})
+
+
+def track_sections(conn: sqlite3.Connection) -> list[str]:
+    """Sekcja, której w chwili zapisu jeszcze nie było, staje za tą, po której jest domyślnie."""
+    out = [s for s in dict.fromkeys(db.get_setting(conn, TRACK_SETTING, [])) if s in TRACK_SECTIONS]
+    for i, key in enumerate(TRACK_SECTIONS):
+        if key not in out:
+            out.insert(out.index(TRACK_SECTIONS[i - 1]) + 1 if i else 0, key)
+    return out
+
+
+def save_track_sections(conn: sqlite3.Connection, sections: list[str]) -> None:
+    if sorted(sections) != sorted(TRACK_SECTIONS):
+        raise ValueError("Lista sekcji jest niepełna. Odśwież stronę i spróbuj ponownie")
+    with db.transaction(conn):
+        db.set_setting(conn, TRACK_SETTING, sections)
 
 
 def save_notice(conn: sqlite3.Connection, notice: dict | None) -> None:
