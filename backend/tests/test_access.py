@@ -62,6 +62,7 @@ ROUTES = {
               "POST /api/settings/backup/{name}/restore",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
               "GET /api/settings/notices", "PUT /api/settings/notices", "POST /api/settings/notices/test",
+              "GET /api/settings/groups", "POST /api/settings/groups", "PUT /api/settings/groups/{group_id}", "DELETE /api/settings/groups/{group_id}",
               "GET /api/settings/home", "PUT /api/settings/home", "PUT /api/settings/notice", "DELETE /api/settings/notice",
               "PUT /api/settings/brand", "DELETE /api/settings/brand", "GET /api/settings/brand/palette",
               "POST /api/settings/brand/logo", "PUT /api/settings/brand/logo", "DELETE /api/settings/brand/logo",

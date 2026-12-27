@@ -6,7 +6,7 @@ import re
 import sqlite3
 from datetime import date
 
-from . import db, lists
+from . import db, groups, lists
 
 SETTING = "home"
 # Domyślna kolejność; False = sekcja istnieje, ale administrator musi ją włączyć.
@@ -14,7 +14,7 @@ SECTIONS = {"featured": True, "picked": False, "new": True, "popular": False, "r
 SHELF = 12
 TITLE, TITLE_MAX = "Wybrane przez nas", 60
 TEXT_MAX, LABEL_MAX, LINK_MAX = 300, 30, 500
-KINDS, AUDIENCES = ("info", "important"), ("all", "guests", "users", "limited")
+KINDS, AUDIENCES = ("info", "important"), ("all", "guests", "users", "limited", "group")
 _LINK = re.compile(r"(#/|https?://[^\s/?#]+)[^\s]*", re.IGNORECASE)
 _CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
@@ -71,6 +71,10 @@ def save_notice(conn: sqlite3.Connection, notice: dict | None) -> None:
         if until < date.today():
             raise ValueError("Ta data już minęła")
         out["until"] = until.isoformat()
+    if out["audience"] == "group":
+        if not notice["group_id"] or groups.get(conn, notice["group_id"]) is None:
+            raise ValueError("Wybierz grupę, która ma zobaczyć ogłoszenie")
+        out["group_id"] = notice["group_id"]
     _save(conn, {"notice": out})
 
 
@@ -78,11 +82,12 @@ def active(notice: dict | None) -> bool:
     return bool(notice) and (not notice["until"] or date.today().isoformat() <= notice["until"])
 
 
-def notice_for(notice: dict | None, *, signed_in: bool, full: bool) -> dict | None:
+def notice_for(notice: dict | None, *, signed_in: bool, full: bool, group_id: int | None = None) -> dict | None:
     """Ogłoszenie dla tej osoby. `id` zmienia się z treścią, więc zamknięte wraca dopiero po zmianie."""
     if not active(notice):
         return None
-    fits = {"all": True, "guests": not signed_in, "users": signed_in, "limited": signed_in and not full}[notice["audience"]]
+    fits = {"all": True, "guests": not signed_in, "users": signed_in, "limited": signed_in and not full,
+            "group": group_id is not None and group_id == notice.get("group_id")}[notice["audience"]]
     if not fits:
         return None
     key = "\n".join((notice["kind"], notice["text"], notice["link"], notice["label"]))

@@ -27,7 +27,8 @@ class Notice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=5000)
     kind: Literal["info", "important"] = "info"
-    audience: Literal["all", "guests", "users", "limited"] = "all"
+    audience: Literal["all", "guests", "users", "limited", "group"] = "all"
+    group_id: Annotated[int, Field(ge=1, le=2**53)] | None = None
     link: str = Field("", max_length=2000)
     label: str = Field("", max_length=1000)
     until: str | None = Field(None, max_length=10)
@@ -63,7 +64,8 @@ def register(app: FastAPI) -> None:
             ids, href = home.picked(conn, saved["list_id"])
             if ids:
                 shelf = {"title": saved["title"], "href": href, "items": tracks_out(app, conn, search.load_rows(conn, ids))}
-        notice = home.notice_for(saved["notice"], signed_in=current_user(request, conn) is not None, full=has_full_access(request, conn))
+        notice = home.notice_for(saved["notice"], signed_in=(user := current_user(request, conn)) is not None, full=has_full_access(request, conn),
+                                 group_id=user["group_id"] if user is not None else None)
         return JSONResponse({"sections": sections, "picked": shelf, "notice": notice}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/settings/home", dependencies=admin)

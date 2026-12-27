@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import search
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 20
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -232,6 +232,19 @@ CREATE TABLE IF NOT EXISTS download_log (
 );
 CREATE INDEX IF NOT EXISTS ix_download_log_user ON download_log(user_id, at);
 
+-- v20: grupy kont (groups.py); zasady grupy są przepisane do kolumn `users` jej członków
+CREATE TABLE IF NOT EXISTS account_groups (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',     -- widzi ją tylko administrator
+    can_download INTEGER NOT NULL DEFAULT 0,
+    access_until TEXT,                         -- wspólny ostatni dzień albo NULL
+    days         INTEGER,                      -- zamiast niego: ile dni od przypisania konta
+    dl_limit     INTEGER,
+    dl_period    TEXT,
+    visible      INTEGER NOT NULL DEFAULT 0    -- czy członek widzi nazwę grupy
+);
+
 -- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
 -- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
 CREATE TABLE IF NOT EXISTS track_edits (
@@ -308,6 +321,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                                  "dl_limit": "INTEGER",       # ile plików wolno pobrać w okresie, NULL = bez limitu
                                  "dl_period": "TEXT"})        # day | month
     _add_columns(conn, "account_log", {"detail": "TEXT"})     # v16: np. „do 31.12.2026”
+    _add_columns(conn, "users", {"group_id": "INTEGER REFERENCES account_groups(id) ON DELETE SET NULL",  # v20
+                                 "group_since": "TEXT"})      # dzień przypisania do grupy
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
 
 
 def _add_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:

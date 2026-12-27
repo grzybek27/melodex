@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, users
+from . import access, accounts, groups, users
 from .accounts_api import DownloadLimit, user_out
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
@@ -23,6 +23,7 @@ class Access(BaseModel):
     can_download: StrictBool = False
     access_until: str | None = Field(None, pattern=r"^\d{4}-\d\d-\d\d$")
     download_limit: DownloadLimit | None = None
+    group_id: StrictInt | None = Field(None, ge=1, le=2**53)  # grupa zamiast własnych zasad; null wypisuje
 
 
 class UserUpdate(Access):
@@ -47,6 +48,8 @@ class BulkUpdate(Access):
 def columns(body: Access) -> dict:
     """Podane pola jako kolumny `users`. Dostęp i jego termin zawsze razem."""
     changes = body.model_dump(exclude_unset=True, exclude={"ids", "email", "name"})
+    if changes.get("group_id") and changes.keys() & {"can_download", "access_until", "download_limit"}:
+        raise HTTPException(422, "Podaj grupę albo własne zasady dostępu, nie jedno i drugie")
     if "access_until" in changes and not changes.get("can_download"):
         raise HTTPException(422, "Datę końca podaj razem z can_download: true")
     if "can_download" in changes:
@@ -74,8 +77,9 @@ def register(app: FastAPI) -> None:
     def private(content: dict, status: int = 200) -> JSONResponse:
         return JSONResponse(content, status_code=status, headers={"Cache-Control": "no-store"})
 
-    def out(u: sqlite3.Row) -> dict:
-        return {**user_out(u), "blocked": bool(u["blocked"]), "last_active": u["last_active"]}
+    def out(u: sqlite3.Row, names: dict[int, str]) -> dict:
+        return {**user_out(u), "blocked": bool(u["blocked"]), "last_active": u["last_active"],
+                "group": {"id": u["group_id"], "name": names[u["group_id"]]} if u["group_id"] else None}
 
     def link(token: str, expires_at: int) -> dict:
         return {"token": token, "path": f"#/reset/{token}", "expires_at": accounts.iso(expires_at)}
@@ -95,11 +99,13 @@ def register(app: FastAPI) -> None:
     @app.get("/api/users", dependencies=[Depends(require_admin)])
     def list_users(q: str = Query("", max_length=200), role: Role | None = None, access: Literal["full", "demo"] | None = None,
                    blocked: bool | None = None, activity: Literal["active", "inactive", "never"] | None = None,
+                   group: Annotated[int | None, Query(ge=0, le=2**53)] = None,
                    sort: Literal["oldest", "newest", "name", "active"] = "oldest",
                    limit: int = Query(50, ge=1, le=1000), offset: Offset = 0, conn=Depends(get_conn)):
-        filters = {"role": role, "access": access, "blocked": blocked, "activity": activity}
+        filters = {"role": role, "access": access, "blocked": blocked, "activity": activity, "group": group}
         total, rows = users.page(conn, q, filters, sort, limit, offset)
-        return private({"total": total, "items": [out(u) for u in rows]})
+        names = groups.names(conn)
+        return private({"total": total, "items": [out(u, names) for u in rows]})
 
     @app.post("/api/users")
     def create_user(body: NewUser, actor=Depends(acting), conn=Depends(get_conn)):
@@ -108,14 +114,23 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, error)
         grant = {k: v for k, v in columns(body).items() if k != "role"}
         if body.role == "user":
-            grant = {**access.new_account(conn), **grant}
+            if body.group_id:
+                grant = groups.join(conn, body.group_id)
+                if grant is None:
+                    raise HTTPException(409, groups.GONE)
+            elif not grant:
+                grant = access.new_account(conn)
+            elif not grant.keys() >= {"can_download", "dl_limit"}:  # reszta jak przy samodzielnym zakładaniu konta, ale bez grupy
+                grant = {**{k: v for k, v in access.new_account(conn).items() if k in groups.ACCESS}, **grant}
+        elif body.group_id:
+            raise HTTPException(422, users.NO_GROUP)
         elif body.access_until or body.download_limit:
             raise HTTPException(422, users.ALWAYS_FULL if body.access_until else users.NO_LIMIT)
         made = users.create(conn, email, name, body.role, grant, actor)
         if made is None:
             raise HTTPException(409, "Ten adres ma już konto")
         user, token, expires_at = made
-        return private({"user": out(user), "link": link(token, expires_at)}, 201)
+        return private({"user": out(user, groups.names(conn)), "link": link(token, expires_at)}, 201)
 
     # Stałe ścieżki przed /{user_id}, bo pierwsza pasująca trasa wygrywa.
 
@@ -131,7 +146,7 @@ def register(app: FastAPI) -> None:
     @app.post("/api/users/bulk")
     def update_users(body: BulkUpdate, actor=Depends(acting), conn=Depends(get_conn)):
         if len(body.model_fields_set - {"ids", "access_until"}) != 1:
-            raise HTTPException(422, "Podaj jedną zmianę: blocked, can_download albo download_limit")
+            raise HTTPException(422, "Podaj jedną zmianę: blocked, group_id, can_download albo download_limit")
         return private(users.update_many(conn, body.ids, columns(body), actor))
 
     @app.get("/api/users/{user_id}", dependencies=[Depends(require_admin)])
@@ -139,12 +154,12 @@ def register(app: FastAPI) -> None:
         user = accounts.get(conn, user_id)
         if user is None:
             raise HTTPException(404, users.NO_USER)
-        return private({**out(user), "quota": access.quota(conn, user), "counts": users.counts(conn, user_id),
+        return private({**out(user, groups.names(conn)), "quota": access.quota(conn, user), "counts": users.counts(conn, user_id),
                         "sessions": accounts.sessions(conn, user_id, request.cookies.get(accounts.COOKIE))})
 
     @app.patch("/api/users/{user_id}")
     def update_user(user_id: RowId, body: UserUpdate, actor=Depends(acting), conn=Depends(get_conn)):
-        return private(out(allowed(users.update, conn, user_id, columns(body), actor)))
+        return private(out(allowed(users.update, conn, user_id, columns(body), actor), groups.names(conn)))
 
     @app.delete("/api/users/{user_id}", status_code=204)
     def delete_user(user_id: RowId, actor=Depends(acting), conn=Depends(get_conn)):
