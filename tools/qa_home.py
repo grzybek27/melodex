@@ -117,6 +117,7 @@ def _audience(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     _open(page, q); tid("notice-audience").select_option("guests"); tid("notice-save").click(); expect(tid("toast").last).to_contain_text("Zapisano ogłoszenie")
     q.go(page, "/?mock=1#/", 700)
+    expect(tid("notice")).to_have_count(0); page.wait_for_timeout(700)
     q.check(tid("notice").count() == 0, f"{name}: zalogowany nie widzi ogłoszenia dla gości")
     page.evaluate("async () => { const { session } = await import(new URL('session.js', document.querySelector('script[type=module]').src).href); await session.logout(); }")
     expect(tid("notice")).to_contain_text("Nowa treść"); q.check(True, f"{name}: po wylogowaniu pojawia się od razu")
