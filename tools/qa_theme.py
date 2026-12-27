@@ -247,6 +247,6 @@ def _user(page, q, name):
     q.mock_as(page, "admin")
     for v, mode, high in VARIANTS:
         _set(page, mode, high)
-        for shot, route in (("ustawienia", "/settings"), ("uzytkownicy", "/settings/uzytkownicy"), ("statystyki", "/stats")):
+        for shot, route in (("pulpit", "/settings"), ("ustawienia", "/settings/biblioteka"), ("uzytkownicy", "/settings/uzytkownicy"), ("statystyki", "/stats")):
             q.go(page, f"/?mock=1#{route}", 1000)
             _look(page, q, name, f"{v}-{shot}", high)

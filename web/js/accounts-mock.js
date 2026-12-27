@@ -64,8 +64,8 @@ export function takeDownloads(items, check = false) {
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-export const switches = { demo: true, pitch: true, tempo: true, mixer: true, karaoke: false };
-const LISTENER = ['tempo', 'mixer', 'karaoke']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
+export const switches = { demo: true, pitch: true, tempo: true, mixer: true, karaoke: false, mixdown: true };
+const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
 export const offered = (f) => isAdmin() || (canDownload() && switches[f]);
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests'] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) : switches[k])), ...(me() && STAGE === 4 ? versionRights(canDownload(), switches) : [])]);
 

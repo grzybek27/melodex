@@ -7,13 +7,16 @@ import { emptyState } from '../components/ui.js';
 import { emailField, nameField, currentPassword, newPassword, bindForm, required, validEmail, validNew, same } from '../components/form.js';
 import { navigate } from '../router.js';
 import { session } from '../session.js';
+import { logoMark, setTitle, shopName } from '../brand.js';
 
 const MAIL_TAKEN = 'Ten adres ma już konto.';
 
 function card({ testid, title, text, fields, btn, foot, heading = 'h1' }) {
-  return h('form.card-panel.login', { testid, novalidate: true }, h('div.panel-icon', icon('user')),
+  return h('form.card-panel.login', { testid, novalidate: true }, heading === 'h1' ? shopHead() : h('div.panel-icon', icon('user')),
     h(heading, { text: title }), text ? h('p.muted', { text }) : null, fields.map((f) => f.el), btn, foot || null);
 }
+/** Czyj to sklep; na telefonie to jedyne miejsce z logo przed zalogowaniem. */
+const shopHead = () => h('div.shop-head', { testid: 'shop-head' }, logoMark(), h('b', { text: shopName() }));
 const focusSoon = (f) => setTimeout(() => f.input.focus());
 
 /** Powrót tam, skąd ktoś przyszedł; tylko adresy wewnątrz aplikacji. */
@@ -24,7 +27,7 @@ const leave = (to) => { setTimeout(() => navigate(to, { replace: true })); };
 
 export async function loginView(root, { query }) {
   if (session.user) { leave(nextOf(query)); return; }
-  document.title = 'Logowanie — Melodex';
+  setTitle('Logowanie');
   if (session.setup === 'claim') {
     root.append(emptyState('user', 'Nie ma jeszcze żadnego konta', 'Pierwsze tworzy administrator: w Ustawieniach, dotychczasowym hasłem.', h('a.btn', { href: '#/settings', text: 'Otwórz Ustawienia' })));
     return;
@@ -55,7 +58,7 @@ export async function loginView(root, { query }) {
 
 export async function registerView(root, { query }) {
   if (session.user) { leave(nextOf(query)); return; }
-  document.title = 'Nowe konto — Melodex';
+  setTitle('Nowe konto');
   if (!session.registration) {
     root.append(emptyState('lock', 'Zakładanie kont jest wyłączone', 'Poproś administratora tej strony o dostęp.', h('a.btn', { href: '#/login', text: 'Zaloguj się' })));
     return;
@@ -82,7 +85,7 @@ export async function registerView(root, { query }) {
 }
 
 export async function forgotView(root) {
-  document.title = 'Odzyskiwanie hasła — Melodex';
+  setTitle('Odzyskiwanie hasła');
   const email = emailField('forgot-email');
   const btn = h('button.btn.primary', { type: 'submit', testid: 'forgot-submit', text: 'Wyślij link' });
   const back = h('div.form-foot', h('p', h('a', { href: '#/login', text: 'Wróć do logowania' })));
@@ -100,7 +103,7 @@ export async function forgotView(root) {
 }
 
 export async function resetView(root, { params }) {
-  document.title = 'Nowe hasło — Melodex';
+  setTitle('Nowe hasło');
   const pass = newPassword('reset-password', 'Nowe hasło'), repeat = newPassword('reset-repeat', 'Powtórz nowe hasło');
   const btn = h('button.btn.primary', { type: 'submit', testid: 'reset-submit' }, icon('check'), 'Ustaw hasło');
   const form = card({ testid: 'reset-form', title: 'Ustaw nowe hasło', text: 'Po zapisaniu zaloguj się nowym hasłem na wszystkich urządzeniach.', fields: [pass, repeat], btn });

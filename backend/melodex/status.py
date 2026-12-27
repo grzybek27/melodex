@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import db, demo, processing, stems, update_api
+from . import backup, db, demo, processing, stems, update_api
 from .config import VERSION, Settings
 from .scanner import utcnow
 
@@ -255,10 +255,12 @@ def _size(folder: Path) -> int:
     return total
 
 
-def _backups(folder: Path) -> dict:
-    """Kopie bazy robi `update` przed każdą zmianą."""
+def _backups(data: Path) -> dict:
+    """Kopie bazy robi `update` przed każdą zmianą, a pełne kopie (backup.py) administrator i harmonogram."""
+    folder, archives = data / "backups", backup.items(data)
     files = [p.stat() for p in folder.iterdir() if BACKUP_RE.fullmatch(p.name)] if folder.is_dir() else []
-    return {"bytes": sum(s.st_size for s in files), "count": len(files), "last": iso(max(s.st_mtime for s in files)) if files else None}
+    dates = [iso(s.st_mtime) for s in files] + [x["created_at"] for x in archives]
+    return {"bytes": sum(s.st_size for s in files) + sum(x["size"] for x in archives), "count": len(dates), "last": max(dates, default=None)}
 
 
 def _gb(n: int) -> str:
@@ -287,7 +289,7 @@ class StatusService:
             "demo": Probe(lambda: state.demo.usage()["used_bytes"], SIZES_TTL),
             "pitch": Probe(self._pitch, SIZES_TTL),
             "covers": Probe(lambda: _size(settings.cover_cache), SIZES_TTL),
-            "backups": Probe(lambda: _backups(data / "backups"), SIZES_TTL),
+            "backups": Probe(lambda: _backups(data), SIZES_TTL),
         }
         self.stems = Probe(self._stems, STEMS_TTL)
         self._folders: dict[str, Probe] = {}

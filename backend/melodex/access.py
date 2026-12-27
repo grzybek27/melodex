@@ -29,6 +29,9 @@ FULL_ONLY = frozenset({
     ("GET", "/api/tracks/{track_id}/stems/{stem}/stream"),
     ("GET", "/api/tracks/{track_id}/stems/mix/stream"),
     ("GET", "/api/tracks/{track_id}/karaoke"),
+    ("POST", "/api/tracks/{track_id}/mixes"),
+    ("GET", "/api/tracks/{track_id}/mixes/{name}"),
+    ("GET", "/api/tracks/{track_id}/mixes/{name}/file"),
     ("GET", "/api/tracks/{track_id}/stems/{stem}/download"),
 })
 NO_ACCESS = "Pełne utwory i pobieranie wymagają zgody administratora"
@@ -117,7 +120,7 @@ def quota(conn: sqlite3.Connection, user: sqlite3.Row) -> dict | None:
 def charge(request: Request, conn: sqlite3.Connection, items: list[str], *, check: bool = False) -> None:
     """Zalicza pliki do limitu konta tuż przed wysłaniem; 429, gdy się nie mieszczą, i wtedy nie zalicza żadnego.
 
-    `items`: „track:5”, „pitch:5:-2”, „stem:5:vocals”. Liczy się plik, nie żądanie: raz zaliczony można w tym samym okresie pobrać
+    `items`: „track:5”, „pitch:5:-2”, „stem:5:vocals”, „mix:5:0v30i100”. Liczy się plik, nie żądanie: raz zaliczony można w tym samym okresie pobrać
     jeszcze raz, wznowić albo ściągać w kawałkach. Dlatego każde żądanie o treść musi tędy przejść, niezależnie od nagłówka Range.
     Sprawdzenie i zapis to jedna transakcja, więc równoległe żądania czekają na siebie. `check` i HEAD tylko sprawdzają.
     """

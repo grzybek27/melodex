@@ -9,7 +9,7 @@ export function emptyLibrary() {
   if (!session.isAdmin && !session.setup) return emptyState('note', 'Nie ma tu jeszcze muzyki', 'Utwory pojawią się tutaj, gdy doda je administrator.');
   return emptyState('folderOpen', 'Biblioteka jest pusta',
     'Dodaj folder z muzyką w ustawieniach i uruchom skanowanie. Utwory pojawią się tutaj automatycznie.',
-    h('a.btn.primary', { href: '#/settings', testid: 'empty-go-settings' }, icon('settings'), 'Przejdź do ustawień'));
+    h('a.btn.primary', { href: '#/settings/biblioteka', testid: 'empty-go-settings' }, icon('settings'), 'Przejdź do ustawień'));
 }
 
 export async function errorView(root, { error }) {
@@ -18,7 +18,7 @@ export async function errorView(root, { error }) {
   retry.addEventListener('click', () => render());
   root.append(emptyState('error',
     offline ? 'Brak połączenia z serwerem' : 'Nie udało się wczytać strony',
-    offline ? 'Sprawdź, czy kontener Melodex działa i czy jesteś w tej samej sieci.' : (error && error.message) || 'Nieznany błąd.',
+    offline ? 'Sprawdź połączenie z siecią i spróbuj za chwilę.' : (error && error.message) || 'Nieznany błąd.',
     retry));
 }
 

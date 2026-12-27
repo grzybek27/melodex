@@ -17,7 +17,7 @@ class StemsSettingsUpdate(BaseModel):
     enabled: bool | None = None
     access: Literal["admin", "everyone"] | None = None
     max_minutes: int | None = Field(None, ge=1, le=60)
-    worker: dict[str, str | int] | None = None
+    worker: dict[str, str | int | bool] | None = None
 
 
 def register(app: FastAPI) -> None:

@@ -104,6 +104,17 @@ def test_manual_run_ends_when_all_is_done(svc):
     assert run(conn) is None and last(conn)["reason"] == "done"
 
 
+def test_one_task_can_be_taken_out_of_a_run(svc):
+    p, conn = svc
+    p.lyrics.n = p.keys.n = 1
+    p.begin(conn, ["lyrics", "key"], source="manual")
+    p.drop_task(conn, "lyrics")
+    assert run(conn)["tasks"] == ["key"] and p.scope(conn, "lyrics") is None
+    p.drop_task(conn, "lyrics")
+    p.drop_task(conn, "key")
+    assert run(conn) is None and last(conn)["reason"] == "stopped"
+
+
 def test_daily_run_scans_first_stops_on_time_and_remembers_what_is_new(svc):
     p, conn = svc
     p.save(conn, cfg(when="daily", at="01:00", until="05:00"))
@@ -325,7 +336,7 @@ def admin(client):  # noqa: F811
 
 def test_api(admin):
     s = admin.get(URL).json()
-    assert s["features"] == {"demo": True, "pitch": True, "stems": True, "lyrics": True, "mixer": True, "karaoke": False, "tempo": True}
+    assert s["features"] == {"demo": True, "pitch": True, "stems": True, "lyrics": True, "mixer": True, "karaoke": False, "tempo": True, "mixdown": True}
     assert s["schedule"]["when"] == "off" and s["run"] is None and s["next"] is None and s["library"]["left"]["demo"] > 0
     assert s["library"]["estimate"]["demo"] == {"average": None, "seconds": None}
     for bad in ({"when": "daily", "at": "25:00"}, {"when": "daily", "at": "1:00"}, {"when": "once"}, {"when": "once", "date": "2026-02-31"},
@@ -381,7 +392,7 @@ def test_switches(admin):
     features = lambda: set(admin.get("/api/auth/me").json()["features"])  # noqa: E731
     assert {"demo", "pitch"} <= features()
     s = admin.put(URL, json={"features": {"demo": False, "pitch": False, "stems": False}}).json()
-    assert s["features"] == {"demo": False, "pitch": False, "stems": False, "lyrics": True, "mixer": True, "karaoke": False, "tempo": True}
+    assert s["features"] == {"demo": False, "pitch": False, "stems": False, "lyrics": True, "mixer": True, "karaoke": False, "tempo": True, "mixdown": True}
     assert not {"demo", "pitch"} & features()
     assert admin.get(f"{base}/demo").status_code == 403 and admin.get(f"{base}/demo/info").status_code == 403
     assert admin.post(f"{base}/pitch", json={"semitones": 2}).status_code == 404

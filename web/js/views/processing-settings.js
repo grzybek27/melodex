@@ -13,8 +13,9 @@ const FEATURES = [
   ['stems', 'Separacja wokalu i podkładu', 'Rozdziela utwór na śpiew i muzykę. Wymaga kontenera separacji.'],
   ['lyrics', 'Rozpoznawanie tekstu', 'Zamienia śpiew na tekst do wyszukiwania i znajdowania refrenu. Wymaga kontenera separacji.'],
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
-  ['mixer', 'Mikser dla użytkowników', 'Wokal i podkład naraz, z osobną głośnością. Działa dla utworów już rozdzielonych.'],
+  ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],
+  ['mixdown', 'Pobieranie własnego miksu dla użytkowników', 'Plik z głośnością wokalu i podkładu oraz tonacją ustawionymi w mikserze.'],
 ];
 const TASKS = [['lyrics', 'Teksty piosenek', 'lyrics'], ['key', 'Tonacje', 'pitch'], ['demo', 'Dema z refrenem', 'demo']];
 const WHEN = [['off', 'Wyłączony (tylko na żądanie)'], ['scan', 'Po każdym skanowaniu biblioteki'], ['daily', 'Codziennie'], ['weekly', 'Raz w tygodniu'], ['once', 'Jednorazowo']];
@@ -42,7 +43,7 @@ export function processingSettings(signal, onUnauthorized) {
 
   // ---------- funkcje ----------
   function drawSwitches() {
-    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser i karaoke administrator ma zawsze. Ich przełączniki decydują, czy dostaną je konta z dostępem do pełnych utworów.' }), ...FEATURES.map(([id, name, text]) => {
+    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser, karaoke i pobieranie miksu administrator ma zawsze. Ich przełączniki decydują, czy dostaną je konta z dostępem do pełnych utworów.' }), ...FEATURES.map(([id, name, text]) => {
       const box = h('input', { type: 'checkbox', id: `${id}-enabled`, testid: `${id}-enabled`, checked: state.features[id] });
       box.addEventListener('change', async () => {
         box.disabled = true;

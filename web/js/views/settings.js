@@ -8,6 +8,7 @@ import { openModal } from '../components/modal.js';
 import { spinner, emptyState } from '../components/ui.js';
 import { onScan, refreshScan, expectScan } from '../components/scan.js';
 import { render } from '../router.js';
+import { dashboardSettings } from './dashboard.js';
 import { pitchSettings } from './pitch-settings.js';
 import { keysSettings } from './keys-settings.js';
 import { qualitySettings } from './quality-settings.js';
@@ -26,6 +27,9 @@ import { commentsSettings } from './comments-settings.js';
 import { requestsSettings } from './requests-settings.js';
 import { mailSettings } from './mail-settings.js';
 import { updateSettings } from './update-settings.js';
+import { backupSettings } from './backup-settings.js';
+import { brandSettings } from './brand-settings.js';
+import { homeSettings } from './home-settings.js';
 import { serverStatus } from './server-status.js';
 import { noticesSettings } from './notices-settings.js';
 import { loginHref } from '../components/track-actions.js';
@@ -168,13 +172,16 @@ async function adminPanel(root, signal, cat) {
     saveBar,
   ];
   const shell = settingsShell({
+    pulpit: [dashboardSettings(signal, expired, (target) => shell.reveal(target))],
     biblioteka: library,
-    dzwiek: [queueSettings(signal, expired), ...processingSettings(signal, expired), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
+    dzwiek: [...processingSettings(signal, expired), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), stemsSettings(signal, expired), lyricsSettings(signal, expired)],
+    kolejka: queueSettings(signal, expired),
     tonacje: [keysSettings(signal, expired)],
     statystyki: statsSettings(signal, expired),
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
     uzytkownicy: usersSettings(signal, expired),
-    system: [serverStatus(signal, expired, (target) => shell.reveal(target)), ...(session.features.has('mail') ? [noticesSettings(signal, expired, (target) => shell.reveal(target))] : []), updateSettings(signal, expired)],
+    sklep: [brandSettings(signal, expired), ...homeSettings(signal, expired)],
+    system: [serverStatus(signal, expired, (target) => shell.reveal(target)), ...(session.features.has('mail') ? [noticesSettings(signal, expired, (target) => shell.reveal(target))] : []), updateSettings(signal, expired), backupSettings(signal, expired)],
     konto: [
       ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji
       ...(session.features.has('mail') ? [mailSettings(signal, expired)] : []),

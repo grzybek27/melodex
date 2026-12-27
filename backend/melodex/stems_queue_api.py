@@ -1,16 +1,17 @@
 """Kolejka kontenera separacji w Ustawieniach (/api/settings/stems/queue): podgląd, kolejność, usuwanie, wstrzymanie.
 
 Zlecenia rozpoznawania tekstu trzyma Melodex (asr_jobs) i podaje je kontenerowi po trochu, a separacje od razu trafiają
-do kontenera. Tutaj obie listy są jedną.
+do kontenera. Tutaj obie listy są jedną. Pełny widok z czasami, stronami i zmianami wielu zadań: stems_queue_view.py.
 """
 from __future__ import annotations
 
+import json
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path
 from pydantic import BaseModel
 
-from . import asr, stems
+from . import asr, stems, stems_queue_view
 
 LIMIT = 200     # tyle pozycji pokazuje panel; `total` podaje wszystkie
 Key = Path(pattern=r"^\d{1,18}_\d{1,18}$")
@@ -21,20 +22,50 @@ class QueueUpdate(BaseModel):
     paused: bool
 
 
+def worker_queue(W: stems.StemsClient) -> dict:
+    try:
+        return W.call("GET", "/queue", timeout=5)
+    except stems.WorkerError as exc:
+        if exc.status == 404:   # kontener sprzed kolejki w panelu
+            raise HTTPException(409, "Zaktualizuj kontener separacji, żeby zarządzać kolejką")
+        raise
+
+
+def whole_queue(conn, W: stems.StemsClient) -> dict:
+    """{paused, items}: zadania z kontenera razem z tymi, które czekają jeszcze w Melodexie."""
+    q = worker_queue(W)
+    jobs = q["jobs"]
+    ids = {int(j["key"].split("_")[0]) for j in jobs}
+    tracks = {r["id"]: r for r in conn.execute(
+        f"SELECT * FROM tracks WHERE id IN ({','.join('?' * len(ids))})", list(ids))} if ids else {}
+
+    def item(j: dict, r) -> dict:
+        # Klucz inny niż klucz utworu: fragment (demo) albo plik podmieniony od zlecenia.
+        whole = r is not None and W.key(r) == j["key"]
+        return {"kind": j["kind"], "key": j["key"], "track_id": r["id"] if r is not None else None,
+                "title": r["title"] if r is not None else j["title"], "artist": r["artist"] if r is not None else j["artist"],
+                "part": r is not None and not whole, **{k: j[k] for k in ("status", "progress", "error", "background", "duration")}}
+
+    items = [item(j, tracks.get(int(j["key"].split("_")[0]))) for j in jobs]
+    known = {j["key"] for j in jobs if j["kind"] == "lyrics"}
+    # Zlecenia, na które w kontenerze nie ma jeszcze miejsca, w kolejności z pętli rozpoznawania.
+    extra = []
+    for r in conn.execute("SELECT t.*, j.manual, j.demand FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
+                          "WHERE j.state='waiting' ORDER BY j.manual DESC, j.demand DESC, j.rowid"):
+        if (key := W.key(r)) not in known:
+            extra.append(item({"kind": "lyrics", "key": key, "status": "queued", "progress": 0.0, "error": None,
+                               "background": not (r["manual"] or r["demand"]), "duration": r["duration"]}, r))
+    rank = {"processing": 0, "queued": 1, "error": 3}
+    items = sorted(items + extra, key=lambda x: (rank[x["status"]], x["status"] == "queued" and x["background"]))
+    return {"paused": q["paused"], "items": items}
+
+
 def register(app: FastAPI) -> None:
     from .main import get_conn, require_admin  # main importuje ten moduł
 
     W: stems.StemsClient = app.state.stems
     A: asr.AsrService = app.state.asr
     ADMIN = [Depends(require_admin)]
-
-    def worker_queue() -> dict:
-        try:
-            return W.call("GET", "/queue", timeout=5)
-        except stems.WorkerError as exc:
-            if exc.status == 404:   # kontener sprzed kolejki w panelu
-                raise HTTPException(409, "Zaktualizuj kontener separacji, żeby zarządzać kolejką")
-            raise
 
     def lyrics_track(conn, key: str):
         """Utwór czekający na rozpoznanie pod tym kluczem albo None."""
@@ -43,31 +74,8 @@ def register(app: FastAPI) -> None:
         return r if r is not None and W.key(r) == key else None
 
     def queue_out(conn) -> dict:
-        q = worker_queue()
-        jobs = q["jobs"]
-        ids = {int(j["key"].split("_")[0]) for j in jobs}
-        tracks = {r["id"]: r for r in conn.execute(
-            f"SELECT * FROM tracks WHERE id IN ({','.join('?' * len(ids))})", list(ids))} if ids else {}
-
-        def item(j: dict, r) -> dict:
-            # Klucz inny niż klucz utworu: fragment (demo) albo plik podmieniony od zlecenia.
-            whole = r is not None and W.key(r) == j["key"]
-            return {"kind": j["kind"], "key": j["key"], "track_id": r["id"] if r is not None else None,
-                    "title": r["title"] if r is not None else j["title"], "artist": r["artist"] if r is not None else j["artist"],
-                    "part": r is not None and not whole, **{k: j[k] for k in ("status", "progress", "error", "background", "duration")}}
-
-        items = [item(j, tracks.get(int(j["key"].split("_")[0]))) for j in jobs]
-        known = {j["key"] for j in jobs if j["kind"] == "lyrics"}
-        # Zlecenia, na które w kontenerze nie ma jeszcze miejsca, w kolejności z pętli rozpoznawania.
-        extra = []
-        for r in conn.execute("SELECT t.*, j.manual, j.demand FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
-                              "WHERE j.state='waiting' ORDER BY j.manual DESC, j.demand DESC, j.rowid"):
-            if (key := W.key(r)) not in known:
-                extra.append(item({"kind": "lyrics", "key": key, "status": "queued", "progress": 0.0, "error": None,
-                                   "background": not (r["manual"] or r["demand"]), "duration": r["duration"]}, r))
-        rank = {"processing": 0, "queued": 1, "error": 3}
-        items = sorted(items + extra, key=lambda x: (rank[x["status"]], x["status"] == "queued" and x["background"]))
-        return {"state": "online", "paused": q["paused"], "total": len(items), "items": items[:LIMIT]}
+        q = whole_queue(conn, W)
+        return {"state": "online", "paused": q["paused"], "total": len(q["items"]), "items": q["items"][:LIMIT]}
 
     @app.get("/api/settings/stems/queue", dependencies=ADMIN)
     def get_queue(conn=Depends(get_conn)):
@@ -82,7 +90,7 @@ def register(app: FastAPI) -> None:
 
     @app.put("/api/settings/stems/queue", dependencies=ADMIN)
     def put_queue(body: QueueUpdate, conn=Depends(get_conn)):
-        worker_queue()              # stary kontener odrzuciłby nieznane ustawienie mniej zrozumiałym komunikatem
+        worker_queue(W)             # stary kontener odrzuciłby nieznane ustawienie mniej zrozumiałym komunikatem
         W.configure({"paused": body.paused})
         return queue_out(conn)
 
@@ -119,13 +127,17 @@ def register(app: FastAPI) -> None:
 
     @app.delete("/api/settings/stems/queue", dependencies=ADMIN)
     def clear(conn=Depends(get_conn)):
-        """Usuwa wszystko, co czeka lub się nie udało. Trwające zadanie kończy pracę."""
-        jobs = worker_queue()["jobs"]
-        running = {j["key"] for j in jobs if j["kind"] == "lyrics" and j["status"] == "processing"}
-        for r in conn.execute("SELECT t.* FROM asr_jobs j JOIN tracks t ON t.id = j.track_id WHERE j.state='waiting'").fetchall():
-            if W.key(r) not in running:
-                A.cancel(conn, r, only_job=True)
+        """Usuwa wszystko, co czeka lub się nie udało, także teksty przygotowywane na zapas. Trwające zadanie kończy pracę."""
+        jobs = worker_queue(W)["jobs"]
+        running = [r["id"] for j in jobs if j["kind"] == "lyrics" and j["status"] == "processing" and (r := lyrics_track(conn, j["key"])) is not None]
+        kept = json.dumps(running)
+        # Bieżący utwór z biblioteki przestaje do niej należeć, bo koniec przebiegu by go przerwał.
+        conn.execute("UPDATE asr_jobs SET demand=1 WHERE state='waiting' AND manual=0 AND track_id IN (SELECT value FROM json_each(?))", (kept,))
+        app.state.processing.drop_task(conn, "lyrics")
+        conn.execute("UPDATE asr_jobs SET state='done', manual=0, demand=0 WHERE state IN ('waiting', 'error') AND track_id NOT IN (SELECT value FROM json_each(?))", (kept,))
         for j in jobs:
             if j["status"] != "processing":
                 drop(j["kind"], j["key"])
         return queue_out(conn)
+
+    stems_queue_view.register(app, lambda: worker_queue(W), drop)

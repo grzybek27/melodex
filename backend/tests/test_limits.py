@@ -15,9 +15,10 @@ from test_users import bulk, log, names, url
 
 T = "/api/tracks/{track_id}"
 # Każda trasa z access.FULL_ONLY musi być w jednym z tych zbiorów. Nowa trasa z plikiem do pobrania woła access.charge albo main.send_download.
-DOWNLOADS = {("GET", f"{T}/download"), ("POST", "/api/download/zip"), ("GET", f"{T}/pitch/{{semitones}}/download"), ("GET", f"{T}/stems/{{stem}}/download")}
+DOWNLOADS = {("GET", f"{T}/download"), ("POST", "/api/download/zip"), ("GET", f"{T}/pitch/{{semitones}}/download"), ("GET", f"{T}/stems/{{stem}}/download"),
+             ("GET", f"{T}/mixes/{{name}}/file")}
 LISTENING = {("POST", f"{T}/pitch"), ("GET", f"{T}/pitch/{{semitones}}/stream"), ("POST", f"{T}/stems"), ("GET", f"{T}/stems/{{stem}}/stream"),
-             ("GET", f"{T}/stems/mix/stream"), ("GET", f"{T}/karaoke")}
+             ("GET", f"{T}/stems/mix/stream"), ("GET", f"{T}/karaoke"), ("POST", f"{T}/mixes"), ("GET", f"{T}/mixes/{{name}}")}
 RANGES = ({}, {"Range": "bytes=0-"}, {"Range": "bytes=1-"}, {"Range": "bytes=100-200"}, {"Range": "bytes=-300"}, {"Range": "bytes=0-10,20-30"})
 NOON = datetime(2026, 12, 27, 12, 0)
 
@@ -70,7 +71,7 @@ def test_after_the_last_day_no_route_gives_a_full_file(shop, clock):
     assert me(ola)["access"] == "demo" and me(ola)["user"]["id"] == ola.user["id"]  # bez wylogowania
     for method, path in access.FULL_ONLY:
         for headers in RANGES:
-            for m in (method, "HEAD") if method == "GET" and "karaoke" not in path else (method,):
+            for m in (method, "HEAD") if method == "GET" and not path.endswith(("karaoke", "{name}")) else (method,):
                 r = request(ola, m, path, tid, headers=headers)
                 assert r.status_code == 403 and not leaks(shop, r.content), (m, path, headers)
     for headers in RANGES:
@@ -118,7 +119,7 @@ def test_every_way_of_downloading_counts(shop, clock):
     assert me(ola)["quota"]["left"] == 0 and len(charged(shop)) == 4
 
 
-@pytest.mark.parametrize("path", ["download", "pitch/2/download", "stems/vocals/download"])
+@pytest.mark.parametrize("path", ["download", "pitch/2/download", "stems/vocals/download", "mixes/0v0i100/file"])
 @pytest.mark.parametrize("header", ["bytes=0-", "bytes=1-", "bytes=-1", "bytes=5-9", "BYTES = 1-", "bytes=0-1,3-"])
 def test_any_range_counts_once(shop, clock, path, header):
     ola, tid = make_user(shop), shop.track["id"]
@@ -293,3 +294,12 @@ def test_deleted_account_leaves_no_download_log(shop, clock):
     ola = make_user(shop, can_download=True, download_limit=limit(2))
     ola.get(f"/api/tracks/{shop.track['id']}/download")
     assert len(charged(shop)) == 1 and shop.delete(url(ola)).status_code == 204 and charged(shop) == []
+
+
+def test_own_mix_is_not_rendered_over_the_limit(shop, clock):
+    ola, base = make_user(shop), f"/api/tracks/{shop.track['id']}/mixes"
+    give(shop, ola, can_download=True, download_limit=limit(1))
+    assert ola.get(f"{base}/2/file").status_code == 200 and charged(shop) == []   # plik miksera to odsłuch
+    assert ola.get(f"{base}/0v0i100/file").status_code == 200 and charged(shop) == [f"mix:{shop.track['id']}:0v0i100"]
+    assert ola.post(base, json={"vocals": 0, "instrumental": 100}).status_code == 200   # już zaliczony
+    assert ola.post(base, json={"vocals": 50, "instrumental": 100}).status_code == 429

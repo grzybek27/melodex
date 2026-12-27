@@ -1,5 +1,6 @@
 // Melodex — punkt wejścia UI (sklep z muzyką).
-import { api, initApi, MOCK } from './api.js';
+import { api, initApi, req, MOCK } from './api.js';
+import { applyBrand, setTitle, shopName } from './brand.js';
 import { route, start, onRoute, onRendered, parseHash, navigate, render } from './router.js';
 import { h, debounce, nTracks, fmtNum, isTyping, artistHref, plural } from './util.js';
 import { hydrateIcons, icon } from './components/icons.js';
@@ -19,6 +20,7 @@ import { setupScreen, loginView, registerView, forgotView, resetView } from './v
 import { meView } from './views/me.js';
 import { pathView } from './views/path.js';
 import { listView, sharedView, inviteView, publicListsView } from './views/list.js';
+import { initNotice } from './components/notice.js';
 import { accountButton } from './components/avatar.js';
 import { session } from './session.js';
 import { initListened } from './listened.js';
@@ -33,13 +35,16 @@ const redirect = (to) => async (_root, ctx) => { setTimeout(() => navigate(to(ct
 async function boot() {
   await initApi();
   hydrateIcons();
-  if (MOCK) $('mock-badge').hidden = false;
+  if (MOCK) {
+    $('mock-badge').hidden = false;
+    applyBrand(await req('/api/brand')); // prawdziwy serwer wpisuje wygląd sklepu już w index.html
+  }
 
   // Świeża instalacja: najpierw hasło administratora, potem wybór folderów.
   await session.load().catch(() => {}); // błąd sieci pokaże już właściwy widok
   if (session.setup === 'new') {
     await setupScreen();
-    history.replaceState(null, '', '#/settings');
+    history.replaceState(null, '', '#/settings/biblioteka');
   }
 
   route('/', browseView, 'browse');
@@ -78,6 +83,7 @@ async function boot() {
   initAccess();
   initNews();
   initAlert();
+  initNotice();
   start($('view'));
 }
 
@@ -93,7 +99,7 @@ function initNav() {
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    document.title = 'Melodex'; // widoki kategorii i utworu ustawiają własny tytuł
+    setTitle(); // widoki kategorii i utworu ustawiają własny tytuł
   });
   onRendered(() => { main.scrollTop = scrollTarget(); });
   main.addEventListener('scroll', () => { if (!$('view').hasAttribute('aria-busy')) saveScroll(main.scrollTop); }, { passive: true });
@@ -197,7 +203,7 @@ function initSidebar() {
   let count = null;
   const drawFoot = (s) => {
     const kids = [h('div.lib-row', h('span.lib-count', { text: count == null ? 'Biblioteka' : nTracks(count) }),
-      session.seesScan ? h('a.lib-link', { href: '#/settings', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null)];
+      session.seesScan ? h('a.lib-link', { href: '#/settings/biblioteka', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null)];
     if (!session.seesScan) s = null;
     if (s?.running) {
       const pct = s.total ? Math.round((s.processed / s.total) * 100) : 0;
@@ -254,5 +260,5 @@ function initKeyboard() {
 
 boot().catch((e) => {
   console.error(e);
-  document.getElementById('view').textContent = `Nie udało się uruchomić Melodex: ${e.message}`;
+  document.getElementById('view').textContent = `Nie udało się uruchomić strony ${shopName()}: ${e.message}`;
 });

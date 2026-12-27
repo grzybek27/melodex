@@ -621,7 +621,7 @@ def test_pitch_flac_stays_lossless(client):
 def test_pitch_queue_limit(client, monkeypatch):
     from melodex import pitch as pitch_mod
     svc = client.app.state.pitch
-    monkeypatch.setattr(svc, "_run", lambda job, track: None)  # zadania „wiszą” w kolejce
+    monkeypatch.setattr(svc, "_run", lambda *a: None)  # zadania „wiszą” w kolejce
     t = by_title(client, "Boten Anna")
     codes = [client.post(f"/api/tracks/{t['id']}/pitch", json={"semitones": n}).status_code for n in (1, 2, 3, 4, 5)]
     assert codes[:pitch_mod.MAX_PENDING] == [202] * pitch_mod.MAX_PENDING and codes[-1] == 429

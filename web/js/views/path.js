@@ -9,6 +9,7 @@ import { trackRows } from '../components/track-rows.js';
 import { addToListDialog } from '../components/lists.js';
 import { navigate } from '../router.js';
 import { session } from '../session.js';
+import { setTitle } from '../brand.js';
 import { listActions } from '../components/list-tools.js';
 import { guest } from './me.js';
 
@@ -66,7 +67,7 @@ const loadTrack = async (id, signal) => {
 };
 
 export async function pathView(root, { query, signal }) {
-  document.title = 'Droga do… — Melodex';
+  setTitle('Droga do…');
   if (!session.user) { guest(root); return undefined; }
   if (!session.features.has('similar')) {
     root.append(emptyState('wave', 'Droga do… jest niedostępna', 'Potrzebuje analizy brzmienia z Navidrome z wtyczką AudioMuse-AI.', h('a.btn', { href: '#/me/listy', text: 'Moje listy' })));
@@ -99,7 +100,7 @@ export async function pathView(root, { query, signal }) {
   let rows = null;
   root.append(
     h('a.back-link', { href: '#/me/listy', testid: 'path-back', text: '← Listy' }),
-    h('header', h('h1', { text: 'Droga do…' }), h('p.muted', { text: 'Wybierz dwa utwory, a Melodex ułoży między nimi listę, w której brzmienie zmienia się stopniowo.' })),
+    h('header', h('h1', { text: 'Droga do…' }), h('p.muted', { text: 'Wybierz dwa utwory, a powstanie między nimi lista, w której brzmienie zmienia się stopniowo.' })),
     h('div.card-panel.path-form', { testid: 'path-form' }, h('div.path-picks', from.el, to.el),
       h('div', h('span.label', { id: 'path-len', text: 'Długość (najwyżej tyle utworów)' }), h('div.segmented', { role: 'group', 'aria-labelledby': 'path-len' }, lengths)),
       h('div.actions-inline', make, swap), note),

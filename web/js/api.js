@@ -27,7 +27,7 @@ export async function req(url, opts = {}) {
     r = await doFetch(url, { credentials: 'same-origin', ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
-    throw new ApiError(0, 'Brak połączenia z serwerem Melodex');
+    throw new ApiError(0, 'Brak połączenia z serwerem');
   }
   if (r.status === 403) window.dispatchEvent(new Event('melodex:forbidden')); // dostęp mógł się zmienić, patrz main.js
   if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
@@ -142,6 +142,9 @@ export const api = {
   stems: (signal) => req('/api/stems', { signal }),
   stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
   karaoke: (id, signal) => req(`/api/tracks/${id}/karaoke`, { signal }),
+  /** Mikser w innej tonacji ({semitones}) albo gotowy miks do pobrania (z `vocals` i `instrumental` 0–100, co 5): {name, label, status, progress, error, url}. */
+  mixOrder: (id, d) => req(`/api/tracks/${id}/mixes`, json('POST', d)),
+  mixStatus: (id, name, signal) => req(`/api/tracks/${id}/mixes/${name}`, { signal }),
   stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
   /** Przy literówce: {suggestion: {q, total} | null}. */
   suggest: (q, signal) => req(`/api/suggest?${qs({ q })}`, { signal }),
@@ -190,7 +193,16 @@ export const api = {
   stemsQueuePause: (paused) => req('/api/settings/stems/queue', json('PUT', { paused })),
   stemsQueueFirst: (kind, key) => req(`/api/settings/stems/queue/${kind}/${key}/first`, { method: 'POST' }),
   stemsQueueRemove: (kind, key) => req(`/api/settings/stems/queue/${kind}/${key}`, { method: 'DELETE' }),
+  stemsQueueView: (p, signal) => req(`/api/settings/stems/queue/view?${qs(p)}`, { signal }),
+  /** {action: 'first'|'remove'|'retry', items: [{kind, key}]} albo {action, failed: true} → {done, skipped, message}. */
+  stemsQueueBatch: (d) => req('/api/settings/stems/queue/batch', json('POST', d)),
   stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
+  home: () => req('/api/home'),
+  homeSettings: (signal) => req('/api/settings/home', { signal }),
+  saveHome: (layout) => req('/api/settings/home', json('PUT', layout)),
+  saveNotice: (notice) => req('/api/settings/notice', json('PUT', notice)),
+  dropNotice: () => req('/api/settings/notice', { method: 'DELETE' }),
+  dashboard: (signal) => req('/api/settings/dashboard', { signal }),
   serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
