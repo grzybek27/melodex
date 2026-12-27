@@ -7,6 +7,15 @@ async function copy(input) {
   try { await navigator.clipboard.writeText(input.value); return true; } catch { return document.execCommand('copy'); }
 }
 
+/** Kopiuje dowolny tekst, także po HTTP; fokus wraca tam, gdzie był. */
+export async function copyText(text) {
+  const was = document.activeElement;
+  const input = h('textarea.sr-only', { readOnly: true, tabindex: '-1', 'aria-hidden': 'true' });
+  input.value = text;
+  document.body.append(input);
+  try { return await copy(input); } finally { input.remove(); was?.focus({ preventScroll: true }); }
+}
+
 /** Pełny adres strony dla ścieżki routera, np. „#/shared/abc”. */
 export const pageUrl = (path) => `${location.origin}${location.pathname}${location.search}${path}`;
 

@@ -1015,3 +1015,25 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .theme-pick.segmented button { flex: 1; min-height: 44px; padding: 6px var(--s-1); }
 }
 @media (max-width: 360px) { .search-box { gap: 6px; padding: 0 var(--s-3); } }
+
+/* ---------- Ustawienia: duplikaty i jakość ---------- */
+.quality-tabs { margin: var(--s-4) 0 var(--s-2); }
+.quality-n { font-weight: 500; font-variant-numeric: tabular-nums; }
+.quality-list { list-style: none; margin: var(--s-3) 0; padding: 0; }
+.quality-list > li { padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.quality-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-3); margin-bottom: var(--s-1); }
+.quality-head .muted { color: var(--text-2); font-size: 13px; }
+.quality-name { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.quality-file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-1) 0; }
+.quality-text { display: grid; gap: 2px; min-width: 0; }
+.quality-specs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.quality-detail { color: var(--text-2); font-size: 13px; }
+.quality-text code { color: var(--text-2); font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .quality-tabs { display: flex; }
+  .quality-tabs button { flex: 1; min-width: 0; min-height: 44px; padding: 4px var(--s-1); font-size: 13px; line-height: 1.25; }
+  .quality-tabs .quality-n { display: block; }
+  .quality-name { display: inline-block; padding: var(--s-1) 0; }
+  .quality-file { align-items: start; }
+  .quality-file > .btn { grid-column: 2; justify-self: start; }
+}
