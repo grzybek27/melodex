@@ -20,10 +20,11 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, clean, clean_api, content, content_api, dashboard_api, db,
-               demo_api, edits, edits_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, panel,
-               panel_api, pitch, pitch_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
-               status_api, stems, stems_api, stems_queue_api, tagcopy, text,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, bpm, bpm_api, brand, brand_api, categories, clean, clean_api, content, content_api, dashboard_api, db,
+               demo_api, edits, edits_api,
+               groups_api, home_api, keys_api, lists_api, mail, mail_api, media, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, panel,
+               panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
+               status_api, stems, stems_api, stems_queue_api, tagcopy, text, trends, trends_api,
                update_api, users_api)
 from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -135,14 +136,17 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             app.state.clean.start()
             app.state.keys.start()
             app.state.content.start()
+            app.state.bpm.start()
             app.state.processing.start()
             app.state.notices.start()
             app.state.backup.start()
+            app.state.trends.start()
         yield
         scanner.stop()
         genres.stop()
         app.state.processing.stop()
         app.state.backup.stop()
+        app.state.trends.stop()
         app.state.quality.stop()
         similar.stop()
         app.state.demo_variants.stop()
@@ -150,6 +154,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.keys.stop()
         app.state.content.stop()
         app.state.clean.stop()
+        app.state.bpm.stop()
         app.state.asr.stop()
         app.state.mail.stop()
         app.state.notices.stop()
@@ -168,6 +173,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     app.state.limiter = auth.LoginLimiter()
     app.state.mail = mail.MailService(settings.db_path)
     app.state.backup = backup.BackupService(settings)
+    app.state.trends = trends.Ticker(settings.db_path)
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
@@ -177,12 +183,14 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     clean_api.register(app)
     asr_api.register(app)
     stats_api.register(app)
+    trends_api.register(app)
     demo_api.register(app)
     processing_api.register(app)
     stems_queue_api.register(app)
     quality_api.register(app)
     edits_api.register(app)
     content_api.register(app)
+    bpm_api.register(app)
 
     def after_scan() -> None:
         genres.after_scan()
@@ -204,6 +212,8 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     backup_api.register(app)
     brand_api.register(app)
     home_api.register(app)
+    groups_api.register(app)
+    prefs_api.register(app)
     dashboard_api.register(app)
     status_api.register(app)
     notices_api.register(app)
@@ -276,7 +286,9 @@ def client_info(request: Request) -> accounts.Client:
 
 
 def count_downloads(request: Request, conn: sqlite3.Connection, track_ids: list[int]) -> None:
-    conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
+    with db.transaction(conn):
+        conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
+        trends.count(conn, track_ids, downloads=1)
     panel.record(conn, current_user(request, conn), "download", track_ids)
 
 
@@ -335,12 +347,12 @@ def tracks_out(app: FastAPI, conn: sqlite3.Connection, rows: list[sqlite3.Row]) 
     """Lista `Track` z fragmentem demo; dema całej strony wyników czyta jedno zapytanie."""
     D = app.state.demo
     loaded, seconds = D.load_many(conn, [r["id"] for r in rows]), D.settings(conn)["duration"]
-    marks = processing.features(conn)["content"]
+    on = processing.features(conn)
     out = []
     for r in rows:
         plan = D.plan(loaded[r["id"]], seconds) if r["id"] in loaded else None  # brak: usunięty przez skan w tej chwili
         demo = {"start": plan.start, "duration": plan.duration, "source": plan.source} if plan and plan.start is not None else None
-        out.append({**track_out(r), "demo": demo, **({"content": content.public(r)} if marks else {})})
+        out.append({**track_out(r), "demo": demo, **({"content": content.public(r)} if on["content"] else {}), **({"bpm": bpm.public(r)} if on["bpm"] else {})})
     return out
 
 
@@ -494,7 +506,8 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
                 raise HTTPException(422, f"Nieznana kategoria: {category}")
             where.append(f"({cat_where})")
             params += cat_params
-        query = search.parse(q, processing.features(conn)["content"] or is_admin(request, conn)) if q and q.strip() else search.Query(incomplete=True)
+        on = processing.features(conn)
+        query = search.parse(q, on["content"] or is_admin(request, conn), on["bpm"]) if q and q.strip() else search.Query(incomplete=True)
         out = {"total": 0, "limit": limit, "offset": offset, "items": []}
         if q and q.strip():
             out["query"] = query.out()
@@ -718,12 +731,15 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         return JSONResponse(data, headers={"Cache-Control": "public, max-age=86400"})
 
     @app.post("/api/tracks/{track_id}/play", status_code=204)
-    def play(track_id: int, request: Request, conn=Depends(get_conn)):
-        cur = conn.execute("UPDATE tracks SET plays = plays + 1 WHERE id=?", (track_id,))
-        if cur.rowcount == 0:
-            raise HTTPException(404, "Nie znaleziono utworu")
+    def play(track_id: int, request: Request, demo: bool = False, conn=Depends(get_conn)):
+        """`demo`: konto z pełnym dostępem słucha dema (▶ na kafelku). Bez pełnego dostępu to zawsze demo."""
+        only_demo = not has_full_access(request, conn)
+        with db.transaction(conn):
+            if conn.execute("UPDATE tracks SET plays = plays + 1 WHERE id=?", (track_id,)).rowcount == 0:
+                raise HTTPException(404, "Nie znaleziono utworu")
+            trends.count(conn, [track_id], plays=1, demos=int(demo or only_demo))
         panel.record(conn, current_user(request, conn), "play", [track_id])
-        app.state.processing.listened(conn, track_id, demo=not has_full_access(request, conn))
+        app.state.processing.listened(conn, track_id, demo=only_demo)
         return Response(status_code=204)
 
     @app.post("/api/download/zip")

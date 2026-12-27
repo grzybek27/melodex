@@ -16,7 +16,7 @@ const PERIODS = [[30, '30 dni'], [365, 'Rok'], [0, 'Od początku']];
 const KINDS = [['play', 'Odsłuchane'], ['download', 'Pobrane']];
 
 /** Przełącznik kilku wykluczających się opcji. */
-function segmented(label, options, value, onChange, testid) {
+export function segmented(label, options, value, onChange, testid) {
   const buttons = options.map(([v, text]) => h('button', { type: 'button', testid: `${testid}-${v}`, 'aria-pressed': String(v === value), text }));
   buttons.forEach((b, i) => b.addEventListener('click', () => {
     if (b.getAttribute('aria-pressed') === 'true') return;

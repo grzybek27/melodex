@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 
-from . import auth, db
+from . import auth, db, trends
 from .scanner import utcnow
 
 
@@ -53,6 +53,7 @@ def register(app: FastAPI) -> None:
                              f"SELECT id, plays * :p, downloads * :d, :at FROM tracks WHERE {dirty}", {**chosen, "at": utcnow()})
                 conn.execute("UPDATE tracks SET plays = CASE WHEN :p THEN 0 ELSE plays END, "
                              f"downloads = CASE WHEN :d THEN 0 ELSE downloads END WHERE {dirty}", chosen)
+                trends.reset(conn, req.plays, req.downloads)
             return out(conn)
 
     @app.post("/api/settings/stats/undo", dependencies=[Depends(require_admin)])
@@ -63,5 +64,6 @@ def register(app: FastAPI) -> None:
                                "FROM stats_backup b WHERE b.track_id = tracks.id")
             if cur.rowcount == 0:
                 raise HTTPException(409, "Nie ma czyszczenia, które można cofnąć")
+            trends.undo_reset(conn)
             conn.execute("DELETE FROM stats_backup")
             return out(conn)

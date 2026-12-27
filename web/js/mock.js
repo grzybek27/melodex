@@ -21,10 +21,13 @@ import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
 import { homeFetch } from './home-mock.js';
+import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
+import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
 import { cleanFetch, cleanDemo, cleanMix } from './clean-mock.js';
+import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { qualityFetch } from './quality-mock.js';
 
 const qs = new URLSearchParams(location.search);
@@ -191,7 +194,7 @@ const inRoots = (p) => state.settings.allowed_roots.some((r) => p === r || p.sta
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Jak backend: main_artist = artist bez „ft./feat./featuring …” (&, x i przecinki nie są dzielone).
 const mainArtist = (a) => String(a).replace(/\s*[([]?\s*\b(?:ft|feat|featuring)\b\.?\s.*$/i, '').trim() || a;
-const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id), ...(switches.content ? { content: contentOf(t) } : {}) }; };
+const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id), ...(switches.content ? { content: contentOf(t) } : {}), ...(switches.bpm ? { bpm: bpmOf(t) } : {}) }; };
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
@@ -201,7 +204,7 @@ const empty = (status = 204) => new Response(null, { status });
 // Wyszukiwanie: uproszczony odpowiednik backend/melodex/search.py (ta sama składnia, prostsza trafność).
 const splitWords = (s) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const HINTS = { year: 'rok podaj jako 1999, 1990-1999 albo >2005', duration: 'czas podaj w minutach, np. <4:00 albo 3-5', bitrate: 'bitrate podaj w kb/s, np. >=256',
-  format: 'znane formaty to aac, flac, m4a, mp3, ogg, opus, wav', has: 'możliwe wartości to „tekst” i „okładka”', content: CONTENT_HINT };
+  format: 'znane formaty to aac, flac, m4a, mp3, ogg, opus, wav', has: 'możliwe wartości to „tekst” i „okładka”', content: CONTENT_HINT, bpm: BPM_HINT };
 const TEXTS = { title: (t) => t.title, artist: (t) => t.artist, album: (t) => t.album, filename: (t) => t._file, genre: (t) => t.genre, lyrics: (t) => t._lyrics };
 
 function hasPhrase(text, words, prefix) {
@@ -216,6 +219,8 @@ function compile(k) {
     const note = { note: `Pominięto „${k.raw}”: ${HINTS[k.field]}` };
     if (k.field === 'has') return { tekst: { where: (t) => !!t._lyrics }, okladka: { where: (t) => t.has_cover } }[v] || note;
     if (k.field === 'content') return (switches.content || isAdmin()) && contentWhere(v) ? { where: contentWhere(v) } : note;
+    if (k.field === 'bpm' && !switches.bpm) return { note: `Pominięto „${k.raw}”: tempo utworów jest wyłączone` };
+    if (k.field === 'bpm' && bpmWhere(v)) return { where: bpmWhere(v) };
     if (k.field === 'format') {
       const list = v.split(',');
       return list.every((f) => ['aac', 'flac', 'm4a', 'mp3', 'ogg', 'opus', 'wav'].includes(f)) ? { where: (t) => list.includes(t.format) } : note;
@@ -225,7 +230,8 @@ function compile(k) {
       if (/^\d+(:\d{1,2}){1,2}$/.test(x)) { const s = x.split(':').reduce((a, b) => a * 60 + Number(b), 0); return [s, s + 1]; }
       return /^\d+$/.test(x) ? [x * 60, x * 60 + 60] : null;
     };
-    const cmp = (test) => ({ where: (t) => t[k.field] != null && test(t[k.field]) });
+    const of = k.field === 'bpm' ? (t) => bpmOf(t) && Math.round(bpmOf(t).value) : (t) => t[k.field];
+    const cmp = (test) => ({ where: (t) => of(t) != null && test(of(t)) });
     const [, op, rest] = /^(<=|>=|<|>|=)?\s*(.*)$/s.exec(v);
     const r = !op && /^(.*?)\s*(?:\.\.|[-–—])\s*(.*)$/s.exec(rest);
     if (r) {
@@ -488,7 +494,7 @@ function stemJob(t) {
   const flac = STEMS_WORKER.config.output === 'flac';
   return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0,
     mix_url: status === 'ready' ? `${base}/mix/stream` : null,
-    stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład']].map(([id, label]) => (
+    stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład'], ...(STEMS_WORKER.config.level ? [['instrumental_level', 'Podkład wyrównany']] : [])].map(([id, label]) => (
       { id, label, size: flac ? 26000000 : 9600000, format: flac ? 'flac' : 'mp3', stream_url: `${base}/${id}/stream`, download_url: `${base}/${id}/download` })) };
 }
 function pitchLabel(n) {
@@ -536,6 +542,7 @@ export async function mockFetch(input, init = {}) {
   if (init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
+  if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
   const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
     keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')) });
   if (forAccounts) return forAccounts;
@@ -665,6 +672,9 @@ export async function mockFetch(input, init = {}) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     return t ? cleanFetch({ t, places: !!m[2], method, body, params: u.searchParams, offered, admin: isAdmin(), full: canDownload(), stemJobs, everyone: state.stems.access === 'everyone', json, err }) : err(404, 'Nie znaleziono utworu');
   }
+  if (/^\/api\/(settings|tracks\/\d+)\/bpm$/.test(path)) {
+    return switches.bpm || path.startsWith('/api/settings') ? bpmFetch({ path, method, body, tracks: visibleTracks(), admin: isAdmin(), json, err }) : err(404, 'Tempo utworów jest wyłączone');
+  }
   if (/^\/api\/(settings\/content|tracks\/\d+\/content)/.test(path)) {
     const a = needAuth(); if (a) return a;
     return contentFetch({ path, method, body, tracks: visibleTracks(), json, err });
@@ -694,6 +704,7 @@ export async function mockFetch(input, init = {}) {
     return json({ limit_mb: s.limit_mb, location: s.location, path: s.location ? `${s.location}/melodex-tonacje` : def, default_path: def, min_limit_mb: 100, max_limit_mb: 1048576,
       warning: null, files: 14, used_bytes: 152e6, free_bytes: 6.9e9, moving: Date.now() - s.movedAt < 2000 });
   }
+  if (path.startsWith('/api/settings/trends')) return needAuth() || trendsFetch({ path, method, body, params: u.searchParams, json, err, tracks: visibleTracks(), cleared: state.statsBackup });
   if (path.startsWith('/api/settings/stats')) {
     const a = needAuth(); if (a) return a;
     const sum = (list) => ({ plays: list.reduce((n, x) => n + x.plays, 0), downloads: list.reduce((n, x) => n + x.downloads, 0) });

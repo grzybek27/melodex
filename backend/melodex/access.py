@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, db
+from . import accounts, db, groups
 
 # 403 bez pełnego dostępu. /api/tracks/{id}/stream nie jest tutaj, bo zamiast całości oddaje demo.
 FULL_ONLY = frozenset({
@@ -38,7 +38,7 @@ FULL_ONLY = frozenset({
 })
 NO_ACCESS = "Pełne utwory i pobieranie wymagają zgody administratora"
 AGAIN = timedelta(hours=24)  # tyle po pobraniu ten sam plik jest za darmo, także gdy w tym czasie zaczął się nowy dzień lub miesiąc
-NEW_ACCOUNT = {"can_download": False, "days": None, "download_limit": None}
+NEW_ACCOUNT = {"can_download": False, "days": None, "download_limit": None, "group_id": None}
 
 
 async def guard(request: Request) -> None:
@@ -74,6 +74,8 @@ def full(user: sqlite3.Row) -> bool:
 def new_account(conn: sqlite3.Connection) -> dict:
     """Kolumny `users`, z którymi zaczyna nowe zwykłe konto (Ustawienia → Użytkownicy)."""
     rule = {**NEW_ACCOUNT, **db.get_setting(conn, "accounts", {}).get("new_access", {})}
+    if rule["group_id"] and (joined := groups.join(conn, rule["group_id"])):
+        return joined
     until = (now().date() + timedelta(days=rule["days"])).isoformat() if rule["can_download"] and rule["days"] else None
     return {"can_download": rule["can_download"], "access_until": until, **limit_columns(rule["download_limit"])}
 

@@ -12,7 +12,8 @@ const FEATURES = [
   ['pitch', 'Zmiana tonacji', 'Utwory podwyższone lub obniżone o wybraną liczbę półtonów, razem z rozpoznawaniem tonacji.'],
   ['stems', 'Separacja wokalu i podkładu', 'Rozdziela utwór na śpiew i muzykę. Wymaga kontenera separacji.'],
   ['lyrics', 'Rozpoznawanie tekstu', 'Zamienia śpiew na tekst do wyszukiwania i znajdowania refrenu. Wymaga kontenera separacji.'],
-  ['content', 'Oznaczanie treści', 'Znak „E”, opis i filtry dla słuchaczy. Po wyłączeniu znikają ze strony, a teksty nadal sprawdzają się w tle.'],
+  ['content', 'Oznaczanie treści', 'Rodzaj treści na kafelkach i stronie utworu, znak „E” na listach i filtry. Po wyłączeniu znikają ze strony, a teksty nadal sprawdzają się w tle.'],
+  ['bpm', 'Tempo utworów (BPM)', 'Rozpoznaje w tle, ile uderzeń na minutę ma utwór: na stronie utworu, w wyszukiwarce i na liście na występ. Po wyłączeniu nic się nie liczy, a wyniki zostają.'],
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
   ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],
@@ -54,8 +55,8 @@ export function processingSettings(signal, onUnauthorized) {
         box.disabled = true;
         try {
           update(await api.saveProcessing({ features: { [id]: box.checked } }));
-          api.invalidate(); // `Track.content` w zapamiętanych listach zależy od włącznika
-          for (const f of ['demo', 'pitch']) if (state.features[f]) session.features.add(f); else session.features.delete(f);
+          api.invalidate(); // `Track.content` i `Track.bpm` w zapamiętanych listach zależą od włącznika
+          for (const f of ['demo', 'pitch', 'bpm']) if (state.features[f]) session.features.add(f); else session.features.delete(f);
           toast(`${name}: ${box.checked ? 'włączone' : 'wyłączone'}`, { type: 'ok' });
         } catch (e) { box.checked = !box.checked; failed(e, 'Nie udało się zapisać'); } finally { box.disabled = false; box.focus(); }
       });

@@ -75,7 +75,9 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
   };
 
   const showReady = (j) => {
-    lead.textContent = 'Osobna ścieżka wokalu i podkład bez wokalu.';
+    lead.textContent = j.stems.some((s) => s.id === 'instrumental_level')
+      ? 'Osobna ścieżka wokalu i dwa podkłady do wyboru: oryginalny oraz wyrównany, z podgłośnionymi miejscami, w których muzyka cichnie pod wokalem.'
+      : 'Osobna ścieżka wokalu i podkład bez wokalu.';
     const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) && ['mixer', 'karaoke'].some((f) => session.features.has(f)) ? mixPanel(t, j.mix_url, signal, cleanups) : null;
     if (mix && session.features.has('karaoke')) offerKaraoke(mix);
     out.replaceChildren(h('div.pitch-out.stems-list', mix?.el, j.stems.map((s) => {
@@ -185,7 +187,7 @@ export function stemsSettings(signal, onUnauthorized) {
     const err = h('p.field-error', { role: 'alert', testid: 'stems-settings-error' });
     const save = h('button.btn.primary', { type: 'submit', testid: 'stems-save' }, icon('check'), 'Zapisz');
     const form = h('form', { novalidate: true }, grid,
-      level ? h('label.check-row', level, h('span', h('b', { text: 'Wyrównuj podkład' }), h('span.muted', { text: 'Podgłaśnia miejsca, w których muzyka cichnie pod wokalem. Dotyczy nowych utworów.' }))) : null, err, h('div.set-actions', save));
+      level ? h('label.check-row', level, h('span', h('b', { text: 'Twórz też wyrównany podkład' }), h('span.muted', { text: 'Druga wersja obok oryginalnego podkładu: podgłaśnia miejsca, w których muzyka cichnie pod wokalem. Dotyczy nowych utworów.' }))) : null, err, h('div.set-actions', save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const bad = [minutes, queue].find((x) => x && !x.checkValidity());

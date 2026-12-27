@@ -3,6 +3,7 @@ import { h, debounce, fmtNum } from '../util.js';
 import { icon } from './icons.js';
 import { openModal } from './modal.js';
 import { spinner } from './ui.js';
+import { bpmText } from './bpm.js';
 import { toastError } from './toast.js';
 import { semitoneLabel } from './product.js';
 import { keyName } from '../views/pitch.js';
@@ -89,10 +90,11 @@ export function stageDialog(list, { onSaved, onStart }) {
   // ---------- wydruk ----------
   function fillPaper() {
     if (!data) return;
+    const tempo = data.items.some((i) => i.bpm);
     paper.replaceChildren(h('h1', { text: list.name }), h('table',
-      h('thead', h('tr', ['Nr', 'Tytuł', 'Tonacja', 'Notatka'].map((text) => h('th', { scope: 'col', text })))),
+      h('thead', h('tr', ['Nr', 'Tytuł', 'Tonacja', ...(tempo ? ['Tempo'] : []), 'Notatka'].map((text) => h('th', { scope: 'col', text })))),
       h('tbody', data.items.map((i, n) => h('tr', h('td', { text: String(n + 1) }), h('td', h('b', { text: i.title }), h('span', { text: i.artist })),
-        h('td', { text: stageKey(i).name + (i.key && !i.key_sure ? ' (niepewna)' : '') }), h('td', { text: i.note || '' })))))
+        h('td', { text: stageKey(i).name + (i.key && !i.key_sure ? ' (niepewna)' : '') }), tempo ? h('td', { text: i.bpm ? bpmText(i.bpm) : '' }) : null, h('td', { text: i.note || '' })))))
     );
   }
   addEventListener('beforeprint', fillPaper, { signal: ctrl.signal }); // także Ctrl+P przy otwartym oknie

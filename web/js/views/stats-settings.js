@@ -1,4 +1,4 @@
-// Ustawienia → „Statystyki”: przegląd biblioteki (stats.js) oraz sumy odsłuchów i pobrań, czyszczenie z hasłem i cofnięcie (docs/API.md, /api/settings/stats).
+// Ustawienia → „Statystyki”: ruch w czasie (trends.js), przegląd biblioteki (stats.js) oraz sumy odsłuchów i pobrań, czyszczenie z hasłem i cofnięcie (docs/API.md, /api/settings/stats).
 import { api } from '../api.js';
 import { h, fmtNum, fmtDate } from '../util.js';
 import { icon } from '../components/icons.js';
@@ -8,10 +8,11 @@ import { spinner } from '../components/ui.js';
 import { currentPassword } from '../components/form.js';
 import { session } from '../session.js';
 import { statsOverview } from './stats.js';
+import { trendsSettings } from './trends.js';
 
 /** Karty kategorii: przegląd i liczniki. */
 export function statsSettings(signal, onUnauthorized) {
-  const overview = statsOverview(signal, onUnauthorized);
+  const overview = statsOverview(signal, onUnauthorized), trends = trendsSettings(signal, onUnauthorized, overview.reload);
   const body = h('div', spinner('Wczytywanie…'));
   const root = h('section.card-panel', { testid: 'settings-stats' },
     h('div.panel-head', h('div', h('h2', { text: 'Liczniki' }), h('p.muted', { text: 'Suma odsłuchów i pobrań. Z nich powstają rankingi utworów.' }))),
@@ -22,7 +23,7 @@ export function statsSettings(signal, onUnauthorized) {
     const clear = h('button.btn', { type: 'button', testid: 'stats-clear', disabled: !s.plays && !s.downloads }, icon('trash'), 'Wyczyść statystyki');
     clear.addEventListener('click', () => resetDialog(s, signal, onUnauthorized, (next) => {
       draw(next);
-      overview.reload();
+      overview.reload(); trends.reload();
       body.querySelector('[data-testid="stats-undo"]')?.focus();
     }));
     body.replaceChildren(...[
@@ -42,7 +43,7 @@ export function statsSettings(signal, onUnauthorized) {
         toast('Przywrócono wyczyszczone statystyki', { type: 'ok' });
         if (signal.aborted) return;
         draw(next);
-        overview.reload();
+        overview.reload(); trends.reload();
         body.querySelector('[data-testid="stats-clear"]').focus();
       } catch (e) {
         if (signal.aborted) return;
@@ -58,7 +59,7 @@ export function statsSettings(signal, onUnauthorized) {
     if (signal.aborted) return;
     if (e.status === 401) onUnauthorized(); else body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
   });
-  return [overview.el, root];
+  return [trends.el, overview.el, root, trends.options];
 }
 
 function resetDialog(s, signal, onUnauthorized, onDone) {
@@ -76,7 +77,7 @@ function resetDialog(s, signal, onUnauthorized, onDone) {
     h('p', { text: 'Co wyczyścić?' }),
     h('label.check-line', plays, h('span', { text: `Odsłuchy (${fmtNum(s.plays)})` })),
     h('label.check-line', downloads, h('span', { text: `Pobrania (${fmtNum(s.downloads)})` })),
-    h('p.muted', { text: 'Rankingi „Najczęściej pobierane” i „Najczęściej odtwarzane” zaczną od zera. Pliki, tonacje i ustawienia zostają.' }),
+    h('p.muted', { text: 'Rankingi „Najczęściej pobierane” i „Najczęściej odtwarzane” zaczną od zera, a wykresy w czasie stracą te liczby. Pliki, tonacje i ustawienia zostają.' }),
     s.undo
       ? h('p.note.warn', { testid: 'stats-reset-replaces' }, icon('info'), h('span', { text: `Cofnąć można tylko ostatnie czyszczenie. To z ${fmtDate(s.undo.at, true)} (${counts(s.undo)}) przepadnie na stałe.` }))
       : h('p.muted', { text: 'Czyszczenie będzie można cofnąć w tym samym miejscu.' }),

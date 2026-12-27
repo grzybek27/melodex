@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 
-from . import access, accounts, auth, db
+from . import access, accounts, auth, db, groups
 from .text import fold
 
 ACTIVE_DAYS, LOG_MAX, BULK_MAX = 30, 1000, 500
@@ -16,6 +16,8 @@ NO_USER = "Nie znaleziono konta"
 OWN = "To Twoje konto. Rolę, blokadę i usunięcie może zmienić tylko inny administrator."
 ALWAYS_FULL = "Administrator zawsze ma pełny dostęp"
 NO_LIMIT = "Administrator nie ma limitu pobrań"
+NO_GROUP = "Administrator nie należy do grup, bo zawsze ma pełny dostęp"
+IN_GROUP = "Dostęp tego konta ustala grupa. Zmień grupę albo najpierw wypisz z niej konto."
 
 
 class Refused(Exception):
@@ -47,8 +49,9 @@ def page(conn: sqlite3.Connection, q: str, filters: dict, sort: str, limit: int,
 
     conn.create_function("fold", 1, fold, deterministic=True)
     conn.create_function("found", 2, found, deterministic=True)
-    where = " AND ".join([FILTERS[k][v] for k, v in filters.items() if v is not None] + (["found(name, email)"] if words else [])) or "1"
-    params = {"since": _since(), "today": access.today(), "limit": limit, "offset": offset}
+    group = filters.pop("group", None)  # 0 = bez grupy
+    where = " AND ".join([FILTERS[k][v] for k, v in filters.items() if v is not None] + (["group_id IS :group"] if group is not None else []) + (["found(name, email)"] if words else [])) or "1"
+    params = {"since": _since(), "today": access.today(), "group": group or None, "limit": limit, "offset": offset}
     total = conn.execute(f"SELECT COUNT(*) FROM users WHERE {where}", params).fetchone()[0]
     return total, conn.execute(f"SELECT * FROM users WHERE {where} ORDER BY {SORTS[sort]} LIMIT :limit OFFSET :offset", params).fetchall()
 
@@ -70,9 +73,13 @@ def counts(conn: sqlite3.Connection, user_id: int) -> dict[str, int]:
 # --- dziennik -------------------------------------------------------------------
 
 def _log(conn: sqlite3.Connection, actor: sqlite3.Row, action: str, target: sqlite3.Row, detail: str | None = None) -> None:
+    log(conn, actor, action, target["name"], detail)
+
+
+def log(conn: sqlite3.Connection, actor: sqlite3.Row, action: str, target: str, detail: str | None = None) -> None:
     """W transakcji zmiany, której dotyczy."""
     conn.execute("INSERT INTO account_log(at, actor, action, target, detail) VALUES(?, ?, ?, ?, ?)",
-                 (accounts.utcnow(), actor["name"], action, target["name"], detail))
+                 (accounts.utcnow(), actor["name"], action, target, detail))
     conn.execute("DELETE FROM account_log WHERE id <= (SELECT MAX(id) FROM account_log) - ?", (LOG_MAX,))
 
 
@@ -92,6 +99,18 @@ def _until(columns: dict) -> str | None:
 
 def _apply(conn: sqlite3.Connection, user: sqlite3.Row, changes: dict, actor: sqlite3.Row) -> bool:
     """`changes`: kolumny `users`. Czy coś się zmieniło; zmiana, która już obowiązuje, nie trafia do dziennika."""
+    if "group_id" in changes:
+        joined = groups.join(conn, changes["group_id"])
+        if joined is None:
+            raise Refused(groups.GONE)
+        changes = {**changes, **joined}
+    elif user["group_id"] and changes.keys() & set(groups.ACCESS):
+        raise Refused(IN_GROUP)
+    if changes.get("role", user["role"]) == "admin":
+        if changes.get("group_id"):
+            raise Refused(NO_GROUP)
+        if user["group_id"]:  # awans na administratora
+            changes = {**changes, **groups.join(conn, None)}
     new = {k: v for k, v in changes.items() if user[k] != v}
     if user["id"] == actor["id"] and new.keys() & {"role", "blocked"}:
         raise Refused(OWN)
@@ -104,6 +123,11 @@ def _apply(conn: sqlite3.Connection, user: sqlite3.Row, changes: dict, actor: sq
     for change in new.items():
         if change in _ACTIONS:
             _log(conn, actor, _ACTIONS[change], user)
+    if new.keys() & {"group_id", "group_since"}:
+        if changes["group_id"]:
+            _log(conn, actor, "group_on", user, f"„{groups.get(conn, changes['group_id'])['name']}”")
+            return True  # dostęp i limit wynikają z grupy, bez osobnych wpisów
+        _log(conn, actor, "group_off", user)
     if new.keys() & {"can_download", "access_until"}:
         _log(conn, actor, "access_on" if changes["can_download"] else "access_off", user, _until(changes))
     if new.keys() & {"dl_limit", "dl_period"}:

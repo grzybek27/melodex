@@ -1,6 +1,7 @@
 // Pętla i tempo na stronie utworu. Dotyczą każdej wersji tego utworu (oryginał, tonacja, ścieżki, mikser), ale nie dema.
 import { h, fmtTime } from '../util.js';
 import { icon } from './icons.js';
+import { bpmText } from './bpm.js';
 import { player } from '../player.js';
 
 const MIN = 50, MAX = 150, STEP = 5;
@@ -46,7 +47,7 @@ export function practicePanel(t, { onLoop, hidden }) {
     const pct = Math.round(player.rateOf(t.id) * 100), playing = mine();
     rate.value = String(pct);
     rate.style.setProperty('--p', `${((pct - MIN) / (MAX - MIN)) * 100}%`);
-    shown.textContent = `${pct}%`;
+    shown.textContent = t.bpm ? `${pct}% · ${bpmText(t.bpm, pct / 100)}` : `${pct}%`;
     reset.hidden = pct === 100;
     start.disabled = end.disabled = !playing;
     off.hidden = from == null && to == null;
@@ -55,7 +56,9 @@ export function practicePanel(t, { onLoop, hidden }) {
     onLoop(!el.hidden && from != null ? { start: from, duration: (to ?? from) - from } : null);
   }
   const onTrack = () => { if (player.current?.id !== t.id) from = to = null; refresh(); };
+  const onBpm = (e) => { if (e.detail === t.id) refresh(); };
   player.addEventListener('track', onTrack);
+  document.addEventListener('melodex:bpm', onBpm);
   refresh();
-  return { el, refresh, destroy() { player.removeEventListener('track', onTrack); player.setLoop(null, t.id); player.setRate(1, t.id); } };
+  return { el, refresh, destroy() { player.removeEventListener('track', onTrack); document.removeEventListener('melodex:bpm', onBpm); player.setLoop(null, t.id); player.setRate(1, t.id); } };
 }

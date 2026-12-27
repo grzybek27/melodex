@@ -55,6 +55,7 @@ FIELDS = {
     "format": ("Format", ("format",)),
     "has": ("Ma", ("ma", "has")),
     "content": ("Treść", ("tresc", "content")),
+    "bpm": ("Tempo", ("bpm", "tempo")),
 }
 _ALIASES = {name: key for key, (_, names) in FIELDS.items() for name in names}
 
@@ -176,8 +177,8 @@ def tokenize(q: str) -> list[Token]:
         out.append(Token(q[start:i], q[value:i], key, neg))
 
 
-def parse(q: str, content: bool = True) -> Query:
-    """`content=False`: oznaczanie treści jest wyłączone, więc pole „treść:” nic nie zdradza."""
+def parse(q: str, content: bool = True, bpm: bool = True) -> Query:
+    """`content=False` i `bpm=False`: funkcja jest wyłączona, więc jej pole nic nie zdradza."""
     query = Query()
     tokens = tokenize(q)
     if tokens and all(t.is_operator for t in tokens):  # samo „LUB” to zwykłe słowo
@@ -188,6 +189,9 @@ def parse(q: str, content: bool = True) -> Query:
     for i, tok in enumerate(tokens):
         if tok.field == "content" and not content:
             query.notes.append(f"Pominięto „{tok.raw}”: oznaczanie treści jest wyłączone")
+            continue
+        if tok.field == "bpm" and not bpm:
+            query.notes.append(f"Pominięto „{tok.raw}”: tempo utworów jest wyłączone")
             continue
         if tok.is_operator:
             either = bool(query.groups)
@@ -307,6 +311,7 @@ _CONTENT = {
     **{name: f"{_CHECKED} AND t.content & {BITS[kind]} <> 0" for name, kind in [*_KINDS.items(), *((k, k) for k in BITS)]},
     **{f"bez-{name}": f"{_CHECKED} AND t.content & {BITS[kind]} = 0" for name, kind in [*_KINDS.items(), ("wulgaryzmow", "vulgar")]},
 }
+_BPM = {"pewne": "t.bpm_state > 0", "niepewne": "t.bpm IS NOT NULL AND t.bpm_state = 0", "brak": "t.bpm IS NULL"}
 _CONDITIONS = {
     "year": lambda v: _numeric("t.year", v, _whole),
     "duration": lambda v: _numeric("t.duration", v, _minutes),
@@ -314,6 +319,7 @@ _CONDITIONS = {
     "format": _formats,
     "has": lambda v: (_HAS[v],) if v in _HAS else None,
     "content": lambda v: (_CONTENT[v],) if v in _CONTENT else None,
+    "bpm": lambda v: (_BPM[v],) if v in _BPM else _numeric("ROUND(t.bpm)", re.sub(r"\s*bpm$", "", v), _whole),
 }
 _HINTS = {
     "year": "rok podaj jako 1999, 1990-1999 albo >2005",
@@ -322,6 +328,7 @@ _HINTS = {
     "format": "znane formaty to " + ", ".join(sorted(e[1:] for e in AUDIO_EXTENSIONS)),
     "has": "możliwe wartości to „tekst” i „okładka”",
     "content": "możliwe wartości to „bez-wulgaryzmów”, „sprawdzona”, „niesprawdzona”, „czysta” albo rodzaj, np. „przemoc”",
+    "bpm": "tempo podaj jako 120, 120-130 albo >=140; możliwe są też „pewne”, „niepewne” i „brak”",
 }
 
 

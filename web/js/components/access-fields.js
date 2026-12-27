@@ -25,9 +25,9 @@ export function untilField(id, value = null) {
   return { el: f.el, field: f, check: () => [[f, f.input.validity.badInput && 'Wybierz cały dzień albo wyczyść pole.']], read: () => f.value || null, set: (v) => { f.input.value = v || ''; } };
 }
 
-export function daysField(id, value = null) {
-  const f = field(id, 'Na ile dni', { type: 'number', inputmode: 'numeric', min: 1, max: 3650, placeholder: 'bez końca', value: value ?? '', hint: 'Dzień założenia konta jest dodatkowo.' });
-  return { el: f.el, check: () => [[f, number(f, 3650)]], read: () => optional(f) };
+export function daysField(id, value = null, { empty = 'bez końca', hint = 'Dzień założenia konta jest dodatkowo.' } = {}) {
+  const f = field(id, 'Na ile dni', { type: 'number', inputmode: 'numeric', min: 1, max: 3650, placeholder: empty, value: value ?? '', hint });
+  return { el: f.el, field: f, check: () => [[f, number(f, 3650)]], read: () => optional(f) };
 }
 
 export function limitField(id, value = null) {

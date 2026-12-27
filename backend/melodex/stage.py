@@ -10,7 +10,7 @@ from typing import Annotated, Callable
 
 from pydantic import BaseModel, Field, field_validator
 
-from . import accounts, db, keys, lists
+from . import accounts, bpm, db, keys, lists
 
 NOTE_MAX = 200
 VERSE_GAP = 4.0     # po tylu sekundach ciszy w tekście z czasami zaczyna się nowa zwrotka
@@ -42,14 +42,14 @@ def update(conn: sqlite3.Connection, list_id: int, item_id: int, changes: dict) 
     return row and dict(row)
 
 
-def items(conn: sqlite3.Connection, user_id: int, list_id: int, *, text: bool, ask: Callable[[int], str]) -> list[dict]:
+def items(conn: sqlite3.Connection, user_id: int, list_id: int, *, text: bool, tempo: bool, ask: Callable[[int], str]) -> list[dict]:
     """Pozycje w kolejności listy, także te, których plik zniknął: na scenie potrzebny jest tytuł, nie plik.
 
     `ask(track_id)` zleca rozpoznanie brakującej tonacji i zwraca „processing” albo „error”.
     """
     rows = conn.execute(
         "SELECT i.id AS item_id, i.track_id, i.note, i.semitones, COALESCE(u.semitones, 0) AS mine, t.id IS NOT NULL AS present, "
-        "COALESCE(t.title, g.title) AS title, COALESCE(t.artist, g.artist) AS artist, t.duration, "
+        "COALESCE(t.title, g.title) AS title, COALESCE(t.artist, g.artist) AS artist, t.duration, t.bpm, t.bpm_state, "
         "k.manual_tonic, k.manual_mode, k.tonic, k.mode, k.confidence, k.mtime = t.mtime AND k.version = :version AS fresh"
         + (", y.text, y.lines " if text else " ") +
         "FROM list_items i LEFT JOIN tracks t ON t.id = i.track_id LEFT JOIN gone_tracks g ON g.id = i.track_id "
@@ -67,7 +67,8 @@ def items(conn: sqlite3.Connection, user_id: int, list_id: int, *, text: bool, a
             asked += r["present"] and status == "processing"  # reszta długiej listy trafi do kolejki przy następnym zapytaniu
         out.append({"item_id": r["item_id"], "track_id": r["track_id"], "title": r["title"], "artist": r["artist"], "duration": r["duration"],
                     "note": r["note"], "semitones": r["semitones"], "my_semitones": r["mine"],
-                    "key": key, "key_sure": sure, "key_status": status, **({"text": _text(r)} if text else {})})
+                    "key": key, "key_sure": sure, "key_status": status,
+                    **({"bpm": bpm.public(r)} if tempo else {}), **({"text": _text(r)} if text else {})})
     return out
 
 

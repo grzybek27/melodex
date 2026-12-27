@@ -52,6 +52,31 @@ CREATE TABLE IF NOT EXISTS stats_backup (
     at         TEXT NOT NULL
 );
 
+-- v21: statystyki w czasie (trends.py), liczniki całego sklepu bez śladu, czyje to odsłuchy. day to RRRR-MM-DD w strefie serwera,
+-- a track_id nie ma klucza obcego: usunięty utwór zostaje w statystykach. demos to część plays.
+CREATE TABLE IF NOT EXISTS daily_tracks (
+    day        TEXT NOT NULL,
+    track_id   INTEGER NOT NULL,
+    plays      INTEGER NOT NULL DEFAULT 0,
+    demos      INTEGER NOT NULL DEFAULT 0,
+    downloads  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, track_id)
+) WITHOUT ROWID;
+-- Wiersz jest dla każdego dnia, w którym zbieraliśmy dane, także bez ruchu. Brak wiersza = brak danych.
+CREATE TABLE IF NOT EXISTS daily_totals (
+    day             TEXT PRIMARY KEY,
+    new_accounts    INTEGER NOT NULL DEFAULT 0,
+    active_accounts INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS daily_tracks_backup (   -- para do stats_backup
+    day        TEXT NOT NULL,
+    track_id   INTEGER NOT NULL,
+    plays      INTEGER NOT NULL,
+    demos      INTEGER NOT NULL,
+    downloads  INTEGER NOT NULL,
+    PRIMARY KEY (day, track_id)
+) WITHOUT ROWID;
+
 -- v6: teksty piosenek. Pusty tekst z source='asr' lub 'manual' znaczy „sprawdzono, brak śpiewu”.
 CREATE TABLE IF NOT EXISTS lyrics (
     track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
@@ -150,6 +175,15 @@ CREATE TABLE IF NOT EXISTS history (
 );
 CREATE INDEX IF NOT EXISTS ix_history_user ON history(user_id, id);
 CREATE INDEX IF NOT EXISTS ix_history_track ON history(user_id, track_id, id);
+-- v22: personalizacja (prefs.py). Wiersz bez wyborów = zachęta już zamknięta
+CREATE TABLE IF NOT EXISTS user_prefs (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    sections   TEXT,                       -- JSON [{id, on}], NULL = układ sklepu
+    genres     TEXT NOT NULL DEFAULT '[]', -- JSON [nazwa]
+    tiles      TEXT NOT NULL DEFAULT 'normal' CHECK (tiles IN ('small', 'normal', 'large')),
+    start      TEXT NOT NULL DEFAULT 'home',
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS follows (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     artist  TEXT NOT NULL,                -- główny wykonawca, jak w GET /api/artists
@@ -232,6 +266,19 @@ CREATE TABLE IF NOT EXISTS download_log (
 );
 CREATE INDEX IF NOT EXISTS ix_download_log_user ON download_log(user_id, at);
 
+-- v20: grupy kont (groups.py); zasady grupy są przepisane do kolumn `users` jej członków
+CREATE TABLE IF NOT EXISTS account_groups (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',     -- widzi ją tylko administrator
+    can_download INTEGER NOT NULL DEFAULT 0,
+    access_until TEXT,                         -- wspólny ostatni dzień albo NULL
+    days         INTEGER,                      -- zamiast niego: ile dni od przypisania konta
+    dl_limit     INTEGER,
+    dl_period    TEXT,
+    visible      INTEGER NOT NULL DEFAULT 0    -- czy członek widzi nazwę grupy
+);
+
 -- v14: opisy poprawione przez administratora (edits.py), tylko pola naprawdę zmienione. track_id bez klucza obcego: utwór,
 -- który zniknął i wrócił, odzyskuje poprawki razem ze swoim id. value i file_value bez typu, bo rok jest liczbą.
 CREATE TABLE IF NOT EXISTS track_edits (
@@ -257,6 +304,21 @@ CREATE TABLE IF NOT EXISTS content_manual (
     at       TEXT NOT NULL
 );
 
+-- v19: tempo w uderzeniach na minutę (bpm.py). Wynik obowiązujący jest w tracks.bpm.
+CREATE TABLE IF NOT EXISTS track_bpm (
+    track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    mtime      REAL NOT NULL,             -- plik, z którego pochodzi wynik
+    version    INTEGER NOT NULL,          -- bpm.ANALYSIS_VERSION
+    value      REAL,                      -- NULL = brak wyraźnego rytmu
+    confidence REAL NOT NULL,             -- część odstępów między uderzeniami zgodna z wynikiem
+    at         TEXT NOT NULL
+);
+-- Poprawka administratora zawsze wygrywa. Bez klucza obcego z tego samego powodu co track_edits.
+CREATE TABLE IF NOT EXISTS bpm_manual (
+    track_id INTEGER PRIMARY KEY,
+    value    REAL NOT NULL,
+    at       TEXT NOT NULL
+);
 -- v29: wersja z wyciszonymi słowami (clean.py). Czasy słów leżą osobno, bo tekst z pliku ma pierwszeństwo i nic go nie zmienia.
 -- mark jak w asr_jobs: czasy i poprawki dotyczą tylko tego nagrania, z którego powstały.
 CREATE TABLE IF NOT EXISTS track_words (
@@ -354,6 +416,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "note" not in {r["name"] for r in conn.execute("PRAGMA table_info(list_items)")}:  # v18: lista na występ (stage.py)
         conn.execute("ALTER TABLE list_items ADD COLUMN note TEXT")
         conn.execute("ALTER TABLE list_items ADD COLUMN semitones INTEGER")  # NULL = „Moja tonacja” oglądającego albo oryginał
+    _add_columns(conn, "tracks", {"bpm": "REAL", "bpm_state": "INTEGER"})  # v19: tempo; stan 0 niepewne, 1 pewne, 2 od administratora
+    conn.execute("CREATE TRIGGER IF NOT EXISTS tr_bpm_back AFTER INSERT ON tracks WHEN EXISTS (SELECT 1 FROM bpm_manual WHERE track_id = NEW.id) "
+                 "BEGIN UPDATE tracks SET bpm = (SELECT value FROM bpm_manual WHERE track_id = NEW.id), bpm_state = 2 WHERE id = NEW.id; END")
     if "own_artist" not in cols:  # v23: pisownia wykonawcy sprzed scalenia (artists.py), NULL = taka sama
         conn.execute("ALTER TABLE tracks ADD COLUMN own_artist TEXT")
     _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca
@@ -361,6 +426,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                                  "dl_period": "TEXT"})        # day | month
     _add_columns(conn, "users", {"clean": "INTEGER NOT NULL DEFAULT 0"})   # v29: „Odtwarzaj bez wulgaryzmów”
     _add_columns(conn, "account_log", {"detail": "TEXT"})     # v16: np. „do 31.12.2026”
+    _add_columns(conn, "users", {"group_id": "INTEGER REFERENCES account_groups(id) ON DELETE SET NULL",  # v20
+                                 "group_since": "TEXT"})      # dzień przypisania do grupy
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
 
 
 def _add_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:

@@ -102,7 +102,7 @@ class Player extends EventTarget {
     this._exact = !src && t.format === 'mp3' && this._canExact;
     this.audio.src = src || api.streamSrc(t, this._exact);
     this.emit('track', t);
-    api.play(t.id); // jeden POST na start utworu
+    api.play(t.id, this.demo); // jeden POST na start utworu
     await this.resume();
   }
 

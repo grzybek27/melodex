@@ -5,6 +5,7 @@ import { openModal } from './modal.js';
 import { spinner } from './ui.js';
 import { toast } from './toast.js';
 import { chordButton } from './chord.js';
+import { bpmText } from './bpm.js';
 import { player } from '../player.js';
 import { cachedStage, fetchStage, forgetStage, shiftOf, stageKey, watchKeys } from '../stage-data.js';
 
@@ -61,7 +62,7 @@ export function openStage(list, { onClose }) {
     artist.textContent = i.artist;
     key.textContent = k.name;
     key.hidden = !k.name;
-    about.textContent = k.about;
+    about.textContent = [k.about, i.bpm && bpmText(i.bpm)].filter(Boolean).join(' · ');
     chord.hidden = !i.key;
     note.textContent = i.note || '';
     note.hidden = !i.note;

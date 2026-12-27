@@ -12,6 +12,7 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
+- **Tempo (BPM)** rozpoznawane samo, w tle: na stronie utworu, w wyszukiwarce (`bpm:120-130`) i na liście na występ; niepewny wynik jest oznaczony, a pomyłkę poprawisz przyciskiem „×2” lub „÷2”
 - **Oznaczanie treści** w tekstach (wulgaryzmy, seks, przemoc, narkotyki, alkohol, nienawiść, samobójstwo) po polsku i angielsku: automatyczne, lokalne, do poprawienia ręcznie; dobrze widzi wulgaryzmy, a treści opisane nie wprost często przeoczy
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
 - Tytuł, wykonawcę, album, rok, gatunek i okładkę administrator poprawi na stronie utworu albo wielu utworom naraz; pobrany plik ma poprawiony opis, a oryginały na dysku się nie zmieniają
@@ -115,4 +116,4 @@ Nowa instalacja pobiera najnowsze wydanie, a `update` najnowszy kod z `main`. Dl
 
 ## Licencja
 
-Kod: [MIT](LICENSE). Tonację rozpoznaje sieć [drone-v2](https://github.com/lvndry/drone), także na licencji [MIT](backend/melodex/keynet.LICENSE). Licencja nie obejmuje muzyki, którą dodasz do biblioteki.
+Kod: [MIT](LICENSE). Tonację rozpoznaje sieć [drone-v2](https://github.com/lvndry/drone), także na licencji [MIT](backend/melodex/keynet.LICENSE), a uderzenia rytmu sieć [Beat This!](https://github.com/CPJKU/beat_this) na licencji [MIT](backend/melodex/temponet.LICENSE). Licencja nie obejmuje muzyki, którą dodasz do biblioteki.

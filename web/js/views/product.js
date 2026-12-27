@@ -26,6 +26,7 @@ import { setTitle } from '../brand.js';
 import { pitchPanel } from './pitch.js';
 import { loadStemsPanel } from './stems.js';
 import { loadLyricsPanel } from './lyrics-asr.js';
+import { bpmLine } from '../components/bpm.js';
 import { contentLine } from '../components/content-mark.js';
 import { loadContentPanel } from '../components/content-panel.js';
 import { cleanPanel } from '../components/clean-panel.js';
@@ -44,7 +45,7 @@ export async function productView(root, { params, signal }) {
   const page = h('div.product-page', { testid: 'product-page', dataset: { trackId: String(t.id) } });
   root.append(page);
 
-  page.append(hero(t));
+  page.append(hero(t, bpmLine(t, signal, cleanups)));
   const versions = demoVersions(t, signal, cleanups);
   page.append(listen(t, cleanups, () => versions?.show(playsDemo(t))));
   if (versions) page.append(versions.el);
@@ -68,7 +69,7 @@ export async function productView(root, { params, signal }) {
   return () => cleanups.forEach((fn) => fn());
 }
 
-function hero(t) {
+function hero(t, bpm) {
   const facts = [t.album, t.year, t.genre].filter(Boolean).join(' · ');
   const actions = trackActions(t);
   actions.append(shareTrackButton(t));
@@ -79,6 +80,7 @@ function hero(t) {
       h('a.ph-artist', { href: artistHref(t), text: t.artist, testid: 'product-artist' }),
       facts ? h('div.ph-facts', { text: facts }) : null,
       h('div.ph-tech', qualityBadge(t), h('span', { text: techLine(t) })),
+      bpm,
       contentLine(t),
       session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',

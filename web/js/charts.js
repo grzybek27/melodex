@@ -2,7 +2,7 @@
 // kategorie (donut) w stałej kolejności zwalidowanej palety, nadmiar składany w „Inne”.
 // Każdy wykres: podpisane wartości, tooltip po najechaniu/fokusie, tabela danych w <details>.
 import { h, fmtNum } from './util.js';
-import { withTip } from './components/toast.js';
+import { withTip, showTip, hideTip } from './components/toast.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs = {}) => {
@@ -36,10 +36,10 @@ export function chartCard(title, sub, body, { wide = false, testid, table } = {}
   return card;
 }
 
-/** Słupki poziome (ranking). items: [{name, count, href?}] */
-export function hbars(items, { unit = '' } = {}) {
+/** Słupki poziome (ranking). items: [{name, count, href?}]. `share: false`, gdy to tylko czołówka i udział w sumie nic nie znaczy. */
+export function hbars(items, { unit = '', share = true } = {}) {
   const max = Math.max(1, ...items.map((i) => i.count));
-  const total = items.reduce((a, i) => a + i.count, 0);
+  const total = share && items.reduce((a, i) => a + i.count, 0);
   return h('div.hbars', { role: 'list' }, items.map((it) => {
     const bar = h('div.hb-bar', { style: { width: `${(it.count / max) * 100}%` } });
     const track = withTip(h('div.hb-track', { tabindex: '0', role: 'img', 'aria-label': `${it.name}: ${fmtNum(it.count)}` }, bar),
@@ -77,6 +77,67 @@ function niceMax(v) {
   const p = 10 ** Math.floor(Math.log10(v));
   for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
   return v;
+}
+
+/** Zmiana w czasie, jedna seria. items: [{name, count, note?}], count null = brak danych: linia się przerywa, a tło mówi dlaczego.
+ *  Mysz, dotyk i strzałki wybierają punkt; czytnik ekranu dostaje suwak z opisem punktu. */
+export function timeline(items, { label, unit = '', height = 170 } = {}) {
+  const n = items.length, known = items.filter((i) => i.count != null);
+  if (!known.length) return h('p.muted.tl-none', { text: 'Brak danych z tego okresu.' });
+  let nice = niceMax(Math.max(1, Math.ceil(Math.max(...known.map((i) => i.count)))));
+  while (nice % 2) nice = niceMax(nice + 1); // połowa skali też ma być liczbą całkowitą
+  const x = (i) => ((i + 0.5) / n) * 100, y = (v) => 100 - (v / nice) * 100;
+  const text = (it) => (it.count == null ? 'brak danych' : `${fmtNum(it.count)}${unit ? ` ${unit}` : ''}${it.note ? `, ${it.note}` : ''}`);
+
+  const svg = s('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+  const plot = h('div.tl-plot', { style: { height: `${height}px` }, tabindex: '0', role: 'slider', 'aria-label': `${label}, punkt wykresu`, 'aria-valuemin': '1', 'aria-valuemax': String(n) },
+    [0.5, 1].map((f) => h('div.gridline', { style: { bottom: `${f * 100}%` }, 'aria-hidden': 'true' }, h('span', { text: fmtNum(nice * f) }))));
+  for (let a = 0; a < n;) {
+    let b = a;
+    while (b + 1 < n && (items[b + 1].count == null) === (items[a].count == null)) b++;
+    if (items[a].count == null) {
+      plot.append(h('div.tl-gap', { style: { left: `${(a / n) * 100}%`, width: `${((b - a + 1) / n) * 100}%` }, 'aria-hidden': 'true' }, (b - a + 1) / n > 0.3 ? h('span', { text: 'brak danych' }) : null));
+    } else if (a === b) {
+      plot.append(h('i.tl-dot', { style: { left: `${x(a)}%`, top: `${y(items[a].count)}%` }, 'aria-hidden': 'true' })); // samotnego punktu linia nie pokaże
+    } else {
+      const line = items.slice(a, b + 1).map((it, i) => `${x(a + i).toFixed(3)},${y(it.count).toFixed(3)}`).join(' L');
+      svg.append(s('path', { class: 'tl-area', d: `M${x(a)},100 L${line} L${x(b)},100 Z` }), s('path', { class: 'tl-line', d: `M${line}` }));
+    }
+    a = b + 1;
+  }
+  const cross = h('div.tl-cross', { hidden: true, 'aria-hidden': 'true' }), dot = h('i.tl-dot.on', { hidden: true, 'aria-hidden': 'true' });
+  plot.append(svg, cross, dot);
+
+  let at = n - 1;
+  const describe = () => { plot.setAttribute('aria-valuenow', String(at + 1)); plot.setAttribute('aria-valuetext', `${items[at].name}: ${text(items[at])}`); };
+  const pick = (i) => {
+    at = Math.max(0, Math.min(n - 1, i));
+    describe();
+    const it = items[at], box = plot.getBoundingClientRect();
+    cross.hidden = false; cross.style.left = `${x(at)}%`;
+    dot.hidden = it.count == null;
+    if (it.count != null) Object.assign(dot.style, { left: `${x(at)}%`, top: `${y(it.count)}%` });
+    showTip(box.left + (x(at) / 100) * box.width, box.top + (it.count == null ? 0.5 : y(it.count) / 100) * box.height - 6, [h('b', { text: it.name }), ` · ${text(it)}`]);
+  };
+  const leave = () => { hideTip(); cross.hidden = dot.hidden = true; };
+  const under = (e) => { const box = plot.getBoundingClientRect(); pick(Math.floor(((e.clientX - box.left) / box.width) * n)); };
+  plot.addEventListener('pointermove', under);
+  plot.addEventListener('pointerdown', under);
+  plot.addEventListener('pointerleave', () => { if (plot.matches(':focus-visible')) pick(at); else leave(); });
+  plot.addEventListener('focus', () => { if (plot.matches(':focus-visible')) pick(at); });
+  plot.addEventListener('blur', leave);
+  plot.addEventListener('keydown', (e) => {
+    const to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, Home: 0, End: n - 1, PageUp: at + 7, PageDown: at - 7 }[e.key];
+    if (e.key === 'Escape') leave();
+    if (to === undefined) return;
+    e.preventDefault();
+    pick(to);
+  });
+  describe();
+
+  const every = Math.ceil(n / (matchMedia('(max-width: 767px)').matches ? 4 : 6));
+  const labels = h('div.tl-labels', { 'aria-hidden': 'true' }, items.map((it, i) => (i % every === Math.floor((every - 1) / 2) ? h('span', { style: { left: `${x(i)}%` }, text: it.short || it.name }) : null)));
+  return h('div.tl', plot, labels);
 }
 
 /** Donut udziałów (formaty). Maks. 5 kategorii, reszta jako „Inne”. Legenda z wartościami i procentami. */

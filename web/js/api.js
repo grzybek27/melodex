@@ -118,6 +118,10 @@ export const api = {
   saveManyEdits: (d) => req('/api/edits', json('POST', d)),
   undoManyEdits: (id) => req('/api/edits/undo', json('POST', { id })),
   editedTracks: (p, signal) => req(`/api/settings/edits?${qs(p)}`, { signal }),
+  /** Tempo utworu: {status, bpm}; processing = odpytuj dalej. Zapis (administrator) obowiązuje wszystkich, null przywraca automat. */
+  trackBpm: (id, signal) => req(`/api/tracks/${id}/bpm`, { signal }),
+  saveTrackBpm: (id, value) => req(`/api/tracks/${id}/bpm`, json('PUT', { value })),
+  bpmSummary: (signal) => req('/api/settings/bpm', { signal }),
   /** Oznaczenie treści (administrator), z linijkami tekstu; `kinds` null przywraca wynik automatyczny. */
   trackContent: (id, signal) => req(`/api/tracks/${id}/content`, { signal }),
   saveTrackContent: (id, kinds) => req(`/api/tracks/${id}/content`, json('PUT', { kinds })),
@@ -166,7 +170,7 @@ export const api = {
   artists: () => cached('artists', () => req('/api/artists')),
   genres: () => cached('genres', () => req('/api/genres')),
   stats: () => cached('stats', () => req('/api/stats'), 10_000),
-  play: (id) => req(`/api/tracks/${id}/play`, { method: 'POST' }).catch(() => {}), // licznik nie może przerwać odtwarzania
+  play: (id, demo = false) => req(`/api/tracks/${id}/play${demo ? '?demo=true' : ''}`, { method: 'POST' }).catch(() => {}), // licznik nie może przerwać odtwarzania
 
   waveform(id) {
     if (!waveCache.has(id)) {
@@ -197,6 +201,15 @@ export const api = {
   pitchSettings: () => req('/api/settings/pitch'),
   savePitchSettings: (s) => req('/api/settings/pitch', json('PUT', s)),
   /** Liczniki odsłuchów i pobrań. Czyszczenie wymaga hasła (403 = złe), cofnięcie dodaje stare wartości do bieżących. */
+  /** Statystyki w czasie (administrator). `period`: 7 | 30 | 90 | 12m, `kind`: days | tracks. */
+  trends: (period, signal) => req(`/api/settings/trends?${qs({ period })}`, { signal }),
+  trendsSettings: (signal) => req('/api/settings/trends/settings', { signal }),
+  saveTrendsSettings: (s) => req('/api/settings/trends/settings', json('PUT', s)),
+  async trendsCsv(kind, period) {
+    const r = await doFetch(`/api/settings/trends/csv?${qs({ kind, period })}`, { credentials: 'same-origin' });
+    if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
+    saveBlob(await r.blob(), `melodex-statystyki-${kind === 'days' ? 'dni' : 'utwory'}-${period}.csv`);
+  },
   statsSettings: () => req('/api/settings/stats'),
   resetStats: (password, plays, downloads) => req('/api/settings/stats/reset', json('POST', { password, plays, downloads })),
   undoStatsReset: () => req('/api/settings/stats/undo', { method: 'POST' }),
@@ -212,6 +225,8 @@ export const api = {
   /** {action: 'first'|'remove'|'retry', items: [{kind, key}]} albo {action, failed: true} → {done, skipped, message}. */
   stemsQueueBatch: (d) => req('/api/settings/stems/queue/batch', json('POST', d)),
   stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
+  personal: (signal) => req('/api/settings/personal', { signal }),
+  savePersonal: (d) => req('/api/settings/personal', json('PUT', d)),
   home: () => req('/api/home'),
   homeSettings: (signal) => req('/api/settings/home', { signal }),
   saveHome: (layout) => req('/api/settings/home', json('PUT', layout)),

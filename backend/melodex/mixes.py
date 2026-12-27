@@ -79,7 +79,7 @@ def suffix(spec: Spec, job: dict | None) -> str:
     kind = "v%di%d" % spec.levels if spec.levels else "mix"
     if spec.clean:
         return f"_{kind}c{spec.clean}-{version(spec)}"
-    sizes = ",".join(str(job["files"][s]["size"]) for s in stems.STEMS)
+    sizes = ",".join(str(job["files"][s]["size"]) for s in stems.PARTS)
     return f"_{kind}-{zlib.crc32(sizes.encode()):08x}"
 
 
