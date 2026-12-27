@@ -57,6 +57,7 @@ ROUTES = {
               "GET /api/settings/status", "GET /api/settings/update", "GET /api/settings/update/log", "PUT /api/settings/update", "POST /api/settings/update/run",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
               f"GET {T}/edits", f"PATCH {T}/edits", f"DELETE {T}/edits", f"GET {T}/edits/cover", f"PUT {T}/cover", f"DELETE {T}/cover", "GET /api/settings/edits",
+              "POST /api/edits/preview", "PUT /api/edits/cover", "POST /api/edits", "POST /api/edits/undo",
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
               "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}",
               "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",

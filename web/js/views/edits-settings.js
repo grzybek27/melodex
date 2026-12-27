@@ -7,6 +7,8 @@ import { trackCover } from '../components/cover.js';
 import { productHref } from '../components/product.js';
 import { confirmDialog } from '../components/lists.js';
 import { FIELD_NAMES, editsChanged } from '../components/edit-track.js';
+import { undoMany } from '../components/bulk-edit.js';
+import { session } from '../session.js';
 
 const PAGE = 20;
 const change = ({ field, value, file }) => (field === 'cover' ? `Okładka: przesłana (w pliku: ${file ? 'inna' : 'brak'})`
@@ -16,6 +18,7 @@ export function editsSettings(signal, onUnauthorized) {
   const count = h('p.muted', { testid: 'edits-count', role: 'status', tabindex: '-1', text: 'Wczytywanie…' });
   const list = h('ul.edit-list', { testid: 'edits-list' });
   const more = h('button.btn', { type: 'button', testid: 'edits-more', text: 'Pokaż więcej', hidden: true });
+  const last = h('div.edit-last', { testid: 'edits-last', hidden: true });
   const shown = new Set();
   let total = 0;
 
@@ -50,10 +53,31 @@ export function editsSettings(signal, onUnauthorized) {
     return li;
   }
 
+  /** Ostatnia zmiana wielu utworów naraz; serwer podaje ją, dopóki da się ją cofnąć. */
+  function drawLast(b) {
+    last.hidden = !b;
+    if (!b) return;
+    const undo = h('button.btn', { type: 'button', testid: 'edits-last-undo' }, icon('refresh'), 'Cofnij');
+    undo.addEventListener('click', () => confirmDialog({
+      title: 'Cofnąć wspólną zmianę?', text: `Wrócą poprzednie opisy: ${nTracks(b.tracks)}. Utwory poprawione później zostaną bez zmian.`, label: 'Cofnij zmianę',
+      run: async () => {
+        try { await undoMany(b.id); } catch (e) { if (e.status !== 401) throw e; onUnauthorized(); return; }
+        await session.refreshLibrary().catch(() => {});
+        if (signal.aborted) return;
+        shown.clear();
+        list.replaceChildren();
+        await load();
+        setTimeout(() => count.focus());
+      },
+    }));
+    last.replaceChildren(h('div.t-text', h('b', { text: 'Ostatnia zmiana wielu naraz' }), h('div.muted', { text: `${nTracks(b.tracks)} · ${b.fields.map((f) => FIELD_NAMES[f].toLowerCase()).join(', ')} · ${fmtDate(b.at)}` })), undo);
+  }
+
   async function load() {
     const r = await api.editedTracks({ limit: PAGE, offset: shown.size }, signal);
     if (signal.aborted) return;
     total = r.total;
+    drawLast(r.last_bulk);
     const fresh = r.items.filter((i) => !shown.has(i.track.id));
     fresh.forEach((i) => shown.add(i.track.id));
     list.append(...fresh.map(row));
@@ -70,5 +94,5 @@ export function editsSettings(signal, onUnauthorized) {
     if (e.status === 401) onUnauthorized(); else count.replaceWith(h('p.field-error', { role: 'alert', text: e.message }));
   });
   return h('section.card-panel', { testid: 'settings-edits' }, h('h2', { text: 'Poprawione opisy' }),
-    h('p.muted', { text: 'Tytuł, wykonawcę, album, rok, gatunek i okładkę poprawisz przyciskiem „Popraw opis” na stronie utworu. Pliki z muzyką się nie zmieniają.' }), count, list, more);
+    h('p.muted', { text: 'Tytuł, wykonawcę, album, rok, gatunek i okładkę poprawisz przyciskiem „Popraw opis” na stronie utworu, a wiele utworów naraz po kliknięciu „Zaznacz” na liście. Pobrane pliki mają poprawiony opis, oryginały na dysku się nie zmieniają.' }), last, count, list, more);
 }

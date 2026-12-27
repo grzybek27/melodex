@@ -180,7 +180,7 @@ def test_edit_survives_move_and_return(peja):
     assert scan(peja) == (0, 1, 0) and get(peja, tid)["title"] == "Mój tytuł"
     away = peja.app_settings.data_dir / "schowany.mp3"
     shutil.move(moved, away)
-    assert scan(peja) == (0, 0, 1) and peja.get("/api/settings/edits").json() == {"total": 0, "items": []}
+    assert scan(peja) == (0, 0, 1) and peja.get("/api/settings/edits").json() == {"total": 0, "last_bulk": None, "items": []}
     peja.file = away
     retag(peja, comment="inna treść")  # skrót już się nie zgadza, id wraca po ścieżce, tytule i wykonawcy z pliku
     shutil.move(away, moved)
