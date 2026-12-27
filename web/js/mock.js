@@ -13,6 +13,7 @@ import { fold } from './util.js';
 import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { noSimilar } from './panel-mock.js';
+import { brandFetch, BRAND_PATHS } from './brand-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -528,6 +529,7 @@ export async function mockFetch(input, init = {}) {
   let m;
   const needAuth = () => (isAdmin() ? null : err(401, 'Wymagane zalogowanie administratora.'));
 
+  if (BRAND_PATHS.test(path)) return (path.startsWith('/api/settings/') && needAuth()) || brandFetch({ path, method, body, url: u, json, err });
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
   // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 12 s na utwór) ----

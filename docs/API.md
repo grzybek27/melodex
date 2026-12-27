@@ -385,6 +385,31 @@ PitchSettings = {
 
 `MELODEX_PITCH_CACHE_MB` to tylko wartość początkowa, dopóki limitu nie zmieniono w panelu.
 
+### Wygląd sklepu
+
+Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasność i kontrast każdy wybiera osobno w swojej przeglądarce.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/brand` | `Brand` |
+| GET | `/api/brand/logo?v=` | PNG; `404` bez własnego logo |
+| GET | `/api/brand/icon/{kind}?v=` | kwadratowa ikona PNG z logo; `kind`: `tab` (64 px), `192`, `512`, `apple` (180 px), `maskable` (512 px); `404` bez logo |
+| GET | `/api/brand/style.css?v=` | zmienne CSS z kolorem sklepu; puste przy kolorze domyślnym |
+| PUT 🔒 | `/api/settings/brand` | `{name, color, welcome_title, welcome_text}` -> `Brand`; pola pominięte zostają bez zmian, `color: null` = domyślny. `422`: nazwa 1–40 znaków, tytuł do 80, opis do 500, kolor `#rrggbb` |
+| DELETE 🔒 | `/api/settings/brand` | przywraca wszystko, co domyślne, i usuwa logo -> `Brand` |
+| GET 🔒 | `/api/settings/brand/palette?color=%23rrggbb` | podgląd: `{dark: {"--accent-soft": "#…", …}, light: {…}}`; bez `color` domyślne odcienie |
+| POST 🔒 | `/api/settings/brand/logo` | sprawdza plik i zwraca `Logo` z adresem `data:`, niczego nie zapisuje |
+| PUT 🔒 | `/api/settings/brand/logo` | treść to plik PNG, JPEG albo WebP (do 2 MB i 16 mln pikseli, boki najwyżej 8:1) -> `Brand`; `413` za duży, `422` inny plik, także SVG |
+| DELETE 🔒 | `/api/settings/brand/logo` | -> `Brand` |
+
+- `Brand = {name, color, welcome_title, welcome_text, logo: Logo | null, icon, touch_icon, style}`; trzy ostatnie to gotowe adresy albo `null`.
+- `Logo = {url, width, height, plate: "light" | "dark" | null, wide}`. `plate`: przezroczyste logo potrzebuje jasnej podkładki w ciemnym motywie albo ciemnej w jasnym. `wide`: logo zastępuje nazwę na pasku.
+- Teksty są zwykłe, UI wstawia je jako tekst. Adresy zawierają wersję (`v`), więc wolno je długo buforować.
+- Serwer wpisuje te same dane w `index.html` (nazwa, logo, arkusz koloru, `<meta name="melodex-brand">`) i w `manifest.webmanifest`; `ETag` obu zmienia się po zmianie ustawień.
+- Odcienie liczy `backend/melodex/brand.py`: osobno dla jasnego i ciemnego motywu, z kontrastem tekstu co najmniej 4,5:1. Duży kontrast ma własne kolory.
+- Logo leży w `<katalog danych>/brand/logo-<wersja>.png`, reszta w bazie (tabela `settings`, klucz `brand`). Bez pliku strona pokazuje znak domyślny.
+- Nazwa sklepu trafia też do nadawcy i treści e-maili oraz do nazwy pobieranego pliku ZIP.
+
 ### Aktualizacje
 
 | Metoda | Ścieżka | Opis |

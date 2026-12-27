@@ -8,6 +8,7 @@ export const CATEGORIES = [
   { id: 'statystyki', name: 'Statystyki', icon: 'chart' },
   { id: 'zgloszenia', name: 'Zgłoszenia', icon: 'listAdd' },
   { id: 'uzytkownicy', name: 'Użytkownicy', icon: 'user' },
+  { id: 'sklep', name: 'Wygląd sklepu', icon: 'star' },
   { id: 'system', name: 'System', icon: 'refresh' },
   { id: 'konto', name: 'Konto', icon: 'lock' },
 ];
@@ -59,6 +60,12 @@ export const SETTINGS = [
   { cat: 'uzytkownicy', section: 'settings-users', target: 'user-create', title: 'Dodaj konto', text: 'Zakłada konto komuś innemu; hasło ustawia on sam linkiem.', words: 'nowy użytkownik utwórz zaproś zaproszenie' },
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-export', title: 'Eksport kont do CSV', text: 'Lista kont jako plik do arkusza.', words: 'excel pobierz użytkownicy kopia' },
   { cat: 'uzytkownicy', section: 'settings-users-log', title: 'Zmiany na kontach', text: 'Kto komu zmienił rolę, dostęp albo zablokował konto.', words: 'dziennik historia log administrator zdarzenia użytkownicy' },
+
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-name', title: 'Nazwa sklepu', text: 'Widać ją na pasku, w karcie przeglądarki, przy logowaniu i w e-mailach.', words: 'marka tytuł firma własna branding' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-logo-pick', title: 'Logo', text: 'Własny obrazek na pasku, przy logowaniu i na karcie przeglądarki.', words: 'marka ikona favicon obraz grafika znak wgraj png jpeg webp' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-color', title: 'Kolor sklepu', text: 'Kolor przycisków i wyróżnień dla wszystkich odwiedzających.', words: 'marka barwa przewodni odcień motyw akcent' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-title', title: 'Powitanie na stronie głównej', text: 'Tytuł i krótki opis nad kategoriami.', words: 'tekst powitalny opis baner witaj' },
+  { cat: 'sklep', section: 'settings-brand', target: 'brand-reset', title: 'Domyślny wygląd sklepu', text: 'Usuwa własną nazwę, logo, kolor i powitanie.', words: 'przywróć marka' },
 
   { cat: 'system', section: 'settings-update', target: 'update-enabled', title: 'Automatyczne aktualizacje', text: 'Melodex i kontener separacji same instalują nowe zmiany w nocy.', words: 'aktualizacja aktualizuj automatycznie wersja update stems kontener włącz wyłącz' },
   { cat: 'system', section: 'settings-update', target: 'update-run', title: 'Aktualizuj teraz', text: 'Od razu instaluje nowe zmiany w obu kontenerach.', words: 'aktualizacja wersja update nowa ręcznie sprawdź' },

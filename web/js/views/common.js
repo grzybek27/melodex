@@ -18,7 +18,7 @@ export async function errorView(root, { error }) {
   retry.addEventListener('click', () => render());
   root.append(emptyState('error',
     offline ? 'Brak połączenia z serwerem' : 'Nie udało się wczytać strony',
-    offline ? 'Sprawdź, czy kontener Melodex działa i czy jesteś w tej samej sieci.' : (error && error.message) || 'Nieznany błąd.',
+    offline ? 'Sprawdź połączenie z siecią i spróbuj za chwilę.' : (error && error.message) || 'Nieznany błąd.',
     retry));
 }
 

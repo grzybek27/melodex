@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 from urllib.parse import parse_qs, quote
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
@@ -16,8 +17,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
+from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, brand, brand_api, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
                navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, requests_api, search, social_api, sonic, stats_api, stems, stems_api, stems_queue_api, text,
                update_api, users_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -44,12 +47,14 @@ ZIP_MAX = 200
 class WebFiles(StaticFiles):
     """Pliki strony pod adresem ze skrótem ich treści (/_<skrót>/js/main.js), więc każda zmiana daje nowe adresy.
     Nagłówki nie wystarczą: Cloudflare potrafi je nadpisać i po aktualizacji łączyć nowe skrypty ze starymi.
-    Importy między skryptami są względne, dlatego adresy zmienia się tylko w index.html."""
+    Importy między skryptami są względne, dlatego adresy zmienia się tylko w index.html.
+    index.html i opis aplikacji mają już w sobie nazwę, logo i kolor sklepu (`shop`), więc nic nie miga przy ładowaniu."""
 
     _VERSIONED = re.compile(r"_([0-9a-f]{12})/(.+)")
 
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, shop: Callable[[], dict] = lambda: brand.DEFAULTS):
         super().__init__(directory=directory, html=True)
+        self.shop = shop
         digest = hashlib.sha256()
         for path in sorted(p for p in directory.rglob("*") if p.is_file()):
             digest.update(f"{path.relative_to(directory).as_posix()}\0{path.stat().st_size}\0".encode())
@@ -58,10 +63,21 @@ class WebFiles(StaticFiles):
         index = directory / "index.html"
         self.index = re.sub(r'(href|src)="(?=(?:css|js)/|favicon)', rf'\1="_{self.version}/',
                             index.read_text("utf-8")) if index.is_file() else None
+        manifest = directory / "manifest.webmanifest"
+        self.manifest = json.loads(manifest.read_text("utf-8")) if manifest.is_file() else None
+
+    async def _branded(self, scope, render: Callable[[dict], str], media_type: str) -> Response:
+        body = render(await run_in_threadpool(self.shop)).encode()
+        response = Response(body, media_type=media_type, headers={
+            "Cache-Control": "no-cache", "CDN-Cache-Control": "no-store", "ETag": f'"{hashlib.sha256(body).hexdigest()[:32]}"'})
+        return NotModifiedResponse(response.headers) if self.is_not_modified(response.headers, Headers(scope=scope)) else response
 
     async def get_response(self, path: str, scope) -> Response:
-        if self.index is not None and path in (".", "index.html") and scope["method"] in ("GET", "HEAD"):
-            return Response(self.index, media_type="text/html", headers={"Cache-Control": "no-cache", "CDN-Cache-Control": "no-store"})
+        if scope["method"] in ("GET", "HEAD"):
+            if self.index is not None and path in (".", "index.html"):
+                return await self._branded(scope, lambda shop: brand.page(self.index, shop), "text/html")
+            if self.manifest is not None and path == "manifest.webmanifest":
+                return await self._branded(scope, lambda shop: brand.manifest(self.manifest, shop), "application/manifest+json")
         m = self._VERSIONED.fullmatch(path)
         response = await super().get_response(m[2] if m else path, scope)
         if m and m[1] == self.version and response.status_code in (200, 304):
@@ -148,9 +164,10 @@ def create_app(settings: Settings | None = None, *, background: bool = True) -> 
     requests_api.register(app)
     mail_api.register(app)
     update_api.register(app)
+    brand_api.register(app)
 
     if settings.web_dir.is_dir():
-        app.mount("/", WebFiles(settings.web_dir), name="web")
+        app.mount("/", WebFiles(settings.web_dir, lambda: brand.read(settings)), name="web")
     return app
 
 
@@ -673,7 +690,9 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         count_downloads(request, conn, ids)
         names = unique_names(download_name(r) for r in rows)
         entries = [(Path(r["path"]), n) for r, n in zip(rows, names)]
-        filename = f"melodex-{len(rows)}-utworow.zip"
+        shop = brand.load(conn, S.data_dir)["name"]
+        prefix = "melodex" if shop == brand.DEFAULTS["name"] else _UNSAFE_FILENAME.sub("_", shop).strip(" .") or "sklep"
+        filename = f"{prefix}-{len(rows)}-utworow.zip"
         return StreamingResponse(stream_zip(entries), media_type="application/zip",
                                  headers={"Content-Disposition": content_disposition(filename)})
 

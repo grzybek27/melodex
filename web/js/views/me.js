@@ -10,6 +10,7 @@ import { loginHref } from '../components/track-actions.js';
 import { toolFields, matcher, compare } from '../components/list-tools.js';
 import { navigate } from '../router.js';
 import { session } from '../session.js';
+import { setTitle } from '../brand.js';
 import { favorites } from './me-favorites.js';
 import { forYou } from './me-foryou.js';
 import { history } from './me-history.js';
@@ -51,7 +52,7 @@ export async function load(root, fn) {
 }
 
 export async function meView(root, { params, signal }) {
-  document.title = 'Moja muzyka — Melodex';
+  setTitle('Moja muzyka');
   if (!session.user) { guest(root); return undefined; }
   const tabs = TABS.filter(([, , , , needs]) => !needs || needs.some((f) => session.features.has(f)));
   const [tab, , , view] = tabs.find(([id]) => id === params.tab) || tabs[0];

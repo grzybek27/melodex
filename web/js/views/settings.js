@@ -24,6 +24,7 @@ import { commentsSettings } from './comments-settings.js';
 import { requestsSettings } from './requests-settings.js';
 import { mailSettings } from './mail-settings.js';
 import { updateSettings } from './update-settings.js';
+import { brandSettings } from './brand-settings.js';
 import { loginHref } from '../components/track-actions.js';
 import { session } from '../session.js';
 import { settingsShell } from './settings-shell.js';
@@ -167,6 +168,7 @@ async function adminPanel(root, signal, cat) {
     statystyki: [statsSettings(signal, expired)],
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
     uzytkownicy: usersSettings(signal, expired),
+    sklep: [brandSettings(signal, expired)],
     system: [updateSettings(signal, expired)],
     konto: [
       ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji
