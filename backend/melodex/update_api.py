@@ -63,22 +63,24 @@ def log_tail() -> str:
     return COLORS.sub("", raw.decode("utf-8", "replace"))
 
 
+def stems_part(W: stems.StemsClient) -> dict:
+    """Wersja i ostatnia aktualizacja kontenera separacji."""
+    try:
+        s = W.status()
+    except (stems.Offline, stems.WorkerError):
+        return {"state": "offline" if W.installed else "not_installed", "version": None, "commit": None,
+                "supported": False, "pending": False, "busy": False, "last": None}
+    u = s.get("update") or {}
+    return {"state": "online", "version": s.get("version"), "commit": u.get("commit"), "supported": bool(u),
+            "pending": bool(u.get("pending")), "busy": bool(u.get("busy")), "last": u.get("last")}
+
+
 def register(app: FastAPI) -> None:
     from .main import require_admin  # main importuje ten moduł
 
     W: stems.StemsClient = app.state.stems
     data: Path = app.state.settings.data_dir
     enabled, now = data / "auto-update", data / "update-now"
-
-    def stems_out() -> dict:
-        try:
-            s = W.status()
-        except (stems.Offline, stems.WorkerError):
-            return {"state": "offline" if W.installed else "not_installed", "version": None, "commit": None,
-                    "supported": False, "pending": False, "busy": False, "last": None}
-        u = s.get("update") or {}
-        return {"state": "online", "version": s.get("version"), "commit": u.get("commit"), "supported": bool(u),
-                "pending": bool(u.get("pending")), "busy": bool(u.get("busy")), "last": u.get("last")}
 
     def stems_log() -> str:
         try:
@@ -96,7 +98,7 @@ def register(app: FastAPI) -> None:
             "enabled": enabled.exists(),
             "melodex": {"state": "online", "version": VERSION, "commit": commit(), "supported": UNIT.exists(),
                         "pending": now.exists(), "busy": False, "last": last()},
-            "stems": stems_out()}, headers=NO_STORE)
+            "stems": stems_part(W)}, headers=NO_STORE)
 
     @app.get("/api/settings/update", dependencies=[Depends(require_admin)])
     def get_update():

@@ -3,6 +3,7 @@ import { fold } from './artists.js';
 import { session } from '../session.js';
 
 export const CATEGORIES = [
+  { id: 'pulpit', name: 'Pulpit', icon: 'home' },
   { id: 'biblioteka', name: 'Biblioteka', icon: 'folder' },
   { id: 'dzwiek', name: 'Dźwięk', icon: 'wave' },
   { id: 'statystyki', name: 'Statystyki', icon: 'chart' },
@@ -15,6 +16,8 @@ export const CATEGORIES = [
 
 /** `section` i `target` to testid karty i kontrolki, `words` to synonimy i etykiety, których nie ma w tytule ani opisie. */
 export const SETTINGS = [
+  { cat: 'pulpit', section: 'settings-dashboard', title: 'Pulpit', text: 'Co wymaga działania i co dzieje się teraz.', words: 'dashboard przegląd sprawy zrobienia' },
+
   { cat: 'biblioteka', section: 'settings-library', target: 'add-folder', title: 'Foldery biblioteki', text: 'Skąd Melodex bierze muzykę.', words: 'katalog ścieżka dodaj usuń folder pliki utwory montowanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-interval', title: 'Automatyczne skanowanie', text: 'Jak często szukać nowych, zmienionych i usuniętych plików.', words: 'interwał harmonogram godzina minut odświeżanie wykrywanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-now', title: 'Skanuj teraz', text: 'Sprawdza foldery od razu i pokazuje wynik ostatniego skanowania.', words: 'skanowanie odśwież aktualizuj ręcznie postęp' },

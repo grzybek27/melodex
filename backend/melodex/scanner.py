@@ -35,6 +35,7 @@ class ScanState:
     updated: int = 0
     removed: int = 0
     errors: int = 0
+    missing: int = 0       # niedostępne foldery biblioteki
     last_scan: str | None = None
     last_error: str | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -167,7 +168,7 @@ class Scanner:
         st = self.state
         with st._lock:
             st.running, st.processed, st.total = True, 0, 0
-            st.added = st.updated = st.removed = st.errors = 0
+            st.added = st.updated = st.removed = st.errors = st.missing = 0
             st.last_error = None
         started = time.monotonic()
         try:
@@ -235,6 +236,7 @@ class Scanner:
                 missing = [d for d in dirs if not d.is_dir()]  # jeszcze raz: udział mógł zniknąć w trakcie skanu
                 if missing:
                     with st._lock:
+                        st.missing = len(missing)
                         st.last_error = "Niedostępne foldery: " + ", ".join(map(str, missing))
 
                 # Bez przeniesionych, także tych, których nowego pliku nie dało się teraz odczytać: następny skan spróbuje znowu.

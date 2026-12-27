@@ -5,6 +5,7 @@
 // Dodatkowe przełączniki QA (wymagają ?mock=1):
 //   &empty=1           → biblioteka z 0 utworów (pusty stan)
 //   &fail=stats,tracks → endpointy, których ścieżka zawiera któreś słowo, zwracają HTTP 500
+//   &todo=none | all   → pulpit bez spraw albo ze wszystkimi rodzajami naraz
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
 
 import { tokenize } from './query.js';
@@ -12,6 +13,7 @@ import { fold } from './util.js';
 
 import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
+import { dashboard } from './dashboard-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
@@ -670,6 +672,7 @@ export async function mockFetch(input, init = {}) {
       logout: () => accountsFetch(new URL('/api/auth/logout', location.href), 'POST', null, { json, err, empty }) });
     if (r) return r;
   }
+  if (path === '/api/settings/dashboard') return needAuth() || json(await dashboard(mockFetch));
   if (path.startsWith('/api/settings/update')) {
     const a = needAuth(); if (a) return a;
     const s = (state.updates ||= { enabled: false, start: 0 });

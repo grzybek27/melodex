@@ -1,0 +1,18 @@
+/* Ustawienia → Pulpit. Kolory tylko ze zmiennych (app.css). */
+.dash-todo { list-style: none; margin: var(--s-4) 0 0; padding: 0; }
+.dash-todo li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.dash-todo .ico { width: 20px; height: 20px; color: var(--accent-2-soft); }
+.dash-todo .ico[data-name="error"] { color: var(--warn); }
+.dash-todo b, .dash-todo .muted { display: block; overflow-wrap: anywhere; }
+.dash-todo .muted { font-size: 13px; }
+.dash-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--s-3); }
+.dash-tile { display: block; min-width: 0; min-height: 44px; background: var(--surface); color: var(--text); }
+.dash-tile:hover { background: var(--hover); border-color: var(--line-hover); text-decoration: none; }
+.dash-tile .kpi-value { font-size: 22px; white-space: normal; }
+.dash-tile .kpi-sub { color: var(--text-2); overflow-wrap: anywhere; }
+
+@media (max-width: 767px) {
+  .dash-todo li { grid-template-columns: 20px minmax(0, 1fr); }
+  .dash-todo .btn { grid-column: 2; justify-self: start; }
+  .dash-tiles { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+}

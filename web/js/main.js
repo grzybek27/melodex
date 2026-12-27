@@ -43,7 +43,7 @@ async function boot() {
   await session.load().catch(() => {}); // błąd sieci pokaże już właściwy widok
   if (session.setup === 'new') {
     await setupScreen();
-    history.replaceState(null, '', '#/settings');
+    history.replaceState(null, '', '#/settings/biblioteka');
   }
 
   route('/', browseView, 'browse');
@@ -191,7 +191,7 @@ function initSidebar() {
   let count = null;
   const drawFoot = (s) => {
     const kids = [h('div.lib-row', h('span.lib-count', { text: count == null ? 'Biblioteka' : nTracks(count) }),
-      session.seesScan ? h('a.lib-link', { href: '#/settings', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null)];
+      session.seesScan ? h('a.lib-link', { href: '#/settings/biblioteka', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null)];
     if (!session.seesScan) s = null;
     if (s?.running) {
       const pct = s.total ? Math.round((s.processed / s.total) * 100) : 0;

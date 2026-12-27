@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, db, demo_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
+from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, brand, brand_api, categories, dashboard_api, db, demo_api, keys_api, lists_api, mail, mail_api, media, mp3seek,
                navidrome, navidrome_api, panel, panel_api, pitch, pitch_api, processing, processing_api, profile_api, requests_api, search, social_api, sonic, stats_api, stems, stems_api, stems_queue_api, text,
                update_api, users_api)
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
@@ -185,6 +185,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     update_api.register(app)
     backup_api.register(app)
     brand_api.register(app)
+    dashboard_api.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", WebFiles(settings.web_dir, lambda: brand.read(settings)), name="web")

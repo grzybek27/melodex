@@ -187,6 +187,15 @@ class ProcessingService:
         return {"progress": items, "seconds": seconds,
                 "finish": None if seconds is None else (self.now() + timedelta(seconds=seconds)).strftime(MINUTE)}
 
+    def current(self, conn, online: bool) -> dict | None:
+        """Trwający przebieg dla panelu administratora. `online`: czy kontener separacji może rozpoznawać teksty."""
+        run = db.get_setting(conn, "processing_run")
+        if not run:
+            return None
+        left = self.left(conn, run["tasks"], run["since"])
+        return {"source": run["source"], "started": run["started"], "until": run["until"], "scanning": self.scanner.state.running,
+                "scope": "new" if run["since"] else "all", "left": left, **self.progress(conn, run, left, online)}
+
     # --- przebieg ----------------------------------------------------------------------------
 
     def begin(self, conn, tasks: list[str], *, source: str, since: str = "", until: datetime | None = None, scan: bool = False) -> bool:

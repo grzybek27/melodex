@@ -1,10 +1,12 @@
 """Wygląd sklepu: nazwa, logo, kolor przewodni i powitanie. Kontrakt: docs/API.md, „Wygląd sklepu”.
 
 Ustawienia leżą w tabeli `settings` (klucz „brand”), a logo w pliku <katalog danych>/brand/logo-<wersja>.png.
+Ten sam plik jest też w bazie (klucz „brand_logo”), dzięki czemu wchodzi do kopii zapasowej; brakujący plik odtwarza load().
 Odcienie dla obu motywów liczy wyłącznie ten moduł; strona dostaje gotowe zmienne CSS.
 """
 from __future__ import annotations
 
+import base64
 import colorsys
 import hashlib
 import io
@@ -22,7 +24,7 @@ from PIL import Image, ImageDraw, ImageOps
 
 from . import accounts, db
 
-SETTING = "brand"
+SETTING, LOGO_DATA = "brand", "brand_logo"
 DEFAULTS = {"name": "Melodex", "color": None, "welcome_title": "", "welcome_text": "", "logo": None}
 NAME_MAX, TITLE_MAX, TEXT_MAX = 40, 80, 500
 LOGO_BYTES, LOGO_PIXELS, LOGO_SIDE, LOGO_RATIO = 2 * 1024 * 1024, 16_000_000, 512, 8
@@ -55,7 +57,7 @@ THEMES = {
 SURFACES = ("--bg", "--surface", "--surface-2", "--surface-3", "--surface-4", "--overlay")
 CONTRAST, TINT = 4.5, .14  # TINT: tło w kolorze sklepu pod wyróżnionym słowem
 
-_HEX = re.compile(r"#[0-9a-f]{6}")
+_HEX, _VERSION = re.compile(r"#[0-9a-f]{6}"), re.compile(r"[0-9a-f]{12}")
 RGB = tuple[int, int, int]
 
 
@@ -153,9 +155,38 @@ def logo_path(data_dir: Path, version: str) -> Path:
 
 def load(conn: sqlite3.Connection, data_dir: Path) -> dict:
     shop = {**DEFAULTS, **(db.get_setting(conn, SETTING) or {})}
-    if shop["logo"] and not logo_path(data_dir, shop["logo"]["version"]).is_file():
-        shop["logo"] = None  # np. baza przywrócona z kopii bez pliku
+    if shop["color"] is not None and not _HEX.fullmatch(str(shop["color"])):  # z obcej kopii; trafia do arkusza CSS
+        shop["color"] = None
+    if shop["logo"] and not (_VERSION.fullmatch(str(shop["logo"].get("version"))) and _present(conn, data_dir, shop["logo"]["version"])):
+        shop["logo"] = None
     return shop
+
+
+def _present(conn: sqlite3.Connection, data_dir: Path, version: str) -> bool:
+    """Czy plik logo jest na miejscu; po przywróceniu kopii zapasowej odtwarza go z bazy."""
+    path = logo_path(data_dir, version)
+    if path.is_file():
+        return True
+    with _writing:
+        try:
+            data = base64.b64decode(db.get_setting(conn, LOGO_DATA) or "")
+            if _digest(data) != version:
+                return False
+            _write(path, data)
+            _sweep(data_dir, path)
+        except (OSError, TypeError, ValueError):
+            return path.is_file()
+    return True
+
+
+def _write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(".part")
+    with open(part, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(part, path)
 
 
 def read(settings) -> dict:
@@ -188,33 +219,35 @@ def checked(changes: dict) -> dict:
 
 def update(conn: sqlite3.Connection, changes: dict) -> None:
     with db.transaction(conn):
-        db.set_setting(conn, SETTING, {**DEFAULTS, **(db.get_setting(conn, SETTING) or {}), **changes})
+        _merge(conn, changes)
+
+
+def _merge(conn: sqlite3.Connection, changes: dict) -> None:
+    db.set_setting(conn, SETTING, {**DEFAULTS, **(db.get_setting(conn, SETTING) or {}), **changes})
 
 
 def save_logo(conn: sqlite3.Connection, data_dir: Path, data: bytes, info: dict) -> None:
     """Najpierw cały plik pod nową nazwą, potem wpis w bazie, na końcu usunięcie starego."""
     with _writing:
         path = logo_path(data_dir, _digest(data))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_suffix(".part")
-        with open(part, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(part, path)
-        update(conn, {"logo": {"version": _digest(data), **info}})
+        _write(path, data)
+        with db.transaction(conn):
+            db.set_setting(conn, LOGO_DATA, base64.b64encode(data).decode())
+            _merge(conn, {"logo": {"version": _digest(data), **info}})
         _sweep(data_dir, path)
 
 
 def delete_logo(conn: sqlite3.Connection, data_dir: Path) -> None:
     with _writing:
-        update(conn, {"logo": None})
+        with db.transaction(conn):
+            conn.execute("DELETE FROM settings WHERE key = ?", (LOGO_DATA,))
+            _merge(conn, {"logo": None})
         _sweep(data_dir)
 
 
 def reset(conn: sqlite3.Connection, data_dir: Path) -> None:
     with _writing:
-        conn.execute("DELETE FROM settings WHERE key = ?", (SETTING,))
+        conn.execute("DELETE FROM settings WHERE key IN (?, ?)", (SETTING, LOGO_DATA))
         _sweep(data_dir)
 
 

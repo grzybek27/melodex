@@ -194,12 +194,30 @@ def test_plate_under_transparent_logo(color, plate):
     assert brand.make_logo(picture(color=(*color, 255)))[1]["plate"] is None  # własne tło nie potrzebuje podkładki
 
 
-def test_missing_file_means_default_mark(admin):
+def test_logo_returns_from_database(admin):
+    """Kopia zapasowa zawiera samą bazę: po jej przywróceniu plik logo odtwarza się z wpisu."""
     admin.put(LOGO, content=picture())
+    before, (name,) = admin.get("/api/brand").json(), files(admin)
+    folder = admin.app_settings.data_dir / "brand"
+    data = (folder / name).read_bytes()
+    (folder / name).rename(folder / "logo-000000000000.png")   # inne logo, sprzed przywrócenia
+    assert admin.get("/api/brand").json() == before and files(admin) == [name] and (folder / name).read_bytes() == data
+
+
+@pytest.mark.parametrize("stored", ['"abc"', '"####"', "null", "5"])
+def test_damaged_logo_means_default_mark(admin, stored):
+    admin.put(LOGO, content=picture())
+    query(admin, "UPDATE settings SET value=? WHERE key='brand_logo'", stored)
     for name in files(admin):
         (admin.app_settings.data_dir / "brand" / name).unlink()
     got = admin.get("/api/brand").json()
     assert got["logo"] is None and got["icon"] is None and admin.get("/api/brand/logo").status_code == 404
+
+
+def test_foreign_backup_cannot_inject_paths_or_css(admin):
+    query(admin, "INSERT INTO settings(key, value) VALUES('brand', ?)",
+          json.dumps({"color": "red;}body{display:none", "logo": {"version": "../../melodex", "width": 1, "height": 1, "wide": False, "plate": None}}))
+    assert admin.get("/api/brand").json() == DEFAULT
 
 
 # --- strona i manifest ------------------------------------------------------------
