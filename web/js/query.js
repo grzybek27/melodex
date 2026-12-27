@@ -15,6 +15,7 @@ export const FIELDS = {
   format: { label: 'Format', names: ['format'] },
   has: { label: 'Ma', names: ['ma', 'has'] },
   content: { label: 'Treść', names: ['treść', 'content'] },
+  bpm: { label: 'Tempo', names: ['bpm', 'tempo'], unit: ' BPM' },
 };
 const ALIASES = new Map(Object.entries(FIELDS).flatMap(([key, f]) => f.names.map((n) => [fold(n), key])));
 const isOp = (t) => (t.value === 'LUB' || t.value === 'OR') && !t.field && !t.neg && !t.quoted;
@@ -74,12 +75,13 @@ function without(tokens, gone) {
 // ---------- etykiety aktywnych filtrów ----------
 const HAS = { tekst: 'Ma tekst', lyrics: 'Ma tekst', okladka: 'Ma okładkę', cover: 'Ma okładkę' };
 const CONTENT = { 'bez-wulgaryzmow': 'Bez wulgaryzmów', sprawdzona: 'Tylko sprawdzone', niesprawdzona: 'Niesprawdzone', czysta: 'Nic nie znaleziono' };
+const BPM = { pewne: 'Pewne tempo', niepewne: 'Niepewne tempo', brak: 'Bez tempa' };
 const WORDS = { '>=': 'od ', '<=': 'do ', '>': 'powyżej ', '<': 'poniżej ', '=': '' };
 
 function describe(t) {
   const f = FIELDS[t.field];
   if (!f) return `Bez: ${t.value}`;
-  let text = (t.field === 'has' && HAS[fold(t.value)]) || (t.field === 'content' && CONTENT[fold(t.value)]);
+  let text = (t.field === 'has' && HAS[fold(t.value)]) || (t.field === 'content' && CONTENT[fold(t.value)]) || (t.field === 'bpm' && BPM[fold(t.value)]);
   if (!text) {
     const value = f.unit || t.field === 'year' ? t.value.replace(/^(>=|<=|[<>=])\s*/, (_, op) => WORDS[op]).replace(/(\d)-(\d)/, '$1–$2') : t.value;
     text = `${f.label}: ${value}${f.unit && /\d$/.test(value) ? f.unit : ''}`;
@@ -125,7 +127,7 @@ const range = (key) => ({ from = '', to = '' }) => {
 function readRange([t]) {
   if (!t) return { from: '', to: '' };
   const m = /^(>=|<=|[<>=])?\s*(.*)$/s.exec(t.value);
-  const next = (v, by) => (t.field === 'year' && /^\d+$/.test(v) ? String(Number(v) + by) : v);
+  const next = (v, by) => (['year', 'bpm'].includes(t.field) && /^\d+$/.test(v) ? String(Number(v) + by) : v);
   if (m[1] === '>=' || m[1] === '>') return { from: next(m[2], m[1] === '>' ? 1 : 0), to: '' };
   if (m[1] === '<=' || m[1] === '<') return { from: '', to: next(m[2], m[1] === '<' ? -1 : 0) };
   const r = /^(.*?)\s*(?:\.\.|[-–—])\s*(.*)$/s.exec(m[2]);
@@ -139,7 +141,7 @@ const listed = (ts) => ts.map((t) => (t.quoted ? `"${t.value}"` : t.value)).join
 const PANEL = {
   artist: single('artist'), title: single('title'), album: single('album'), genre: single('genre'),
   bitrate: single('bitrate'), format: single('format'), content: single('content'),
-  year: ranged('year'), duration: ranged('duration'),
+  year: ranged('year'), duration: ranged('duration'), bpm: ranged('bpm'),
   lyrics: { mine: (t) => t.field === 'lyrics' && !t.neg, read: listed, write: (v) => each(v, (x) => field('lyrics', x)) },
   exclude: { mine: (t) => t.neg && !t.field, read: listed, write: (v) => each(v, (x) => `-${x}`) },
   hasLyrics: { mine: (t) => t.field === 'has' && !t.neg && HAS[fold(t.value)] === 'Ma tekst', read: (ts) => ts.length > 0, write: (on) => (on ? [field('has', 'tekst')] : []) },

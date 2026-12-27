@@ -1,0 +1,10 @@
+/* Tempo utworu (BPM) na stronie utworu */
+.bpm-box { margin-top: var(--s-2); font-size: 13px; color: var(--on-hero); }
+.bpm-box[hidden], .bpm-box [hidden] { display: none; }
+.bpm-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); }
+.bpm-row .ico { width: 17px; height: 17px; flex: none; }
+.bpm-row b { font-variant-numeric: tabular-nums; }
+.bpm-form { max-width: 520px; margin-top: var(--s-2); padding: var(--s-3) var(--s-4) var(--s-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.bpm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.bpm-actions .field { width: 110px; }
+@media (pointer: coarse), (max-width: 760px) { .bpm-box .btn, .bpm-box .field { min-height: 44px; } }

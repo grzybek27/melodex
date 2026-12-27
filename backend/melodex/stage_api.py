@@ -29,10 +29,10 @@ def register(app: FastAPI) -> None:
     def get_stage(request: Request, text: bool = True, list_id: int = Depends(stage_list), user=Depends(require_user), conn=Depends(get_conn)):
         """Wszystko w jednej odpowiedzi, żeby w trakcie występu internet nie był już potrzebny."""
         allowed = has_full_access(request, conn) and offered(request, conn, "stage_text")
-        detect = processing.features(conn)["pitch"]
+        on = processing.features(conn)
 
         def ask(track_id: int) -> str:
-            if not detect:
+            if not on["pitch"]:
                 return "error"
             try:
                 return app.state.keys.request(dict(load_track(conn, track_id, app.state.settings)))
@@ -42,7 +42,7 @@ def register(app: FastAPI) -> None:
         name = conn.execute("SELECT name FROM lists WHERE id = ?", (list_id,)).fetchone()
         if name is None:  # usunięta w tej samej chwili
             raise HTTPException(404, "Nie znaleziono listy")
-        found = stage.items(conn, user["id"], list_id, text=allowed and text, ask=ask)
+        found = stage.items(conn, user["id"], list_id, text=allowed and text, tempo=on["bpm"], ask=ask)
         return JSONResponse({"id": list_id, "name": name["name"], "text": allowed, "items": found}, headers={"Cache-Control": "no-store"})
 
     @app.patch("/api/lists/{list_id}/items/{item_id}")
