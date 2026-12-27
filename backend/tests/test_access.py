@@ -53,6 +53,9 @@ ROUTES = {
               "GET /api/users/log", "POST /api/users/bulk", "GET /api/users/{user_id}", "DELETE /api/users/{user_id}/sessions", "PATCH /api/users/{user_id}",
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
               "GET /api/settings/update", "GET /api/settings/update/log", "PUT /api/settings/update", "POST /api/settings/update/run",
+              "GET /api/settings/backup", "PUT /api/settings/backup", "POST /api/settings/backup", "POST /api/settings/backup/upload",
+              "POST /api/settings/backup/{name}/link", "GET /api/settings/backup/download/{token}", "POST /api/settings/backup/{name}/delete",
+              "POST /api/settings/backup/{name}/restore",
               "GET /api/settings/mail", "PUT /api/settings/mail", "DELETE /api/settings/mail", "POST /api/settings/mail/test",
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
               "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
@@ -104,7 +107,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, request_id=999, kind="stems", key="1_1")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, request_id=999, kind="stems", key="1_1", name="melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith("/pitch") else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 
