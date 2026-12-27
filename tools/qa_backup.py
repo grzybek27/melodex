@@ -84,7 +84,7 @@ def _error(page, q, name):
 def _start(page, q, name):
     _open(page, q, "backup-restore", "backup-restore-dialog")
     text = q.tid(page, "backup-restore-dialog").inner_text()
-    q.check("hasłem, które obowiązywało" in text and "Sprzed przywrócenia" in text, f"{name}: okno mówi o haśle z kopii i o zapisaniu obecnego stanu")
+    q.check("hasłem, które obowiązywały" in text and "Sprzed przywrócenia" in text, f"{name}: okno mówi o haśle z kopii i o zapisaniu obecnego stanu")
     _look(page, q, name, "okno przywracania", "4-przywroc", "[data-testid=backup-restore-dialog]")
     q.tid(page, "backup-password").fill("admin"); q.tid(page, "backup-restore-dialog-submit").click()
     expect(q.tid(page, "backup-wait-text")).to_contain_text("Przywracam kopię")
