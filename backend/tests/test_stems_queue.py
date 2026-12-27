@@ -78,17 +78,21 @@ def shown(data):
 
 
 def test_only_for_admin_and_clear_errors(env):  # noqa: F811
-    c, _ = env
+    c, sock = env
     for method, url in (("GET", URL), ("PUT", URL), ("DELETE", URL), ("DELETE", f"{URL}/stems/1_1"), ("POST", f"{URL}/stems/1_1/first")):
         assert c.request(method, url, json={"paused": True} if method == "PUT" else None).status_code == 401
     login(c)
-    assert c.get(URL).status_code == 503
+    none = {"paused": False, "total": 0, "items": []}
+    assert c.get(URL).json() == {"state": "not_installed", **none}      # zwykły stan karty, nie błąd
+    assert c.put(URL, json={"paused": True}).status_code == 503
+    sock.parent.mkdir()
+    assert c.get(URL).json() == {"state": "offline", **none}
     w = Worker()
     c.app.state.stems.call = w.call
     w.old = True
-    r = c.get(URL)
-    assert r.status_code == 409 and "Zaktualizuj" in r.json()["detail"]
-    assert c.put(URL, json={"paused": True}).status_code == 409 and not w.paused
+    assert c.get(URL).json() == {"state": "outdated", **none}
+    r = c.put(URL, json={"paused": True})
+    assert r.status_code == 409 and "Zaktualizuj" in r.json()["detail"] and not w.paused
     assert c.delete(f"{URL}/stems/..x").status_code == 422 and c.delete(f"{URL}/demo/1_1").status_code == 422
 
 
@@ -104,7 +108,7 @@ def test_one_list_with_names_and_fragments(q):
     data = c.get(URL).json()
     assert shown(data) == [("stems", keys[a], "processing"), ("stems", f"{b}_123", "queued"), ("lyrics", keys[d], "queued"),
                            ("lyrics", keys[b], "queued"), ("stems", "999999_1", "error")]
-    assert data["total"] == 5 and data["paused"] is False
+    assert data["state"] == "online" and data["total"] == 5 and data["paused"] is False
     assert [x["part"] for x in data["items"]] == [False, True, False, False, False]
     assert data["items"][0]["title"] == items[0]["title"] and data["items"][0]["track_id"] == a
     assert data["items"][4]["title"] == "z kontenera" and data["items"][4]["track_id"] is None
