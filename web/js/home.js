@@ -2,17 +2,19 @@
 import { api } from './api.js';
 
 export const HOME_DEFAULT = { sections: ['featured', 'new', 'recent', 'foryou', 'collection', 'genre', 'decade'], picked: null, notice: null };
-/** [nazwa, opis dla administratora] */
+/** [nazwa, opis dla administratora, opis dla klienta układającego własną stronę] */
 export const HOME_SECTIONS = {
-  featured: ['Polecane', 'Kafle „Nowości”, „Najczęściej pobierane” i „Hi-Fi”'],
-  picked: ['Wybrane przez sklep', 'Półka z utworami z Twojej listy'],
-  new: ['Nowości', 'Półka z ostatnio dodanymi utworami'],
-  popular: ['Popularne', 'Półka z najczęściej pobieranymi utworami'],
-  recent: ['Ostatnio oglądane', 'Każdy widzi swoje; gdy nic nie oglądał, sekcji nie ma'],
-  foryou: ['Dla Ciebie', 'Tylko dla zalogowanych, gdy Melodex wie już, co lubią'],
-  collection: ['Kolekcje', 'Kafle kolekcji z folderów i rodzajów nagrań'],
-  genre: ['Gatunki', 'Kafle gatunków'],
-  decade: ['Dekady', 'Kafle dekad'],
+  featured: ['Polecane', 'Kafle „Nowości”, „Najczęściej pobierane” i „Hi-Fi”', 'Szybkie przejście do nowości, najczęściej pobieranych i Hi-Fi'],
+  picked: ['Wybrane przez sklep', 'Półka z utworami z Twojej listy', 'Utwory wybrane przez sklep'],
+  new: ['Nowości', 'Półka z ostatnio dodanymi utworami', 'Ostatnio dodane utwory'],
+  popular: ['Popularne', 'Półka z najczęściej pobieranymi utworami', 'Najczęściej pobierane utwory'],
+  recent: ['Ostatnio oglądane', 'Każdy widzi swoje; gdy nic nie oglądał, sekcji nie ma', 'Strony utworów otwierane na tym urządzeniu'],
+  foryou: ['Dla Ciebie', 'Tylko dla zalogowanych, gdy Melodex wie już, co lubią', 'Dobrane do tego, czego słuchasz i co lubisz'],
+  mygenres: ['Twoje gatunki', 'Nowości z gatunków, które zalogowany wybrał w personalizacji', 'Nowości z gatunków wybranych wyżej'],
+  followed: ['Nowe u obserwowanych', 'Tylko dla zalogowanych, którzy kogoś obserwują', 'Nowe utwory wykonawców, których obserwujesz'],
+  collection: ['Kolekcje', 'Kafle kolekcji z folderów i rodzajów nagrań', 'Kafle kolekcji utworów'],
+  genre: ['Gatunki', 'Kafle gatunków', 'Kafle wszystkich gatunków'],
+  decade: ['Dekady', 'Kafle dekad', 'Kafle z latami nagrań'],
 };
 
 let pending = null, turn = 0;

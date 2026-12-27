@@ -6,6 +6,7 @@ import { toast } from '../components/toast.js';
 import { emptyState } from '../components/ui.js';
 import { emailField, nameField, currentPassword, newPassword, bindForm, required, validEmail, validNew, same } from '../components/form.js';
 import { navigate } from '../router.js';
+import { startHref } from '../prefs.js';
 import { session } from '../session.js';
 import { logoMark, setTitle, shopName } from '../brand.js';
 
@@ -20,7 +21,7 @@ const shopHead = () => h('div.shop-head', { testid: 'shop-head' }, logoMark(), h
 const focusSoon = (f) => setTimeout(() => f.input.focus());
 
 /** Powrót tam, skąd ktoś przyszedł; tylko adresy wewnątrz aplikacji. */
-const nextOf = (query) => (/^#\/(?!login|register)/.test(query.get('next') || '') ? query.get('next') : '#/me');
+const nextOf = (query) => (/^#\/(?!login|register)/.test(query.get('next') || '') ? query.get('next') : startHref() || '#/me');
 const withNext = (href, query) => (query.get('next') ? `${href}?next=${encodeURIComponent(query.get('next'))}` : href);
 /** Zalogowany nie potrzebuje formularza. Nawigacja po zakończeniu renderowania tego widoku. */
 const leave = (to) => { setTimeout(() => navigate(to, { replace: true })); };

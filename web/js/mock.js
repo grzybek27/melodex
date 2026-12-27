@@ -21,6 +21,7 @@ import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
 import { homeFetch } from './home-mock.js';
+import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { qualityFetch } from './quality-mock.js';
@@ -532,6 +533,7 @@ export async function mockFetch(input, init = {}) {
   if (init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
+  if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
   const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub) });
   if (forAccounts) return forAccounts;
   if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');

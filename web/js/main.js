@@ -20,6 +20,7 @@ import { setupScreen, loginView, registerView, forgotView, resetView } from './v
 import { meView } from './views/me.js';
 import { pathView } from './views/path.js';
 import { listView, sharedView, inviteView, publicListsView } from './views/list.js';
+import { initPrefs } from './prefs.js';
 import { initNotice } from './components/notice.js';
 import { accountButton } from './components/avatar.js';
 import { session } from './session.js';
@@ -84,6 +85,7 @@ async function boot() {
   initNews();
   initAlert();
   initNotice();
+  initPrefs();
   start($('view'));
 }
 
