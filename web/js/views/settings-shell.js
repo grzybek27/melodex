@@ -77,14 +77,18 @@ export function settingsShell(sections, cat) {
       setTimeout(() => box.classList.remove('set-hit'), HIT_MS);
       box.scrollIntoView({ block: target ? 'center' : 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
     }
-    const find = () => s.target && byId(section, s.target); // brak pola, np. bez kontenera separacji: zostaje sama karta
+    const find = () => { // brak pola, np. bez kontenera separacji: zostaje sama karta
+      const target = s.target && byId(section, s.target);
+      return target && target.offsetParent !== null ? target : null;
+    };
     if (!loading()) { land(find()); return; }
     land(null);
+    const held = document.activeElement; // karta ukryta do czasu wczytania nie przyjmie fokusu
     const wait = new MutationObserver(() => {
       if (my !== seq) { wait.disconnect(); return; }
       if (loading()) return;
       wait.disconnect();
-      if (document.activeElement === heading) land(find()); // ktoś poszedł dalej: nie zabieramy fokusu
+      if (document.activeElement === held) land(find()); // ktoś poszedł dalej: nie zabieramy fokusu
     });
     wait.observe(panel, { childList: true, subtree: true });
   }
