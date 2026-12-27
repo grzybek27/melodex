@@ -575,8 +575,8 @@ Separacja trwa **minuty**, nie sekundy (na 4 rdzeniach ok. 3,5 × długość utw
 | GET 🔒 | `/api/settings/stems` | StemsSettings |
 | PUT 🔒 | `/api/settings/stems` | dowolny podzbiór: `{"enabled":true,"access":"admin","max_minutes":15,"worker":{"threads":0,"output":"flac","cache_mb":8192,"max_queue":4}}` → StemsSettings. `422`, `503` (tylko gdy wysłano `worker`) |
 | DELETE 🔒 | `/api/settings/stems/cache` | usuwa wszystkie gotowe ścieżki, `{"removed":3}` |
-| GET 🔒 | `/api/settings/stems/queue` | StemsQueue; `503` kontener nie odpowiada, `409` kontener wymaga aktualizacji (oba dotyczą też poniższych) |
-| PUT 🔒 | `/api/settings/stems/queue` | `{"paused":true}` → StemsQueue. Bieżący utwór zostaje dokończony; wstrzymanie przetrwa restart |
+| GET 🔒 | `/api/settings/stems/queue` | StemsQueue; bez działającego kontenera też `200`, z innym `state` i pustą listą |
+| PUT 🔒 | `/api/settings/stems/queue` | `{"paused":true}` → StemsQueue; `503` kontener nie odpowiada, `409` wymaga aktualizacji (tak samo poniżej). Bieżący utwór zostaje dokończony; wstrzymanie przetrwa restart |
 | POST 🔒 | `/api/settings/stems/queue/{kind}/{key}/first` | zadanie staje się następne → StemsQueue; `409` już nie czeka albo kolejka kontenera pełna |
 | DELETE 🔒 | `/api/settings/stems/queue/{kind}/{key}` | usuwa albo przerywa zadanie → StemsQueue. Gotowe ścieżki i teksty zostają |
 | DELETE 🔒 | `/api/settings/stems/queue` | usuwa wszystko, co czeka lub się nie udało → StemsQueue |
@@ -599,6 +599,7 @@ StemsSettings = {
 ```
 ```json
 StemsQueue = {
+  "state": "online",                         // online | offline | not_installed | outdated
   "paused": false, "total": 2,               // items: najwyżej 200, w kolejności wykonania, nieudane na końcu
   "items": [{"kind":"stems","key":"17_123456",  // kind: stems | lyrics
     "track_id":17,"title":"…","artist":"…",  // track_id null: utworu nie ma już w bibliotece

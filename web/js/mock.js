@@ -448,7 +448,7 @@ const STEMS_WORKER = {
   system: { cpus: 4, memory: { total: 8589934592, available: 7900000000 }, disk: { total: 21474836480, free: 17000000000 } },
   jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
 };
-const STEMS_QUEUE = { paused: false, items: Array.from({ length: 14 }, (_, i) => ({ kind: i % 2 ? 'lyrics' : 'stems', key: `${i + 1}_1`, track_id: i + 1, title: TRACKS[i].title, artist: TRACKS[i].artist,
+const STEMS_QUEUE = { state: 'online', paused: false, items: Array.from({ length: 14 }, (_, i) => ({ kind: i % 2 ? 'lyrics' : 'stems', key: `${i + 1}_1`, track_id: i + 1, title: TRACKS[i].title, artist: TRACKS[i].artist,
   part: i === 2, status: !i ? 'processing' : i === 13 ? 'error' : 'queued', progress: i ? 0 : 0.42, error: i === 13 ? 'Nie udało się rozpoznać tekstu' : null, background: i > 7 && i < 13, duration: 200 })) };
 // Rozpoznawanie tekstu (symulowane): 4 s na utwór, utwór 2 zawsze kończy się błędem.
 const asrJobs = new Map(), asrTexts = new Map(), asrManual = new Map(), asrModel = new Map();
