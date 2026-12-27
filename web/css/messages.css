@@ -9,15 +9,19 @@
 .chat-scroll .chat { margin: 0; }
 .chat-form { max-width: 560px; }
 .chat-form textarea.field { height: auto; resize: vertical; }
-.modal .chat-form { max-width: none; }
+.modal .chat-form { max-width: none; padding-bottom: var(--s-5); }
 .modal .chat-form .check-row { margin: var(--s-3) 0; align-items: center; }
 .chat-open { font-weight: 650; }
 .request-main .chat-snippet, .chat-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+blockquote.chat-snippet { padding-block: 0; /* bez prześwitu trzeciego wiersza */ }
+[data-testid="support-new"] .ico { width: 18px; height: 18px; color: inherit; }
 [data-testid="chat-track"] a, .track-report { text-decoration: underline; text-underline-offset: 3px; }
 .track-report { position: relative; z-index: 1; /* nad wizualizacją, która zachodzi na nagłówek */ display: inline-flex; align-items: center; margin-top: var(--s-2); color: var(--text-2); font-size: 13px; }
 .track-report:hover { color: var(--text); }
 [data-testid="settings-support"] .segmented { margin: var(--s-2) 0 var(--s-3); }
 .bell-off { margin: 0 0 var(--s-4); }
+.bell-off .btn { margin-top: var(--s-3); }
+[data-testid="chat-back"] { margin-bottom: var(--s-3); }
 .broadcast-look { padding: var(--s-3) var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); overflow-wrap: anywhere; }
 .broadcast-look p { margin: var(--s-1) 0 0; white-space: pre-wrap; }
 [data-testid="broadcasts-sent"]:not(:empty) { margin-top: var(--s-5); }
