@@ -96,7 +96,7 @@ export function trendsSettings(signal, onUnauthorized, onShow) {
     const host = h('div.charts');
     const show = () => {
       const unit = top === 'plays' ? 'odtw.' : 'pobr.', none = () => h('p.muted.tl-none', { text: top === 'plays' ? 'W tym okresie nikt niczego nie słuchał.' : 'W tym okresie nikt niczego nie pobrał.' });
-      const songs = data.tracks[top].map((t) => ({ name: t.title ? `${t.artist} – ${t.title}` : 'Usunięty utwór', count: t[top], href: t.available ? `#/t/${t.id}` : null }));
+      const songs = data.tracks[top].map((t) => ({ name: t.title ? `${t.title} – ${t.artist}` : 'Usunięty utwór', count: t[top], href: t.available ? `#/t/${t.id}` : null }));
       const artists = data.artists[top].map((a) => ({ name: a.name, count: a.count, href: a.available ? artistHref(a.name) : null }));
       host.replaceChildren(
         chartCard('Utwory', null, songs.length ? hbars(songs, { unit, share: false }) : none(), { testid: 'trends-top-tracks' }),
