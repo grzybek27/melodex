@@ -790,11 +790,19 @@ def practice(browser):
         s = state(page); check(s["playing"] and s["key"] == "5#mix" and (s["t"] >= min(before, 20) - 0.5), f"{where}: mikser gra dalej od tej samej chwili ({before:.1f} → {s['t']:.1f})")
         both = tone(page); tid(page, "mixer").get_by_role("button", name="Bez wokalu").click(); page.wait_for_timeout(300); without = tone(page)
         check(both > 0.02 and without < both * 0.25, f"{where}: „Bez wokalu” ucisza wokal na żywo ({both:.3f} → {without:.3f})")
-        tid(page, "mix-vocals").evaluate("e => { e.value = '0.5'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(300)
-        half = tone(page); check(both * 0.3 < half < both * 0.75, f"{where}: suwak 50% ({half:.3f})")
+        move = lambda v: (tid(page, "mix-balance").evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }", str(v)), page.wait_for_timeout(300))
+        now = lambda: tid(page, "mix-now").inner_text()
+        move(-1); s = state(page)["levels"]; check(s == {"vocals": 1, "instrumental": 0} and now() == "Sam wokal" and tone(page) > both * 0.75, f"{where}: lewy koniec to sam wokal {s}")
+        move(0); s = state(page)["levels"]; check(s == {"vocals": 1, "instrumental": 1} and "po równo" in now(), f"{where}: na środku obie ścieżki na pełnej głośności {s}")
+        slider = tid(page, "mix-balance"); slider.scroll_into_view_if_needed(); r = slider.bounding_box()
+        page.mouse.click(r["x"] + r["width"] * 0.85, r["y"] + r["height"] / 2); far = state(page)["levels"]
+        page.mouse.click(r["x"] + r["width"] * 0.51, r["y"] + r["height"] / 2)
+        check(far["vocals"] < 0.45 and far["instrumental"] == 1 and state(page)["levels"] == {"vocals": 1, "instrumental": 1}, f"{where}: kliknięcie w prawo ścisza wokal, blisko środka łapie środek {far}")
+        slider.press("ArrowRight"); check(abs(state(page)["levels"]["vocals"] - 0.95) < 0.001, f"{where}: strzałka przesuwa o 5%")
+        move(0.5); half = tone(page); check(both * 0.3 < half < both * 0.75 and now() == "Wokal 50%, podkład 100%", f"{where}: w połowie drogi do podkładu wokal ma 50% ({half:.3f})")
         tid(page, "stems-panel").scroll_into_view_if_needed(); page.screenshot(path=OUT / f"78-mikser-{where}.png")
         check(overflow(page) <= 1 and not unnamed(page), f"{where}: bez przewijania w bok i pustych przycisków {unnamed(page)[:2]}")
-        check("cis-moll" in tid(page, "mix-key").inner_text().lower() or "dur" in tid(page, "mix-key").inner_text(), f"{where}: menu tonacji miksera ma nazwy")
+        check("a-moll (Am) · oryginał" in tid(page, "mix-key").inner_text(), f"{where}: menu tonacji miksera ma nazwy")
         tid(page, "mix-key").select_option("2"); expect(tid(page, "mix-note")).to_contain_text("Przygotowuję"); at = state(page)["t"]
         check(tid(page, "karaoke-open").is_disabled() and state(page)["key"] == "5#mix", f"{where}: do końca przygotowania gra stara tonacja")
         expect(tid(page, "mix-note")).to_contain_text("Gotowe", timeout=9000); page.wait_for_timeout(500); s = state(page)
@@ -806,7 +814,7 @@ def practice(browser):
         check(overflow(page) <= 1 and not unnamed(page), f"{where}: mikser z tonacją mieści się")
         tid(page, "mix-key").select_option("0"); page.wait_for_timeout(500); check(state(page)["key"] == "5#mix", f"{where}: powrót do oryginału od razu")
         tid(page, "mixer").get_by_role("button", name="Całość").click(); check(tid(page, "mix-download").is_disabled(), f"{where}: bez zmian nie ma czego pobierać")
-        tid(page, "mix-vocals").evaluate("e => { e.value = '0.5'; e.dispatchEvent(new Event('input')); }")
+        move(0.5)
         tid(page, "mix-key").select_option("-3"); expect(tid(page, "mix-note")).to_contain_text("Gotowe", timeout=9000)
         tid(page, "karaoke-open").click(); page.wait_for_timeout(600)
         check(state(page)["key"] == "5#mix-3", f"{where}: karaoke w wybranej tonacji")
@@ -824,7 +832,7 @@ def practice(browser):
         page.keyboard.press("Escape"); page.wait_for_timeout(200); s = state(page)
         check(tid(page, "karaoke").count() == 0 and not s["playing"] and s["levels"]["vocals"] == 0.5, f"{where}: Esc zamyka, zatrzymuje i przywraca głośność wokalu")
         go(page, "/?mock=1#/settings/dzwiek", 700)
-        check([tid(page, f"{x}-enabled").is_checked() for x in ("tempo", "mixer", "karaoke")] == [True, True, False], f"{where}: przełączniki u administratora")
+        check([tid(page, f"{x}-enabled").is_checked() for x in ("tempo", "mixer", "karaoke")] == [True, True, False] and tid(page, "mixdown-enabled").is_checked(), f"{where}: przełączniki u administratora")
         tid(page, "settings-features").screenshot(path=OUT / f"80-funkcje-{where}.png")
         ctx.close()
     ctx = new_ctx(browser); page = ctx.new_page(); attach(page)
@@ -903,7 +911,7 @@ def settings_search(browser):
         return found.first.locator("b").inner_text() if found.count() else None
     for q, title in (("hasl", "Użytkownicy"), ("HASŁO", "Użytkownicy"), ("rejestracja", "Użytkownicy"), ("bufor", "Limit miejsca na dema"),
                      ("tonacja dysk", "Limit plików tonacji"), ("uvr", "Separacja wokalu i podkładu"), ("karaoke", "Karaoke dla użytkowników"),
-                     ("wokal", "Separacja wokalu i podkładu"), ("reset", "Wyczyść statystyki"), ("zakładanie", "Zakładanie kont"), ("excel", "Eksport kont do CSV"), ("zerowanie", "Wyczyść statystyki"), ("interwał", "Automatyczne skanowanie"), ("backup", "Stan serwera")):
+                     ("wokal", "Separacja wokalu i podkładu"), ("reset", "Wyczyść statystyki"), ("zakładanie", "Zakładanie kont"), ("excel", "Eksport kont do CSV"), ("zerowanie", "Wyczyść statystyki"), ("interwał", "Automatyczne skanowanie"), ("backup", "Kopia zapasowa")):
         got = first(q)
         check(got == title, f"„{q}” → {got}")
     for q in ("cache", "bufor", "miejsce", "dysk"):
