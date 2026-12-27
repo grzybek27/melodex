@@ -76,7 +76,7 @@ def admin(client):
 def test_new_installation(fresh):
     assert me(fresh) == {"user": None, "setup": "new", "registration": False, "mail": False, "access": "full",
                          "features": ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend",
-                                      "track-key", "ratings", "mail", "prefs", "comments", "requests", "demo", "pitch", "content", "mixer", "tempo", "mixdown"]}
+                                      "track-key", "ratings", "mail", "prefs", "live-lists", "comments", "requests", "demo", "pitch", "content", "mixer", "tempo", "mixdown"]}
     for bad in ({"email": "bez-malpy"}, {"email": "a b@c.pl"}, {"name": "  "}, {"name": "x" * 41}, {"name": "a\u202eb"},
                 {"password": "12345"}, {"password": "x" * 513}):
         r = fresh.post("/api/auth/setup", json={**ADMIN, **bad})

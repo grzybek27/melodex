@@ -415,6 +415,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _add_columns(conn, "account_log", {"detail": "TEXT"})     # v16: np. „do 31.12.2026”
     _add_columns(conn, "users", {"group_id": "INTEGER REFERENCES account_groups(id) ON DELETE SET NULL",  # v20
                                  "group_since": "TEXT"})      # dzień przypisania do grupy
+    _add_columns(conn, "lists", {"rule": "TEXT"})             # v25: warunki listy, która sama się uzupełnia (JSON), NULL = zwykła lista
     conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
 
 

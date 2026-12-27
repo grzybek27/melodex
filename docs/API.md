@@ -192,6 +192,26 @@ Stage = {"id": 10, "name": "Koncert", "text": true, "items": [{"item_id": 11, "t
          "text": "…"}]}   // text tylko, gdy "text": true, czyli dla administratora i kont z pełnym dostępem przy włączonym stage_text
 ```
 
+#### Listy, które same się uzupełniają
+
+Zamiast pozycji taka lista ma warunki (`rule`), a utwory wylicza przy każdym otwarciu ta sama wyszukiwarka co w `/api/tracks`. Działa, gdy serwer zgłosi `"live-lists"` w `features`. Opis zachowania: [KONTA.md](KONTA.md).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/live-lists` | `{name, description, rule}` -> `201` ListSummary; `422` przy niezrozumiałych warunkach albo po przekroczeniu limitu na konto |
+| PUT | `/api/live-lists/{id}` | jak wyżej, zmienia całość. Tylko właściciel; `409` dla zwykłej listy |
+| POST | `/api/live-lists/preview` | `{rule, list_id?}` -> `{total, track_count, total_duration, items: [do 5 Track], notes, rule}`; niczego nie zapisuje. `total` to wszystkie pasujące, `track_count` tyle, ile wejdzie na listę |
+| POST | `/api/live-lists/{id}/freeze` | zamiana na zwykłą listę z obecnymi utworami -> ListSummary; działa także po wyłączeniu funkcji |
+| GET, PUT 🔒 | `/api/settings/live-lists` | `{"on": true, "limit": 20}`: włącznik i liczba takich list na konto (1–200). `PUT` przyjmuje dowolny podzbiór i zwraca całość |
+
+```json
+Rule = {"q": "remix rok:2010-2020", "category": "genre:Dance", "sort": "new", "limit": 100}
+```
+
+- `q`: składnia wyszukiwarki, może być puste. `category`: id z `/api/categories` albo `null`. `sort`: `new`, `title`, `artist` albo `popular` (pobrania, potem odsłuchy). `limit`: 1–500.
+- ListSummary takiej listy ma dodatkowo `"live": true`, a u właściciela także `rule` z polem `category_name` (`null`, gdy kategorii już nie ma). W ListItem `item_id` jest równe id utworu, `added_by` to `null`, a `added_at` to data dodania do katalogu.
+- `POST` i `DELETE` pozycji, zmiana kolejności i nowe zaproszenie dają `409`. Po wyłączeniu funkcji `409` dają też tworzenie, zmiana warunków i podgląd.
+
 ### Panel użytkownika, oceny, komentarze i poczta
 
 Pełna lista endpointów jest w [KONTA.md](KONTA.md), sekcje „Etap 3” i „Etap 4”. Uzupełnienia:
