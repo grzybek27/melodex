@@ -78,6 +78,12 @@ def _save(page, q, name):
     q.go(other, "/?mock=1#/login", 400)
     q.check("Melodex" in q.tid(other, "shop-head").inner_text(), f"{name}: logowanie pokazuje nazwę sklepu")
     guest.close()
+    # Po ponownym otwarciu formularz ma to, co zapisane, więc zapis innej rzeczy niczego nie kasuje.
+    _open(page, q)
+    q.check(tid("brand-text").input_value() == "Pierwsza linia\nDruga linia" and tid("brand-unsaved").inner_text() == "", f"{name}: otwarty ponownie formularz ma zapisany opis i żadnych zmian")
+    tid("brand-title").fill("Witaj"); tid("brand-save").click(); expect(tid("brand-unsaved")).to_have_text("")
+    q.go(page, "/?mock=1#/", 700); expect(tid("welcome")).to_contain_text("Witaj")
+    q.check("Druga linia" in tid("welcome").inner_text(), f"{name}: zmiana samego tytułu nie kasuje opisu")
 
 
 def _upload(page, q, size, file="logo.png", mime="image/png", data=None):

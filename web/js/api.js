@@ -197,6 +197,11 @@ export const api = {
   /** {action: 'first'|'remove'|'retry', items: [{kind, key}]} albo {action, failed: true} → {done, skipped, message}. */
   stemsQueueBatch: (d) => req('/api/settings/stems/queue/batch', json('POST', d)),
   stemsQueueClear: () => req('/api/settings/stems/queue', { method: 'DELETE' }),
+  home: () => req('/api/home'),
+  homeSettings: (signal) => req('/api/settings/home', { signal }),
+  saveHome: (layout) => req('/api/settings/home', json('PUT', layout)),
+  saveNotice: (notice) => req('/api/settings/notice', json('PUT', notice)),
+  dropNotice: () => req('/api/settings/notice', { method: 'DELETE' }),
   dashboard: (signal) => req('/api/settings/dashboard', { signal }),
   serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
