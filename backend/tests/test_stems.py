@@ -48,7 +48,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         st, path = self.state, self.path.split("?")[0]
         if path == "/status":
-            return self.reply(200, {"version": "t", "config": st["config"]})
+            return self.reply(200, {"version": "t", "config": st["config"], **({"mix": True} if st.get("mix") else {})})
         m = re.fullmatch(r"/jobs/([^/]+)(?:/(\w+))?", path)
         if m[1] not in st["jobs"]:
             return self.reply(404, {"detail": "Brak zadania"})
@@ -209,3 +209,20 @@ def test_key_identifies_file():
     a = {"id": 1, "path": "/music/a.mp3", "mtime": 1.0, "size": 5}
     keys = {stems.StemsClient.key(t) for t in (a, {**a, "path": "/music/b.mp3"}, {**a, "size": 6}, {**a, "mtime": 1.5})}
     assert len(keys) == 4 and all(re.fullmatch(r"1_\d+", k) for k in keys)
+
+
+def test_mix(client):
+    login(client)
+    t = first(client)["id"]
+    base = f"/api/tracks/{t}/stems"
+    assert client.get(base).json()["mix_url"] is None
+    client.post(base)
+    Handler.state["ready"] = True
+    assert client.get(base).json()["mix_url"] is None                 # kontener separacji sprzed miksera
+    Handler.state["mix"] = True
+    url = client.get(base).json()["mix_url"]
+    assert url == f"{base}/mix/stream" and client.get(url).content == AUDIO
+    part = client.get(url, headers={"Range": "bytes=5-9"})
+    assert part.status_code == 206 and part.content == AUDIO[5:10]
+    assert client.get(f"{base}/mix/download").status_code == 404      # to nie jest plik do pobrania
+    assert client.get(f"{base}/drums/stream").status_code == 404

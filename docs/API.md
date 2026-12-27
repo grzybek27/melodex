@@ -523,6 +523,8 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 | GET | `/api/tracks/{id}/stems` | StemsJob (`status:"none"`, gdy nikt jeszcze nie zlecił); `404` funkcja wyłączona, `503` |
 | DELETE 🔒 | `/api/tracks/{id}/stems` | przerywa zadanie lub usuwa gotowy wynik, `204` |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
+| GET | `/api/tracks/{id}/stems/mix/stream` | wokal i podkład w jednym pliku FLAC z 4 kanałami (0–1 wokal, 2–3 podkład), Range jak w `/stream`. Pierwsze użycie trwa kilka sekund. `403`, gdy `mixer` i `karaoke` są wyłączone |
+| GET | `/api/tracks/{id}/karaoke` | `{"lines":[{"start":12.0,"end":15.5,"text":"…"}]}`, puste bez tekstu z czasami; `403`, gdy `karaoke` jest wyłączone |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental}/download` | załącznik „Wykonawca - Tytuł (podkład).flac” (lub `.mp3`), zwiększa `downloads` |
 
 ```json
@@ -530,6 +532,7 @@ StemsJob = {
   "status": "processing",      // none | queued | processing | ready | error
   "progress": 0.42, "error": null,
   "queue_position": 0,         // 1 = następny w kolejce; 0 = w trakcie / gotowe
+  "mix_url": null,             // plik miksera, gdy gotowe i kontener separacji go obsługuje
   "stems": [                   // puste, dopóki status != ready
     {"id":"vocals","label":"Wokal","size":26000000,"format":"flac","stream_url":"…","download_url":"…"},
     {"id":"instrumental","label":"Podkład","size":26000000,"format":"flac","stream_url":"…","download_url":"…"}]
@@ -593,7 +596,9 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 
 ```json
 Processing = {
-  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true},   // demo i pitch są też w `features` z /api/auth/me
+  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "mixer": true, "karaoke": false, "tempo": true},
+               // demo i pitch są też w `features` z /api/auth/me. mixer, karaoke i tempo dotyczą użytkowników z pełnym dostępem
+               // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
                "scope": "new",       // new = dodane od włączenia harmonogramu lub od ostatniego ukończonego przebiegu | all

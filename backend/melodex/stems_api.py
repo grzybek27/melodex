@@ -1,13 +1,14 @@
 """Endpointy separacji wokal/podkład (/api/stems, /api/tracks/{id}/stems, /api/settings/stems)."""
 from __future__ import annotations
 
+import json
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import db, stems
+from . import db, processing, stems
 from .config import Settings
 
 
@@ -46,11 +47,24 @@ def register(app: FastAPI) -> None:
             raise HTTPException(404, "Separacja jest wyłączona")
         return load_track(conn, track_id, S)
 
+    def offered(request: Request, conn, *names: str) -> bool:
+        """Czy ta osoba ma którąś z funkcji słuchacza (Ustawienia → „Funkcje”)."""
+        on = processing.features(conn)
+        return is_admin(request, conn) or any(on[n] for n in names)
+
+    def mixes() -> bool:
+        """Kontener separacji sprzed miksera nie zna pliku z dwoma torami."""
+        try:
+            return bool(W.status().get("mix"))
+        except (stems.Offline, stems.WorkerError):
+            return False
+
     def job_out(r, job: dict) -> dict:
         base = f"/api/tracks/{r['id']}/stems"
         files = job["files"] or {}
         return {"status": job["status"], "progress": job["progress"], "error": job["error"],
                 "queue_position": job["queue_position"],
+                "mix_url": f"{base}/mix/stream" if files and mixes() else None,
                 "stems": [{"id": s, "label": label.capitalize(), "size": files[s]["size"], "format": files[s]["ext"],
                            "stream_url": f"{base}/{s}/stream", "download_url": f"{base}/{s}/download"}
                           for s, label in stems.STEMS.items() if s in files]}
@@ -87,7 +101,7 @@ def register(app: FastAPI) -> None:
         r = track(track_id, conn)
         job = W.job(r)
         if job is None:  # normalny stan strony produktu, nie błąd
-            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "stems": []}
+            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "mix_url": None, "stems": []}
         return job_out(r, job)
 
     @app.delete("/api/tracks/{track_id}/stems", status_code=204, dependencies=[Depends(require_admin)])
@@ -109,6 +123,25 @@ def register(app: FastAPI) -> None:
             headers["Content-Disposition"] = content_disposition(
                 f"{download_name(r).rsplit('.', 1)[0]} ({stems.STEMS[stem]}).{ext}")
         return StreamingResponse(chunks, status_code=code, headers=headers)
+
+    @app.api_route("/api/tracks/{track_id}/stems/mix/stream", methods=["GET", "HEAD"])
+    def mix_stream(track_id: int, request: Request, conn=Depends(get_conn)):
+        """Wokal i podkład w jednym pliku FLAC z 4 kanałami: przeglądarka sama ustawia ich głośność."""
+        if not offered(request, conn, "mixer", "karaoke"):
+            raise HTTPException(403, "Mikser jest wyłączony")
+        code, headers, chunks = W.open_file(track(track_id, conn), "mix", request.method, request.headers)
+        headers["Cache-Control"] = "no-cache"
+        return StreamingResponse(chunks, status_code=code, headers=headers)
+
+    @app.get("/api/tracks/{track_id}/karaoke")
+    def karaoke(track_id: int, request: Request, conn=Depends(get_conn)):
+        """Tekst z czasami. Cały tekst jest chroniony prawem autorskim, więc użytkownicy dostają go dopiero po włączeniu funkcji."""
+        if not offered(request, conn, "karaoke"):
+            raise HTTPException(403, "Karaoke jest wyłączone")
+        load_track(conn, track_id, S)
+        row = conn.execute("SELECT lines FROM lyrics WHERE track_id=?", (track_id,)).fetchone()
+        lines = json.loads(row["lines"]) if row and row["lines"] else []
+        return JSONResponse({"lines": [{k: x[k] for k in ("start", "end", "text")} for x in lines]}, headers={"Cache-Control": "no-store"})
 
     @app.api_route("/api/tracks/{track_id}/stems/{stem}/stream", methods=["GET", "HEAD"])
     def stream(track_id: int, stem: str, request: Request, conn=Depends(get_conn)):

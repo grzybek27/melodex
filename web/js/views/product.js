@@ -14,6 +14,7 @@ import { remember } from '../components/recent.js';
 import { ratingPanel } from '../components/rating.js';
 import { commentsSection } from '../components/comments.js';
 import { demoPanel } from '../components/demo-panel.js';
+import { practicePanel } from '../components/practice.js';
 import { demoVersions } from '../components/demo-versions.js';
 import { playsDemo } from '../demo.js';
 import { session } from '../session.js';
@@ -135,14 +136,16 @@ function listen(t, cleanups, onMode) {
   const demo = demoPanel(t, {
     position: () => (mine() ? player.time + (player.demo && info ? info.start : 0) : 0),
     onRange: (r, draft) => { if (!draft) info = r; wave.setRange(r); drawTime(); }, // podgląd nie zmienia granego fragmentu
-    onMode: () => { drawTime(); onMode(); },
+    onMode: () => { drawTime(); tools?.refresh(); onMode(); },
   });
+  const tools = session.features.has('tempo') ? practicePanel(t, { onLoop: (r) => wave.setLoop(r), hidden: () => playsDemo(t) }) : null;
+  if (tools) cleanups.push(() => tools.destroy());
   cleanups.push(() => demo.destroy());
   onState();
   drawVolume();
 
   return h('section.listen', { 'aria-label': 'Odsłuch' }, viz,
-    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)), demo.el);
+    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)), demo.el, tools?.el);
 }
 
 // ---------- sekcje dodatkowe ----------

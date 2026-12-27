@@ -10,7 +10,7 @@
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, switches, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
+import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse } from './accounts-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { noSimilar } from './panel-mock.js';
 
@@ -472,6 +472,7 @@ function stemJob(t) {
   const base = `/api/tracks/${t.id}/stems`;
   const flac = STEMS_WORKER.config.output === 'flac';
   return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0,
+    mix_url: status === 'ready' ? `${base}/mix/stream` : null,
     stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład']].map(([id, label]) => (
       { id, label, size: flac ? 26000000 : 9600000, format: flac ? 'flac' : 'mp3', stream_url: `${base}/${id}/stream`, download_url: `${base}/${id}/download` })) };
 }
@@ -542,6 +543,10 @@ export async function mockFetch(input, init = {}) {
       return json(stemJob(t), 202);
     }
     return json(stemJob(t));
+  }
+  if ((m = /^\/api\/tracks\/(\d+)\/karaoke$/.exec(path))) {
+    if (!offered('karaoke')) return err(403, 'Karaoke jest wyłączone');
+    return json({ lines: Number(m[1]) === 3 ? [] : ASR_LINES.map((text, i) => ({ start: 2 + i * 2 + (i > 1 ? 8 : 0), end: 4 + i * 2 + (i > 1 ? 8 : 0), text })) });
   }
   if ((m = /^\/api\/tracks\/(\d+)\/lyrics$/.exec(path))) {
     const a = needAuth(); if (a) return a;
@@ -865,7 +870,21 @@ export async function mockFetch(input, init = {}) {
 // ---------- synthetic audio ----------
 const audioCache = new Map();
 
-function makeWav(seed, seconds = 24, rate = 22050) {
+/** Plik miksera: kanały 0-1 „wokal” (ton 440 Hz), 2-3 podkład. */
+function quadWav(seed, seconds = 24, rate = 22050) {
+  const pcm = new Int16Array(wavBuffer(seed, seconds, rate), 44), n = pcm.length;
+  const buf = new ArrayBuffer(44 + n * 8), v = new DataView(buf), out = new Int16Array(buf, 44);
+  new Uint8Array(buf).set(new Uint8Array(wavBuffer(seed, 0, rate), 0, 44));
+  v.setUint32(4, 36 + n * 8, true); v.setUint16(22, 4, true); v.setUint32(28, rate * 8, true); v.setUint16(32, 8, true); v.setUint32(40, n * 8, true);
+  for (let i = 0; i < n; i++) {
+    out[i * 4] = out[i * 4 + 1] = Math.sin(2 * Math.PI * 440 * i / rate) * 9000;
+    out[i * 4 + 2] = out[i * 4 + 3] = pcm[i];
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+const makeWav = (...a) => new Blob([wavBuffer(...a)], { type: 'audio/wav' });
+function wavBuffer(seed, seconds = 24, rate = 22050) {
   const n = seconds * rate;
   const data = new Int16Array(n);
   const r = mulberry32(seed);
@@ -907,11 +926,12 @@ function makeWav(seed, seconds = 24, rate = 22050) {
   v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   str(36, 'data'); v.setUint32(40, n * 2, true);
   new Int16Array(buf, 44).set(data);
-  return new Blob([buf], { type: 'audio/wav' });
+  return buf;
 }
 
 /** blob: URL with a ~24 s synthetic loop for the given track. Keeps at most 3 cached. */
 export function mockStreamUrl(track) {
+  if (track.mix) return URL.createObjectURL(quadWav(track.id * 31337));
   if (audioCache.has(track.id)) return audioCache.get(track.id);
   const url = URL.createObjectURL(makeWav(track.id * 31337));
   audioCache.set(track.id, url);

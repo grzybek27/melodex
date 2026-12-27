@@ -1,0 +1,61 @@
+// Pętla i tempo na stronie utworu. Dotyczą każdej wersji tego utworu (oryginał, tonacja, ścieżki, mikser), ale nie dema.
+import { h, fmtTime } from '../util.js';
+import { icon } from './icons.js';
+import { player } from '../player.js';
+
+const MIN = 50, MAX = 150, STEP = 5;
+const MIN_LOOP = 0.5;
+
+/** practicePanel(t, {onLoop({start, duration}|null), hidden()}) -> {el, refresh(), destroy()} */
+export function practicePanel(t, { onLoop, hidden }) {
+  let from = null, to = null;
+  const mine = () => player.current?.id === t.id && !player.demo;
+  const button = (label, testid, onClick, props = {}, ...kids) => {
+    const b = h('button.btn.sm', { type: 'button', testid, ...props }, ...kids, label);
+    b.addEventListener('click', onClick);
+    return b;
+  };
+
+  const rate = h('input.range', { type: 'range', min: String(MIN), max: String(MAX), step: String(STEP), value: '100', testid: 'tempo', 'aria-label': 'Tempo' });
+  const shown = h('output.practice-value', { testid: 'tempo-value', text: '100%' });
+  const reset = button('Normalne', 'tempo-reset', () => { setRate(100); rate.focus(); });
+  const setRate = (pct) => { player.setRate(pct / 100, t.id); refresh(); };
+  rate.addEventListener('input', () => setRate(Number(rate.value)));
+
+  const text = h('span.practice-text', { testid: 'loop-text', 'aria-live': 'polite' });
+  const start = button('Początek', 'loop-start', () => {
+    from = player.time;
+    if (to != null && to < from + MIN_LOOP) to = null;
+    apply();
+  });
+  const end = button('Koniec', 'loop-end', () => {
+    to = player.time;
+    if (from == null || from > to - MIN_LOOP) from = 0;
+    if (to < from + MIN_LOOP) to = null;
+    apply();
+  });
+  const off = button('Wyłącz', 'loop-off', () => { from = to = null; apply(); start.focus(); }, {}, icon('close'));
+  const apply = () => { player.setLoop(from != null && to != null ? { start: from, end: to } : null, t.id); refresh(); };
+
+  const el = h('div.practice', { testid: 'practice', role: 'group', 'aria-label': 'Pętla i tempo' },
+    h('div.practice-group', h('span.label', { text: 'Tempo' }), rate, shown, reset),
+    h('div.practice-group', h('span.label', { text: 'Pętla' }), start, end, off, text));
+
+  function refresh() {
+    el.hidden = hidden();
+    const pct = Math.round(player.rateOf(t.id) * 100), playing = mine();
+    rate.value = String(pct);
+    rate.style.setProperty('--p', `${((pct - MIN) / (MAX - MIN)) * 100}%`);
+    shown.textContent = `${pct}%`;
+    reset.hidden = pct === 100;
+    start.disabled = end.disabled = !playing;
+    off.hidden = from == null && to == null;
+    text.textContent = from != null && to != null ? `${fmtTime(from)}–${fmtTime(to)}` : from != null ? `Od ${fmtTime(from)}, teraz wybierz koniec`
+      : playing ? 'Kliknij w chwili, od której i do której ma się powtarzać' : 'Włącz utwór, żeby zaznaczyć fragment';
+    onLoop(!el.hidden && from != null ? { start: from, duration: (to ?? from) - from } : null);
+  }
+  const onTrack = () => { if (player.current?.id !== t.id) from = to = null; refresh(); };
+  player.addEventListener('track', onTrack);
+  refresh();
+  return { el, refresh, destroy() { player.removeEventListener('track', onTrack); player.setLoop(null, t.id); player.setRate(1, t.id); } };
+}

@@ -122,6 +122,7 @@ export const api = {
   /** Separacja wokal/podkład (osobny kontener melodex-stems). Trwa minuty: odpytywać co kilka sekund. */
   stems: (signal) => req('/api/stems', { signal }),
   stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
+  karaoke: (id, signal) => req(`/api/tracks/${id}/karaoke`, { signal }),
   stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
   /** Przy literówce: {suggestion: {q, total} | null}. */
   suggest: (q, signal) => req(`/api/suggest?${qs({ q })}`, { signal }),

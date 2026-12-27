@@ -5,10 +5,11 @@ import os
 from itertools import product
 
 import pytest
+from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
 from melodex import access, demo
-from test_accounts import accounts, admin, make_user, me, other  # noqa: F401 — fixtures
+from test_accounts import OLA, accounts, admin, make_user, me, other  # noqa: F401 — fixtures
 from test_api import PASSWORD, by_title, client, library, tracks  # noqa: F401 — fixtures
 
 # Nowa trasa zatrzyma test_every_route_is_classified. Zanim dopiszesz ją tutaj, sprawdź, czy może oddać dźwięk albo plik utworu:
@@ -25,7 +26,8 @@ ROUTES = {
              "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
-             f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download"],
+             f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
+             f"GET {T}/stems/mix/stream", f"GET {T}/karaoke"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
              "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",
              "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items",
@@ -323,3 +325,27 @@ def test_shared_list_gives_no_more_than_the_shop(shop):
     assert track == guest.get("/api/tracks", params={"q": "boten"}).json()["items"][0]
     assert guest.get(track["stream_url"]).content == DEMO and guest.get(track["download_url"]).status_code == 403
     assert guest.post("/api/download/zip", json={"ids": [track["id"]]}).status_code == 403
+
+
+def test_listener_features_follow_admin_switches(shop):
+    """Mikser, karaoke, pętla i tempo: administrator zawsze, konto z pełnym dostępem według przełącznika, reszta nigdy."""
+    tid, names = shop.track["id"], {"mixer", "karaoke", "tempo"}
+    with accounts.db.closing(accounts.db.connect(shop.app_settings.db_path)) as conn:
+        conn.execute("INSERT OR REPLACE INTO lyrics(track_id, text, lines, source, updated_at) VALUES(?, 'la la', ?, 'manual', '2026')",
+                     (tid, '[{"start": 1.0, "end": 2.0, "text": "la la", "unsure": [0]}]'))
+    full, demo_only, guest = make_user(shop, can_download=True), make_user(shop, {**OLA, "email": "druga@example.com"}), TestClient(shop.app)
+    mix, text = f"/api/tracks/{tid}/stems/mix/stream", f"/api/tracks/{tid}/karaoke"
+    have = lambda c: names & set(me(c)["features"])  # noqa: E731
+    codes = lambda c: [c.get(mix).status_code, c.get(text).status_code]  # noqa: E731
+    switch = lambda **f: shop.put("/api/settings/processing", json={"features": f}).status_code  # noqa: E731
+    assert have(shop) == names and codes(shop) == [200, 200]
+    assert shop.get(text).json() == {"lines": [{"start": 1.0, "end": 2.0, "text": "la la"}]}
+    assert have(full) == {"mixer", "tempo"} and codes(full) == [200, 403]          # karaoke domyślnie wyłączone
+    assert switch(karaoke=True, mixer=False) == 200
+    assert have(full) == {"karaoke", "tempo"} and codes(full) == [200, 200]        # karaoke też potrzebuje pliku miksera
+    assert switch(karaoke=False, tempo=False) == 200
+    assert have(full) == set() and codes(full) == [403, 403]
+    assert switch(karaoke=True, mixer=True, tempo=True) == 200
+    for c in (demo_only, guest):
+        assert have(c) == set() and codes(c) == [403, 403]
+    assert have(shop) == names

@@ -325,7 +325,7 @@ def admin(client):  # noqa: F811
 
 def test_api(admin):
     s = admin.get(URL).json()
-    assert s["features"] == {"demo": True, "pitch": True, "stems": True, "lyrics": True}
+    assert s["features"] == {"demo": True, "pitch": True, "stems": True, "lyrics": True, "mixer": True, "karaoke": False, "tempo": True}
     assert s["schedule"]["when"] == "off" and s["run"] is None and s["next"] is None and s["library"]["left"]["demo"] > 0
     assert s["library"]["estimate"]["demo"] == {"average": None, "seconds": None}
     for bad in ({"when": "daily", "at": "25:00"}, {"when": "daily", "at": "1:00"}, {"when": "once"}, {"when": "once", "date": "2026-02-31"},
@@ -381,7 +381,7 @@ def test_switches(admin):
     features = lambda: set(admin.get("/api/auth/me").json()["features"])  # noqa: E731
     assert {"demo", "pitch"} <= features()
     s = admin.put(URL, json={"features": {"demo": False, "pitch": False, "stems": False}}).json()
-    assert s["features"] == {"demo": False, "pitch": False, "stems": False, "lyrics": True}
+    assert s["features"] == {"demo": False, "pitch": False, "stems": False, "lyrics": True, "mixer": True, "karaoke": False, "tempo": True}
     assert not {"demo", "pitch"} & features()
     assert admin.get(f"{base}/demo").status_code == 403 and admin.get(f"{base}/demo/info").status_code == 403
     assert admin.post(f"{base}/pitch", json={"semitones": 2}).status_code == 404

@@ -149,7 +149,8 @@ class StemsClient:
             raise OSError("ścieżka nie dotarła w całości")
 
     def _file(self, key: str, stem: str, method: str, headers: dict) -> tuple[int, dict, Iterator[bytes]]:
-        conn, resp = self._open(method, f"/jobs/{key}/{stem}", headers=headers, timeout=30)
+        # Plik miksera powstaje przy pierwszym użyciu, więc odpowiedź może przyjść po kilku sekundach.
+        conn, resp = self._open(method, f"/jobs/{key}/{stem}", headers=headers, timeout=300 if stem == "mix" else 30)
         if resp.status >= 400 and resp.status != 416:
             resp.read()
             conn.close()
