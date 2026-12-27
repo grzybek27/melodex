@@ -142,10 +142,10 @@ def _line(value: str) -> str:
 
 def message(news: dict, *, name: str, shop: str, color: str | None, intro: str, site: str, token: str) -> dict:
     """{subject, text, html, headers}. Bez adresu strony nie ma linków."""
-    count = f"W sklepie {shop} {'jest' if news['total'] == 1 or news['total'] % 10 not in (2, 3, 4) or news['total'] % 100 in (12, 13, 14) else 'są'} {_songs(news['total'])}."
+    count = f"Mamy {_songs(news['total'])}."
     page = f"{site}/#/unsubscribe/{token}" if site else ""
     why = "Dostajesz tę wiadomość, bo na Twoim koncie włączono e-mail z nowościami."
-    stop = "Częstotliwość zmienisz na stronie, w: Moja muzyka, Konto."
+    stop = "Częstotliwość zmienisz na stronie, w: Moja muzyka, Konto, Powiadomienia."
 
     text = [f"Cześć {name},", *([intro] if intro else []), count]
     for title, rows in news["parts"]:

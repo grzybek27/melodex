@@ -179,7 +179,7 @@ def test_content(admin, ola, smtp, clock):
     m = got(smtp)[0]
     plain, html = text(m), text(m, "html")
     assert m["Subject"] == "Melodex: 3 nowe utwory" and m["To"].addresses[0].addr_spec == OLA["email"]
-    order = [plain.index(x) for x in ("Miłego słuchania <3", "W sklepie Melodex są 3 nowe utwory.", "OD OBSERWOWANYCH", "Nowa & <b>", "GATUNEK: DISCO", "Taniec", "INNE NOWE", "Inna")]
+    order = [plain.index(x) for x in ("Miłego słuchania <3", "Mamy 3 nowe utwory.", "OD OBSERWOWANYCH", "Nowa & <b>", "GATUNEK: DISCO", "Taniec", "INNE NOWE", "Inna")]
     assert order == sorted(order) and plain.count("Nowa & <b>") == 1 and "Stara" not in plain + html
     assert "Nowa &amp; &lt;b&gt;" in html and "słuchania &lt;3" in html and "<b><b>" not in html
     assert f"https://muzyka.example.com/#/t/{ids[0]}" in plain
@@ -189,7 +189,7 @@ def test_content(admin, ola, smtp, clock):
 def test_without_site_address_there_are_no_links():
     news = {"total": 5, "parts": [("Nowe w sklepie", [{"id": 1, "title": "Raz", "artist": None}])]}
     m = digest.message(news, name="Ola", shop="Sklep", color="#ffee00", intro="", site="", token="abc")
-    assert "http" not in m["text"] and "<a " not in m["html"] and m["headers"] == {} and "- Raz\n" in m["text"] and "jest 5 nowych utworów" in m["text"]
+    assert "http" not in m["text"] and "<a " not in m["html"] and m["headers"] == {} and "- Raz\n" in m["text"] and "Mamy 5 nowych utworów." in m["text"]
     assert "List-Unsubscribe-Post" not in digest.message(news, name="Ola", shop="Sklep", color=None, intro="", site="http://muzyka.lan", token="abc")["headers"]
 
 

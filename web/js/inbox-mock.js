@@ -75,7 +75,7 @@ function slot(every) {
 export function inboxFetch({ path, method, body, json, err, empty, allTracks }) {
   const done = (r) => { store(); return r; };
   if (path.startsWith('/api/digest/unsubscribe/')) {
-    if (path.endsWith('/zly')) return err(404, 'Ten link już nie działa. Wypiszesz się po zalogowaniu: Moja muzyka, Konto.');
+    if (path.endsWith('/zly')) return err(404, 'Ten link już nie działa. Wypiszesz się po zalogowaniu: Moja muzyka, Konto, Powiadomienia.');
     st.subs[2] = null;
     return done(empty());
   }

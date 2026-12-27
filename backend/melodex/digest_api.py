@@ -61,7 +61,7 @@ def register(app: FastAPI) -> None:
     @app.post("/api/digest/unsubscribe/{token}", status_code=204)
     def unsubscribe(token: Token, conn=Depends(get_conn)):
         if not digest.unsubscribe(conn, token):
-            raise HTTPException(404, "Ten link już nie działa. Wypiszesz się po zalogowaniu: Moja muzyka, Konto.")
+            raise HTTPException(404, "Ten link już nie działa. Wypiszesz się po zalogowaniu: Moja muzyka, Konto, Powiadomienia.")
         return Response(status_code=204)
 
     def out(conn) -> JSONResponse:
