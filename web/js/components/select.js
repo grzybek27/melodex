@@ -6,6 +6,7 @@ import { session } from '../session.js';
 import { onRoute } from '../router.js';
 import { addToListDialog } from './lists.js';
 import { downloadZip } from './actions.js';
+import { addToPackDialog } from './packs.js';
 import { bulkEditDialog } from './bulk-edit.js';
 
 /** Tyle utworów przyjmuje jedno dodanie do listy. */
@@ -84,6 +85,7 @@ function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', 
   const btn = (cls, testid, ic, text, click, short = text) => h(`button.btn${cls}`, { type: 'button', testid, 'aria-label': many && short !== text ? text : null, on: { click } }, ic && icon(ic),
     many && short !== text ? [h('span.sb-long', { text }), h('span.sb-short', { text: short })] : text);
   const add = session.user && btn('.primary', 'select-add', 'listAdd', 'Dodaj do listy', () => addToListDialog(pickedTracks(), { onAdded: stop, skip }), 'Dodaj');
+  const pack = session.isAdmin && btn('', 'select-pack', 'library', 'Do paczki', () => addToPackDialog(pickedTracks(), { onAdded: stop }), 'Paczka');
   const zip = session.canDownload && btn(session.user ? '' : '.primary', 'select-zip', 'zip', 'Pobierz (ZIP)', async () => {
     zip.disabled = true;
     const ok = await downloadZip(pickedTracks());
@@ -119,9 +121,9 @@ function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', 
   all.setAttribute('aria-label', 'Zaznacz wszystkie');
   const none = btn('.ghost', 'select-none', null, 'Odznacz', () => { picked.clear(); bar.full = false; paint(); all.focus(); });
   const close = h('button.icon-btn', { type: 'button', testid: 'select-cancel', title: 'Zakończ zaznaczanie', 'aria-label': 'Zakończ zaznaczanie', on: { click: stop } }, icon('close'));
-  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, zip, edit, del));
+  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, pack, zip, edit, del));
   el.classList.toggle('has-remove', many);
-  bar = { el, count, all, none, full: false, opener, del, needTracks: [add, zip, edit].filter(Boolean) };
+  bar = { el, count, all, none, full: false, opener, del, needTracks: [add, pack, zip, edit].filter(Boolean) };
   path = location.hash;
   opener.setAttribute('aria-pressed', 'true');
   document.body.classList.add('selecting');

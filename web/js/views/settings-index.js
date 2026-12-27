@@ -107,6 +107,10 @@ export const SETTINGS = [
   { cat: 'sklep', section: 'settings-personal', target: 'personal-on', title: 'Personalizacja', text: 'Czy klienci mogą dopasować sklep do siebie.', words: 'dostosowanie własny widok użytkownicy zachęta kafle strona startowa włącz wyłącz' },
   { cat: 'sklep', section: 'settings-personal', target: 'personal-layout', title: 'Własny układ strony klienta', text: 'Kolejność i ukrywanie sekcji na własnej stronie głównej.', words: 'personalizacja sekcje użytkownik obserwowani' },
   { cat: 'sklep', section: 'settings-personal', target: 'personal-genres', title: 'Ulubione gatunki klientów', text: 'Półka „Twoje gatunki” i trafniejsze „Dla Ciebie”.', words: 'personalizacja polecane rekomendacje gust' },
+  { cat: 'sklep', section: 'settings-packs', target: 'packs-new', title: 'Paczki utworów', text: 'Gotowe zestawy z okładką i opisem, które układasz dla klientów.', words: 'zestaw składanka kolekcja pakiet album playlista kolejność szkic' },
+  { cat: 'sklep', section: 'settings-packs', target: 'packs-on', title: 'Paczki w sklepie', text: 'Czy klienci widzą paczki.', words: 'włącz wyłącz ukryj zestaw pakiet' },
+  { cat: 'sklep', section: 'settings-pages', target: 'page-new', title: 'Własne podstrony', text: 'Regulamin, kontakt i inne strony z Twoim tekstem, w stopce sklepu.', words: 'polityka prywatności o nas strona stopka rodo informacje treść szkic link' },
+  { cat: 'sklep', section: 'settings-pages', target: 'pages-on', title: 'Podstrony w sklepie', text: 'Czy klienci widzą własne podstrony i stopkę.', words: 'włącz wyłącz ukryj stopka regulamin' },
   { cat: 'sklep', section: 'settings-live-lists', target: 'live-on', title: 'Listy, które same się uzupełniają', text: 'Czy klienci mogą zapisać warunki zamiast ręcznej listy.', words: 'playlista inteligentna automatyczna smart warunki filtry włącz wyłącz' },
   { cat: 'sklep', section: 'settings-live-lists', target: 'live-per-user', title: 'Limit list z warunkami', text: 'Ile takich list może mieć jedno konto.', words: 'playlista automatyczna najwięcej ile konto użytkownik' },
 

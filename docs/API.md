@@ -515,16 +515,58 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/home` | `{sections: ["featured", …], picked: {title, href, items: [Track]} \| null, notice: {id, text, kind, link, label} \| null, hint}`; tylko włączone sekcje, po kolei, a dla zalogowanego w jego układzie. `hint`: pokaż zachętę do personalizacji. `no-store`, bo wynik zależy od osoby |
+| GET | `/api/home` | `{sections: ["featured", …], picked: {title, href, items: [Track]} \| null, packs: [PackSummary] \| null, notice: {id, text, kind, link, label} \| null, hint}`; tylko włączone sekcje, po kolei, a dla zalogowanego w jego układzie. `hint`: pokaż zachętę do personalizacji. `no-store`, bo wynik zależy od osoby |
 | GET 🔒 | `/api/settings/home` | `{sections: [{id, on}], list_id, title, notice, notice_active, lists: [{id, name, count}]}`; `lists` to własne listy administratora i ta już wybrana |
 | PUT 🔒 | `/api/settings/home` | `{sections, list_id, title}` -> jak GET. `sections` musi mieć każdą sekcję dokładnie raz. `422`: włączona półka bez listy albo cudza lista |
 | PUT 🔒 | `/api/settings/notice` | `{text, kind: info \| important, audience: all \| guests \| users \| limited \| group, group_id, link, label, until: "RRRR-MM-DD" \| null}` -> jak GET. `422`: pusta treść lub ponad 300 znaków, adres inny niż `http(s)://…` i `#/…`, miniona data |
 | DELETE 🔒 | `/api/settings/notice` | -> jak GET |
 
-- Sekcje: `featured`, `picked`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
+- Sekcje: `featured`, `picked`, `packs`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
+- `packs` (12 pierwszych paczek) jest włączona, ale w `GET /api/home` pojawia się dopiero, gdy sklep ma widoczną paczkę.
 - `picked` to 12 pierwszych utworów z listy, które są w bibliotece. Nazwa i autor listy nie wychodzą na zewnątrz, a `href` jest tylko przy liście publicznej.
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
 - `id` ogłoszenia zależy od treści, więc zamknięte przez kogoś wraca dopiero po zmianie. Tekst jest zwykły, UI wstawia go jako tekst.
+
+### Paczki utworów
+
+Gotowe zestawy ułożone przez administratora. Bez cen: dema dla każdego, a „Pobierz całość” to zwykłe `POST /api/download/zip` z utworami paczki, więc z pełnym dostępem i limitem pobrań.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/packs` | `{items: [PackSummary]}`: widoczne paczki, w których jest choć jeden utwór, po kolei. Gdy paczki są wyłączone, pusta lista |
+| GET | `/api/packs/{id}` | PackSummary oraz `on` i `items: [{item_id, track, title, artist}]`. `404` dla szkicu i przy wyłączonych paczkach, poza administratorem |
+| GET | `/api/packs/{id}/cover?size=300` | własna okładka, JPEG (64–1000). `404`, gdy jej nie ma. Z `v` z `cover_url` przeglądarka trzyma ją bez końca |
+| GET 🔒 | `/api/settings/packs` | `{on, max_tracks, items: [PackSummary]}`, razem ze szkicami |
+| PUT 🔒 | `/api/settings/packs` | `{on}` -> jak GET. Wyłączenie niczego nie kasuje |
+| PUT 🔒 | `/api/settings/packs/order` | `{ids}`: wszystkie paczki po kolei -> jak GET. `409`, gdy lista jest nieaktualna |
+| POST 🔒 | `/api/packs` | `{name, description, track_ids}` -> `201`, paczka jak w GET. Nowa jest szkicem na początku listy |
+| PATCH 🔒 | `/api/packs/{id}` | dowolne z `{name, description, visible}`. `422`: zła nazwa (1–80 znaków), opis ponad 500 znaków, pokazanie pustej paczki |
+| DELETE 🔒 | `/api/packs/{id}` | `204` |
+| POST 🔒 | `/api/packs/{id}/items` | `{track_ids}` -> `{added, pack}`. Dopisuje na końcu te, których jeszcze nie ma. `422` powyżej 200 utworów |
+| DELETE 🔒 | `/api/packs/{id}/items` | `{item_ids}` -> paczka |
+| PUT 🔒 | `/api/packs/{id}/order` | `{item_ids}`: wszystkie pozycje po kolei -> paczka. `409`, gdy lista jest nieaktualna |
+| PUT 🔒 | `/api/packs/{id}/cover` | w treści plik JPG, PNG albo WebP -> paczka. Te same granice co przy okładce utworu (`413`, `422`) |
+| DELETE 🔒 | `/api/packs/{id}/cover` | wraca mozaika -> paczka |
+
+- PackSummary: `{id, name, description, visible, track_count, missing, total_duration, cover_url, cover_track_ids, updated_at}`. `track_count` i czas liczą utwory, które są w bibliotece, a `missing` te, których pliku nie ma. `cover_url: null` = mozaika z `cover_track_ids` (0–4).
+- Utwór, którego plik zniknął, widzi tylko administrator (`track: null`). Gdy plik wróci, wraca na swoje miejsce.
+- Okładki leżą w `covers/` razem z okładkami utworów, więc obejmuje je też kopia zapasowa.
+
+### Własne podstrony
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/pages` | `{items: [{slug, title, footer, signup}]}`: widoczne strony, po kolei. Gdy strony są wyłączone, pusta lista |
+| GET | `/api/pages/{slug}` | `{slug, title, body, updated_at, visible, on}`. `404` dla szkicu i przy wyłączonych stronach, poza administratorem |
+| GET 🔒 | `/api/settings/pages` | `{on, items: [{id, slug, title, body, visible, footer, signup, updated_at}]}` |
+| PUT 🔒 | `/api/settings/pages` | `{on}` -> jak GET. Wyłączenie niczego nie kasuje |
+| PUT 🔒 | `/api/settings/pages/order` | `{ids}`: wszystkie strony po kolei -> jak GET. `409`, gdy lista jest nieaktualna |
+| POST 🔒 | `/api/settings/pages` | `{title, slug, body, visible, footer, signup}` -> `201`, jak GET oraz `page` |
+| PUT 🔒 | `/api/settings/pages/{id}` | jak wyżej, zawsze komplet pól |
+| DELETE 🔒 | `/api/settings/pages/{id}` | -> jak GET |
+
+- `footer`: link w stopce, `signup`: link przy zakładaniu konta. `409`: adres ma już inna strona. `422`: pusty tytuł, zły adres (`a-z`, `0-9`, myślniki, do 60 znaków), treść ponad 50 000 znaków, pokazanie strony bez treści.
+- `body` to zwykły tekst: `## nagłówek`, `### mniejszy`, `**pogrubienie**`, `- lista`, `1. lista`, `[napis](adres)`. Serwer nie robi z niego HTML. `web/js/markup.js` buduje z niego elementy, a linki dopuszcza tylko do `http(s)://`, `mailto:` i `#/`.
 
 ### Personalizacja
 
@@ -570,7 +612,7 @@ Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpi
 ### Kopia zapasowa
 
 Baza w jednym pliku ZIP: `manifest.json` (wersja aplikacji i schematu, data, suma SHA-256) i `melodex.db` ze zdjęciami profilowymi
-oraz okładki przesłane przez administratora (`covers/*.jpg`). Bez muzyki, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
+oraz okładki utworów i paczek przesłane przez administratora (`covers/*.jpg`). Bez muzyki, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
 od kopii bazy, które robi `update` (`<dane>/backups/*.db`).
 
 | Metoda | Ścieżka | Opis |

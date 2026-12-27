@@ -24,7 +24,7 @@ ROUTES = {
              "GET /api/shared", "GET /api/shared/{token}", "GET /api/invites/{token}", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",
              "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
-             "GET /api/home", "GET /api/brand", "GET /api/brand/logo", "GET /api/brand/icon/{kind}", "GET /api/brand/style.css"],
+             "GET /api/home", "GET /api/packs", "GET /api/packs/{pack_id}", "GET /api/packs/{pack_id}/cover", "GET /api/pages", "GET /api/pages/{slug}", "GET /api/brand", "GET /api/brand/logo", "GET /api/brand/icon/{kind}", "GET /api/brand/style.css"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
              f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
@@ -68,6 +68,9 @@ ROUTES = {
               "GET /api/settings/joining/codes", "POST /api/settings/joining/codes", "GET /api/settings/joining/codes/{code_id}/uses", "PATCH /api/settings/joining/codes/{code_id}", "DELETE /api/settings/joining/codes/{code_id}",
               "GET /api/settings/groups", "POST /api/settings/groups", "PUT /api/settings/groups/{group_id}", "DELETE /api/settings/groups/{group_id}",
               "GET /api/settings/live-lists", "PUT /api/settings/live-lists", "GET /api/settings/personal", "PUT /api/settings/personal", "GET /api/settings/home", "PUT /api/settings/home", "PUT /api/settings/notice", "DELETE /api/settings/notice",
+              "GET /api/settings/packs", "PUT /api/settings/packs", "PUT /api/settings/packs/order", "POST /api/packs", "PATCH /api/packs/{pack_id}", "DELETE /api/packs/{pack_id}",
+              "POST /api/packs/{pack_id}/items", "DELETE /api/packs/{pack_id}/items", "PUT /api/packs/{pack_id}/order", "PUT /api/packs/{pack_id}/cover", "DELETE /api/packs/{pack_id}/cover",
+              "GET /api/settings/pages", "PUT /api/settings/pages", "PUT /api/settings/pages/order", "POST /api/settings/pages", "PUT /api/settings/pages/{page_id}", "DELETE /api/settings/pages/{page_id}",
               "PUT /api/settings/brand", "DELETE /api/settings/brand", "GET /api/settings/brand/palette",
               "POST /api/settings/brand/logo", "PUT /api/settings/brand/logo", "DELETE /api/settings/brand/logo",
               f"GET {T}/edits", f"PATCH {T}/edits", f"DELETE {T}/edits", f"GET {T}/edits/cover", f"PUT {T}/cover", f"DELETE {T}/cover", "GET /api/settings/edits",
@@ -129,7 +132,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, code_id=999, request_id=999, item_id=999, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, page_id=999, slug="nie-ma", request_id=999, item_id=999, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 

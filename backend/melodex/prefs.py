@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from . import categories, db, home
+from . import categories, db, home, packs
 from .accounts import utcnow
 
 SETTING = "personal"
@@ -70,7 +70,7 @@ def layout(conn: sqlite3.Connection, user_id: int, shop: list[dict]) -> list[dic
     Sekcja wyłączona w sklepie jest niedostępna, poza dwiema osobistymi. Sekcja dodana w sklepie po zapisie układu staje na końcu.
     """
     may, mine = options(conn), load(conn, user_id)
-    out = [dict(s) for s in shop if s["on"] and (s["id"] != "mygenres" or may["genres"])]
+    out = [dict(s) for s in shop if s["on"] and (s["id"] != "mygenres" or may["genres"]) and (s["id"] != "packs" or packs.available(conn))]
     for key, on in (("followed", False), ("mygenres", bool(mine["genres"]))):
         if may["genres" if key == "mygenres" else "followed"] and all(s["id"] != key for s in out):
             at = next((i + 1 for i, s in enumerate(out) if s["id"] == "foryou"), len(out))

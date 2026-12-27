@@ -6,6 +6,7 @@ import { toast } from '../components/toast.js';
 import { emptyState } from '../components/ui.js';
 import { emailField, nameField, currentPassword, newPassword, bindForm, required, validEmail, validNew, same } from '../components/form.js';
 import { navigate } from '../router.js';
+import { loadPages, pageHref } from '../pages.js';
 import { startHref } from '../prefs.js';
 import { session } from '../session.js';
 import { logoMark, setTitle, shopName } from '../brand.js';
@@ -57,6 +58,10 @@ export async function loginView(root, { query }) {
   focusSoon(email);
 }
 
+/** Strony, które administrator chce pokazać przed założeniem konta, np. regulamin. W nowej karcie, żeby nie przepadły wpisane dane. */
+const signupLinks = (pages) => pages.length > 0 && h('p.muted', { testid: 'register-pages' }, 'Zanim założysz konto, przeczytaj: ',
+  pages.flatMap((p, i) => [i ? ', ' : '', h('a', { href: pageHref(p.slug), target: '_blank', rel: 'noopener', title: 'Otwiera się w nowej karcie', text: p.title })]), '.');
+
 export async function registerView(root, { query }) {
   if (session.user) { leave(nextOf(query)); return; }
   setTitle('Nowe konto');
@@ -64,12 +69,13 @@ export async function registerView(root, { query }) {
     root.append(emptyState('lock', 'Zakładanie kont jest wyłączone', 'Poproś administratora tej strony o dostęp.', h('a.btn', { href: '#/login', text: 'Zaloguj się' })));
     return;
   }
+  const pages = (await loadPages().catch(() => [])).filter((p) => p.signup);
   const email = emailField('register-email'), name = nameField('register-name');
   const pass = newPassword('register-password');
   const btn = h('button.btn.primary', { type: 'submit', testid: 'register-submit' }, icon('check'), 'Załóż konto');
   const form = card({
     testid: 'register-form', title: 'Załóż konto', text: 'Zbieraj ulubione utwory i układaj własne listy.', fields: [name, email, pass], btn,
-    foot: h('div.form-foot', h('p', 'Masz już konto? ', h('a', { href: withNext('#/login', query), text: 'Zaloguj się' }))),
+    foot: h('div.form-foot', signupLinks(pages), h('p', 'Masz już konto? ', h('a', { href: withNext('#/login', query), text: 'Zaloguj się' }))),
   });
   bindForm(form, btn, {
     check: () => [required(name, 'Wpisz nazwę.'), validEmail(email), validNew(pass)],

@@ -365,8 +365,8 @@ def store_cover(folder: Path, track_id: int | None, data: bytes) -> str:
 
 
 def _used_covers(conn: sqlite3.Connection) -> set[str]:
-    """Okładki z poprawek i te, które wrócą po „Cofnij”. Jeden plik może należeć do wielu utworów."""
-    used = {r[0] for r in conn.execute("SELECT value FROM track_edits WHERE field = ?", (COVER,))}
+    """Okładki z poprawek i paczek oraz te, które wrócą po „Cofnij”. Jeden plik może należeć do wielu utworów."""
+    used = {r[0] for r in conn.execute("SELECT value FROM track_edits WHERE field = ? UNION SELECT cover FROM packs WHERE cover IS NOT NULL", (COVER,))}
     return used | {old[COVER][0] for old in (last_bulk(conn) or {"before": {}})["before"].values() if old.get(COVER)}
 
 

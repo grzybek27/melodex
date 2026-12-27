@@ -7,7 +7,7 @@ import { openModal } from './modal.js';
 import { toast, toastError } from './toast.js';
 import { field, bindForm } from './form.js';
 import { actionFailed } from './track-actions.js';
-import { FIELD_NAMES, COVER_TYPES, fitCover } from './edit-track.js';
+import { FIELD_NAMES, IMAGE_TYPES, fitCover } from './edit-track.js';
 import { render } from '../router.js';
 import { session } from '../session.js';
 
@@ -54,7 +54,7 @@ export async function bulkEditDialog(tracks, { opener, onSaved }) {
   let picked = null; // {blob, url, name}: name po wysłaniu, więc ponowienie nie wyśle jej drugi raz
   const pic = h('div.edit-pic', { testid: 'bulk-cover-pic', hidden: true });
   const err = h('p.field-error', { role: 'alert', testid: 'bulk-cover-error' });
-  const file = h('input', { type: 'file', accept: COVER_TYPES.join(','), hidden: true, tabindex: '-1', testid: 'bulk-cover-file' });
+  const file = h('input', { type: 'file', accept: IMAGE_TYPES.join(','), hidden: true, tabindex: '-1', testid: 'bulk-cover-file' });
   const pick = h('button.btn', { type: 'button', testid: 'bulk-cover-pick', text: 'Wybierz obraz', on: { click: () => file.click() } });
   const forget = () => { const old = picked?.url; if (old) setTimeout(() => URL.revokeObjectURL(old), 10000); picked = null; };
   file.addEventListener('change', async () => {
