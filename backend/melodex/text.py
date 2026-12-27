@@ -160,6 +160,25 @@ _GENERIC_TITLES = frozenset({
 })
 
 
+# To samo nagranie (nie: inna wersja) mimo różnego zapisu. Dopisek „Original Mix” niczego nie zmienia, a gości porównujemy osobno.
+_SAME_MIX = re.compile(r"\b(?:original\s+(?:mix|version)|album\s+version)\b", re.IGNORECASE)
+_GUESTS = re.compile(r"[\(\[\{]\s*(?:ft|feat|featuring)\b\.?([^\)\]\}]*)[\)\]\}]?"
+                     r"|\s\b(?:ft|feat|featuring)\b\.?\s+(.*?)(?=\s*[\(\[\{]|\s+[-–—|]\s|$)", re.IGNORECASE)
+# Wersja opisana tylko w nazwie pliku: „(Live Video)” znika z tytułu razem ze „śmieciem” Video.
+_OTHER_VERSION = re.compile(r"\b(remix|rmx|live|na żywo|acoustic|akustyczn|instrumental|karaoke|cover|nightcore|sped up|slowed|reverb|"
+                            r"extended|radio edit|bootleg|remaster|demo)", re.IGNORECASE)
+
+
+def recording_key(artist: str, title: str, stem: str = "") -> tuple[str, str, str, str] | None:
+    """(wykonawca, tytuł z wersją, wersje z nazwy pliku, goście). „Song (Remix)” ma inny klucz niż „Song”; por. song_key()."""
+    guests = [a or b for part in (artist, title) for a, b in _GUESTS.findall(part)]
+    who, name = _key(main_artist(artist)), _key(_SAME_MIX.sub("", _GUESTS.sub(" ", title)))
+    if not who or not name:
+        return None
+    versions = {v.lower() for part in (title, *_BRACKETS.findall(stem)) for v in _OTHER_VERSION.findall(part)}
+    return who, name, " ".join(sorted(versions)), " ".join(sorted({_key(g) for g in guests} - {""}))
+
+
 def clean_tag(text: str | None) -> str | None:
     """Album/gatunek: usuń spam typu 'www.Cmp3.eu'; pusty wynik -> None."""
     if not text:
