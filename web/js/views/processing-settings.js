@@ -12,7 +12,7 @@ const FEATURES = [
   ['pitch', 'Zmiana tonacji', 'Utwory podwyższone lub obniżone o wybraną liczbę półtonów, razem z rozpoznawaniem tonacji.'],
   ['stems', 'Separacja wokalu i podkładu', 'Rozdziela utwór na śpiew i muzykę. Wymaga kontenera separacji.'],
   ['lyrics', 'Rozpoznawanie tekstu', 'Zamienia śpiew na tekst do wyszukiwania i znajdowania refrenu. Wymaga kontenera separacji.'],
-  ['content', 'Oznaczanie treści', 'Znak „E”, opis i filtry dla słuchaczy. Po wyłączeniu znikają ze strony, a teksty nadal sprawdzają się w tle.'],
+  ['content', 'Oznaczanie treści', 'Rodzaj treści na kafelkach i stronie utworu, znak „E” na listach i filtry. Po wyłączeniu znikają ze strony, a teksty nadal sprawdzają się w tle.'],
   ['bpm', 'Tempo utworów (BPM)', 'Rozpoznaje w tle, ile uderzeń na minutę ma utwór: na stronie utworu, w wyszukiwarce i na liście na występ. Po wyłączeniu nic się nie liczy, a wyniki zostają.'],
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
   ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],

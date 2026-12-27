@@ -1,4 +1,4 @@
-"""Oznaczanie treści na atrapie: „E” na kaflach i listach, opis na stronie utworu, filtry, panel administratora i karta w Ustawieniach."""
+"""Oznaczanie treści na atrapie: opis na kaflach, „E” na listach, opis na stronie utworu, filtry, panel administratora i karta w Ustawieniach."""
 from urllib.parse import unquote
 
 from playwright.sync_api import expect
@@ -25,8 +25,19 @@ def content(browser, q, mobile=False):
     # słuchacz
     go("/")
     items = call("GET", "/api/tracks?limit=200")["items"]
-    badge = tid("content-badge").first
-    q.check(badge.is_visible() and badge.get_attribute("aria-label").startswith("Kontrowersyjne treści: "), f"{name}: „E” na kaflu z nazwą dla czytnika ekranu")
+    NAMES = {"vulgar": "Wulgaryzmy", "sex": "Seks", "violence": "Przemoc", "drugs": "Narkotyki", "alcohol": "Alkohol", "hate": "Nienawiść", "selfharm": "Samobójstwo"}
+
+    def expected(c):
+        if not c["checked"]:
+            return "Treść: Treść niesprawdzona"
+        text = "Treść: " + (", ".join(NAMES[k] for k in c["kinds"]) or "Bez uwag do treści")
+        return ("E" if set(c["kinds"]) - {"alcohol"} else "") + text
+    tiles = page.evaluate("[...document.querySelectorAll('[data-testid=product-card]')].map(e => [+e.dataset.trackId, e.querySelector('[data-testid=content-tile]')?.textContent])")
+    by_id = {t["id"]: t["content"] for t in items}
+    wrong = [x for x in tiles if x[0] in by_id and x[1] != expected(by_id[x[0]])]
+    q.check(tiles and not wrong and len({x[1] for x in tiles}) >= 4, f"{name}: każdy kafel mówi, co jest w tekście ({len(tiles)}) {wrong[:3]}")
+    cut = page.evaluate("[...document.querySelectorAll('[data-testid=content-tile]')].filter(e => e.scrollHeight > e.clientHeight + 1).map(e => e.textContent)")
+    q.check(not cut, f"{name}: opis treści mieści się na kaflu {cut[:2]}")
     look("strona główna", "1-glowna")
     rude, quiet, drunk, unchecked = one("przemoc"), one("czysta"), one("alkohol"), one("niesprawdzona")
     for t, text, mark in ((rude, "automatycznie", 1), (quiet, "Nie znaleziono kontrowersyjnych treści", 0), (drunk, "Alkohol", 0), (unchecked, "Treść niesprawdzona", 0)):
@@ -48,7 +59,7 @@ def content(browser, q, mobile=False):
     chip = tid("filter-polite")
     q.check(chip.is_visible() and tid("filter-checked").is_visible(), f"{name}: szybkie filtry w kategorii")
     chip.click(); page.wait_for_timeout(600)
-    q.check(chip.get_attribute("aria-pressed") == "true" and "content=polite" in page.url and all("Wulgaryzmy" not in (b.get_attribute("aria-label") or "") for b in tid("content-badge").all()), f"{name}: „Bez wulgaryzmów” w adresie i w wynikach")
+    q.check(chip.get_attribute("aria-pressed") == "true" and "content=polite" in page.url and tid("content-tile").count() and all("Wulgaryzmy" not in b.inner_text() for b in tid("content-tile").all()), f"{name}: „Bez wulgaryzmów” w adresie i w wynikach")
     tid("filter-checked").click(); page.wait_for_timeout(600)
     q.check("content=checked" in page.url and chip.get_attribute("aria-pressed") == "false", f"{name}: „Tylko sprawdzone” zastępuje poprzedni wybór")
     look("kategoria", "5-kategoria")
@@ -81,8 +92,9 @@ def content(browser, q, mobile=False):
     q.check(tid("content-check").is_enabled() and "sprawdzone" in tid("content-progress").inner_text(), f"{name}: koniec sprawdzania")
     tid("content-enabled").click(); page.wait_for_timeout(500)
     go("/")
-    q.check(tid("content-badge").count() == 0, f"{name}: po wyłączeniu „E” znika")
+    q.check(tid("content-tile").count() + tid("content-badge").count() == 0 and tid("product-card").count(), f"{name}: po wyłączeniu opis treści znika z kafli")
     go(f"/t/{rude['id']}")
+    expect(tid("content-panel")).to_be_visible()  # panel wczytuje się po stronie
     q.check(tid("content-line").count() == 0 and tid("content-panel").is_visible(), f"{name}: administrator dalej ma panel")
     go("/c/popular")
     q.check(tid("quick-filters").is_visible() and not tid("filter-polite").is_visible(), f"{name}: bez szybkich filtrów")
