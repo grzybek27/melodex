@@ -1,16 +1,19 @@
 """Rozpoznawanie tonacji utworu: tag pliku, a gdy go brak — analiza dźwięku. Decyzja D32.
 
-Widmo o podziałce muzycznej liczy ffmpeg (filtr showcqt), resztę zwykły Python, więc nie ma nowych zależności.
+Dźwięk ocenia mała sieć neuronowa (keynet.py) z niewielkim udziałem prostych wag (decyzja D47), dopiero przy wejściu na stronę utworu albo w przebiegu całej biblioteki.
 Zapis w tabeli track_keys; ręczna poprawka jest trzymana osobno i zawsze wygrywa z automatem.
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
+import os
 import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -32,12 +35,12 @@ NAMES = {
               "fis-moll (F♯m)", "g-moll (Gm)", "gis-moll (G♯m)", "a-moll (Am)", "b-moll (B♭m)", "h-moll (Bm)"),
 }
 
-ANALYSIS_VERSION = 1             # podbij przy zmianie analizy: wyniki automatyczne policzą się od nowa
+ANALYSIS_VERSION = 2             # podbij przy zmianie analizy: wyniki automatyczne policzą się od nowa
 SURE = 0.6                       # poniżej: niepewna, do sprawdzenia; ten sam próg w web/js/views/pitch.js (pilnuje test)
-MAX_SECONDS = 240                # dłuższe nagrania: tyle ze środka
+MAX_SECONDS = 360                # dłuższe nagrania: tyle ze środka
 MAX_QUEUE = 20                   # publiczne API: nadmiar nie jest odrzucany, tylko poczeka na kolejne zapytanie
 RETRY_AFTER = 3600               # po błędzie nie próbujemy przy każdym wejściu na stronę
-TIMEOUT = 120
+TIMEOUT = 300
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS track_keys (
@@ -172,21 +175,49 @@ def chroma(levels: list[float]) -> list[float]:
     return out
 
 
-def classify(pitches: list[float]) -> tuple[Key, Key, float]:
-    """Tonacja, drugi kandydat i pewność 0–1."""
+def profile(pitches: list[float]) -> list[float]:
+    """Szanse 24 tonacji według samych wag: 12 durowych od C, potem 12 molowych."""
     levels = [math.sqrt(v) for v in pitches]
     norm = math.sqrt(sum(v * v for v in levels))
     if norm < 1e-6:
         raise RuntimeError("brak dźwięków o określonej wysokości")
-    scores = {(t, mode): bias + sum(w * levels[(t + i) % 12] for i, w in enumerate(weights)) / norm
-              for mode, (weights, bias) in WEIGHTS.items() for t in range(12)}
-    best = sorted(scores, key=lambda k: (-scores[k], k))
-    top = scores[best[0]]
-    return best[0], best[1], round(1 / sum(math.exp(s - top) for s in scores.values()), 2)
+    return _softmax([bias + sum(w * levels[(t + i) % 12] for i, w in enumerate(weights)) / norm
+                     for weights, bias in (WEIGHTS[mode] for mode in MODES) for t in range(12)])
+
+
+def _softmax(scores: list[float]) -> list[float]:
+    top = max(scores)
+    parts = [math.exp(s - top) for s in scores]
+    return [p / sum(parts) for p in parts]
+
+
+def network(path: str | Path, start: float) -> list[float]:
+    """Szanse 24 tonacji według sieci neuronowej, w tej samej kolejności; osobny proces (keynet.py)."""
+    nice = ["nice", "-n", "19"] if shutil.which("nice") else []
+    env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "PYTHONPATH": str(Path(__file__).parents[1])}
+    run = subprocess.run([*nice, sys.executable, "-m", "melodex.keynet", str(path), f"{start:.3f}", str(MAX_SECONDS)],
+                         capture_output=True, timeout=TIMEOUT, env=env)
+    if run.returncode:
+        raise RuntimeError(run.stderr.decode("utf-8", "replace").strip()[-300:] or "analiza przerwana")
+    return json.loads(run.stdout)
+
+
+PROFILE_SHARE = 0.2              # głos samych wag obok sieci (1,0): trafność 75,3% zamiast 73,9%, pomiar w D47
+
+
+def combine(net: list[float], own: list[float]) -> tuple[Key, Key, float]:
+    """Tonacja, drugi kandydat i pewność 0–1."""
+    chances = _softmax([math.log(n + 1e-6) + PROFILE_SHARE * math.log(o + 1e-6) for n, o in zip(net, own)])
+    best = sorted(range(24), key=lambda i: (-chances[i], i))
+    first, second = ((i % 12, MODES[i // 12]) for i in best[:2])
+    return first, second, round(chances[best[0]], 2)
 
 
 def analyze(path: str | Path, duration: float | None = None) -> tuple[Key, Key, float]:
-    return classify(chroma(spectrum(path, duration)))
+    """Około 3 s pracy na minutę nagrania; liczone dopiero przy wejściu na stronę utworu."""
+    own = profile(chroma(spectrum(path, duration)))
+    return combine(network(path, max(0.0, ((duration or 0) - MAX_SECONDS) / 2)), own)
+
 
 # --- zapis i kolejka -------------------------------------------------------------
 

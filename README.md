@@ -104,4 +104,4 @@ Nowa instalacja pobiera najnowsze wydanie, a `update` najnowszy kod z `main`. Dl
 
 ## Licencja
 
-Kod: [MIT](LICENSE). Licencja nie obejmuje muzyki, którą dodasz do biblioteki.
+Kod: [MIT](LICENSE). Tonację rozpoznaje sieć [drone-v2](https://github.com/lvndry/drone), także na licencji [MIT](backend/melodex/keynet.LICENSE). Licencja nie obejmuje muzyki, którą dodasz do biblioteki.

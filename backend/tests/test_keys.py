@@ -64,6 +64,18 @@ def test_analysis_is_repeatable_and_silence_fails(tmp_path):
         keys.analyze(tmp_path / "zly.mp3", 3)
 
 
+def test_network_leads_and_profile_only_helps():
+    def chances(**kw):
+        out = [0.0] * 24
+        for i, v in kw.items():
+            out[int(i[1:])] = v
+        return out
+    agreed = keys.combine(chances(k21=0.6, k0=0.4), chances(k21=0.8, k0=0.2))
+    assert agreed[:2] == ((9, MINOR), (0, MAJOR)) and agreed[2] > 0.6    # zgodne metody podnoszą pewność
+    against = keys.combine(chances(k21=0.6, k0=0.4), chances(k21=0.4, k0=0.6))
+    assert against[0] == (9, MINOR) and against[2] < 0.6                  # niezgodne obniżają ją, ale prowadzi sieć
+
+
 def test_tags(tmp_path):
     p = tmp_path / "a.mp3"
     sine(p)
