@@ -666,7 +666,7 @@ Trends = {
   "since": "2026-10-01",                      // pierwszy dzień z danymi; null = nic jeszcze nie zebrano
   "days": 30, "days_with_data": 30,
   "cleared": null,                            // {"at", "day", "plays": bool, "downloads": bool}, gdy czyszczenie wypada w tym okresie
-  "series": [{"from": "2026-11-28", "to": "2026-11-28", "plays": 12, "demos": 9, "downloads": 1, "new_accounts": 0, "active_accounts": 4}],
+  "series": [{"from": "2026-11-28", "to": "2026-11-28", "days_with_data": 1, "plays": 12, "demos": 9, "downloads": 1, "new_accounts": 0, "active_accounts": 4}],
   "totals": {"plays": {"value": 340, "previous": 280}},                 // te same klucze co w series
   "tracks": {"plays": [{"id": 5, "available": true, "title": "…", "artist": "…", "plays": 9, "demos": 4, "downloads": 1}], "downloads": []},
   "artists": {"plays": [{"name": "…", "count": 30, "available": true}], "downloads": []}

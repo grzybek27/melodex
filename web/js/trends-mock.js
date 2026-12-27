@@ -42,7 +42,7 @@ export function trendsFetch({ path, method, body, params, json, err, tracks, cle
   return json({
     period, from: days[0].day, to: iso(now), since: iso(ago(SINCE)), enabled: conf.enabled, days: len, days_with_data: days.filter((d) => d.v).length,
     cleared: cleared ? { at: cleared.at, day: iso(now), plays: cleared.items.some((x) => x.plays), downloads: cleared.items.some((x) => x.downloads) } : null,
-    series: groups.map((g) => ({ from: g[0].day, to: g.at(-1).day, ...Object.fromEntries(KINDS.map((k) => [k, sum(g.map((d) => d.v), k).value])) })),
+    series: groups.map((g) => ({ from: g[0].day, to: g.at(-1).day, days_with_data: g.filter((d) => d.v).length, ...Object.fromEntries(KINDS.map((k) => [k, sum(g.map((d) => d.v), k).value])) })),
     totals: Object.fromEntries(KINDS.map((k) => { const a = sum(days.map((d) => d.v), k), b = sum(before, k); return [k, { value: a.value, previous: a.n >= len * 0.9 && b.n >= len * 0.9 ? b.value : null }]; })),
     tracks: { plays: rank('plays'), downloads: rank('downloads') }, artists: { plays: artists('plays'), downloads: artists('downloads') },
   });

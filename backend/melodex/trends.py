@@ -197,7 +197,7 @@ def report(conn: sqlite3.Connection, period: str) -> dict:
         "period": period, "from": start.isoformat(), "to": end.isoformat(), "since": since, "enabled": settings(conn)["enabled"],
         "days": len(now), "days_with_data": sum(d.isoformat() in daily for d in now),
         "cleared": cleared if cleared and cleared["day"] > start.isoformat() else None,
-        "series": [{"from": g[0].isoformat(), "to": g[-1].isoformat(), **{k: _sum(daily, g, k)[0] for k in KINDS + ACCOUNTS}} for g in groups],
+        "series": [{"from": g[0].isoformat(), "to": g[-1].isoformat(), "days_with_data": sum(d.isoformat() in daily for d in g), **{k: _sum(daily, g, k)[0] for k in KINDS + ACCOUNTS}} for g in groups],
         "totals": totals,
         "tracks": {k: tracks(conn, period, k, TOP) for k in ("plays", "downloads")},
         "artists": {k: _artists(conn, start, end, k) for k in ("plays", "downloads")},

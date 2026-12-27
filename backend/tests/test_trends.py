@@ -63,7 +63,7 @@ def test_what_is_counted(admin):
     assert full.post("/api/download/zip", json={"ids": [t["id"], u["id"]]}).status_code == 200
     r = report(admin)
     assert (values(r, "plays"), values(r, "demos"), values(r, "downloads")) == (5, 3, 4)
-    assert r["series"][-1] == {"from": ago(0), "to": ago(0), "plays": 5, "demos": 3, "downloads": 4, "new_accounts": values(r, "new_accounts"),
+    assert r["series"][-1] == {"from": ago(0), "to": ago(0), "days_with_data": 1, "plays": 5, "demos": 3, "downloads": 4, "new_accounts": values(r, "new_accounts"),
                                "active_accounts": values(r, "active_accounts")}
     assert r["tracks"]["plays"] == [{"id": t["id"], "available": True, "title": t["title"], "artist": t["artist"], "plays": 5, "demos": 3, "downloads": 3}]
     assert [x["downloads"] for x in r["tracks"]["downloads"]] == [3, 1]

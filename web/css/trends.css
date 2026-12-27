@@ -11,7 +11,8 @@
 .trends .hbars .hb-label { max-width: none; }
 .trends[aria-busy="true"] > div:not(.trends-head) { opacity: .6; }
 .trends-table { max-height: 280px; overflow: auto; }
-.tl { padding-top: 14px; }
+.tl { padding: 8px 0 0 38px; } /* podpisy skali stoją obok wykresu, nie na linii */
+.tl .gridline span { left: -38px; top: -7px; width: 32px; text-align: right; font-size: var(--fs-xs); line-height: 13px; }
 .tl-plot { position: relative; border-bottom: 1px solid var(--line-strong); cursor: crosshair; touch-action: pan-y; border-radius: 4px 4px 0 0; }
 .tl-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .tl-line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }

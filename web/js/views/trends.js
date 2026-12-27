@@ -68,11 +68,14 @@ export function trendsSettings(signal, onUnauthorized) {
       return box;
     };
     const months = r.period === '12m';
+    // Miesiąc, w którym zbieranie dopiero ruszyło, wyglądałby bez dopisku na słabszy, niż był.
+    const span = (p) => Math.round((Date.parse(p.to) - Date.parse(p.from)) / 864e5) + 1;
+    const partial = (p) => (months && p.days_with_data && p.days_with_data < span(p) ? `dane z ${p.days_with_data} z ${span(p)} dni` : null);
     const chart = (key, title, sub, unit, note) => {
       const items = r.series.map((p) => ({
         name: months ? day(p.from, { month: 'long', year: 'numeric' }) : day(p.from, { weekday: 'short', day: 'numeric', month: 'short' }),
-        short: months ? day(p.from, { month: 'short', year: '2-digit' }) : day(p.from), count: p[key], note: note?.(p) }));
-      return chartCard(title, sub, timeline(items, { label: title, unit }), { testid: `trends-chart-${key}`, table: table(items, months ? 'Miesiąc' : 'Dzień', title, note) });
+        short: months ? day(p.from, { month: 'short', year: '2-digit' }) : day(p.from), count: p[key], note: [note?.(p), partial(p)].filter(Boolean).join(', ') }));
+      return chartCard(title, sub, timeline(items, { label: title, unit }), { testid: `trends-chart-${key}`, table: table(items, months ? 'Miesiąc' : 'Dzień', title, note || months) });
     };
     const per = months ? 'według miesięcy' : 'dzień po dniu';
     body.replaceChildren(
