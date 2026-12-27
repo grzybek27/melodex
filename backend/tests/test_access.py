@@ -354,11 +354,11 @@ def test_listener_features_follow_admin_switches(shop):
     full, demo_only, guest = make_user(shop, can_download=True), make_user(shop, {**OLA, "email": "druga@example.com"}), TestClient(shop.app)
     mix, text = f"/api/tracks/{tid}/stems/mix/stream", f"/api/tracks/{tid}/karaoke"
     have = lambda c: names & set(me(c)["features"])  # noqa: E731
+
     def codes(c):
         plain, level = c.get(mix).status_code, c.get(mix.replace("/mix/", "/mix_level/")).status_code
         assert plain == level  # wyrównany podkład to też cały utwór
         return [plain, c.get(text).status_code]
-
 
     switch = lambda **f: shop.put("/api/settings/processing", json={"features": f}).status_code  # noqa: E731
     assert have(shop) == names and codes(shop) == [200, 200]
