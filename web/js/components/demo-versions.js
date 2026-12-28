@@ -6,7 +6,8 @@ import { icon } from './icons.js';
 import { playButton, semitoneLabel, keyOf, syncPlayState } from './product.js';
 import { player } from '../player.js';
 import { session } from '../session.js';
-import { keyName, keyPanel, rememberKey } from '../views/pitch.js';
+import { chooseKey, keyName, keyPanel, rememberKey } from '../views/pitch.js';
+import { voiceBox } from './voice.js';
 
 const VARIANTS = { instrumental: 'Instrumental', vocals: 'Wokal' };
 const POLL_MS = 2000;
@@ -40,12 +41,14 @@ export function demoVersions(t, signal, cleanups) {
   const hint = h('p.pitch-hint', { role: 'status', testid: 'version-hint' });
   const list = h('ul.pitch-list', { testid: 'version-list' });
   const listBox = h('div.pitch-done', { hidden: true }, h('h3', { text: 'Przygotowane wersje' }), list);
+  // Pełny dostęp ma podpowiedź do głosu w „Zmień tonację”.
+  const voice = h('div', session.features.has('demo-keys') && session.features.has('voice') && !session.canDownload ? voiceBox(t, signal, cleanups, chooseKey(select, apply)) : null);
   const semitones = () => (info?.keys ? Number(select.value) : 0);
   const statusOf = (n, v) => (failed.has(idOf(n, v)) ? 'error' : info?.items.find((x) => x.semitones === n && x.variant === v)?.status);
 
   const el = h('section.card-panel.pitch.demo-versions', { testid: 'demo-versions', hidden: true }, h('h2', { text: 'Inne wersje dema' }), lead,
     session.features.has('demo-keys') && !session.canDownload ? keyPanel(t, signal, cleanups, (k) => { key = k; draw(); }) : null, // pełny dostęp ma ją już w „Zmień tonację”
-    h('div.pitch-form', kinds, keyField, apply, remember.el), hint, listBox);
+    voice, h('div.pitch-form', kinds, keyField, apply, remember.el), hint, listBox);
 
   function drawKinds() {
     // Bez kontenera separacji zostają tylko wersje, które są już gotowe.
@@ -58,7 +61,7 @@ export function demoVersions(t, signal, cleanups) {
     }
     for (const b of kinds.children) b.setAttribute('aria-pressed', String(b.dataset.variant === variant));
     kinds.hidden = !usable.length;
-    keyField.hidden = !info.keys;
+    keyField.hidden = voice.hidden = !info.keys;
     lead.textContent = !usable.length ? 'Ten sam fragment w innej tonacji. Tempo się nie zmienia.'
       : info.keys ? 'Ten sam fragment bez wokalu albo w innej tonacji. Tempo się nie zmienia.' : 'Ten sam fragment bez wokalu.';
     el.hidden = !shown || !(info.keys || usable.length);

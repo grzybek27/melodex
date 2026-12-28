@@ -25,7 +25,7 @@ from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backu
                groups_api, helpers, helpers_api, home, home_api, inbox_api, joining_api, keys_api, link_preview, list_trash_api, lists_api, live_lists_api, mail, mail_api, media, missing_api, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, pairing_api, panel,
                panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
                status_api, stems, stems_api, stems_manage_api, stems_queue_api, support_api, tagcopy, text, trends, trends_api,
-               update_api, uploads, uploads_api, users_api, visibility, visibility_api, watches_api)
+               update_api, uploads, uploads_api, users_api, visibility, visibility_api, voice_api, watches_api)
 from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings, may_be_library
 from .metadata import UNKNOWN_ARTIST
@@ -137,6 +137,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             app.state.keys.start()
             app.state.content.start()
             app.state.bpm.start()
+            app.state.voice.start()
             app.state.processing.start()
             app.state.notices.start()
             app.state.digest.start()
@@ -158,6 +159,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.content.stop()
         app.state.clean.stop()
         app.state.bpm.stop()
+        app.state.voice.stop()
         app.state.asr.stop()
         app.state.mail.stop()
         app.state.notices.stop()
@@ -200,6 +202,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     visibility_api.register(app)
     content_api.register(app)
     bpm_api.register(app)
+    voice_api.register(app)
     pairing_api.register(app)
 
     def after_scan() -> None:

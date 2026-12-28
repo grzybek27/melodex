@@ -223,8 +223,9 @@ Wszystko pod `/api/me` wymaga sesji (`401` dla gościa) i dotyczy wyłącznie w�
 | | POST `/api/me/following/seen` | zeruje `new_count`, `204` |
 | recommend | GET `/api/me/recommended?limit=` | `{items: [{track, reason: {kind: "artist"\|"chosen"\|"genre"\|"popular", name}}]}`; liczone lokalnie z ulubionych, list, ocen, obserwowanych i historii. Bez utworów już ulubionych i niedawno słuchanych; najwyżej 3 jednego wykonawcy. Bez danych: `popular` |
 | track-key | PUT, DELETE `/api/me/keys/{track_id}` | `{semitones}` (−12…12, bez 0; 0 działa jak DELETE), `204` |
+| voice | GET, PUT, DELETE `/api/me/voice` | `{voice: {low, high} \| null}`: najniższy i najwyższy dźwięk, który ktoś śpiewa wygodnie, jako numery MIDI od 33 (A1) do 96 (C7). PUT przyjmuje `{low, high}`; `422`, gdy dzieli je mniej niż 5 półtonów, `404`, gdy funkcja jest wyłączona. DELETE działa zawsze, `204` |
 
-- `GET /api/me/library` zwraca dodatkowo `following: [artist]`, `keys: {"<track_id>": semitones}`, `ratings: {"<track_id>": 1–5}`, `watches: [{id, q, category}]` (tylko dla włączonych funkcji).
+- `GET /api/me/library` zwraca dodatkowo `following: [artist]`, `keys: {"<track_id>": semitones}`, `ratings: {"<track_id>": 1–5}`, `watches: [{id, q, category}]` (tylko dla włączonych funkcji) i `voice: {low, high}|null`.
 - `HistoryItem = {id, kind, at, track: Track|null, title, artist}`; `track: null`, gdy plik zniknął.
 - `MyStats = {plays, downloads, seconds, days: [{date: "2026-12-26", plays, seconds}], artists: [{name, plays}], tracks: [{track, plays}]}`: do 10 wykonawców i utworów;
   `days` bez luk dla `30`, a dla `365` i `0` pogrupowane po miesiącach (`date` = pierwszy dzień miesiąca). Dni liczone w strefie serwera.

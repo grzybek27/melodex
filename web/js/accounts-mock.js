@@ -20,6 +20,7 @@ import { stageFetch, stageFields } from './stage-mock.js';
 import { liveFetch, liveEntries, liveOptions, liveRefusal, LIVE_PATHS } from './live-mock.js';
 import { deleteToTrash, trashFetch, trashOn, TRASH_PATHS } from './list-trash-mock.js';
 import { watchesFetch, watchCount, watchLibrary, watchOptions, WATCH_PATHS } from './watches-mock.js';
+import { myVoice } from './voice-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const STAGE = Number(qs.get('stage') || 4);
@@ -79,9 +80,9 @@ export function takeDownloads(items, check = false) {
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, matching: true };
-const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
-export const offered = (f) => isAdmin() || ((f === 'clean' || f === 'matching' || (f === 'stage' ? signedIn() : canDownload())) && switches[f]);
+export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, matching: true, voice: true };
+const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
+export const offered = (f) => (f !== 'voice' || switches.pitch) && (isAdmin() || ((['clean', 'matching', 'voice'].includes(f) || (f === 'stage' ? signedIn() : canDownload())) && switches[f]));
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? missingFeatures(db, isAdmin()) : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, helper: isHelper(u), can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar'] });
@@ -211,7 +212,8 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
   const mine = () => db.lists.filter((l) => roleIn(l) !== 'viewer').sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const newItem = (track_id) => ({ item_id: db.nextId++, track_id, added_by: u.id, added_at: now() });
 
-  if (at('GET', '/api/me/library')) return json({ favorites: fav.filter((i) => getTrack(i.track_id)).map((i) => i.track_id), lists: mine().map(summary), ...(STAGE < 4 ? {} : { ...libraryExtras(db, u), watches: watchLibrary(db, u.id) }) });
+  if (at('GET', '/api/me/library')) return json({ favorites: fav.filter((i) => getTrack(i.track_id)).map((i) => i.track_id), lists: mine().map(summary), ...(STAGE < 4 ? {} : { ...libraryExtras(db, u), watches: watchLibrary(db, u.id), voice: db.voices?.[u.id] || null }) });
+  if (path === '/api/me/voice') return done(myVoice({ method, body, voices: db.voices ||= {}, user: u.id, allowed: offered('voice'), json, err, empty }));
   if (at('GET', '/api/me/favorites')) return json({ items: fav.filter((i) => !unseen(i.track_id)).map(outItem), unavailable: away(fav) });
   if ((m = match('PUT', /^\/api\/me\/favorites\/(\d+)$/))) {
     if (!getTrack(+m[1])) return err(404, 'Nie znaleziono utworu');

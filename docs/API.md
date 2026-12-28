@@ -580,6 +580,23 @@ Matches = {
 - Jedna wersja każdej piosenki, bez wersji tego utworu, i najwyżej dwa utwory jednego wykonawcy.
 - Brakująca tonacja utworu liczy się w tle, jak po `GET /api/tracks/{id}/key`.
 
+### Tonacja do mojego głosu
+
+Podpowiada, o ile zmienić tonację, żeby melodia zmieściła się w czyimś głosie. Dla wszystkich, także bez konta. Po wyłączeniu `voice` w `/api/settings/processing` dostaje ją tylko administrator i liczą się tylko utwory, które otworzy, a po wyłączeniu `pitch` nie dostaje jej nikt.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/voice` | `{"status": "ready", "scale": {"low": 57, "high": 74}}`: skrajne dźwięki melodii jako numery MIDI (60 = C4, jeden to półton); `404` nieznany utwór albo wyłączona funkcja |
+| GET, PUT, DELETE | `/api/me/voice` | głos zalogowanej osoby, docs/KONTA.md; głos gościa zostaje w jego przeglądarce |
+
+`status`: `ready` (`scale: null` = nikt nie śpiewa tu wyraźnej melodii, np. rap) | `processing` (liczy się z gotowego wokalu, odpytuj co kilka sekund) | `splitting` (utwór właśnie się rozdziela) | `no_stems` (nie ma ani skali, ani wokalu) | `error` (ponowna próba najwcześniej po godzinie).
+
+- Skalę liczy `backend/melodex/melody.py` z wokalu, który rozdzielił kontener separacji: bez sieci neuronowej, w osobnym procesie i jednym wątku. Utwór, na który ktoś patrzy, idzie pierwszy, a pozostałe rozdzielone liczą się same, gdy nie trwa nic ważniejszego.
+- Wynik zostaje w bazie także wtedy, gdy kontener usunie ścieżki, ktoś wyłączy separację albo utwór zniknie z biblioteki i wróci. Należy do nagrania: przeniesiony plik zachowuje skalę, inny pod tą samą ścieżką nie, a po rozdzieleniu od nowa liczy się ona jeszcze raz.
+- Skrajny dźwięk musi trwać łącznie co najmniej 0,4 s i 0,7% czasu śpiewu, więc pojedyncze okrzyki i pomyłki się nie liczą. Cichych resztek instrumentów też nie bierze pod uwagę, dlatego utwór bez śpiewu ma `scale: null`. Chórki i ozdobniki, które słychać w wokalu, mogą jednak poszerzyć skalę.
+- O ile zmienić tonację, liczy strona (`web/js/voice-fit.js`): najmniejsza zmiana, przy której melodia mieści się w głosie, także śpiewana oktawę niżej albo wyżej niż w nagraniu. Taka oktawa liczy się jak 4 półtony, więc wygrywa dopiero, gdy oszczędza większą zmianę. Gdy melodia nie mieści się nigdzie, wygrywa zmiana, przy której wystaje najmniej.
+- Śpiew do mikrofonu rozpoznaje sama przeglądarka (`web/js/voice-pitch.js`): nic nie jest nagrywane ani wysyłane. Przeglądarki dają mikrofon tylko stronom z HTTPS; bez niego dźwięki wybiera się z listy.
+
 ### Limit i folder plików
 
 | Metoda | Ścieżka | Opis |
@@ -1321,9 +1338,9 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true,
-               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "matching": true},
-               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean i matching także gości
-               // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "matching": true, "voice": true},
+               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean, matching i voice także gości
+               // (administrator ma je zawsze, a voice, gdy działa pitch); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
                "scope": "new",       // new = dodane od włączenia harmonogramu lub od ostatniego ukończonego przebiegu | all
@@ -1333,7 +1350,7 @@ Processing = {
           "progress": {"lyrics": {"done": 40, "failed": 1, "left": 12, "average": 268.4, "seconds": 3100}, …},   // average: sekundy na utwór, seconds: do końca
           "seconds": 3100, "finish": "2026-12-26T14:57"},   // całość (prace idą równolegle), czas serwera; null, dopóki nie wiadomo
   "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done", "done": {"lyrics": 52}, "failed": {"lyrics": 1}},   // done | stopped | time | offline; albo null
-  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4, "matchable": 480,   // matchable: utwory z pewną tonacją i pewnym tempem
+  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4, "matchable": 480, "voiced": 35,   // matchable: utwory z pewną tonacją i pewnym tempem; voiced: utwory ze znaną skalą melodii
               "estimate": {"lyrics": {"average": 268.4, "seconds": 13160}, "key": {…}, "demo": {"average": null, "seconds": null}}}   // null: jeszcze nie zmierzono
 }
 ```

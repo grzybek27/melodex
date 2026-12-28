@@ -24,6 +24,8 @@ class Session extends EventTarget {
   /** Zapamiętana tonacja: id utworu -> półtony; własne oceny: id utworu -> 1–5. */
   keys = new Map();
   ratings = new Map();
+  /** Mój głos: {low, high} jako numery MIDI albo null (components/voice.js). */
+  voice = null;
   /** Czego jeszcze nie widział: nowe utwory obserwowanych wykonawców, gatunków i wyszukiwań, odpowiedzi na zgłoszenia i od obsługi. */
   news = { followed: 0, watched: 0, requests: 0, support: 0 };
   /** Dzwonek: {unread, kinds}; null, gdy administrator go wyłączył albo nikt się nie zalogował. */
@@ -95,6 +97,7 @@ class Session extends EventTarget {
     const byId = (o) => new Map(Object.entries(o || {}).map(([id, v]) => [Number(id), v]));
     this.keys = byId(lib.keys);
     this.ratings = byId(lib.ratings);
+    this.voice = lib.voice || null;
     this.#changed();
   }
 
@@ -195,6 +198,7 @@ class Session extends EventTarget {
     this.watches = [];
     this.keys = new Map();
     this.ratings = new Map();
+    this.voice = null;
     this.#changed();
   }
 

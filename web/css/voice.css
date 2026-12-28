@@ -1,0 +1,37 @@
+/* Tonacja do mojego głosu: podpowiedź przy zmianie tonacji i okno „Twój głos” */
+.voice-box { margin-top: var(--s-4); }
+.card-panel p.voice-note { margin: 0; }
+.voice-advice { margin: 0 0 var(--s-4); max-width: 640px; }
+.voice-map { display: grid; gap: var(--s-3); max-width: 560px; margin-bottom: var(--s-4); font-size: 13px; color: var(--text-2); }
+.voice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); }
+.voice-map b { color: var(--text); font-weight: 600; white-space: nowrap; }
+/* Jasne pole to głos, pasek w środku to melodia, a to, co wystaje poza pole, ma inny kolor. */
+.voice-track { grid-column: 1 / -1; position: relative; height: 16px; border-radius: var(--radius-sm); background: var(--progress-bg); }
+.voice-track i { position: absolute; top: 5px; bottom: 5px; border-radius: 3px; }
+.voice-track .voice-mine { top: 0; bottom: 0; background: var(--mark-bg); border-inline: 2px solid var(--accent-2-soft); }
+.voice-mine { opacity: .8; } /* słabsze pole: pasek melodii ma na nim kontrast co najmniej 3 */
+.voice-track .voice-tune { background: var(--series); }
+.voice-track .voice-out { background: var(--warn); }
+.voice-legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
+.voice-key::before { content: ""; display: inline-block; width: 14px; height: 10px; margin-right: var(--s-2); border-radius: 2px; background: var(--warn); }
+.voice-key.is-mine::before { background: var(--mark-bg); border-inline: 2px solid var(--accent-2-soft); }
+.voice-key.is-tune::before { background: var(--series); }
+@media (forced-colors: active) { .voice-track, .voice-key::before { forced-color-adjust: none; } .voice-track { outline: 1px solid CanvasText; } }
+
+.voice-field { margin-top: var(--s-4); }
+.voice-tools { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.voice-tools .field { width: 120px; }
+[data-testid="voice-live"] { min-height: 1.45em; margin: var(--s-4) 0 0; }
+[data-testid="voice-live"]:empty { display: none; }
+.voice-meter { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-2); scroll-margin: var(--s-4); }
+.voice-meter[hidden] { display: none; }
+.voice-meter .progress { flex: 1; height: 8px; }
+.voice-heard { min-width: 72px; font-size: 28px; font-weight: 750; line-height: 1.2; }
+[data-testid="voice-dialog"] .modal-foot { flex-wrap: wrap; }
+[data-testid="voice-privacy"] { margin: var(--s-4) 0 0; font-size: 13px; }
+@media (pointer: coarse), (max-width: 767px) {
+  .voice-tools .field { flex: 1 1 100%; }
+  .voice-tools .btn { flex: 1; }
+  .voice-tools :is(.field, .btn), .voice-box .btn { min-height: 44px; }
+}
+@media (max-width: 480px) { [data-testid="voice-forget"] { flex-basis: 100%; } } /* trzy przyciski nie mieszczą się w jednym rzędzie */

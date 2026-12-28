@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, list_trash, lists, matching, panel, search, stage, watches
+from . import accounts, list_trash, lists, matching, panel, search, stage, voice, watches
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Ids = Annotated[list[Annotated[int, Field(ge=1, le=2**53)]], Field(min_length=1, max_length=500)]
@@ -112,7 +112,7 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/me/library")
     def library(user=Depends(require_user), conn=Depends(get_conn)):
-        return {"favorites": lists.favorite_ids(conn, user["id"]), "lists": mine(conn, user), **panel.library(conn, user["id"]), "watches": watches.mine(conn, user["id"])}
+        return {"favorites": lists.favorite_ids(conn, user["id"]), "lists": mine(conn, user), **panel.library(conn, user["id"]), "watches": watches.mine(conn, user["id"]), "voice": voice.mine(conn, user["id"])}
 
     @app.get("/api/me/favorites")
     def favorites(user=Depends(require_user), conn=Depends(get_conn)):

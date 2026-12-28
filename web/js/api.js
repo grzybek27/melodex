@@ -100,6 +100,8 @@ export const api = {
   pitchList: (id, signal) => req(`/api/tracks/${id}/pitch`, { signal }),
   /** Rozpoznana tonacja: processing = odpytuj dalej. Zapis (administrator) poprawia ją dla wszystkich, null przywraca automat. */
   trackKey: (id, signal) => req(`/api/tracks/${id}/key`, { signal }),
+  /** {status: ready | processing | splitting | no_stems | error, scale: {low, high} | null} */
+  trackVoice: (id, signal) => req(`/api/tracks/${id}/voice`, { signal }),
   unsureKeys: (p, signal) => req(`/api/settings/keys?${qs(p)}`, { signal }),
   /** Duplikaty i jakość plików (administrator). `list`: duplicates | damaged | low. Sprawdzanie uszkodzeń trwa w tle. */
   qualitySummary: (below, signal) => req(`/api/settings/quality?${qs({ below })}`, { signal }),

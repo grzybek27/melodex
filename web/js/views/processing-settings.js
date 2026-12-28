@@ -10,6 +10,7 @@ const POLL_MS = 4000;
 const FEATURES = [
   ['demo', 'Odsłuch dem', 'Krótki fragment z refrenem dla gości i kont bez pełnego dostępu. Bez tego nie usłyszą nic.'],
   ['pitch', 'Zmiana tonacji', 'Utwory podwyższone lub obniżone o wybraną liczbę półtonów, razem z rozpoznawaniem tonacji.'],
+  ['voice', 'Tonacja do mojego głosu', 'Podpowiada na stronie utworu, o ile zmienić tonację, żeby melodia zmieściła się w głosie słuchacza. Śpiewanie do mikrofonu działa tylko na stronie z HTTPS, bez niego dźwięki wybiera się z listy.'],
   ['stems', 'Separacja wokalu i podkładu', 'Rozdziela utwór na śpiew i muzykę. Wymaga kontenera separacji.'],
   ['lyrics', 'Rozpoznawanie tekstu', 'Zamienia śpiew na tekst do wyszukiwania i znajdowania refrenu. Wymaga kontenera separacji.'],
   ['content', 'Oznaczanie treści', 'Rodzaj treści na kafelkach i stronie utworu, znak „E” na listach i filtry. Po wyłączeniu znikają ze strony, a teksty nadal sprawdzają się w tle.'],
@@ -50,7 +51,7 @@ export function processingSettings(signal, onUnauthorized, open) {
 
   // ---------- funkcje ----------
   function drawSwitches() {
-    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser, karaoke, pobieranie miksu, wersje bez wybranych treści, listę na występ i podpowiedzi, co pasuje, administrator ma zawsze. Ich przełączniki decydują, czy dostaną je pozostali.' }), ...FEATURES.flatMap(([id, name, text]) => {
+    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser, karaoke, pobieranie miksu, wersje bez wybranych treści, listę na występ, tonację do głosu i podpowiedzi, co pasuje, administrator ma zawsze. Ich przełączniki decydują, czy dostaną je pozostali.' }), ...FEATURES.flatMap(([id, name, text]) => {
       const box = h('input', { type: 'checkbox', id: `${id}-enabled`, testid: `${id}-enabled`, checked: state.features[id] });
       box.addEventListener('change', async () => {
         box.disabled = true;
@@ -58,13 +59,22 @@ export function processingSettings(signal, onUnauthorized, open) {
           update(await api.saveProcessing({ features: { [id]: box.checked } }));
           api.invalidate(); // `Track.content` i `Track.bpm` w zapamiętanych listach zależą od włącznika
           for (const f of ['demo', 'pitch', 'bpm']) if (state.features[f]) session.features.add(f); else session.features.delete(f);
+          if (state.features.pitch) session.features.add('voice'); else session.features.delete('voice'); // administrator ma ją zawsze, gdy da się zmienić tonację
           toast(`${name}: ${box.checked ? 'włączone' : 'wyłączone'}`, { type: 'ok' });
         } catch (e) { box.checked = !box.checked; failed(e, 'Nie udało się zapisać'); } finally { box.disabled = false; box.focus(); }
       });
       const row = h('label.check-row', box, h('span', h('b', { text: name }), h('span.muted', { text: text })));
-      return id === 'matching' ? [row, matchable.el] : [row];
+      return [row, { matching: matchable.el, voice: voiced }[id]].filter(Boolean);
     }));
   }
+
+  /** Pod włącznikiem „Tonacja do mojego głosu”: ile utworów ma już skalę melodii i skąd wezmą się następne. */
+  const voiced = h('p.muted.check-note', { testid: 'voice-ready' });
+  const drawVoiced = ({ features: f, library: lib }) => {
+    voiced.textContent = !f.pitch ? 'Zmiana tonacji jest wyłączona, więc nie ma czego dopasowywać.'
+      : `Skalę melodii znamy w ${fmtNum(lib.voiced)} z ${fmtNum(lib.total)} utworów. ${!f.stems ? 'Separacja jest wyłączona, więc nowych nie przybędzie.'
+        : f.voice ? 'Liczy się sama z wokalu, gdy utwór zostanie rozdzielony.' : 'Funkcja jest wyłączona, więc kolejne nie liczą się w tle.'}`;
+  };
 
   /** Pod włącznikiem „Co pasuje do tego utworu”: ile utworów się do tego nadaje. Tempo liczy się samo, a tonacje dopiero na żądanie. */
   const matchable = (() => {
@@ -143,6 +153,7 @@ export function processingSettings(signal, onUnauthorized, open) {
     if (signal.aborted) return;
     drawStatus();
     matchable.draw(s);
+    drawVoiced(s);
     for (const t of tasks) t.box.disabled = !s.features[t.needs];
     drawNext();
   }

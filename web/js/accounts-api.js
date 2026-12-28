@@ -120,6 +120,9 @@ export const accounts = {
   resetPrefs: () => req('/api/me/prefs', { method: 'DELETE' }),
   closePrefsHint: () => req('/api/me/prefs/hint', { method: 'POST' }),
   newFromGenres: (limit, signal) => req(`/api/me/genres/new?limit=${limit}`, { signal }),
+  /** Skrajne dźwięki głosu jako numery MIDI. */
+  saveVoice: ({ low, high }) => req('/api/me/voice', json('PUT', { low, high })),
+  forgetVoice: () => req('/api/me/voice', { method: 'DELETE' }),
   rememberKey: (id, semitones) => req(`/api/me/keys/${id}`, semitones ? json('PUT', { semitones }) : { method: 'DELETE' }),
 
   // ---------- etap 4: oceny, komentarze, poczta ----------

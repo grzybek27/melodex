@@ -21,7 +21,7 @@ T = "/api/tracks/{track_id}"
 ROUTES = {
     "open": ["GET /api/openapi.json", "GET /api/docs", "GET /docs/oauth2-redirect", "GET /api/health", "GET /api/tracks", "GET /api/categories",
              f"GET {T}", f"GET {T}/versions", f"GET {T}/similar", f"GET {T}/matches", f"GET {T}/pitch", f"GET {T}/pitch/{{semitones}}", f"GET {T}/cover", f"GET {T}/waveform",
-             f"POST {T}/play", f"GET {T}/key", f"GET {T}/bpm", f"GET {T}/demo/info", f"GET {T}/clean", f"GET {T}/stems", "GET /api/artists", "GET /api/suggest", "POST /api/search/missing", "GET /api/genres", "GET /api/stats",
+             f"POST {T}/play", f"GET {T}/key", f"GET {T}/bpm", f"GET {T}/voice", f"GET {T}/demo/info", f"GET {T}/clean", f"GET {T}/stems", "GET /api/artists", "GET /api/suggest", "POST /api/search/missing", "GET /api/genres", "GET /api/stats",
              "GET /api/shared", "GET /api/shared/{token}", "GET /api/invites/{token}", "GET /api/stems", "GET /api/admin/me", "POST /api/admin/setup", "POST /api/admin/login", "POST /api/admin/logout",
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",
              "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
@@ -46,7 +46,7 @@ ROUTES = {
              "GET /api/me/following", "PUT /api/me/following", "DELETE /api/me/following", "GET /api/me/following/new",
              "POST /api/me/following/seen", "GET /api/me/watches", "POST /api/me/watches", "DELETE /api/me/watches/{watch_id}", "GET /api/me/watches/{watch_id}/new", "POST /api/me/watches/seen", "GET /api/me/prefs", "PUT /api/me/prefs", "DELETE /api/me/prefs", "POST /api/me/prefs/hint", "GET /api/me/genres/new",
              "GET /api/me/inbox", "POST /api/me/inbox/read", "DELETE /api/me/inbox", "DELETE /api/me/inbox/{entry_id}", "GET /api/me/inbox/settings", "PUT /api/me/inbox/settings",
-             "GET /api/me/digest", "PUT /api/me/digest", "GET /api/me/recommended", "PUT /api/me/keys/{track_id}", "DELETE /api/me/keys/{track_id}",
+             "GET /api/me/digest", "PUT /api/me/digest", "GET /api/me/recommended", "PUT /api/me/keys/{track_id}", "DELETE /api/me/keys/{track_id}", "GET /api/me/voice", "PUT /api/me/voice", "DELETE /api/me/voice",
              f"PUT {T}/rating", f"DELETE {T}/rating", f"POST {T}/comments", "POST /api/shared/{token}/comments",
              "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report",
              "GET /api/requests/matches", "POST /api/requests", "POST /api/requests/link", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",

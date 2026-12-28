@@ -42,6 +42,7 @@ import { cleanFetch, cleanDemo, cleanLabel, cleanMix } from './clean-mock.js';
 import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { qualityFetch } from './quality-mock.js';
 import { matchesOf } from './matching-mock.js';
+import { trackVoice } from './voice-mock.js';
 import { keyName } from './views/pitch.js';
 import { uploadsFetch, uploadsFolder, UPLOADS_OWN, UPLOADS_PATHS } from './uploads-mock.js';
 
@@ -676,7 +677,7 @@ export async function mockFetch(input, init = {}) {
       run: p.run && { source: 'manual', started: p.run.meta.started, until: null, scanning: false, scope: 'all', left: Object.fromEntries(p.run.tasks.map((t) => [t, Math.ceil(total * share)])),
         progress: Object.fromEntries(p.run.tasks.map((t) => [t, { done: total - Math.ceil(total * share), failed: 0, left: Math.ceil(total * share), average: PACE_MOCK[t], seconds: Math.ceil(total * share) * PACE_MOCK[t] }])),
         seconds: Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])), finish: local(new Date(Date.now() + 1000 * Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])))) },
-      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null } }, lyrics_seconds: 610000, lyrics_pace: 1.4, matchable: visibleTracks().filter((t) => bpmOf(t)?.sure && knownKey(t)?.sure).length },
+      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null } }, lyrics_seconds: 610000, lyrics_pace: 1.4, voiced: 14, matchable: visibleTracks().filter((t) => bpmOf(t)?.sure && knownKey(t)?.sure).length },
     }, method === 'POST' ? 202 : 200);
   }
   if (path === '/api/settings/demo') {
@@ -865,6 +866,7 @@ export async function mockFetch(input, init = {}) {
       if (!offered('matching')) return err(404, 'Podpowiedzi, co pasuje do utworu, są wyłączone');
       return json(matchesOf(t, { tracks: visibleTracks(), keyOf: switches.pitch ? knownKey : null, bpmOf: switches.bpm ? bpmOf : null, songOf: (x) => songKey(x.title), artistOf: (x) => mainArtist(x.artist), pub, limit: Number(u.searchParams.get('limit')) || 12 }));
     }
+    if (sub === 'voice') return offered('voice') ? json(trackVoice(t, stemJob(t))) : err(404, 'Dopasowanie tonacji do głosu jest wyłączone');
     if (sub === 'similar') { // co siódmy utwór nie ma analizy, a przy 13 Navidrome nie odpowiada
       if (t.id === 13) return err(503, 'Navidrome nie odpowiada');
       const limit = Number(u.searchParams.get('limit')) || 12;

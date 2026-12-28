@@ -78,6 +78,9 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
       icon('error'), h('span', { text: message }), info.can_order ? retry : null)));
   };
 
+  /** Skala melodii liczy się z wokalu, więc voice.js czeka na te ścieżki. */
+  const announce = () => document.dispatchEvent(new CustomEvent('melodex:stems', { detail: t.id }));
+
   const eta = createEta();
   const showProgress = (j) => {
     const left = eta(j.status === 'queued' ? 0 : j.progress || 0);
@@ -104,6 +107,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
   const showReady = (j) => {
     ready = j;
     clearList();
+    announce();
     lead.textContent = j.stems.some((s) => s.id === 'instrumental_level')
       ? 'Osobna ścieżka wokalu i dwa podkłady do wyboru: oryginalny oraz wyrównany, z podgłośnionymi miejscami, w których muzyka cichnie pod wokalem.'
       : 'Osobna ścieżka wokalu i podkład bez wokalu.';
@@ -153,7 +157,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
   async function order(again = false) {
     clearTimeout(timer);
     showProgress({ ...(again && ready), status: 'processing', progress: 0 });
-    try { handle(await api.stemsOrder(t.id, models.length ? { model: chosen, again } : null)); } catch (e) {
+    try { handle(await api.stemsOrder(t.id, models.length ? { model: chosen, again } : null)); announce(); } catch (e) {
       if (alive) showError(e.status === 401 ? 'Sesja administratora wygasła. Zaloguj się w Ustawieniach.' : e.message);
     }
   }

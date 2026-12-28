@@ -12,6 +12,7 @@ import { accounts } from '../accounts-api.js';
 import { actionFailed } from '../components/track-actions.js';
 import { session } from '../session.js';
 import { createEta, withEta } from '../eta.js';
+import { voiceBox } from '../components/voice.js';
 
 const MAX_PITCH_DURATION = 3 * 3600; // limit serwera (docs/API.md)
 const POLL_MS = 800;
@@ -50,6 +51,13 @@ export function rememberKey(t, select, name, testid) {
 
 const shownKeys = new Map(); // id utworu -> tonacja pokazywana na stronie; o zmianie mówi zdarzenie „melodex:key”
 export const knownKey = (id) => shownKeys.get(id) || null;
+
+/** „Ustaw” w podpowiedzi do głosu: wybiera tonację w menu, a zatwierdza ją człowiek. */
+export const chooseKey = (select, apply) => (n) => {
+  select.value = String(n);
+  select.dispatchEvent(new Event('change'));
+  (apply.disabled ? select : apply).focus();
+};
 
 const localKeys = new Map(); // id utworu -> tonacja wybrana przez gościa; znika po odświeżeniu strony
 
@@ -204,6 +212,7 @@ export function pitchPanel(t, signal, cleanups) {
     h('p.muted', { text: tooLong ? 'Ten utwór jest za długi, żeby zmienić jego tonację (limit: 3 godziny).'
       : `Tempo i długość pozostają bez zmian.${minutes >= 1 ? ` To długie nagranie — przygotowanie potrwa około ${fmtNum(minutes)} min.` : ''}` }),
     keyBox,
+    tooLong || !session.features.has('voice') ? null : voiceBox(t, signal, cleanups, chooseKey(select, apply)),
     h('div.pitch-form', h('label.label', { for: 'pitch-select', text: 'Nowa tonacja' }), select, apply, remember.el),
     hint, listBox);
 }

@@ -128,7 +128,7 @@
 
 /* ---------- Bez przezroczystości ---------- */
 :where([data-contrast="high"]) .topbar.scrolled { backdrop-filter: none; box-shadow: 0 2px 0 var(--line-strong); }
-:where([data-contrast="high"]) .cta-detail { opacity: 1; }
+:where([data-contrast="high"]) :is(.cta-detail, .voice-mine) { opacity: 1; }
 :where([data-contrast="high"]) .view.loading > .view-inner { opacity: 1; }
 :where([data-contrast="high"]) .btn.danger { background: #8f1414; color: #fff; }
 :where([data-contrast="high"]) .btn.danger:hover { background: #6b0f0f; }

@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -523,6 +523,24 @@ CREATE TABLE IF NOT EXISTS hidden_tracks (
 CREATE INDEX IF NOT EXISTS ix_hidden_tracks_until ON hidden_tracks(until) WHERE until IS NOT NULL;
 -- Zawsze pusta. U słuchacza zasłania ją widok z numerami ukrytych (visibility.only_visible). Tabela, bo kopii bazy z widokiem nie da się przywrócić (backup.py).
 CREATE TABLE IF NOT EXISTS unseen (track_id INTEGER PRIMARY KEY);
+
+-- v35: Tonacja do mojego głosu (voice.py). Wysokości to numery MIDI, 60 = C4.
+-- Skala bez klucza obcego: gdy utwór zniknie i wróci, wokalu, z którego powstała, może już nie być w kontenerze.
+CREATE TABLE IF NOT EXISTS track_voice (
+    track_id INTEGER PRIMARY KEY,
+    mark     TEXT NOT NULL,               -- nagranie, z którego pochodzi wynik: tracks.fingerprint albo size:<bajty>
+    version  INTEGER NOT NULL,            -- voice.VERSION
+    made     REAL NOT NULL,               -- kiedy powstał zmierzony wokal: po rozdzieleniu od nowa liczymy jeszcze raz
+    low      REAL,                        -- skrajne dźwięki melodii; NULL = nikt nie śpiewa wyraźnej melodii
+    high     REAL,
+    at       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_voice (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    low     INTEGER NOT NULL,
+    high    INTEGER NOT NULL,
+    at      TEXT NOT NULL
+);
 """
 
 

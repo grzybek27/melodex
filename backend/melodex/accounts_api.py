@@ -106,7 +106,7 @@ def register(app: FastAPI) -> None:
         versions = sorted(demo_variants.rights(conn, full=full, signed_in=True)) if user else []
         versions = [f for f in versions if f == "demo-keys" or app.state.stems.installed]
         # Gość włącza i wyłącza odsłuch bez wybranych treści tylko w sekcji na stronie utworu; gdy jest ukryta, dawny wybór nie może go już wiązać.
-        listener = [f for f in processing.LISTENER if f != "clean" or user or "clean" in home.track_sections(conn)]
+        listener = [f for f in processing.LISTENER if (f != "clean" or user or "clean" in home.track_sections(conn)) and (f != "voice" or switches["pitch"])]
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
             **({"news": {"followed": panel.unseen_count(conn, user["id"]), "watched": watches.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"]), "support": support.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
