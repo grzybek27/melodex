@@ -62,7 +62,7 @@ def is_fragment(key: str) -> bool:
 
 
 def forget_orders(service: clean.CleanService, conn, kind: str, key: str) -> None:
-    """Usunięte z kolejki rozdzielanie nie wróci do niej ze zlecenia wersji bez wybranych treści. Rozpoznawanie pilnuje tego w AsrService.cancel.
+    """Usunięte z kolejki rozdzielanie nie wróci do niej ze zlecenia wersji bez niepożądanych treści. Rozpoznawanie pilnuje tego w AsrService.cancel.
     Usunięcie starego błędu z listy nie dotyczy zlecenia, które właśnie czeka na nową próbę."""
     track = conn.execute("SELECT * FROM tracks WHERE id = ?", (id_of(key),)).fetchone() if kind == "stems" else None
     if track is None or service.worker.key(track) != key:       # fragment dema albo plik zmieniony od zlecenia

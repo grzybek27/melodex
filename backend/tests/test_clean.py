@@ -154,6 +154,7 @@ def peak(ch, a, b):
     return max(abs(v) for v in ch[round(a * SR):round(b * SR)]) / 32768
 
 
+EVERY = list(content_rules.KINDS)
 SPANS = ((1.5, 2.0), (2.6, 3.1))
 
 
@@ -479,10 +480,10 @@ def test_mix_says_what_to_do_first(shop):
         r = shop.post(f"{shop.base}/mixes", json={"vocals": 50, "instrumental": 100, "remove": ["vulgar"]})
         assert r.status_code == 409, r.text
         return r.json()["detail"]
-    assert refused(True) == "Najpierw przygotuj wersję z wyciszeniami w części „Bez wybranych treści”"
+    assert refused(True) == "Najpierw przygotuj wersję z wyciszeniami w części „Bez niepożądanych treści”"
     assert "w części" not in refused(False) and "w ustawieniach konta" in refused(False)     # nie odsyła do ukrytej sekcji
     assert shop.post(f"{shop.base}/clean", json={"kinds": ["vulgar"]}).status_code == 202
-    assert "jeszcze przygotowywana" in refused(True) and "w części „Bez wybranych treści”" in refused(True)
+    assert "jeszcze przygotowywana" in refused(True) and "w części „Bez niepożądanych treści”" in refused(True)
     assert "jeszcze przygotowywana" in refused(False) and "w części" not in refused(False)
 
 
@@ -591,10 +592,10 @@ def test_rights_and_switches(shop):
 
     assert me(full)["user"]["clean"] is False and full.patch("/api/me", json={"clean": True}).json()["clean"] is True
     assert me(full)["user"]["clean"] and full.patch("/api/me", json={"name": "Nowa"}).json()["name"] == "Nowa" and me(full)["user"]["clean"]
-    assert me(full)["user"]["clean_kinds"] == ["vulgar"]
+    assert me(full)["user"]["clean_kinds"] == EVERY      # sam włącznik usuwa wszystkie rodzaje
     u = full.patch("/api/me", json={"clean": True, "clean_kinds": ["violence", "vulgar"]}).json()
     assert u["clean"] is True and u["clean_kinds"] == ["vulgar", "violence"] and full.patch("/api/me", json={"clean": True}).json()["clean_kinds"] == u["clean_kinds"]
-    assert full.patch("/api/me", json={"clean": False, "clean_kinds": ["sex"]}).json()["clean"] is False and me(full)["user"]["clean_kinds"] == ["vulgar"]
+    assert full.patch("/api/me", json={"clean": False, "clean_kinds": ["sex"]}).json()["clean"] is False and me(full)["user"]["clean_kinds"] == EVERY
     assert full.patch("/api/me", json={"clean_kinds": ["inne"]}).status_code == 422 and full.patch("/api/me", json={"clean_kinds": []}).status_code == 422
     assert full.patch("/api/me", json={"clean_kinds": ["sex"]}).status_code == 422 and me(full)["user"]["clean"] is False      # same rodzaje nie włączają ustawienia
     assert full.patch("/api/me", json={"clean": 1}).status_code == 422 and full.patch("/api/me", json={}).status_code == 422

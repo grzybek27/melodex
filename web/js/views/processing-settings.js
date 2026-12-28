@@ -20,8 +20,8 @@ const FEATURES = [
   ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],
   ['mixdown', 'Pobieranie własnego miksu dla użytkowników', 'Plik z głośnością wokalu i podkładu oraz tonacją ustawionymi w mikserze.'],
-  ['clean', 'Odtwarzanie bez wybranych treści', 'Wokal cichnie na czas wulgaryzmów albo innych wybranych treści, a muzyka gra dalej. Dla wszystkich, bez pobierania, także w demie. Wymaga separacji i rozpoznawania tekstu.'],
-  ['cleanmix', 'Pobieranie bez wybranych treści', 'Plik z wyciszonymi miejscami, np. o seksie albo przemocy, dla kont z dostępem do pełnych utworów.'],
+  ['clean', 'Odtwarzanie bez niepożądanych treści', 'Wokal cichnie na czas wulgaryzmów i innych niepożądanych treści, a muzyka gra dalej. Dla wszystkich, bez pobierania, także w demie. Wymaga separacji i rozpoznawania tekstu.'],
+  ['cleanmix', 'Pobieranie bez niepożądanych treści', 'Plik z wyciszonymi miejscami, np. o seksie albo przemocy, dla kont z dostępem do pełnych utworów.'],
   ['stage', 'Lista na występ', 'Widok własnej listy na scenę: tonacja, notatka i następny utwór. Dla każdego konta, bez tekstów piosenek.'],
   ['stage_text', 'Teksty na liście na występ', 'Pełne teksty wszystkich utworów z listy w widoku na scenę, dla kont z dostępem do pełnych utworów. Teksty chroni prawo autorskie, więc włącz tylko, jeśli wolno Ci je pokazywać.'],
 ];
@@ -55,7 +55,7 @@ export function processingSettings(signal, onUnauthorized, open) {
 
   // ---------- funkcje ----------
   function drawSwitches() {
-    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser, karaoke, pobieranie miksu, wersje bez wybranych treści, listę na występ, tonację do głosu i podpowiedzi, co pasuje, administrator ma zawsze. Ich przełączniki decydują, czy dostaną je pozostali.' }), ...FEATURES.flatMap(([id, name, text]) => {
+    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser, karaoke, pobieranie miksu, wersje bez niepożądanych treści, listę na występ, tonację do głosu i podpowiedzi, co pasuje, administrator ma zawsze. Ich przełączniki decydują, czy dostaną je pozostali.' }), ...FEATURES.flatMap(([id, name, text]) => {
       const box = h('input', { type: 'checkbox', id: `${id}-enabled`, testid: `${id}-enabled`, checked: state.features[id] });
       box.addEventListener('change', async () => {
         box.disabled = true;

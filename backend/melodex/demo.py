@@ -937,7 +937,7 @@ class DemoService:
         if source is None:
             source, start = Path(track["path"]), plan.start
         else:  # ścieżki z separacji mają zawsze 44,1 kHz
-            track = {**track, "path": str(source), "sample_rate": 44100, "title": f"{track['title']} ({'wyciszone wybrane treści' if variant.startswith('clean') else variant})"}
+            track = {**track, "path": str(source), "sample_rate": 44100, "title": f"{track['title']} ({'wyciszone niepożądane treści' if variant.startswith('clean') else variant})"}
         try:
             self._call(render_command({**track, "path": str(source)}, start, plan.duration, semitones, bool(self.rubberband), tmp), RENDER_TIMEOUT)
             if not tmp.is_file() or tmp.stat().st_size < 1000:

@@ -125,13 +125,13 @@ def register(app: FastAPI) -> None:
         return job
 
     def muted(request: Request, conn, track: dict, plan: demo.Plan, semitones: int, variant: str, mask: int, order: bool):
-        """Wersja bez wybranych treści (`mask`): (status, plik, opis) z CleanService.demo; None, gdy zwykła jest w porządku."""
+        """Wersja bez niepożądanych treści (`mask`): (status, plik, opis) z CleanService.demo; None, gdy zwykła jest w porządku."""
         if not (processing.features(conn)["clean"] or is_admin(request, conn)):
-            raise HTTPException(403, "Odtwarzanie bez wybranych treści jest wyłączone")
+            raise HTTPException(403, "Odtwarzanie bez niepożądanych treści jest wyłączone")
         if variant == "instrumental":       # nie ma w nim słów
             return None
         if variant:
-            return "refused", None, {"muted": 0, "unplaced": 0, "message": "Sam wokal nie ma wersji bez wybranych treści."}
+            return "refused", None, {"muted": 0, "unplaced": 0, "message": "Sam wokal nie ma wersji bez niepożądanych treści."}
         if plan.start is None:              # najpierw trzeba wiedzieć, który to fragment
             if order and D.request(track["id"], 0).status == "error":
                 raise HTTPException(422, "Nie udało się przygotować dema tego utworu")
@@ -171,7 +171,7 @@ def register(app: FastAPI) -> None:
                     except FileNotFoundError:  # usunięty przez sprzątanie w tej samej chwili: następne żądanie zrobi go od nowa
                         pass
                 if status in ("refused", "error"):
-                    raise HTTPException(409, about["message"] or "Nie udało się przygotować wersji bez wybranych treści")
+                    raise HTTPException(409, about["message"] or "Nie udało się przygotować wersji bez niepożądanych treści")
                 return JSONResponse({"status": "processing"}, status_code=202, headers={"Cache-Control": "no-store"})
         if not variant and plan.source != "manual":  # refren z tekstu jest pewniejszy: brakujący tekst rozpozna się w tle, a demo poprawi samo
             app.state.processing.listened(conn, track_id, demo=True)
@@ -244,7 +244,7 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/tracks/{track_id}/demo/info")
     def demo_info(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), clean: bool = False, kinds: Annotated[list[Kind], Query(max_length=20)] = [], conn=Depends(get_conn)):
-        """`clean`: wersja bez wybranych treści (`kinds`, domyślnie wulgaryzmy). `refused` = nie wiadomo, co wyciszyć; `muted` = 0 znaczy, że gra zwykłe demo.
+        """`clean`: wersja bez niepożądanych treści (`kinds`, domyślnie wulgaryzmy). `refused` = nie wiadomo, co wyciszyć; `muted` = 0 znaczy, że gra zwykłe demo.
         `present`: rodzaje treści w całym utworze, jak w /clean."""
         check_semitones(semitones)
         allowed(request, conn, semitones, variant)

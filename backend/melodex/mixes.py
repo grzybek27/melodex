@@ -69,7 +69,7 @@ class Spec:
             parts.append(pitch.label(self.semitones))
         if self.clean:      # nigdy „czysta”: automat mógł coś przeoczyć
             names = [KIND_NAMES[k] for k, bit in content_rules.BITS.items() if self.clean & bit]
-            parts.append(f"wyciszone: {', '.join(names)}" if len(names) < 4 else "wyciszone wybrane treści")
+            parts.append(f"wyciszone: {', '.join(names)}" if len(names) < 4 else "wyciszone niepożądane treści")
         return ", ".join(parts)
 
 

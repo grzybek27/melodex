@@ -763,7 +763,7 @@ class CleanService:
     # --- demo -----------------------------------------------------------------------------------
 
     def demo(self, conn: sqlite3.Connection, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, mask: int = VULGAR, *, order: bool) -> tuple[str, Path | None, dict]:
-        """Fragment demo bez wybranych treści. (status, plik, {muted, unplaced, message, version}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć.
+        """Fragment demo bez niepożądanych treści. (status, plik, {muted, unplaced, message, version}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć.
         Dema słucha się bez konta, a rodzajów można zaznaczyć dowolnie dużo, więc powstaje sam fragment, nigdy plik całego utworu."""
         a = self.analysis(conn, track)
         spans, lost = a.spans(mask), a.unplaced(mask)
@@ -787,7 +787,7 @@ class CleanService:
             except (Problem, stems.Offline, stems.WorkerError):
                 blocked = True
             if blocked:
-                return "refused", None, {**info, "message": "Wersja bez wybranych treści nie jest jeszcze przygotowana."}
+                return "refused", None, {**info, "message": "Wersja bez niepożądanych treści nie jest jeszcze przygotowana."}
             if order:
                 self._cut(demos, track, plan, semitones, variant, inside, source, name)
         return self._cuts.get(name) or "none", None, info

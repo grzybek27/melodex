@@ -101,7 +101,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
-`User = {id, name, email, role: "user"|"admin", helper, can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `helper`: pomocnik, zawsze `false` u administratora; `clean`: odtwarzaj bez wybranych treści, `clean_kinds`: których (`["vulgar"]`, gdy wyłączone); `avatar_url` to gotowy adres obrazu albo `null`.
+`User = {id, name, email, role: "user"|"admin", helper, can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `helper`: pomocnik, zawsze `false` u administratora; `clean`: odtwarzaj bez niepożądanych treści, `clean_kinds`: których (wszystkie, gdy wyłączone albo nikt nie wybrał); `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator, a pomocnik wtedy, gdy administrator na to pozwoli.
 
@@ -517,7 +517,7 @@ PitchJob = {
 
 - Format wyniku: FLAC/WAV → FLAC (bezstratnie), reszta → MP3 o bitrate źródła (128–320 kb/s); okładka i tagi zachowane.
 - Renderowanie: jedno naraz, w tle; czas ≈ **5 s na minutę nagrania** (4 min → ~18 s, set 86 min → ~7,5 min na 2 rdzeniach).
-  Pliki > 3 h → `422`. Wyniki zostają na dysku; po przekroczeniu limitu nowe zastępują najdawniej używane (odsłuch i pobranie odnawiają plik). Wersje bez wybranych treści znikają jako ostatnie, dopóki zajmują najwyżej połowę limitu.
+  Pliki > 3 h → `422`. Wyniki zostają na dysku; po przekroczeniu limitu nowe zastępują najdawniej używane (odsłuch i pobranie odnawiają plik). Wersje bez niepożądanych treści znikają jako ostatnie, dopóki zajmują najwyżej połowę limitu.
 - UI: po `202` odpytuj GET co 0,5–1 s aż do `ready`/`error`.
 
 ### Tonacja utworu
@@ -900,7 +900,7 @@ Content = {"checked": true, "kinds": ["vulgar", "sex"], "source": "auto"}   // s
 ```
 
 `kinds`: `vulgar` wulgaryzmy, `sex` seks, `violence` przemoc, `drugs` narkotyki, `alcohol` alkohol, `hate` nienawiść i poniżanie, `selfharm` samobójstwo i samookaleczenie.
-Słuchacze dostają sam wynik w `Track.content`, bez cytatów, i tylko gdy `features` zawiera `"content"` (wyłącznik w `/api/settings/processing`). Po wyłączeniu znika też pole `treść:` w wyszukiwarce i `present` z rozdziału „Bez wybranych treści”; sprawdzanie w tle działa dalej, a administrator widzi wyniki na stronie utworu.
+Słuchacze dostają sam wynik w `Track.content`, bez cytatów, i tylko gdy `features` zawiera `"content"` (wyłącznik w `/api/settings/processing`). Po wyłączeniu znika też pole `treść:` w wyszukiwarce i `present` z rozdziału „Bez niepożądanych treści”; sprawdzanie w tle działa dalej, a administrator widzi wyniki na stronie utworu.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
@@ -1191,7 +1191,7 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 | GET | `/api/tracks/{id}/karaoke` | `{"lines":[{"start":12.0,"end":15.5,"text":"…"}]}`, puste bez tekstu z czasami; `403`, gdy `karaoke` jest wyłączone |
 | GET | `/api/tracks/{id}/stems/mix_level/stream` | to samo z wyrównanym podkładem; adres jest w `mix_level_url` (`null`, gdy utwór go nie ma) |
 | POST | `/api/tracks/{id}/mixes` | Z `"levelled": true` w miksie jest wyrównany podkład, a `name` ma na końcu `w` (`409`, gdy utwór go nie ma). `{"semitones": 2}` = plik miksera w innej tonacji (FLAC, 4 kanały); `{"semitones": 0, "vocals": 30, "instrumental": 100}` = gotowy miks do pobrania (0–100, co 5; format jak przy zmianie tonacji). `200` gotowe, `202` w toku: `{"name":"0v30i100","label":"wokal 30%, podkład 100%","status":"none\|queued\|processing\|ready\|error","progress":0.4,"error":null,"url":null}`. `409` bez rozdzielonych ścieżek, `422` zła wartość, `429` pełna kolejka, `403`, gdy funkcja (`mixer`/`karaoke` albo `mixdown`) jest wyłączona, `404` przy wyłączonej separacji lub, dla innej tonacji, wyłączonej zmianie tonacji |
-| GET | `/api/tracks/{id}/mixes/{name}` | stan; `none`, gdy nikt go nie zamówił. Miks bez wybranych treści może mieć też `clean` albo `unchecked`, gdy nie ma już czego wyciszać. Każdy stan poza `queued` i `processing` kończy odpytywanie |
+| GET | `/api/tracks/{id}/mixes/{name}` | stan; `none`, gdy nikt go nie zamówił. Miks bez niepożądanych treści może mieć też `clean` albo `unchecked`, gdy nie ma już czego wyciszać. Każdy stan poza `queued` i `processing` kończy odpytywanie |
 | GET | `/api/tracks/{id}/mixes/{name}/file` | plik z Range; miks z głośnościami jako załącznik, liczony do pobrań. `409`, gdy nie jest gotowy |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/download` | załącznik „Wykonawca - Tytuł (podkład).flac” (lub `.mp3`), zwiększa `downloads` |
 
@@ -1288,7 +1288,7 @@ Czasy pochodzą wyłącznie z ostatnio ukończonych zadań tego samego rodzaju (
 Liczbę rdzeni, RAM i dysk samego kontenera zmienia skrypt hosta (`bash melodex-stems.sh`): kontener celowo nie ma władzy nad hostem.
 Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku kontenera zostaje mało wolnego miejsca.
 
-## Bez wybranych treści
+## Bez niepożądanych treści
 
 Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,25 s przed i 0,05 s po), pozostałe rodzaje jako cały wers.
 Miejsca pochodzą ze słów rozpoznanych w nagraniu i z tekstu utworu ułożonego obok nich; tekst z pliku zostaje nietknięty. Wynik nigdy nie jest obietnicą, że utwór jest czysty: `unplaced` mówi, ile znalezionych treści nie dało się umiejscowić (więc je słychać), a automat mógł coś przeoczyć.

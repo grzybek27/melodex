@@ -2,7 +2,7 @@
 export const TRACK_SECTIONS = {
   listen: ['Odsłuch', 'Wykres dźwięku, przewijanie, głośność, tempo i wybór dema. Utwór można włączyć też na górze strony'],
   demo_versions: ['Inne wersje dema', 'Demo w innej tonacji, sam podkład albo sam wokal'],
-  clean: ['Bez wybranych treści', 'Odtwarzanie i pobieranie z wyciszonymi słowami'],
+  clean: ['Bez niepożądanych treści', 'Odtwarzanie i pobieranie z wyciszonymi słowami'],
   pitch: ['Zmień tonację', 'Tylko z pełnym dostępem. Tu poprawiasz też rozpoznaną tonację'],
   stems: ['Wokal i podkład', 'Tylko z pełnym dostępem'],
   lyrics: ['Tekst piosenki', 'Widzi tylko administrator. Tu rozpoznajesz i poprawiasz tekst'],

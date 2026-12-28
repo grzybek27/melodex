@@ -66,7 +66,7 @@ def user_out(u: sqlite3.Row) -> dict:
     return {"id": u["id"], "name": u["name"], "email": u["email"], "role": u["role"],
             "can_download": access.full(u), "access_until": None if u["role"] == "admin" else u["access_until"],
             "download_limit": access.limit_of(u), "avatar_url": accounts.avatar_url(u["id"], u["avatar"]),
-            "helper": helpers.is_helper(u), "created_at": u["created_at"], "clean": bool(u["clean"]), "clean_kinds": content.names(u["clean"]) or ["vulgar"]}
+            "helper": helpers.is_helper(u), "created_at": u["created_at"], "clean": bool(u["clean"]), "clean_kinds": content.names(u["clean"]) or list(content.rules.KINDS)}
 
 
 def register(app: FastAPI) -> None:
@@ -105,7 +105,7 @@ def register(app: FastAPI) -> None:
         # Inne wersje dema są tylko dla kont; bez kontenera separacji instrumentalu nie ma jak zrobić.
         versions = sorted(demo_variants.rights(conn, full=full, signed_in=True)) if user else []
         versions = [f for f in versions if f == "demo-keys" or app.state.stems.installed]
-        # Gość włącza i wyłącza odsłuch bez wybranych treści tylko w sekcji na stronie utworu; gdy jest ukryta, dawny wybór nie może go już wiązać.
+        # Gość włącza i wyłącza odsłuch bez niepożądanych treści tylko w sekcji na stronie utworu; gdy jest ukryta, dawny wybór nie może go już wiązać.
         listener = [f for f in processing.LISTENER if (f != "clean" or user or "clean" in home.track_sections(conn)) and (f != "voice" or switches["pitch"])]
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,

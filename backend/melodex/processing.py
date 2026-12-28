@@ -26,7 +26,7 @@ NEEDS = {"lyrics": ("lyrics",), "key": ("pitch",), "demo": ("demo",), "clean": (
 FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice")
 LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
             "stage": True, "stage_text": False,
-            "clean": True, "cleanmix": True,      # clean: odtwarzanie bez wulgaryzmów, cleanmix: pobieranie bez wybranych treści
+            "clean": True, "cleanmix": True,      # clean: odtwarzanie bez wulgaryzmów, cleanmix: pobieranie bez niepożądanych treści
             "matching": True,                     # „Co pasuje do tego utworu”
             "voice": True}                        # Tonacja do mojego głosu; bez zmiany tonacji nie ma czego dopasować
 ANY_ACCOUNT = {"stage"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu

@@ -76,15 +76,15 @@ export function cleanFetch({ t, places, method, body, params, offered, marks, ad
   return json({ ...rest, ...(marks ? { present } : {}), name, url: done ? `${base}/stream?v=${version}` : null, download_url: done && !mixer && offered('cleanmix') ? `${base}/file` : null }, method === 'POST' && s.status !== 'ready' ? 202 : 200);
 }
 
-/** Dopisek do informacji o demie bez wybranych treści; `status` tylko przy odmowie. `muted` liczy miejsca w samym fragmencie. */
+/** Dopisek do informacji o demie bez niepożądanych treści; `status` tylko przy odmowie. `muted` liczy miejsca w samym fragmencie. */
 export function cleanDemo(t, stems, kinds, marks, { start, duration }) {
   const a = placesOf(t), mine = (x) => (kinds.length ? kinds : ['vulgar']).includes(x.kind);
   const inside = start == null ? [] : a.places.filter((p) => mine(p) && p.end > start && p.start < start + duration);
   const out = { muted: inside.length, ...(inside.length ? { version: inside.map((p) => Math.round(p.start * 100 + p.end)).join('-') } : {}), unplaced: a.unplaced.filter(mine).length, message: null, ...(marks ? { present: presentIn(a) } : {}) };
   if (!a.checked) return { ...out, status: 'refused', message: 'Nie wiemy, co jest w tekście: nie mamy tekstu tego utworu.' };
-  return a.places.some(mine) && !(a.timed && stemsIn(t, stems)) ? { ...out, status: 'refused', message: 'Wersja bez wybranych treści nie jest jeszcze przygotowana.' } : out;
+  return a.places.some(mine) && !(a.timed && stemsIn(t, stems)) ? { ...out, status: 'refused', message: 'Wersja bez niepożądanych treści nie jest jeszcze przygotowana.' } : out;
 }
-/** Własny miks bez wybranych treści: {mask, unplaced}; mask 0 = nie ma czego wyciszać, więc zwykły miks. null = trzeba go najpierw przygotować. */
+/** Własny miks bez niepożądanych treści: {mask, unplaced}; mask 0 = nie ma czego wyciszać, więc zwykły miks. null = trzeba go najpierw przygotować. */
 export function cleanMix(t, kinds) {
   const a = placesOf(t), found = presentIn(a).filter((k) => kinds.includes(k));
   if (!past(words, t.id, WORDS_MS)) return null;

@@ -1,6 +1,6 @@
 // Odsłuch pojedynczego utworu: jeden wspólny <audio> + Web Audio AnalyserNode (wizualizer) + Media Session.
 // Bez kolejki: start innego utworu zastępuje poprzedni. Zdarzenia: track, state, time, volume, error, demo (znany fragment),
-// refused (nie ma wersji bez wybranych treści: {message, track, again}).
+// refused (nie ma wersji bez niepożądanych treści: {message, track, again}).
 import { api } from './api.js';
 import { consentOf, mutedIn, prepareClean, Refused } from './clean.js';
 import { playsDemo, prepareDemo } from './demo.js';
@@ -81,7 +81,7 @@ class Player extends EventTarget {
   /** Co powinno być wyciszone w tym utworze. */
   _wanted(t) { return this._agreed(t) ? [] : mutedIn(t); }
 
-  /** Odtwarza utwór od początku albo od sekundy `at`. `anyway`: true = oryginał, chociaż włączony jest odsłuch bez wybranych treści, false = cofa tę zgodę.
+  /** Odtwarza utwór od początku albo od sekundy `at`. `anyway`: true = oryginał, chociaż włączony jest odsłuch bez niepożądanych treści, false = cofa tę zgodę.
       `same`: ciąg dalszy tego samego odsłuchu w innej wersji, więc statystyki liczą go raz. `whole`: `at` to chwila w całym utworze, więc demo się nie nadaje. */
   async playTrack(t, at = 0, { anyway = this._agreed(t), same = false, whole = same && this._whole } = {}) {
     const my = ++this._seq;
@@ -134,7 +134,7 @@ class Player extends EventTarget {
     this.audio.load();
   }
 
-  /** Zmienił się odsłuch bez wybranych treści (przełącznik albo rodzaje) w tym utworze, a bez `id` we wszystkich. */
+  /** Zmienił się odsłuch bez niepożądanych treści (przełącznik albo rodzaje) w tym utworze, a bez `id` we wszystkich. */
   switchClean(id) {
     const t = this.current;
     if (id != null && t && t.id !== id) return;

@@ -73,7 +73,7 @@ export const accounts = {
   listened: (trackId, seconds) => req('/api/me/listened', { ...json('POST', { track_id: trackId, seconds }), keepalive: true }),
   myStats: (days, signal) => req(`/api/me/stats?days=${days}`, { signal }),
   rename: (name) => req('/api/me', json('PATCH', { name })),
-  /** Odtwarzaj bez wybranych treści; `kinds`: których. */
+  /** Odtwarzaj bez niepożądanych treści; `kinds`: których. */
   saveClean: (clean, kinds) => req('/api/me', json('PATCH', { clean, clean_kinds: kinds })),
   /** 403 = złe hasło, 409 = adres zajęty. */
   changeEmail: (email, password) => req('/api/me/email', json('PUT', { email, password })),

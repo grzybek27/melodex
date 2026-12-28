@@ -1,4 +1,4 @@
-// „Bez wybranych treści” na stronie utworu: jeden wybór rodzajów dla odsłuchu i pliku, oraz lista miejsc dla administratora. I karta w ustawieniach konta.
+// „Bez niepożądanych treści” na stronie utworu i karta w ustawieniach konta: jeden włącznik, a wybór rodzajów i lista miejsc administratora zwinięte pod nim.
 import { api } from '../api.js';
 import { accounts } from '../accounts-api.js';
 import { h, clamp } from '../util.js';
@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { toast } from './toast.js';
 import { onDownloadClick } from './actions.js';
 import { actionFailed } from './track-actions.js';
-import { KINDS } from './content-mark.js';
+import { KINDS, KIND_WORD } from './content-mark.js';
 import { cleanPlaces } from './clean-places.js';
 import { cleanDefault, cleanKinds, cleanOn, cleanStep, cleanSummary, dropClean, isPart, pickClean, rememberClean } from '../clean.js';
 import { player } from '../player.js';
@@ -24,18 +24,21 @@ function kindPicker(legend, prefix, chosen, onChange) {
   return { el, get: () => boxes.filter((b) => b.el.checked).map((b) => b.id), set: (ids) => boxes.forEach((b) => { b.el.checked = ids.includes(b.id); }), mark: (ids) => boxes.forEach((b) => { b.note.hidden = !ids.includes(b.id); }) };
 }
 
+/** Zwinięte „Dokładniejsze ustawienia”. draw(ids) mówi już na wierzchu, co jest usuwane. */
+function moreBox(testid, body) {
+  const what = h('span.muted'), el = h('details.clean-more', { testid }, h('summary', h('span', 'Dokładniejsze ustawienia', what)), body);
+  return { el, draw: (ids) => { what.textContent = ` · usuwane: ${ids.length === Object.keys(KINDS).length ? 'wszystkie rodzaje' : ids.map((k) => KIND_WORD[k]).join(', ') || 'nic nie zaznaczono'}`; } };
+}
+
 export function cleanPanel(t, signal, cleanups) {
   const has = (f) => session.features.has(f), full = session.canDownload;
   const listens = has('clean'), saves = has('cleanmix') && full;
   let alive = true, state = null, can = true, wanted = false, timer = 0, later = 0, seq = 0, press = null;
 
-  // Utwór, który już gra bez wybranych treści (np. z kafelka), i ustawienie dla wszystkich utworów mają pierwszeństwo.
-  // Pozostali widzą zaznaczone to, co jest w tym utworze; wulgaryzmy zawsze, bo zaznaczone na zapas niczego nie psują.
-  const present = t.content?.checked ? t.content.kinds : [];
+  // Utwór, który już gra bez niepożądanych treści (np. z kafelka), ma pierwszeństwo przed zapamiętanym wyborem.
   const held = player.current?.id === t.id && player.without.length ? player.without : null;
-  let own = !!held || cleanDefault();
-  const kinds = kindPicker('Co wyciszyć', 'clean-kind', held || (own ? cleanKinds(t.id) : ['vulgar', ...present]), onKinds);
-  kinds.mark(present);
+  const kinds = kindPicker('Co usuwać', 'clean-kind', held || cleanKinds(t.id), onKinds);
+  kinds.mark(t.content?.checked ? t.content.kinds : []);
   const box = h('input', { type: 'checkbox', testid: 'clean-switch', checked: !!held || cleanOn(t.id) });
   const always = session.user ? null : h('input', { type: 'checkbox', testid: 'clean-always', checked: cleanDefault() });
   const playText = h('span'), saveText = h('span', { text: 'Pobierz' });
@@ -76,24 +79,11 @@ export function cleanPanel(t, signal, cleanups) {
   }
   function say(message) { seq++; clearTimeout(timer); text.textContent = message; bar.hidden = true; offer(''); }
 
-  /** Zaznacza to, co jest w utworze, dopóki ktoś sam nie wybrał. true = wybór się zmienił. */
-  function learn(found) {
-    const list = (found || []).filter((k) => k in KINDS), ticked = kinds.get();
-    if (found) kinds.mark(list);
-    if (own || list.every((k) => ticked.includes(k))) return false;
-    const heard = mine(); // zgoda na oryginał zostaje
-    kinds.set(['vulgar', ...list]);
-    pick();
-    if (heard) player.switchClean(t.id);
-    return true;
-  }
-
   /** Stan z serwera. Drogie kroki (rozpoznanie, rozdzielenie) mają jeden przycisk „Przygotuj”; sam plik robi się przy odsłuchu albo pobraniu. */
   function showFile(s) {
     state = s;
     const on = busy(s), pct = Math.round(clamp(s.progress || 0, 0, 1) * 100), waiting = s.status === 'queued' || !pct;
-    if (on) kinds.mark(s.present || []);
-    else if (learn(s.present)) { refresh(); return; } // dopiero rozpoznany tekst pokazał, co w nim jest
+    if (s.present) kinds.mark(s.present); // bywa, że dopiero rozpoznany tekst pokazuje, co w nim jest
     const costly = ['none', 'unchecked', 'error'].includes(s.status) && (s.status === 'error' || s.missing?.length > 0 || !s.can_order);
     text.textContent = on ? `${cleanStep(s)}. ${s.message || 'Możesz zamknąć stronę, praca trwa dalej.'}`
       : s.status !== 'none' || costly ? cleanSummary(s)
@@ -114,8 +104,8 @@ export function cleanPanel(t, signal, cleanups) {
   }
   /** Kto słucha demo, tego dotyczy tylko fragment. */
   function showDemo(i) {
-    if (learn(i.present)) { refresh(); return; }
-    say(i.status === 'refused' ? i.message : i.start == null ? '' : i.muted || i.unplaced ? cleanSummary({ ...i, status: 'ready' }) : 'W tym fragmencie automat nie znalazł wybranych treści. Mógł coś przeoczyć.');
+    if (i.present) kinds.mark(i.present);
+    say(i.status === 'refused' ? i.message : i.start == null ? '' : i.muted || i.unplaced ? cleanSummary({ ...i, status: 'ready' }) : 'W tym fragmencie automat nie znalazł niepożądanych treści. Mógł coś przeoczyć.');
   }
   const show = full ? showFile : showDemo;
 
@@ -156,14 +146,14 @@ export function cleanPanel(t, signal, cleanups) {
     state = null;
     drawPlay();
     drawSave(false, wanted);
-    if (kinds.get().length) load(); else say('Zaznacz, co ma być wyciszone.');
+    if (kinds.get().length) load(); else say('Zaznacz w dokładniejszych ustawieniach, co usuwać.');
   }
 
   function settle() { clearTimeout(later); later = 0; }
   function onKinds() {
     const heard = mine(), elsewhere = always?.checked && !here() && player.without.length > 0; // utwór włączony z półki na tej stronie
-    own = true;
     wanted = false;
+    more.draw(kinds.get());
     pick();
     if (always?.checked) rememberClean(true, choice.kinds);
     settle();
@@ -173,7 +163,7 @@ export function cleanPanel(t, signal, cleanups) {
   box.addEventListener('change', () => { pick(); settle(); player.switchClean(t.id); drawPlay(); });
   always?.addEventListener('change', () => {
     rememberClean(always.checked, choice.kinds);
-    if (always.checked) own = box.checked = true;
+    if (always.checked) box.checked = true;
     pick();
     settle();
     player.switchClean(); // także utwór włączony na innej stronie
@@ -184,7 +174,7 @@ export function cleanPanel(t, signal, cleanups) {
     settle();
     box.checked = true;
     pick();
-    // Oryginał, inna tonacja i mikser przechodzą na wersję bez wybranych treści od tej samej chwili.
+    // Oryginał, inna tonacja i mikser przechodzą na wersję bez niepożądanych treści od tej samej chwili.
     const next = here() ? player.current : t, same = player.current?.id === t.id && !isPreview(player.current) && player.demo === playsDemo(next);
     player.playTrack(next, same ? player.position : 0, { anyway: false, same });
   });
@@ -217,13 +207,16 @@ export function cleanPanel(t, signal, cleanups) {
     dropClean(choice);
   });
 
-  const panel = h('section.card-panel.clean-panel', { testid: 'clean-panel' }, h('h2', { text: 'Bez wybranych treści' }),
-    h('p.muted', { text: `Na czas niechcianych słów cichnie sam wokal, a muzyka gra dalej. Znikają same słowa i wyrażenia, a reszta wersu zostaje.${listens && saves ? ' Słuchasz bez pobierania, a plik zapisujesz tylko wtedy, gdy chcesz.' : ''}` }),
-    kinds.el, h('div.set-actions', make, listens ? play : null, saves ? save : null), h('div.clean-state', text, bar),
-    listens ? h('label.check-row', box, h('span', h('b', { text: 'Graj ten utwór w tej wersji' }),
-      h('span.muted', 'Dotyczy odtwarzacza na tej stronie.', session.user ? [' Dla wszystkich utworów włączysz to w ', h('a', { href: '#/me/konto', text: 'ustawieniach konta' }), '.'] : null))) : null,
-    listens && always ? h('label.check-row', always, h('span', h('b', { text: 'Tak samo dla wszystkich utworów' }), h('span.muted', { text: 'Zapamiętamy wybór w tej przeglądarce.' }))) : null);
-  if (places) panel.append(places.el);
+  const how = 'Na czas takich słów cichnie sam wokal, a muzyka i reszta wersu grają dalej.';
+  const more = moreBox('clean-more', [kinds.el,
+    listens && always ? h('label.check-row', always, h('span', h('b', { text: 'Tak samo dla wszystkich utworów' }), h('span.muted', { text: 'Zapamiętamy wybór w tej przeglądarce.' }))) : null,
+    places?.el]);
+  more.draw(kinds.get());
+  const panel = h('section.card-panel.clean-panel', { testid: 'clean-panel' }, h('h2', { text: 'Bez niepożądanych treści' }),
+    listens ? h('label.check-row', box, h('span', h('b', { text: 'Usuwaj niepożądane treści' }),
+      h('span.muted', how, session.user ? [' Dla wszystkich utworów włączysz to w ', h('a', { href: '#/me/konto', text: 'ustawieniach konta' }), '.'] : null)))
+      : h('p.muted', { text: how }),
+    h('div.set-actions', make, listens ? play : null, saves ? save : null), h('div.clean-state', text, bar), more.el);
   pick();
   if (here() && player.outdated) player.switchClean(t.id); // gra oryginał włączony gdzie indziej, a przełącznik mówi co innego
   refresh();
@@ -233,9 +226,11 @@ export function cleanPanel(t, signal, cleanups) {
 /** Ustawienie konta, od razu zapisywane. */
 export function cleanCard() {
   const box = h('input', { type: 'checkbox', testid: 'clean-default', checked: cleanDefault() });
-  const kinds = kindPicker('Co wyciszać', 'clean-default-kind', cleanKinds(null), () => save(false));
+  const kinds = kindPicker('Co usuwać', 'clean-default-kind', cleanKinds(null), () => save(false));
+  const more = moreBox('clean-default-more', kinds.el);
   let last = kinds.get();
-  kinds.el.hidden = !box.checked;
+  const draw = () => { more.draw(kinds.get()); more.el.hidden = !box.checked; };
+  draw();
   async function save(toggled) {
     const list = kinds.get();
     if (!list.length) { kinds.set(last); toast('Zostaw przynajmniej jeden rodzaj albo wyłącz całość.'); return; }
@@ -245,15 +240,15 @@ export function cleanCard() {
       session.setUser(await accounts.saveClean(box.checked, list));
       last = list;
       player.switchClean();
-      if (toggled) toast(box.checked ? 'Utwory będą grały bez wybranych treści' : 'Utwory będą grały w oryginale', { type: 'ok' });
+      if (toggled) toast(box.checked ? 'Utwory będą grały bez niepożądanych treści' : 'Utwory będą grały w oryginale', { type: 'ok' });
     } catch (e) { if (toggled) box.checked = !box.checked; kinds.set(last); actionFailed(e, 'Nie udało się zapisać'); } finally {
       inputs.forEach((x) => { x.disabled = false; });
-      kinds.el.hidden = !box.checked;
+      draw();
       back?.focus();
     }
   }
   box.addEventListener('change', () => save(true));
   return h('section.card-panel.clean-card', { testid: 'clean-card' }, h('h2', { text: 'Odtwarzanie' }),
-    h('label.check-row', box, h('span', h('b', { text: 'Odtwarzaj bez wybranych treści' }),
-      h('span.muted', { text: 'Na czas takich słów wokal cichnie, a muzyka gra dalej. Gdy utwór nie ma takiej wersji albo nie jest sprawdzony, zapytamy, czy zagrać oryginał. Automat może coś przeoczyć.' }))), kinds.el);
+    h('label.check-row', box, h('span', h('b', { text: 'Usuwaj niepożądane treści' }),
+      h('span.muted', { text: 'Działa we wszystkich utworach: na czas takich słów wokal cichnie, a muzyka gra dalej. Gdy utwór nie ma takiej wersji albo nie jest sprawdzony, zapytamy, czy zagrać oryginał. Automat może coś przeoczyć.' }))), more.el);
 }

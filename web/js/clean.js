@@ -1,14 +1,15 @@
-// Odsłuch bez wybranych treści: czy włączony, których rodzajów dotyczy i która wersja utworu ma wtedy grać (docs/API.md, „Bez wybranych treści”).
+// Odsłuch bez niepożądanych treści: czy włączony, których rodzajów dotyczy i która wersja utworu ma wtedy grać (docs/API.md, „Bez niepożądanych treści”).
 // Gdy takiej wersji nie ma, utwór nie gra po cichu w oryginale: Refused niesie powód, a przycisk „Odtwórz mimo to” pokazuje main.js.
 import { api } from './api.js';
 import { session } from './session.js';
 import { plural, store } from './util.js';
+import { KINDS } from './components/content-mark.js';
 
 const POLL_MS = 800;
 const GIVE_UP_MS = 180_000;
 
 export class Refused extends Error {
-  constructor(message) { super(message || 'Wersja bez wybranych treści nie jest jeszcze przygotowana.'); }
+  constructor(message) { super(message || 'Wersja bez niepożądanych treści nie jest jeszcze przygotowana.'); }
 }
 
 /** Wybór na otwartej stronie utworu: {id, on, kinds}, z przynajmniej jednym rodzajem. Znika po wyjściu z niej. */
@@ -24,7 +25,7 @@ export function rememberClean(on, kinds) {
 
 /** Ustawienie konta; bez konta pamięta je przeglądarka. */
 export const cleanDefault = () => (session.user ? !!session.user.clean : store.get('clean', false) === true);
-const savedKinds = () => (session.user ? session.user.clean_kinds : store.get('cleanKinds', null)) || ['vulgar'];
+const savedKinds = () => (session.user ? session.user.clean_kinds : store.get('cleanKinds', null)) || Object.keys(KINDS); // bez własnego wyboru: wszystkie rodzaje
 /** Co wyciszać w tym utworze: rodzaje treści z content-mark.js. */
 export const cleanKinds = (id) => (picked?.id === id ? picked.kinds : savedKinds());
 export const cleanOn = (id) => session.features.has('clean') && (picked?.id === id ? picked.on : cleanDefault());
@@ -34,7 +35,7 @@ const muted = (n) => `Wyciszono ${plural(n, 'miejsce', 'miejsca', 'miejsc')}.`;
 export function cleanSummary({ status, muted: n, unplaced, message }) {
   const lost = unplaced ? ` ${plural(unplaced, 'miejsca', 'miejsc', 'miejsc')} nie udało się znaleźć w nagraniu, więc możesz je usłyszeć.` : '';
   if (status === 'ready') return `${muted(n)}${lost} Automat mógł coś przeoczyć.`;
-  if (status === 'clean') return 'Automat nie znalazł wybranych treści, więc nie ma czego wyciszać. Mógł coś przeoczyć.';
+  if (status === 'clean') return 'Automat nie znalazł niepożądanych treści, więc nie ma czego wyciszać. Mógł coś przeoczyć.';
   return message || '';
 }
 
@@ -60,7 +61,7 @@ function versionOf(t) {
 export async function prepareClean(t, cancelled, kinds = cleanKinds(t.id)) {
   if (wordless(t)) return {};
   const version = versionOf(t), want = { ...version, kinds }, until = Date.now() + GIVE_UP_MS;
-  if (!version) throw new Refused('Ta wersja utworu nie ma odmiany bez wybranych treści.');
+  if (!version) throw new Refused('Ta wersja utworu nie ma odmiany bez niepożądanych treści.');
   let ordered = false;
   while (Date.now() < until) {
     let s = await api.clean(t.id, want);
@@ -71,10 +72,10 @@ export async function prepareClean(t, cancelled, kinds = cleanKinds(t.id)) {
     if (s.status === 'clean') return {};
     if (s.status === 'ready' && s.url) return { src: api.streamSrc({ ...t, stream_url: s.url }) }; // bez adresu, gdy dostęp właśnie się skończył
     if (s.status !== 'queued' && s.status !== 'processing') throw new Refused(s.message);
-    if (s.message) throw new Refused(`Wersja bez wybranych treści jeszcze czeka. ${s.message}`);
-    if (s.step !== 'mix') throw new Refused('Wersja bez wybranych treści jest w przygotowaniu. Spróbuj ponownie za kilka minut.');
+    if (s.message) throw new Refused(`Wersja bez niepożądanych treści jeszcze czeka. ${s.message}`);
+    if (s.step !== 'mix') throw new Refused('Wersja bez niepożądanych treści jest w przygotowaniu. Spróbuj ponownie za kilka minut.');
     await new Promise((r) => { setTimeout(r, POLL_MS); });
     if (cancelled()) return null;
   }
-  throw new Refused('Przygotowanie wersji bez wybranych treści trwa zbyt długo. Spróbuj później.');
+  throw new Refused('Przygotowanie wersji bez niepożądanych treści trwa zbyt długo. Spróbuj później.');
 }

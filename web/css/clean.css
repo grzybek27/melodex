@@ -1,17 +1,20 @@
-/* „Bez wybranych treści” na stronie utworu i lista wyciszanych miejsc administratora */
+/* „Bez niepożądanych treści” na stronie utworu i lista wyciszanych miejsc administratora */
 .clean-panel { max-width: none; margin-top: var(--s-4); }
 .clean-panel .check-row { margin: var(--s-3) 0 0; }
 :is(.clean-panel, .clean-card) .check-line input { width: 20px; height: 20px; accent-color: var(--accent); } /* jak pola pod spodem */
 .clean-panel .btn { min-height: 44px; }
 .clean-panel .set-actions { margin-top: var(--s-3); }
 .clean-panel .check-row a { text-decoration: underline; }
-.clean-card .content-kinds { margin-top: var(--s-4); }
+.clean-more { margin-top: var(--s-2); }
+.clean-more[hidden] { display: none; }
+.clean-more > summary .muted { font-weight: 400; }
+.clean-more .content-kinds { margin-top: 0; }
 .clean-state { margin: var(--s-3) 0 0; }
 .clean-state p.muted:empty { display: none; }
 .clean-state .progress { height: 6px; margin-top: var(--s-2); }
-.clean-places summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
-.clean-places summary::before { content: "▸"; width: 1.2em; }
-.clean-places[open] > summary::before { content: "▾"; }
+:is(.clean-places, .clean-more) > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
+:is(.clean-places, .clean-more) > summary::before { content: "▸"; flex: none; width: 1.2em; }
+:is(.clean-places, .clean-more)[open] > summary::before { content: "▾"; }
 .clean-places h3 { margin: var(--s-4) 0 0; font-size: 15px; }
 .clean-list { margin: var(--s-2) 0; padding: 0; list-style: none; }
 .clean-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }

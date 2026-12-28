@@ -20,7 +20,7 @@ CHANGED = "Konto właśnie się zmieniło. Zaloguj się ponownie."
 
 
 class MeUpdate(BaseModel):
-    """Pola pominięte zostają bez zmian. `clean`: odtwarzaj bez wybranych treści; `clean_kinds`: których, zawsze razem z `clean`."""
+    """Pola pominięte zostają bez zmian. `clean`: odtwarzaj bez niepożądanych treści; `clean_kinds`: których, zawsze razem z `clean`."""
     name: str | None = Field(None, max_length=1000)
     clean: StrictBool | None = None
     clean_kinds: list[Kind] | None = Field(None, min_length=1, max_length=20)
@@ -61,7 +61,7 @@ def register(app: FastAPI) -> None:
         if error := accounts.profile_error(user["email"], name):
             raise HTTPException(422, error)
         if body.clean is not None:      # w kolumnie są rodzaje (bity); 0 = wyłączone
-            wanted = content.mask(body.clean_kinds) if body.clean_kinds else user["clean"] or content.mask(["vulgar"])
+            wanted = content.mask(body.clean_kinds) if body.clean_kinds else user["clean"] or content.rules.ALL
             conn.execute("UPDATE users SET clean = ? WHERE id = ?", (0 if body.clean is False else wanted, user["id"]))
         return saved(accounts.rename(conn, user["id"], name))
 

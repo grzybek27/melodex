@@ -1,4 +1,4 @@
-"""Bez wybranych treści na atrapie: wspólny wybór rodzajów, odsłuch bez pobierania, przełącznik, odmowa z „Odtwórz mimo to”, przygotowanie, pobieranie, mikser, miejsca administratora, ustawienie konta i włączniki."""
+"""Bez niepożądanych treści na atrapie: wspólny wybór rodzajów, odsłuch bez pobierania, przełącznik, odmowa z „Odtwórz mimo to”, przygotowanie, pobieranie, mikser, miejsca administratora, ustawienie konta i włączniki."""
 from playwright.sync_api import expect
 
 from qa_edits import CALL
@@ -18,8 +18,6 @@ SESSION = f"async () => {{ const {{ session }} = {MODULE % 'session'}; await ses
 FAKE = f"async ([name, code]) => {{ const {{ api }} = {MODULE % 'api'}; window.qaReal ??= {{}}; const old = window.qaReal[name] ??= api[name]; let n = 0; const run = eval(code); api[name] = (...a) => run(old, ++n, ...a); }}"
 REAL = f"async (name) => {{ const {{ api }} = {MODULE % 'api'}; api[name] = window.qaReal[name]; }}"
 SLOW = "async (old, n, ...a) => { await new Promise((r) => { setTimeout(r, 900); }); return old(...a); }"
-# Strona otwiera się bez połączenia, a o nowym rodzaju w utworze serwer mówi dopiero przy odsłuchu (window.qaOnline).
-LATE = "async (old, n, ...a) => { if (!window.qaOnline) throw Object.assign(new Error('Brak połączenia'), { status: 0 }); return { ...await old(...a), present: ['vulgar', 'drugs'] }; }"
 # Ktoś przewija (także z tekstu albo z klawiatury), gdy wersja się przygotowuje, a potem wstrzymuje.
 HURRY = f"async (sec) => {{ const {{ player: p }} = {MODULE % 'player'}; p.seek(sec); p.resume(); p.pause(); }}"
 # Kontener separacji wstrzymano albo nie ma w nim miejsca: zlecenie czeka i mówi dlaczego.
@@ -35,6 +33,8 @@ BUSY = "(old, n, ...a) => { if (n === 1) throw Object.assign(new Error('Serwer p
 BROKEN = "(old, n, ...a) => { if (n === 2 || n === 3) throw Object.assign(new Error('Błąd serwera (502)'), { status: 502 }); return old(...a); }"
 THEME = "t => { document.documentElement.dataset.theme = t; document.dispatchEvent(new Event('melodex:theme')); }"   # zdarzenie: wykres dźwięku rysuje się w nowych kolorach
 
+KINDS = ("vulgar", "sex", "violence", "drugs", "alcohol", "hate", "selfharm")
+
 
 def czysty(browser, q, mobile=False):
     ctx = q.new_ctx(browser, mobile)
@@ -42,7 +42,13 @@ def czysty(browser, q, mobile=False):
     name = "telefon" if mobile else "komputer"
     tid = lambda t: q.tid(page, t)  # noqa: E731
     call = lambda method, url, body=None: page.evaluate(CALL, [method, url, body])  # noqa: E731
-    go = lambda url: q.go(page, f"/?mock=1#{url}", 700)  # noqa: E731
+
+    def go(url, more=True):
+        """`more`: od razu rozwija „Dokładniejsze ustawienia”."""
+        q.go(page, f"/?mock=1#{url}", 700)
+        if more:
+            page.evaluate("document.querySelector('[data-testid=clean-more]')?.setAttribute('open', '')")
+
     state = lambda: page.evaluate(PLAYER)  # noqa: E731
     fake = lambda what, code: page.evaluate(FAKE, [what, code])  # noqa: E731
     real = lambda what: page.evaluate(REAL, what)  # noqa: E731
@@ -65,7 +71,7 @@ def czysty(browser, q, mobile=False):
         page.evaluate(THEME, "dark")
 
     def only(*kinds):
-        for k in ("vulgar", "sex", "violence", "drugs", "alcohol", "hate", "selfharm"):
+        for k in KINDS:
             tid(f"clean-kind-{k}").set_checked(k in kinds)
 
     def one(query):
@@ -89,9 +95,13 @@ def czysty(browser, q, mobile=False):
     tid("product-play").click(); page.wait_for_timeout(300); tid("product-play").click(); page.wait_for_timeout(500)
     check(state()["playing"], "pauza nie cofa zgody na oryginał")
 
-    go(f"/t/{rude['id']}")
-    check(tid("clean-kind-vulgar").is_checked() and tid("clean-kind-violence").is_checked() and not tid("clean-kind-sex").is_checked(), "na starcie zaznaczone jest to, co jest w utworze")
-    tid("clean-kind-violence").uncheck(); always.check()
+    go(f"/t/{rude['id']}", more=False)
+    more = tid("clean-more").locator("summary").first
+    check(switch.is_visible() and not tid("clean-kind-vulgar").is_visible() and not always.is_visible(), "na wierzchu jest jeden włącznik, a reszta czeka zwinięta")
+    check(more.inner_text() == "Dokładniejsze ustawienia · usuwane: wszystkie rodzaje", f"zwinięte ustawienia mówią, co jest usuwane: {more.inner_text()!r}")
+    look("jeden włącznik", "0-prosto", tid("clean-panel"))
+    more.click(); check(all(tid(f"clean-kind-{k}").is_checked() for k in KINDS), "bez własnego wyboru zaznaczone są wszystkie rodzaje")
+    only("vulgar"); check("usuwane: wulgaryzmy" in more.inner_text(), "opis zmienia się razem z wyborem"); always.check()
     check(switch.is_checked(), "„Tak samo dla wszystkich utworów” włącza też tę stronę")
     go(f"/t/{quiet['id']}")
     check(switch.is_checked() and always.is_checked(), "przeglądarka gościa pamięta wybór")
@@ -111,12 +121,9 @@ def czysty(browser, q, mobile=False):
     check(tid("clean-kind-sex").is_checked() and tid("clean-kind-vulgar").is_checked() and not tid("clean-kind-violence").is_checked() and not tid("clean-kind-drugs").is_checked(), "przeglądarka gościa pamięta też rodzaje i nic do nich nie dokłada")
     tid("clean-kind-sex").uncheck(); always.uncheck()
     go(f"/t/{quiet['id']}"); check(not switch.is_checked(), "wybór dla wszystkich utworów da się wyłączyć")
-    expect(tid("clean-kind-drugs")).to_be_checked(); check(True, "demo dopisuje gościowi to, co dopiero się znalazło w utworze")
-    late = lambda online: page.evaluate("v => { window.qaOnline = v }", online)  # noqa: E731
-    go("/"); late(False); fake("demoInfo", LATE); go(f"/t/{quiet['id']}"); late(True); tid("clean-play").click(); page.wait_for_timeout(1800)
-    s = state(); check(tid("clean-kind-drugs").is_checked() and s["playing"] and "kinds=drugs&kinds=vulgar" in s["src"], f"rodzaj znaleziony w chwili startu: gra od razu właściwe demo ({s['src'][-60:]})")
+    check(tid("clean-panel").get_by_text("w tym utworze").nth(3).is_visible() and not tid("clean-kind-drugs").is_checked(), "rodzaj znaleziony w utworze jest opisany, a wybór się nie zmienia")
     other = call("GET", "/api/tracks?limit=3&q=tre%C5%9B%C4%87:czysta")["items"][2]
-    go("/"); late(False); go(f"/t/{other['id']}"); always.check(); late(True); tid("clean-play").click(); page.wait_for_timeout(1500)
+    go(f"/t/{other['id']}"); always.check(); tid("clean-play").click(); page.wait_for_timeout(1500)
     s = state(); check(s["playing"] and not tid("clean-kind-drugs").is_checked(), f"wybór zapamiętany dla wszystkich utworów nie zmienia się sam ({s['src'][-60:]})")
     page.evaluate(START, quiet); page.wait_for_timeout(1500); tid("clean-kind-drugs").check(); page.wait_for_timeout(1800)
     s = state(); check(s["key"] == str(quiet["id"]) and s["playing"] and "kinds=drugs" in s["src"], f"nowy rodzaj dla wszystkich obejmuje też inny utwór, który właśnie gra ({s['src'][-60:]})")
@@ -130,6 +137,7 @@ def czysty(browser, q, mobile=False):
     check(tid("clean-play").is_disabled() and tid("clean-download").is_disabled() and tid("clean-make").is_visible(), "przed przygotowaniem działa tylko „Przygotuj”")
     notes = tid("clean-panel").get_by_text("w tym utworze")
     check([notes.nth(i).is_visible() for i in range(notes.count())] == [True, False, True, False, False, False, False], "widać, które rodzaje są w utworze")
+    only("vulgar", "violence")
     tid("product-play").click(); page.wait_for_timeout(900)
     check(state()["playing"] and not muted(), "bez przełącznika gra oryginał")
     switch.check(); expect(toast()).to_contain_text("nie jest jeszcze przygotowana")
@@ -226,7 +234,7 @@ def czysty(browser, q, mobile=False):
     check((kept, gone, now()) == ("ready", "none", "ready"), f"po rozdzieleniu od nowa „Pobierz” na otwartej wcześniej stronie robi nowy plik ({kept}, {gone}, {now()})")
     look("wybór rodzajów", "3-pobieranie", tid("clean-download"))
 
-    # sam wokal i podkład obok wersji bez wybranych treści; mikser
+    # sam wokal i podkład obok wersji bez niepożądanych treści; mikser
     switch.uncheck(); go("/"); go(f"/t/{rude['id']}")
     tid("stem-play-vocals").click(); page.wait_for_timeout(900)
     check(state()["key"].endswith("#vocals") and label() == "Posłuchaj", "gra sam wokal")
@@ -297,10 +305,14 @@ def czysty(browser, q, mobile=False):
     go("/me/konto")
     box = tid("clean-default")
     check(not box.is_checked() and not tid("clean-default-kind-sex").is_visible(), "domyślnie wyłączone, rodzaje schowane")
-    box.check(); expect(toast()).to_contain_text("bez wybranych treści"); tid("clean-default-kind-sex").check(); page.wait_for_timeout(500)
-    tid("clean-default-kind-sex").uncheck(); page.wait_for_timeout(400); tid("clean-default-kind-vulgar").click(); page.wait_for_timeout(400)
+    box.check(); expect(toast()).to_contain_text("bez niepożądanych treści"); more = tid("clean-default-more").locator("summary")
+    check("wszystkie rodzaje" in more.inner_text() and not tid("clean-default-kind-sex").is_visible(), "sam włącznik wystarczy: usuwa wszystkie rodzaje, a wybór jest zwinięty"); look("konto, prosto", "6-konto-prosto", tid("clean-card"))
+    more.click()
+    for k in KINDS[1:]:
+        tid(f"clean-default-kind-{k}").uncheck(); page.wait_for_timeout(400)
+    tid("clean-default-kind-vulgar").click(); page.wait_for_timeout(400)
     check(tid("clean-default-kind-vulgar").is_checked(), "ostatniego rodzaju nie da się odznaczyć")
-    tid("clean-default-kind-sex").check(); page.wait_for_timeout(500); look("konto", "6-konto", tid("clean-card"))
+    tid("clean-default-kind-sex").check(); page.wait_for_timeout(500); check("usuwane: wulgaryzmy, seks" in more.inner_text(), "karta konta mówi, co jest usuwane"); look("konto", "6-konto", tid("clean-card"))
     go(f"/t/{unknown['id']}")
     check(switch.is_checked() and tid("clean-kind-sex").is_checked(), "ustawienie konta działa na stronie utworu, razem z rodzajami")
     go("/"); page.locator("[data-testid=card-play]").first.click(); page.wait_for_timeout(1500)

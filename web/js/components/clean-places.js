@@ -38,7 +38,7 @@ export function cleanPlaces(t, signal, onChange) {
   /** Poprawki bez tego miejsca: ręczne znika, miejsce automatu trafia do pominiętych. */
   const without = (p) => (p.source === 'manual' ? { add: info.edits.add.filter((x) => !same(x, p)) } : { skip: [...info.edits.skip, bare(p)] });
 
-  /** Oryginał od chwili tuż przed miejscem, także przy włączonym odsłuchu bez wybranych treści. */
+  /** Oryginał od chwili tuż przed miejscem, także przy włączonym odsłuchu bez niepożądanych treści. */
   const listen = (p) => player.playTrack(t, Math.max(0, p.start - 2), { anyway: true, whole: true });
 
   function editor({ place = null, kind = 'vulgar', done = null, onClose }) {

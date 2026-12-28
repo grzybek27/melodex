@@ -140,7 +140,7 @@ def _texts(page, q, name):
 
 
 def _guest_choice(page, q, name):
-    """Gość włącza odsłuch bez wybranych treści tylko w tej sekcji, więc po jej ukryciu dawny wybór przestaje działać."""
+    """Gość włącza odsłuch bez niepożądanych treści tylko w tej sekcji, więc po jej ukryciu dawny wybór przestaje działać."""
     _hide(page)
     unknown = page.evaluate(CALL, ["GET", "/api/tracks?limit=1&q=tre%C5%9B%C4%87:niesprawdzona", None])["items"][0]["id"]
     playing = lambda: page.evaluate(PLAYER)["playing"]  # noqa: E731

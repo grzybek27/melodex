@@ -210,7 +210,7 @@ Wszystko pod `/api/me` wymaga sesji (`401` dla gościa) i dotyczy wyłącznie w�
 | | DELETE `/api/me/history/{id}`, DELETE `/api/me/history` | jedna pozycja albo cała historia, `204` |
 | | PUT `/api/me/history/settings` | `{enabled}` -> `{enabled}`; wyłączenie nie kasuje dotychczasowej |
 | | GET `/api/me/stats?days=30\|365\|0` | `MyStats`; `0` = od początku |
-| profile | PATCH `/api/me` | `{name}` albo `{clean, clean_kinds}` (odtwarzaj bez wybranych treści i których; same `clean_kinds` to `422`) -> `User`; pominięte pole zostaje bez zmian |
+| profile | PATCH `/api/me` | `{name}` albo `{clean, clean_kinds}` (odtwarzaj bez niepożądanych treści i których; same `clean_kinds` to `422`) -> `User`; pominięte pole zostaje bez zmian |
 | | PUT `/api/me/email` | `{email, password}` -> `User`; `403` złe hasło, `409` zajęty |
 | | PUT, DELETE `/api/me/avatar` | treść to plik JPEG, PNG albo WebP (do 512 KB; UI wysyła kwadrat 256 px) -> `User`; `422` dla innego pliku |
 | | GET `/api/users/{id}/avatar?v=` | obraz, także dla gościa; `404` bez avatara. `avatar_url` zawiera `v`, więc wolno długo buforować |

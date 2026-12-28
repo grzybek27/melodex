@@ -169,7 +169,7 @@ def test_remove_clear_and_pause(q):
 
 
 def test_removed_work_does_not_come_back(q):
-    """Usunięte rozdzielanie albo rozpoznawanie nie wraca do kolejki ze zlecenia wersji bez wybranych treści, które na nie czeka."""
+    """Usunięte rozdzielanie albo rozpoznawanie nie wraca do kolejki ze zlecenia wersji bez niepożądanych treści, które na nie czeka."""
     c, w, conn, items, keys = q
     a, b, d = [t["id"] for t in items[:3]]
     name = "0v100i100c1"

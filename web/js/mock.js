@@ -607,7 +607,7 @@ export async function mockFetch(input, init = {}) {
   if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvicw-]+))?$/.exec(path))) {
     if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
     const quiet = body?.remove?.length ? cleanMix(TRACKS.find((x) => x.id === Number(m[1])), body.remove) : { mask: 0 };
-    if (!quiet) return err(409, 'Najpierw przygotuj wersję z wyciszeniami w części „Bez wybranych treści”');
+    if (!quiet) return err(409, 'Najpierw przygotuj wersję z wyciszeniami w części „Bez niepożądanych treści”');
     const levels = body && body.vocals != null ? [body.vocals, body.instrumental] : null;
     const name = m[2] || `${body.semitones}${levels ? `v${levels[0]}i${levels[1]}` : ''}${body.levelled ? 'w' : ''}${quiet.mask ? `c${quiet.mask}` : ''}`;
     const n = parseInt(name, 10), v = /v(\d+)i(\d+)/.exec(name), id = `${m[1]}:${name}`;

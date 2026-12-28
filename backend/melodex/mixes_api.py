@@ -79,9 +79,9 @@ def register(app: FastAPI) -> None:
         """Czemu nie ma jeszcze miksu z wyciszeniami. Do sekcji na stronie utworu odsyła tylko wtedy, gdy administrator jej nie ukrył."""
         shown = "clean" in home.track_sections(conn)
         if C.running(conn, track_id):
-            return "Wersja z wyciszeniami jest jeszcze przygotowywana. " + ("Postęp widać w części „Bez wybranych treści”" if shown else "Spróbuj ponownie za kilka minut")
-        return ("Najpierw przygotuj wersję z wyciszeniami w części „Bez wybranych treści”" if shown else
-                "Ten utwór nie ma jeszcze wersji z wyciszeniami. Zwykłą pobierzesz po wyłączeniu „Odtwarzaj bez wybranych treści” w ustawieniach konta")
+            return "Wersja z wyciszeniami jest jeszcze przygotowywana. " + ("Postęp widać w części „Bez niepożądanych treści”" if shown else "Spróbuj ponownie za kilka minut")
+        return ("Najpierw przygotuj wersję z wyciszeniami w części „Bez niepożądanych treści”" if shown else
+                "Ten utwór nie ma jeszcze wersji z wyciszeniami. Zwykłą pobierzesz po wyłączeniu „Odtwarzaj bez niepożądanych treści” w ustawieniach konta")
 
     @app.post("/api/tracks/{track_id}/mixes")
     def order(track_id: int, body: MixRequest, request: Request, conn=Depends(get_conn)):
