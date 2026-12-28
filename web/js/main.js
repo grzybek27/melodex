@@ -47,11 +47,11 @@ async function boot() {
     applyBrand(await req('/api/brand')); // prawdziwy serwer wpisuje wygląd sklepu już w index.html
   }
 
-  // Świeża instalacja: najpierw hasło administratora, potem wybór folderów.
+  // Świeża instalacja: najpierw konto administratora, potem Pulpit z pierwszymi krokami.
   await session.load().catch(() => {}); // błąd sieci pokaże już właściwy widok
   if (session.setup === 'new') {
     await setupScreen();
-    history.replaceState(null, '', '#/settings/biblioteka');
+    history.replaceState(null, '', '#/settings/pulpit');
   }
 
   route('/', browseView, 'browse');

@@ -13,7 +13,7 @@ export async function dashboard(mockFetch) {
     unavailable.push(name);
     return null;
   };
-  const [accounts, library, access, ending, support, requests, comments, mail, update, queue, processing, server] = await Promise.all([
+  const [accounts, library, access, ending, support, requests, comments, mail, update, queue, processing, server, first_steps] = await Promise.all([
     ask('accounts', '/api/users?sort=newest&limit=1000', (u) => ({ total: u.total, new: u.items.filter((x) => Date.now() - Date.parse(x.created_at) < WEEK).length, latest: u.items.slice(0, 3).map(({ name, created_at }) => ({ name, created_at })) })),
     ask('library', '/api/scan', ({ running, processed, total, last_scan }) => ({ tracks: total, scan: { running, processed, total, last_scan } })),
     ask('access', '/api/settings/joining', (j) => j.waiting),
@@ -32,13 +32,14 @@ export async function dashboard(mockFetch) {
       return { run: run && { scanning: run.scanning, done: sum('done') + sum('failed'), left: sum('left'), seconds: run.seconds, finish: run.finish }, next, last_failed: 0, lyrics_failed: 0 };
     }),
     ask('server', '/api/settings/status', (s) => s),
+    ask('first_steps', '/api/settings/first-steps', (s) => s),
   ]);
   const found = MODE === 'none' ? [] : MODE === 'all' ? ALL
-    : [['update', update?.[0]], ['update_stems', update?.[1]], ['queue', queue?.failed], ['processing', processing?.last_failed], ['access', access], ['ending', ending], ['support', support], ['requests', requests], ['comments', comments], ['mail', mail === false]];
+    : [['update', update?.[0]], ['update_stems', update?.[1]], ['queue', queue?.failed], ['processing', processing?.last_failed], ['access', access], ['ending', ending], ['support', support], ['requests', requests], ['comments', comments], ['mail', mail === false && !first_steps?.on]];
   const todo = found.filter(([, n]) => n).map(([kind, n]) => ({ kind, count: Number(n) }));
   if (server && MODE !== 'none') {
     const same = { folder: 'folders', update: 'update', scan: 'scan' };
     todo.unshift(...server.problems.filter((p) => !todo.some((x) => x.kind === same[p.id])).map(({ id, title, hint }) => ({ kind: 'server', count: 1, id, title, hint })));
   }
-  return { todo, unavailable, accounts, library, processing, queue, ...(server === undefined ? {} : { server: server && { ok: server.ok, problems: server.problems.length } }) };
+  return { todo, unavailable, accounts, library, processing, queue, first_steps, ...(server === undefined ? {} : { server: server && { ok: server.ok, problems: server.problems.length } }) };
 }

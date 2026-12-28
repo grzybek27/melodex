@@ -33,7 +33,8 @@ Kreator zapyta o:
 4. montowanie tylko do odczytu (zalecane).
 
 Na końcu dostajesz adres, np. `http://192.168.1.50:8080`. Otwórz go od razu i załóż **konto administratora** (e-mail, nazwa, hasło):
-do tego czasu może to zrobić każdy w Twojej sieci lokalnej.
+do tego czasu może to zrobić każdy w Twojej sieci lokalnej. Potem otworzy się Pulpit z listą **pierwszych kroków**: folder z muzyką, nazwa i logo, poczta oraz to, kto może słuchać.
+Lista zniknie, gdy wszystko będzie gotowe albo pominięte.
 
 Instalacja bez pytań (automatyzacja):
 

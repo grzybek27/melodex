@@ -6,6 +6,7 @@
 //   &empty=1           → biblioteka z 0 utworów (pusty stan)
 //   &fail=stats,tracks → endpointy, których ścieżka zawiera któreś słowo, zwracają HTTP 500
 //   &todo=none | all   → pulpit bez spraw albo ze wszystkimi rodzajami naraz
+//   &steps=1           → „Pierwsze kroki” na Pulpicie, jak w nowym sklepie
 //   &server=problems → problemy w „Stanie serwera” i znacznik w menu; &server=empty → brak danych
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
 //   &queue=many        → stan kolejki separacji, lista w queue-mock.js
@@ -17,6 +18,7 @@ import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, admin
 import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { dashboard } from './dashboard-mock.js';
+import { firstStepsFetch } from './first-steps-mock.js';
 import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
@@ -742,6 +744,7 @@ export async function mockFetch(input, init = {}) {
     if (r) return r;
   }
   if (path === '/api/settings/dashboard') return needAuth() || json(await dashboard(mockFetch));
+  if (path === '/api/settings/first-steps') return needAuth() || firstStepsFetch({ method, body, json, err, ask: async (p) => (await mockFetch(p)).json() });
   if (path === '/api/settings/status') return needAuth() || json(serverStatus());
   if (path.startsWith('/api/settings/update')) {
     const a = needAuth(); if (a) return a;

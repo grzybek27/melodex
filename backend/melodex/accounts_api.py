@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import access, accounts, auth, content, db, demo_variants, digest, groups, home, inbox, joining, live_lists, mail, missing, panel, prefs, processing, requests, social, sonic, support
+from . import first_steps
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -132,6 +133,8 @@ def register(app: FastAPI) -> None:
         user_id = accounts.create_admin(conn, email, name, hashed, claimed=state == "claim")
         if user_id is None:  # ktoś zdążył w trakcie liczenia skrótu
             raise taken
+        if state == "new":
+            first_steps.start(conn)
         return signed_in(request, conn, accounts.get(conn, user_id), 201)
 
     @app.post("/api/auth/register")
@@ -206,4 +209,6 @@ def register(app: FastAPI) -> None:
             if (group_id := body.new_access.group_id) and groups.get(conn, group_id) is None:
                 raise HTTPException(422, groups.GONE)
             db.set_setting(conn, "accounts", {**account_settings(conn), **body.model_dump(exclude_unset=True)})
+            if "new_access" in body.model_fields_set:
+                first_steps.access_chosen(conn)
         return account_settings(conn)

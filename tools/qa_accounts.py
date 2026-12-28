@@ -57,10 +57,10 @@ def _setup(page, q):
     expect(q.tid(page, "setup-repeat-error")).to_have_text("Hasła się różnią.")
     q.tid(page, "setup-repeat").fill("haslo-1")
     q.tid(page, "setup-submit").click()
-    expect(q.tid(page, "settings-library")).to_be_visible()
+    expect(q.tid(page, "settings-first-steps")).to_be_visible()
     expect(q.tid(page, "account-link")).to_be_visible()
     page.reload(wait_until="networkidle")
-    expect(q.tid(page, "settings-library")).to_be_visible()
+    expect(q.tid(page, "settings-first-steps")).to_be_visible()
     expect(q.tid(page, "setup-screen")).to_have_count(0)
 
 

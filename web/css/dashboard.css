@@ -16,3 +16,21 @@
   .dash-todo .btn { grid-column: 2; justify-self: start; }
   .dash-tiles { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
 }
+
+/* Pierwsze kroki: lista nowego sklepu nad sprawami do zrobienia. */
+[data-testid="settings-first-steps"] .panel-head { flex-wrap: nowrap; margin-bottom: var(--s-3); }
+[data-testid="settings-first-steps"] .progress { height: 6px; }
+.steps-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; }
+.steps-list li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.steps-list li:first-child { border-top: 0; }
+.steps-list li:last-child { padding-bottom: 0; }
+.steps-list b, .steps-list .muted { display: block; overflow-wrap: anywhere; }
+.steps-list .muted { color: var(--text-2); font-size: 13px; }
+.steps-list .actions-inline { gap: var(--s-1); }
+.step-mark { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--line-control); border-radius: 50%; color: var(--text-2); font-size: 13px; font-weight: 700; }
+.steps-list .done .step-mark { border: 0; background: var(--grad); color: var(--on-accent); }
+.step-mark .ico { width: 16px; height: 16px; }
+.steps-toggle { margin: var(--s-5) 0 0; padding-top: var(--s-4); border-top: 1px solid var(--line); }
+@media (max-width: 767px) {
+  .steps-list .actions-inline { grid-column: 2; }
+}

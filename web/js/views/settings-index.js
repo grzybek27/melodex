@@ -20,6 +20,7 @@ export const CATEGORIES = [
 /** `section` i `target` to testid karty i kontrolki, `words` to synonimy i etykiety, których nie ma w tytule ani opisie. */
 export const SETTINGS = [
   { cat: 'pulpit', section: 'settings-dashboard', title: 'Pulpit', text: 'Co wymaga działania i co dzieje się teraz.', words: 'dashboard przegląd sprawy zrobienia' },
+  { cat: 'pulpit', section: 'settings-dashboard', target: 'first-steps-on', title: 'Pierwsze kroki', text: 'Krótka lista rzeczy do ustawienia w nowym sklepie, na górze Pulpitu.', words: 'start początek instalacja kreator konfiguracja przewodnik włącz wyłącz ukryj przywróć' },
 
   { cat: 'biblioteka', section: 'settings-library', target: 'add-folder', title: 'Foldery biblioteki', text: 'Skąd Melodex bierze muzykę.', words: 'katalog ścieżka dodaj usuń folder pliki utwory montowanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-interval', title: 'Automatyczne skanowanie', text: 'Jak często szukać nowych, zmienionych i usuniętych plików.', words: 'interwał harmonogram godzina minut odświeżanie wykrywanie' },

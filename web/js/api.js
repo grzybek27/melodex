@@ -272,6 +272,7 @@ export const api = {
   savePage: (id, d) => req(`/api/settings/pages${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),
   deletePage: (id) => req(`/api/settings/pages/${id}`, { method: 'DELETE' }),
   dashboard: (signal) => req('/api/settings/dashboard', { signal }),
+  saveFirstSteps: (d) => req('/api/settings/first-steps', json('PUT', d)),
   serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),
