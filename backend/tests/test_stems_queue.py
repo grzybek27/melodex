@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 
-from melodex import db, stems, stems_queue_view
+from melodex import clean, db, stems, stems_queue_view
 from test_api import library, login, tracks  # noqa: F401 — fixture library
 from test_stems import env  # noqa: F401
 
@@ -47,10 +47,15 @@ class Worker:
             return {"version": "t", "config": {"threads": 2}, "system": {"cpus": 4, "memory": {"total": 8, "available": 6}, "disk": {"total": 9, "free": 5}},
                     "jobs": {"active": "1_1", "queued": 3}}
         if m := re.fullmatch(r"/jobs/(\w+)", path):
+            if method == "GET":
+                return self.find("stems", m[1])
+            if method == "DELETE":
+                return self.jobs.remove(self.find("stems", m[1]))
             if self.full:
                 raise stems.WorkerError(429, "Kolejka jest pełna")
             self.jobs = [j for j in self.jobs if (j["kind"], j["key"]) != ("stems", m[1])]
-            return self.add("stems", m[1])
+            self.add("stems", m[1])
+            return {"status": "queued", "files": None}
         if m := re.fullmatch(r"/lyrics/(\w+)", path):
             if method == "POST":
                 if self.full or sum(j["status"] == "queued" for j in self.jobs) >= self.places:
@@ -161,6 +166,51 @@ def test_remove_clear_and_pause(q):
     assert c.put(URL, json={"paused": False}).json()["paused"] is False
     assert shown(c.delete(URL).json()) == [("lyrics", keys[a], "processing")]            # trwające kończy pracę
     assert [r[0] for r in conn.execute("SELECT track_id FROM asr_jobs WHERE state='waiting'")] == [a]
+
+
+def test_removed_work_does_not_come_back(q):
+    """Usunięte rozdzielanie albo rozpoznawanie nie wraca do kolejki ze zlecenia wersji bez wybranych treści, które na nie czeka."""
+    c, w, conn, items, keys = q
+    a, b, d = [t["id"] for t in items[:3]]
+    name = "0v100i100c1"
+
+    def orders(**steps):
+        conn.execute("DELETE FROM clean_jobs")
+        for t, step in zip((a, b, d), steps.values()):
+            conn.execute("INSERT INTO clean_jobs(track_id, name) VALUES(?, ?)", (t, name))
+            c.app.state.clean._steps[(t, name)] = {"step": step, "status": "queued", "progress": 0, "queue_position": 0}
+
+    def ended():
+        return {r[0] for r in conn.execute("SELECT track_id FROM clean_jobs WHERE error = ?", (clean.REMOVED,))}
+
+    orders(a="stems", b="stems", d="words")
+    w.add("stems", keys[a], "error", error="x")            # krzyżyk przy starym błędzie usuwa tylko wpis z listy „Nieudane”, a zlecenie czeka już na następną próbę
+    c.delete(f"{URL}/stems/{keys[a]}")
+    w.add("stems", keys[a], "error", error="x")
+    assert c.post(BATCH, json={"action": "remove", "failed": True}).json()["done"] == 1
+    w.add("stems", f"{a}_1")                               # zadanie sprzed podmiany pliku
+    c.delete(f"{URL}/stems/{a}_1")
+    assert ended() == set() and w.jobs == []
+    w.add("stems", keys[a]); w.add("stems", keys[b])
+    c.delete(f"{URL}/stems/{b}_{10 ** 12 + 5}")            # fragment dema
+    c.delete(f"{URL}/lyrics/{keys[b]}")
+    assert ended() == set()
+    c.delete(f"{URL}/stems/{keys[a]}")
+    assert ended() == {a}
+    wait_list(conn, d, manual=1)
+    c.delete(f"{URL}/lyrics/{keys[d]}")
+    assert ended() == {a, d}
+    c.post(BATCH, json={"action": "remove", "items": refs(("stems", keys[b]))})
+    assert ended() == {a, b, d}
+
+    orders(a="stems", b="words", d="stems")
+    c.delete(f"/api/tracks/{a}/stems")
+    assert ended() == {a}
+    orders(a="stems", b="words", d="stems")
+    w.jobs.clear()
+    w.add("stems", keys[a], "processing")
+    c.delete(URL)                                          # „Wyczyść kolejkę” zostawia to, co właśnie trwa
+    assert ended() == {b, d}
 
 
 # --- pełny widok: strony, czasy, zmiany wielu zadań ------------------------------------------
@@ -303,6 +353,7 @@ def test_failed_reasons_retry_and_dismiss(q):
     r = c.post(BATCH, json={"action": "retry", "failed": True}).json()
     assert (r["done"], r["skipped"]) == (2, 1) and "nikt nie czeka" in r["message"]     # wersji dema nikt już nie zamawia
     assert [x[1] for x in waiting(c)] == [keys[a], keys[d]]
+    assert db.get_setting(conn, clean.REDO) == {str(a): [False, None]}                 # wersje z wyciszeniami powstaną z nowych ścieżek
     assert c.post(BATCH, json={"action": "remove", "failed": True}).json()["done"] == 1 and c.get(VIEW).json()["failed"] == {"total": 0, "items": []}
     conn.execute("UPDATE asr_jobs SET state='error'")
     assert c.post(BATCH, json={"action": "remove", "items": refs(("lyrics", keys[d]))}).json()["done"] == 1

@@ -10,6 +10,7 @@ import { safeLink } from '../markup.js';
 import { toastError } from './toast.js';
 import { dayName } from './access-fields.js';
 import { STATUS } from './request-track.js';
+import { watchHref, watchIcon, watchTitle } from './watch.js';
 import { onRoute } from '../router.js';
 import { session } from '../session.js';
 
@@ -29,6 +30,7 @@ function shopMessage(d) {
 /** Rodzaj -> dane z serwera -> [ikona, tytuł, opis, adres albo funkcja, która pokazuje całość]. */
 const KINDS = {
   followed: (d) => ['note', d.artist, nSongs(d.count), artistHref(d.artist)],
+  watched: (d) => [watchIcon(d), watchTitle(d), nSongs(d.count), watchHref(d.id, d.after)],
   request: (d) => ['listAdd', `Zgłoszenie: ${d.title}`, [STATUS[d.status] || d.status, d.reply].filter(Boolean).join('. '), '#/me/zgloszenia'],
   access: (d) => (d.ended ? ['lock', 'Pełny dostęp się skończył', `Trwał do ${dayName(d.until)}. ${canAsk() ? 'Sprawdź, jak go odzyskać.' : 'O przedłużenie poproś administratora.'}`, accessHref()]
     : ['clock', 'Pełny dostęp się kończy', `Masz go do ${dayName(d.until)} włącznie.`, accessHref()]),

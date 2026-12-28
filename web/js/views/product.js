@@ -32,6 +32,7 @@ import { bpmLine } from '../components/bpm.js';
 import { contentLine } from '../components/content-mark.js';
 import { loadContentPanel } from '../components/content-panel.js';
 import { cleanPanel } from '../components/clean-panel.js';
+import { matchingSection } from '../components/matching.js';
 import { shownSections } from '../track-page.js';
 
 export async function productView(root, { params, signal }) {
@@ -66,6 +67,7 @@ export async function productView(root, { params, signal }) {
   fill('comments', session.features.has('comments'), (el) => el.append(commentsSection({ track: t.id }, signal)));
   fill('versions', true, (el) => loadVersions(el, t, signal));
   fill('artist', true, (el) => loadArtist(el, t, signal));
+  fill('matching', session.features.has('matching'), (el) => matchingSection(el, t, signal));
   fill('similar', true, (el) => loadSimilar(el, t, signal, cleanups));
   fill('collection', true, (el) => loadCollection(el, t, signal));
 
@@ -109,9 +111,11 @@ function listen(t, cleanups, onMode) {
   // Waveform obsługuje oryginał i wersję w innej tonacji (ta sama długość).
   const mine = () => player.current?.id === t.id && !isPreview(player.current); // demo puszczone z kafelka nie należy do tej strony
   let info = null; // {start, duration} fragmentu demo
+  /** Demo ma własny czas, od początku fragmentu. O pasku decyduje to, co gra, a w ciszy wybór „Cały utwór | Demo”. */
+  const asDemo = () => (mine() ? player.demo : playsDemo(t));
   const wave = new Waveform(waveEl, {
     onSeek: (sec) => {
-      const at = Math.max(0, playsDemo(t) ? sec - (info?.start || 0) : sec); // demo ma własny czas, od początku fragmentu
+      const at = Math.max(0, asDemo() ? sec - (info?.start || 0) : sec);
       if (mine()) player.seek(at); else player.playTrack(t, at);
     },
   });
@@ -124,7 +128,7 @@ function listen(t, cleanups, onMode) {
 
   const drawTime = () => {
     const on = mine();
-    if (playsDemo(t)) {
+    if (asDemo()) {
       wave.setTime(on && info ? info.start + player.time : 0, t.duration || 0);
       cur.textContent = fmtTime(on ? player.time : 0);
       dur.textContent = info ? fmtTime(info.duration) : '–:––';

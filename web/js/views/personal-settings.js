@@ -1,4 +1,4 @@
-// Ustawienia → Wygląd sklepu → „Personalizacja”: co klienci mogą zmieniać u siebie (docs/API.md, /api/settings/personal).
+// Ustawienia → Dla klientów → „Personalizacja”: co klienci mogą zmieniać u siebie (docs/API.md, /api/settings/personal).
 import { api } from '../api.js';
 import { h } from '../util.js';
 import { toast, toastError } from '../components/toast.js';

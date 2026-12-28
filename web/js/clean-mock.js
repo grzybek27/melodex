@@ -19,20 +19,27 @@ function placesOf(t) {
   const auto = (c.kinds || []).flatMap((kind, i) => (kind === 'vulgar' ? [[3, 3.4], [8.2, 8.6]] : [[12 + i * 3, 14.5 + i * 3]]).map(([start, end]) => ({ start, end, kind, text: TEXT[kind], source: kind === 'vulgar' ? 'word' : 'line' })));
   const lost = c.kinds?.includes('vulgar') ? [{ kind: 'vulgar', text: 'zmyślona linijka, której k***a nie słychać' }] : [];
   const skipped = auto.filter((p) => e.skip.some((x) => over(x, p)));
-  return { checked: c.checked, timed: past(words, t.id, WORDS_MS), skipped, places: [...auto.filter((p) => !skipped.includes(p)), ...e.add.map((p) => ({ ...p, text: '', source: 'manual' }))].sort((a, b) => a.start - b.start),
+  return { checked: c.checked, timed: past(words, t.id, WORDS_MS), length: t.duration, skipped, places: [...auto.filter((p) => !skipped.includes(p)), ...e.add.map((p) => ({ ...p, text: '', source: 'manual' }))].sort((a, b) => a.start - b.start),
     unplaced: lost.filter((x) => !e.done.some((d) => d.text === x.text)), edits: e };
 }
-const ready = (t, stemJobs) => past(words, t.id, WORDS_MS) && past(stemJobs, t.id, STEMS_MS);
+/** Ścieżki do wzięcia: nowe albo poprzednie, które działają do końca rozdzielania od nowa. */
+const stemsIn = (t, { stemJobs, stemKept }) => past(stemJobs, t.id, STEMS_MS) || stemKept.has(t.id);
+/** Plik z poprzednich ścieżek znika, gdy są już nowe. */
+function dropOld(t, { stemJobs }) {
+  const swapped = (stemJobs.get(t.id) || 0) + STEMS_MS;
+  if (Date.now() >= swapped) for (const [id, at] of mixes) if (id.startsWith(`${t.id}|`) && at < swapped) mixes.delete(id);
+}
 
-function stateOf(t, kinds, tail, { stemJobs, may }) {
+function stateOf(t, kinds, tail, { stemJobs, stemKept, may }) {
   const a = placesOf(t), places = a.places.filter((p) => kinds.includes(p.kind)), unplaced = a.unplaced.filter((x) => kinds.includes(x.kind)).length;
   const id = `${t.id}|${tail}|${JSON.stringify(places)}`, key = `${t.id}|${tail}`;
   const stuck = a.timed && !places.length; // rozpoznanie już było, a miejsca dalej nie ma
-  const missing = stuck ? [] : [!a.timed && 'words', !past(stemJobs, t.id, STEMS_MS) && 'stems'].filter(Boolean);
+  const missing = stuck ? [] : [!a.timed && 'words', !stemsIn(t, { stemJobs, stemKept }) && 'stems'].filter(Boolean);
   const out = { status: 'none', step: null, progress: 0, queue_position: 0, found: [...new Set(places.map((p) => p.kind))], present: presentIn(a), muted: places.length, unplaced, missing, can_order: !stuck && (may || !missing.length), message: null,
     version: places.map((p) => Math.round(p.start * 100 + p.end)).join('-'), mask: placedMask(a, kinds), label: cleanLabel(placedMask(a, kinds)) };
   const going = (step, start, ms) => { const p = Math.min(1, (Date.now() - start) / ms); return { ...out, status: p < 0.1 ? 'queued' : 'processing', step, progress: p }; };
   if (a.checked && !places.length && !unplaced) return { ...out, status: 'clean' };
+  dropOld(t, { stemJobs });
   if (past(mixes, id, MIX_MS)) return { ...out, status: 'ready', progress: 1 };
   if (mixes.has(id)) return going('mix', mixes.get(id), MIX_MS);
   if (stuck) orders.delete(key);
@@ -50,14 +57,14 @@ function stateOf(t, kinds, tail, { stemJobs, may }) {
 }
 
 /** `marks`: ta osoba widzi oznaczenia treści, więc odpowiedź ma `present`. */
-export function cleanFetch({ t, places, method, body, params, offered, marks, admin, full, everyone, stemJobs, json, err }) {
+export function cleanFetch({ t, places, method, body, params, offered, marks, admin, full, everyone, stemJobs, stemKept, json, err }) {
   if (places) {
     if (method === 'PUT') own.set(t.id, body);
     return json(placesOf(t));
   }
   const asked = body ? body.kinds || ['vulgar'] : params.getAll('kinds'), kinds = Object.keys(NAMES).filter((k) => asked.includes(k)), semitones = Number(body ? body.semitones || 0 : params.get('semitones') || 0), mixer = body ? !!body.mixer : params.get('mixer') === 'true', levelled = body ? !!body.levelled : params.get('levelled') === 'true';
   if (!offered('cleanmix') && !offered('clean')) return err(403, 'Wersje z wyciszonymi słowami są wyłączone');
-  const may = admin || (full && everyone), tail = `${semitones}|${mixer}|${levelled}|${kinds.join()}`, look = () => stateOf(t, kinds, tail, { stemJobs, may });
+  const may = admin || (full && everyone), tail = `${semitones}|${mixer}|${levelled}|${kinds.join()}`, look = () => stateOf(t, kinds, tail, { stemJobs, stemKept, may });
   let s = look();
   if (method === 'POST' && ['none', 'unchecked', 'error'].includes(s.status)) {
     if (!full || !s.can_order) return err(403, s.message);
@@ -70,12 +77,12 @@ export function cleanFetch({ t, places, method, body, params, offered, marks, ad
 }
 
 /** Dopisek do informacji o demie bez wybranych treści; `status` tylko przy odmowie. `muted` liczy miejsca w samym fragmencie. */
-export function cleanDemo(t, stemJobs, kinds, marks, { start, duration }) {
+export function cleanDemo(t, stems, kinds, marks, { start, duration }) {
   const a = placesOf(t), mine = (x) => (kinds.length ? kinds : ['vulgar']).includes(x.kind);
   const inside = start == null ? [] : a.places.filter((p) => mine(p) && p.end > start && p.start < start + duration);
   const out = { muted: inside.length, ...(inside.length ? { version: inside.map((p) => Math.round(p.start * 100 + p.end)).join('-') } : {}), unplaced: a.unplaced.filter(mine).length, message: null, ...(marks ? { present: presentIn(a) } : {}) };
   if (!a.checked) return { ...out, status: 'refused', message: 'Nie wiemy, co jest w tekście: nie mamy tekstu tego utworu.' };
-  return a.places.some(mine) && !ready(t, stemJobs) ? { ...out, status: 'refused', message: 'Wersja bez wybranych treści nie jest jeszcze przygotowana.' } : out;
+  return a.places.some(mine) && !(a.timed && stemsIn(t, stems)) ? { ...out, status: 'refused', message: 'Wersja bez wybranych treści nie jest jeszcze przygotowana.' } : out;
 }
 /** Własny miks bez wybranych treści: {mask, unplaced}; mask 0 = nie ma czego wyciszać, więc zwykły miks. null = trzeba go najpierw przygotować. */
 export function cleanMix(t, kinds) {

@@ -65,11 +65,13 @@ export async function prepareClean(t, cancelled, kinds = cleanKinds(t.id)) {
   while (Date.now() < until) {
     let s = await api.clean(t.id, want);
     if (cancelled()) return null;
-    if (s.status === 'none' && s.can_order && !s.missing.length && !ordered) { ordered = true; s = await api.orderClean(t.id, want); }
+    // Brakuje najwyżej samego pliku; po dawnym błędzie próbujemy raz jeszcze.
+    if (['none', 'error'].includes(s.status) && s.can_order && !s.missing.length && !ordered) { ordered = true; s = await api.orderClean(t.id, want); }
     if (cancelled()) return null;
     if (s.status === 'clean') return {};
     if (s.status === 'ready' && s.url) return { src: api.streamSrc({ ...t, stream_url: s.url }) }; // bez adresu, gdy dostęp właśnie się skończył
     if (s.status !== 'queued' && s.status !== 'processing') throw new Refused(s.message);
+    if (s.message) throw new Refused(`Wersja bez wybranych treści jeszcze czeka. ${s.message}`);
     if (s.step !== 'mix') throw new Refused('Wersja bez wybranych treści jest w przygotowaniu. Spróbuj ponownie za kilka minut.');
     await new Promise((r) => { setTimeout(r, POLL_MS); });
     if (cancelled()) return null;

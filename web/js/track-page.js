@@ -9,6 +9,7 @@ export const TRACK_SECTIONS = {
   content: ['Oznaczenie treści', 'Widzi tylko administrator. Tu poprawiasz pomyłki automatu'],
   versions: ['Inne wersje utworu', 'Ten sam tytuł w innych nagraniach i wykonaniach'],
   artist: ['Więcej od wykonawcy', 'Półka z utworami tego samego wykonawcy'],
+  matching: ['Co pasuje do tego utworu', 'Podpowiedzi, co zagrać następne: zgodna tonacja i podobne tempo'],
   similar: ['Podobne utwory', 'Utwory o podobnym brzmieniu albo z tego samego gatunku'],
   collection: ['Z kolekcji', 'Półka z kolekcji, do której należy utwór'],
   comments: ['Komentarze', 'Gdy komentarze są włączone'],

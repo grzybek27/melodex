@@ -176,10 +176,10 @@ def _admin(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     _as(page, ADMIN)
     made = page.evaluate(ASK, ["POST", "/api/live-lists", {"name": "Na witrynę", "rule": {"q": "", "category": None, "sort": "popular", "limit": 25}}])
-    q.go(page, "/?mock=1#/settings/sklep", 900); expect(tid("live-on")).to_be_enabled()
-    tid("home-picked").check()
+    q.go(page, "/?mock=1#/settings/sklep", 900); tid("home-picked").check()
     page.locator("#home-list, [data-testid=home-list]").first.select_option(str(made["body"]["id"]))
     q.check("25" in page.locator("#home-list, [data-testid=home-list]").first.locator("option:checked").inner_text(), f"{name}: półkę sklepu można wypełnić taką listą")
+    q.go(page, "/?mock=1#/settings/klienci", 900); expect(tid("live-on")).to_be_enabled()
     tid("live-per-user").fill("0"); tid("live-per-user").blur(); page.wait_for_timeout(300)
     q.check("od 1 do 200" in tid("live-per-user-error").inner_text(), f"{name}: limit spoza zakresu ma wyjaśnienie")
     tid("live-per-user").fill("1"); tid("live-per-user").blur(); page.wait_for_timeout(700)

@@ -12,6 +12,12 @@ from . import access, db, edits, processing, stems, tagcopy
 from .config import Settings
 
 
+class StemsOrder(BaseModel):
+    """Tylko dla administratora: inny model niż w ustawieniach i rozdzielenie gotowego utworu od nowa."""
+    model: str | None = Field(None, pattern=r"^[a-z0-9_-]{1,40}$")
+    again: bool = False
+
+
 class StemsSettingsUpdate(BaseModel):
     """Pola pominięte zostają bez zmian. `worker` trafia do kontenera separacji i tam jest walidowane."""
     enabled: bool | None = None
@@ -64,7 +70,7 @@ def register(app: FastAPI) -> None:
         files = job["files"] or {}
         can = mixes() if files else {}
         return {"status": job["status"], "progress": job["progress"], "error": job["error"],
-                "queue_position": job["queue_position"],
+                "queue_position": job["queue_position"], "model": job.get("model"), "model_id": job.get("model_id"),
                 "mix_url": f"{base}/mix/stream" if can.get("mix") else None,
                 "mix_level_url": f"{base}/mix_level/stream" if can.get("mix_level") and "instrumental_level" in files else None,
                 "stems": [{"id": s, "label": label.capitalize(), "size": files[s]["size"], "format": files[s]["ext"],
@@ -77,25 +83,31 @@ def register(app: FastAPI) -> None:
     def info(request: Request, conn=Depends(get_conn)):
         """Dla strony produktu: czy pokazać separację i czy ta osoba może ją zlecić."""
         cfg = config(conn)
-        available = False
+        available, worker = False, {}
         if cfg["enabled"]:
             try:
-                W.status()
+                worker = W.status()
                 available = True
             except (stems.Offline, stems.WorkerError):
                 pass
-        return {"available": available, "can_order": bool(available and may_order(request, conn, cfg)),
+        models = [{"id": m["id"], "name": m["name"]} for m in worker.get("models", ()) if m["kind"] == "stems" and m["ready"]] if is_admin(request, conn) else []
+        return {"available": available, "models": models, "model": (worker.get("config") or {}).get("separation_model") if models else None, "can_order": bool(available and may_order(request, conn, cfg)),
                 "max_minutes": cfg["max_minutes"]}
 
     @app.post("/api/tracks/{track_id}/stems")
-    def order(track_id: int, request: Request, conn=Depends(get_conn)):
+    def order(track_id: int, request: Request, body: StemsOrder | None = None, conn=Depends(get_conn)):
         r = track(track_id, conn)
         cfg = config(conn)
         if not may_order(request, conn, cfg):
             raise HTTPException(401, "Separację może zlecić tylko administrator")
         if not r["duration"] or r["duration"] > cfg["max_minutes"] * 60:
             raise HTTPException(422, f"Separacja działa dla utworów do {cfg['max_minutes']} min")
-        job = W.order(edits.in_file(conn, r))
+        body = body or StemsOrder()
+        if (body.model or body.again) and not is_admin(request, conn):
+            raise HTTPException(403, "Model wybiera administrator")
+        job = W.order(edits.in_file(conn, r), body.model, body.again)
+        if job["status"] != "ready":
+            app.state.clean.redo(conn, track_id, job)
         return JSONResponse(job_out(r, job), status_code=200 if job["status"] == "ready" else 202)
 
     @app.get("/api/tracks/{track_id}/stems")
@@ -103,12 +115,14 @@ def register(app: FastAPI) -> None:
         r = track(track_id, conn)
         job = W.job(r)
         if job is None:  # normalny stan strony produktu, nie błąd
-            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "mix_url": None, "mix_level_url": None, "stems": []}
+            return {"status": "none", "progress": 0, "error": None, "queue_position": 0, "model": None, "model_id": None, "mix_url": None, "mix_level_url": None, "stems": []}
         return job_out(r, job)
 
     @app.delete("/api/tracks/{track_id}/stems", status_code=204, dependencies=[Depends(require_admin)])
     def cancel(track_id: int, conn=Depends(get_conn)):
-        W.cancel(load_track(conn, track_id, S))
+        r = load_track(conn, track_id, S)
+        app.state.clean.drop(conn, lambda i: i == track_id, "stems")
+        W.cancel(r)
         return Response(status_code=204)
 
     def stem_name(r, stem: str, media_type: str | None) -> str:

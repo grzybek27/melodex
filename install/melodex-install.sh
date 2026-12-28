@@ -151,7 +151,7 @@ WorkingDirectory=$APP/backend
 ExecStart=$APP/venv/bin/uvicorn melodex.main:create_app --factory --host 0.0.0.0 --port \${MELODEX_PORT} --proxy-headers --no-server-header
 Restart=on-failure
 RestartSec=3
-# Utwardzenie: zapis tylko do katalogu danych oraz /mnt i /media, gdzie można wybrać folder na pliki tonacji.
+# Utwardzenie: zapis tylko do katalogu danych oraz /mnt i /media, gdzie można wybrać folder na pliki tonacji i na wgrane utwory.
 # O zapisie w tych folderach decydują montowanie (ro) i prawa na hoście. Minus: brak folderu nie blokuje startu.
 NoNewPrivileges=true
 ProtectSystem=strict

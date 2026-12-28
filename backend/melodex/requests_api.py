@@ -8,7 +8,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Quer
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts, auth, requests, social, spotify, visibility
+from . import accounts, auth, db, requests, social, spotify, users, visibility
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Limit, Offset = Annotated[int, Query(ge=1, le=100)], Annotated[int, Query(ge=0, le=2**53)]
@@ -46,7 +46,9 @@ class Merge(BaseModel):
 
 
 def register(app: FastAPI) -> None:
-    from .main import current_user, get_conn, require_admin, require_user  # main importuje ten moduł
+    from .main import current_user, get_conn, require_staff, require_user  # main importuje ten moduł
+
+    staff = [Depends(require_staff("requests"))]
 
     limiter = app.state.request_limiter = auth.LoginLimiter(limit=10, window=60)  # na konto
     link_limiter = app.state.link_limiter = auth.LoginLimiter(limit=20, window=60)  # na konto: każde sprawdzenie to pytanie do Spotify
@@ -80,11 +82,13 @@ def register(app: FastAPI) -> None:
     def link_out(track: str | None, title: str | None, state: str | None, ours: str) -> dict | None:
         return {"url": spotify.url(track), "title": title, "state": state, "same": spotify.same_song(ours, title)} if track else None
 
-    def out(r: sqlite3.Row) -> dict:
-        return {"id": r["id"], "title": r["title"], "artist": r["artist"], "status": "talks" if r["waits"] else r["status"], "votes": r["votes"], "voted": bool(r["voted"]),
+    def out(r: sqlite3.Row, staff: bool = False) -> dict:
+        """Dopóki utwór ze zgłoszenia jest ukryty, klient widzi „w rozmowach”. Obsługa zna prawdziwy stan, bo odpowiada na pytania."""
+        held = r["waits"] and not staff
+        return {"id": r["id"], "title": r["title"], "artist": r["artist"], "status": "talks" if held else r["status"], "votes": r["votes"], "voted": bool(r["voted"]),
                 "track": {"id": r["live_track"], "title": r["track_title"], "artist": r["track_artist"]} if r["live_track"] else None,
                 "spotify": link_out(r["spotify_id"], r["spotify_title"], r["spotify_state"], r["title"]),
-                "reply": None if r["waits"] else r["reply"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
+                "reply": None if held else r["reply"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
     def private(content: dict, status: int = 200) -> JSONResponse:
         return JSONResponse(content, status_code=status, headers={"Cache-Control": "no-store"})
@@ -146,9 +150,9 @@ def register(app: FastAPI) -> None:
         requests.mark_seen(conn, user["id"])
         return Response(status_code=204)
 
-    # --- administrator: działa także po wyłączeniu zgłoszeń --------------------------------
+    # --- administrator i pomocnicy z tym działem: działa także po wyłączeniu zgłoszeń ---------
 
-    @app.get("/api/requests", dependencies=[Depends(require_admin)])
+    @app.get("/api/requests", dependencies=staff)
     def page(request: Request, tasks: BackgroundTasks, status: Status | None = None, q: Text = "", sort: Literal["votes", "newest"] = "votes",
              limit: Limit = 30, offset: Offset = 0, conn=Depends(get_conn)):
         user = current_user(request, conn)
@@ -156,21 +160,22 @@ def register(app: FastAPI) -> None:
         items = []
         for r in rows:
             t = requests.candidate(conn, r)
-            items.append({**out(r), "candidate": t and {"id": t["id"], "title": t["title"], "artist": t["artist"]},
+            items.append({**out(r, staff=True), "candidate": t and {"id": t["id"], "title": t["title"], "artist": t["artist"]}, "waits": bool(r["waits"]),
                           "voters": [{"name": v["name"], "note": v["note"], "at": v["created_at"]} for v in requests.voters(conn, r["id"])]})
-        shown = [t for x in items for t in (x["track"], x["candidate"]) if t]
-        hidden = visibility.of(conn, [t["id"] for t in shown])
-        for t in shown:
-            t["hidden"] = hidden.get(t["id"])
+        hidden = visibility.of(conn, [t["id"] for x in items for t in (x["track"], x["candidate"]) if t])
+        for x in items:
+            for t in filter(None, (x["track"], x["candidate"])):
+                t["hidden"] = hidden.get(t["id"])
+            x["waits"] = x["waits"] or bool(x["track"] and x["track"]["hidden"])  # pomocnik nie widzi ukrytego utworu, więc track jest u niego pusty
         if any(r["spotify_state"] == "unknown" for r in rows):
             tasks.add_task(requests.recheck, app.state.settings.db_path)
         return private({"total": total, "counts": counts, "items": items})
 
-    @app.get("/api/requests/artists", dependencies=[Depends(require_admin)])
+    @app.get("/api/requests/artists", dependencies=staff)
     def artists(limit: Limit = 10, conn=Depends(get_conn)):
         return private({"items": requests.wanted_artists(conn, limit)})
 
-    @app.patch("/api/requests/{request_id}", status_code=204, dependencies=[Depends(require_admin)])
+    @app.patch("/api/requests/{request_id}", status_code=204, dependencies=staff)
     def update(request: Request, request_id: RowId, body: RequestUpdate, conn=Depends(get_conn)):
         changes = body.model_dump(exclude_unset=True)
         if "title" in changes:
@@ -193,13 +198,17 @@ def register(app: FastAPI) -> None:
             requests.set_link(conn, request_id, found, replace=True)
         return Response(status_code=204)
 
-    @app.post("/api/requests/{request_id}/merge", status_code=204, dependencies=[Depends(require_admin)])
+    @app.post("/api/requests/{request_id}/merge", status_code=204, dependencies=staff)
     def merge(request_id: RowId, body: Merge, conn=Depends(get_conn)):
         if not requests.merge(conn, request_id, body.into):
             raise HTTPException(404, NOT_FOUND)
         return Response(status_code=204)
 
-    @app.delete("/api/requests/{request_id}", status_code=204, dependencies=[Depends(require_admin)])
-    def delete(request_id: RowId, conn=Depends(get_conn)):
-        requests.delete(conn, request_id)
+    @app.delete("/api/requests/{request_id}", status_code=204, dependencies=staff)
+    def delete(request: Request, request_id: RowId, conn=Depends(get_conn)):
+        user, row = current_user(request, conn), requests.get(conn, request_id, None)
+        with db.transaction(conn):
+            requests.delete(conn, request_id)
+            if user and row:
+                users.log(conn, user, "request_deleted", f"{row['artist']} – {row['title']}" if row["artist"] else row["title"])
         return Response(status_code=204)

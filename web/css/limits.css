@@ -81,3 +81,7 @@ a.access-note:hover { color: var(--text); }
   .ending-when > * { display: inline; margin-right: var(--s-2); }
   [data-testid="settings-ending"] .btn, [data-testid="settings-missing"] .btn { min-height: 44px; }
 }
+
+/* ---------- Pomocnicy ---------- */
+.helpers-areas { min-width: 0; margin: 0; padding: 0; border: 0; }
+.helpers-areas legend { padding: 0; font-weight: 650; }

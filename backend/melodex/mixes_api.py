@@ -56,7 +56,7 @@ def register(app: FastAPI) -> None:
 
     def ready_stems(track: dict, spec: mixes.Spec) -> dict:
         job, worker = W.job(track), W.status()
-        if job is None or job["status"] != "ready" or not worker.get("mix"):
+        if not stems.usable(job) or not worker.get("mix"):
             raise HTTPException(409, "Najpierw rozdziel utwór na wokal i podkład")
         if spec.levelled and not (spec.backing in job["files"] and worker.get("mix_level")):
             raise HTTPException(409, "Ten utwór nie ma wyrównanego podkładu. Rozdziel go ponownie")

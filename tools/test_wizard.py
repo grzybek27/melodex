@@ -1,6 +1,7 @@
 """Test interaktywnego kreatora ct/melodex.sh: wirtualny terminal + naciskanie klawiszy w whiptail.
 
-Na hoście Proxmox:  PYTHONPATH=<pexpect> python3 test_wizard.py <katalog> <folder-muzyki> <podfolder> <hasło>
+Na hoście Proxmox:  PYTHONPATH=<pexpect> python3 test_wizard.py <katalog> <folder-muzyki> <podfolder> <hasło> [folder-na-wgrane]
+Folder na wgrane leży poza folderem z muzyką; bez niego menu 7 jest pominięte.
 Tworzy NOWY kontener (pierwsze wolne ID) i drukuje "WIZARD_CTID=<id>". Usunięcie CT należy do wywołującego.
 """
 import os
@@ -12,6 +13,7 @@ import time
 import pexpect
 
 DIR, MUSIC, SUBDIR, PW = sys.argv[1:5]
+UPLOADS = sys.argv[5] if len(sys.argv) > 5 else ""
 DOWN, ENTER, BKSP = "\x1b[B", "\r", "\x7f"
 ENV = {"TERM": "xterm", "LC_ALL": "C.UTF-8", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 ctid = os.environ.get("REUSE_CTID") or subprocess.check_output(["pvesh", "get", "/cluster/nextid"], text=True).strip()
@@ -104,3 +106,34 @@ c.expect(pexpect.EOF, timeout=30)
 c.close()
 assert c.exitstatus == 0
 print("  ✔ folder dodany (kod 0)", flush=True)
+
+
+def upload_folder(folder, end):
+    """Menu 7 aż do wybrania folderu; `end`: czym ma się skończyć."""
+    c = spawn()
+    step(c, "Co zrobi", DOWN * 6 + ENTER, "menu: 7 = folder na wgrane utwory")
+    pick_ct(c)
+    step(c, "Folder na wgrane", DOWN + ENTER, "[WPISZ]")
+    step(c, "Pełna ścieżka", BKSP * 5 + folder + ENTER, f"wpisano {folder}")
+    step(c, "Bie..cy folder: " + re.escape(folder), ENTER, "[WYBIERZ]")
+    if end == "restart":
+        step(c, "restartu", ENTER, "potwierdzenie restartu: Tak")
+        end = "zaznacz"
+    c.expect(end, timeout=180)
+    text = c.before + c.after
+    c.expect(pexpect.EOF, timeout=30)
+    text += c.before
+    c.close()
+    return c.exitstatus, text
+
+
+if UPLOADS:
+    print("== Menu 7: folder na wgrane utwory")
+    code, text = upload_folder(MUSIC, "Wybierz miejsce poza nim")
+    assert code == 1 and not os.path.exists(f"{MUSIC}/melodex-wgrane"), "folder z muzyką przyjęty"
+    print("  ✔ folder z muzyką odrzucony, nic w nim nie powstało", flush=True)
+    code, text = upload_folder(UPLOADS, "restart")
+    assert code == 0 and "/mnt/melodex-wgrane" in text, (code, text[-500:])
+    inside = subprocess.run(["pct", "exec", ctid, "--", "runuser", "-u", "melodex", "--", "sh", "-c", "cd /mnt/melodex-wgrane && touch a && ln a b && rm a b"])
+    assert inside.returncode == 0, "melodex nie zapisze w /mnt/melodex-wgrane"
+    print("  ✔ podfolder zamontowany, melodex w nim zapisuje (kod 0)", flush=True)

@@ -8,13 +8,15 @@ from pathlib import Path
 import pytest
 
 import melodex
-from melodex import db, digest, visibility, visibility_api
+from melodex import db, digest, uploads, visibility, visibility_api
 from test_access import ROUTES, all_routes, request
 from test_accounts import admin, make_user, me, other, query  # noqa: F401 — fixtures
 from test_api import by_title, client, ffmpeg, library, sine, tracks  # noqa: F401 — fixtures
+from test_helpers import KASIA
 from test_home import layout
 from test_lists import add, new_list
 from test_share import EWA, share
+from test_uploads import send
 
 DO, SET = "/api/visibility", "/api/settings/visibility"
 # Każde słowo jest niepowtarzalne: gdy pojawi się w jakiejkolwiek odpowiedzi, wiadomo, skąd się wzięło.
@@ -81,6 +83,9 @@ def everywhere(shop):
         assert c.post(f"/api/tracks/{t}/play").status_code == 204
         assert c.post("/api/me/listened", json={"track_id": t, "seconds": 60}).status_code == 204
         assert c.put("/api/me/following", params={"artist": SECRET["artist"]}).status_code == 204
+    ola.comment = ewa.get(f"/api/tracks/{t}/comments").json()["items"][-1]["id"]
+    assert ewa.post(f"/api/comments/{ola.comment}/report").status_code == 204
+    ola.watch = ola.post("/api/me/watches", json={"q": "skarb"}).json()["id"]
     ola.list = new_list(ola)
     assert add(ola, ola.list, [a, t, b]).json()["added"] == 3
     ola.token = share(ola, ola.list, "public")["share_token"]
@@ -92,7 +97,8 @@ def everywhere(shop):
     add(shop, admins, [t, b])
     share(shop, admins, "public")
     assert shop.put("/api/settings/home", json=layout("picked", "new", list_id=admins["id"], title="Polecamy")).status_code == 200
-    run(shop, "UPDATE follows SET since = '2020-01-01T00:00:00Z', seen = '2020-01-01T00:00:00Z'")
+    for table in ("follows", "watches"):
+        run(shop, f"UPDATE {table} SET since = '2020-01-01T00:00:00Z', seen = '2020-01-01T00:00:00Z'")
     return ola
 
 
@@ -103,17 +109,17 @@ def test_the_secret_is_really_everywhere(shop, everywhere):
     ola = everywhere
     for url in (f"/api/tracks/{shop.secret}", "/api/tracks", "/api/me/favorites", f"/api/lists/{ola.list['id']}", f"/api/lists/{ola.live['id']}", f"/api/packs/{ola.pack}",
                 f"/api/shared/{ola.token}", "/api/me/history", "/api/me/following/new", "/api/me/inbox", "/api/home", "/api/artists", "/api/genres",
-                f"/api/lists/{ola.list['id']}/stage"):
+                f"/api/lists/{ola.list['id']}/stage", f"/api/me/watches/{ola.watch}/new", f"/u/{shop.secret}"):
         assert words_in(ola.get(url).content), url
 
 
-@pytest.mark.parametrize("who", ["guest", "user"])
+@pytest.mark.parametrize("who", ["guest", "user", "helper"])
 def test_hidden_track_is_nowhere(shop, everywhere, who):
     ola, t = everywhere, shop.secret
     assert set_to(shop, [t], "hidden") == {"changed": 1, "premiere": None}
-    c = ola if who == "user" else other(shop)
+    c = ola if who == "user" else other(shop) if who == "guest" else make_user(shop, KASIA, helper=True, can_download=True)
     real = {"track_id": t, "list_id": ola.list["id"], "token": ola.token, "pack_id": ola.pack, "user_id": ola.user["id"], "semitones": 2, "stem": "vocals", "name": "0v0i100", "kind": "logo",
-            "slug": "nie-ma", "thread_id": 1, "session_id": 1, "entry_id": 1, "comment_id": 1, "request_id": 1, "item_id": 1, "code_id": 1, "group_id": 1, "page_id": 1, "broadcast_id": 1, "key": "1_1"}
+            "slug": "nie-ma", "thread_id": 1, "session_id": 1, "entry_id": 1, "comment_id": 1, "request_id": 1, "item_id": 1, "code_id": 1, "group_id": 1, "page_id": 1, "broadcast_id": 1, "key": "1_1", "watch_id": ola.watch}
     rules = {x: kind for kind, items in ROUTES.items() for x in items}
     asked = 0
     for method, path in all_routes(shop.app):
@@ -404,12 +410,37 @@ def test_only_the_same_song_stays_hidden(shop):
     assert found[SECRET["artist"]]["hidden"] == {"premiere": None, "waiting": True} and todo(shop)["visibility"] == 1    # o nowym pliku decyduje administrator
 
 
+def test_uploaded_file_waits_too(shop, monkeypatch):
+    monkeypatch.setattr(uploads, "RESERVE", 0)
+    assert shop.put("/api/settings/uploads", json={"on": True, "folder": str(shop.app_settings.uploads_dir)}).status_code == 200
+
+    def upload(name, **tags):
+        path = add_file(shop, name, **tags)
+        data = path.read_bytes()
+        path.unlink()
+        r = send(shop, name, data)
+        assert r.status_code == 200 and r.json()["status"] == "added", r.text
+        return r.json()["track"]
+
+    at, guest = later(days=2), other(shop)
+    set_to(shop, [shop.secret], "premiere", at)
+    better = upload("lepszy.mp3", **{**SECRET, "title": "Skarbiec Zaklęty (Master)"})
+    assert better["hidden"] == {"premiere": at, "waiting": False} and "hidden" not in upload("inny.mp3", title="Zupełnie Inny", artist="Kapela")
+    assert shop.put(SET, json={"hide_new": True}).status_code == 200
+    new = upload("nowy.mp3", title="Nowy", artist="Kapela")
+    assert new["hidden"] == {"premiere": None, "waiting": True} and todo(shop)["visibility"] == 1
+    assert [guest.get(f"/api/tracks/{t['id']}").status_code for t in (better, new)] == [404, 404]
+    assert [x["track"]["id"] for x in shop.get("/api/uploads").json()["items"] if "hidden" in x["track"]] == [new["id"], better["id"]]
+    assert shop.delete(f"/api/uploads/tracks/{new['id']}").status_code == 204 and "visibility" not in todo(shop)
+
+
 # --- wiadomości o utworze ----------------------------------------------------------------------------
 
 def test_bell_forgets_it(shop, everywhere):
     ola = everywhere
-    mine = lambda: [i["data"] for i in ola.get("/api/me/inbox").json()["items"] if i["kind"] == "followed"]  # noqa: E731
-    entry = [{"artist": SECRET["artist"], "count": 1}]
+    mine = lambda: [i["data"] for i in ola.get("/api/me/inbox").json()["items"] if i["kind"] in ("followed", "watched")]  # noqa: E731
+    entry = mine()
+    assert len(entry) == 2 and {"artist": SECRET["artist"], "count": 1} in entry      # obserwowany wykonawca i obserwowane wyszukiwanie
     assert mine() == entry
     set_to(shop, [shop.secret], "hidden")
     assert mine() == [] and me(ola)["inbox"]["unread"] == 0
@@ -441,6 +472,46 @@ def test_answer_waits_for_the_track(shop):
     assert seen_by(ola) == seen_by(ewa) == told
     set_to(shop, [shop.secret], "hidden")
     assert seen_by(ola) == waits
+
+
+def test_helper_knows_the_answer_but_not_the_track(shop):
+    """Pomocnik odpowiada na pytania, więc zna prawdziwy stan zgłoszenia. Samego utworu nie widzi, a jego poprawki niczego nie gubią."""
+    ola, kasia = make_user(shop), make_user(shop, KASIA, helper=True)
+    rid = ola.post("/api/requests", json={"title": "Dawno obiecany"}).json()["id"]
+    item = lambda c: c.get("/api/requests").json()["items"][0]  # noqa: E731
+    state = lambda c: (item(c)["status"], item(c)["reply"], item(c)["track"] and item(c)["track"]["id"], item(c)["waits"])  # noqa: E731
+    assert item(kasia)["waits"] is False
+    set_to(shop, [shop.secret], "hidden")
+    assert shop.patch(f"/api/requests/{rid}", json={"status": "added", "track_id": shop.secret, "reply": "Już jest!"}).status_code == 204
+    assert state(shop) == ("added", "Już jest!", shop.secret, True) and state(kasia) == ("added", "Już jest!", None, True)
+    assert not words_in(kasia.get("/api/requests").content) and kasia.get("/api/requests", params={"status": "added"}).json()["total"] == 1
+    assert kasia.patch(f"/api/requests/{rid}", json={"title": "Obiecany", "artist": "", "reply": item(kasia)["reply"]}).status_code == 204
+    assert state(shop) == ("added", "Już jest!", shop.secret, True)
+    assert kasia.patch(f"/api/requests/{rid}", json={"status": "added", "track_id": shop.secret}).status_code == 404
+    mine = ola.get("/api/me/requests").json()["items"][0]
+    assert (mine["status"], mine["reply"], mine["track"], mine["news"]) == ("talks", None, None, False) and "waits" not in mine
+    set_to(shop, [shop.secret], "visible")
+    assert state(shop) == state(kasia) == ("added", "Już jest!", shop.secret, False)
+
+
+def test_helper_moderates_without_the_title(shop, everywhere):
+    kasia = make_user(shop, KASIA, helper=True)
+    names = lambda: [c.get("/api/comments/reported").json()["items"][0]["target"]["name"] for c in (shop, kasia)]  # noqa: E731
+    assert names() == [SECRET["title"]] * 2
+    set_to(shop, [shop.secret], "hidden")
+    assert names() == [SECRET["title"], None]
+    shop.path.unlink()
+    scan(shop)
+    assert names() == [SECRET["title"], None]      # tytuł usuniętego utworu zostaje w bazie, ale ten był ukryty
+    assert kasia.post(f"/api/comments/{everywhere.comment}/dismiss").status_code == 204
+    assert kasia.get("/api/comments/reported").json()["total"] == 0
+
+
+def test_link_preview_example_is_a_track_that_clients_see(shop):
+    look = lambda: shop.get("/api/settings/link-preview").json()["example"]  # noqa: E731
+    first = look()["id"]
+    set_to(shop, [first], "hidden")
+    assert look()["id"] != first
 
 
 # --- e-mail z nowościami i połączenia ----------------------------------------------------------------

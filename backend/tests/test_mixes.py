@@ -74,7 +74,7 @@ def test_names():
     for bad in ("", "+2", "02", "2v5", "x", "2v1000i1", "-0", "1\n", "w", "2wv0i5", "2ww"):
         assert mixes.parse(bad) is None
     assert mixes.Spec(2, (0, 100)).label == "bez wokalu, +2 półtony" and mixes.Spec(0, (100, 0)).label == "sam wokal"
-    assert pitch.FILE_RE.fullmatch("5_-7_+0_v30i100-0a1b2c3d.mp3") and pitch.TEMP_RE.fullmatch("5_7_+2_mix-0a1b2c3d.flac.move")
+    assert pitch.FILE_RE.fullmatch("5_-7_+0_v30i100-0a1b2c3d.mp3") and all(pitch.TEMP_RE.fullmatch(f"5_7_+2_mix-0a1b2c3d.flac.{x}") for x in ("part", "move", "mix"))
     assert not pitch.FILE_RE.fullmatch("5_7_+2_Moje nagranie.mp3")
 
 
@@ -162,7 +162,24 @@ def test_rejected(ready):
     assert code(vocals=0, instrumental=100) == 404
 
 
-def test_new_separation_makes_new_file(ready):
-    c, t, base = ready
+def test_new_separation_makes_new_file():
     spec, job = mixes.Spec(2), {"files": {s: {"size": 5} for s in ("vocals", "instrumental")}}
     assert mixes.suffix(spec, job) != mixes.suffix(spec, {"files": {"vocals": {"size": 6}, "instrumental": {"size": 5}}})
+    assert len({mixes.suffix(spec, {**job, "created": at}) for at in (100.5, 200.5)}) == 2     # ścieżki MP3 z dwóch modeli mają ten sam rozmiar
+
+
+def test_mix_is_not_late(quad, tmp_path):
+    """Miks gra na zmianę z oryginałem, ścieżkami i tekstem, więc ma się z nimi zgadzać co do próbki. Limiter sam z siebie spóźnia dźwięk o 5 ms."""
+    out = tmp_path / "out.flac"
+    subprocess.run(mixes.command(mixes.Spec(0, (50, 100)), {"path": str(quad), "format": "flac", "title": "t"}, quad, out, False), capture_output=True, check=True)
+    mixed, source = pcm(out.read_bytes(), tmp_path), pcm(quad.read_bytes(), tmp_path)
+    assert len(mixed[0]) == len(source[0])
+    assert all(abs(mixed[0][i] - source[0][i] / 2 - source[2][i]) <= 2 for i in range(SR - 200, SR + 4000))
+
+
+def test_key_without_rubberband(quad, tmp_path):
+    """Ścieżki mają zawsze 44,1 kHz, także gdy plik utworu ma 48 kHz."""
+    out = tmp_path / "out.flac"
+    subprocess.run(mixes.command(mixes.Spec(2, (100, 0)), {"path": str(quad), "format": "flac", "title": "t", "sample_rate": 48000}, quad, out, False), capture_output=True, check=True)
+    ch = pcm(out.read_bytes(), tmp_path)
+    assert abs(len(ch[0]) / SR - LEN) < 0.1 and level(ch[0], 440 * 2 ** (2 / 12)) > 0.1

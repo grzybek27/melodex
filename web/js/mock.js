@@ -6,9 +6,12 @@
 //   &empty=1           → biblioteka z 0 utworów (pusty stan)
 //   &fail=stats,tracks → endpointy, których ścieżka zawiera któreś słowo, zwracają HTTP 500
 //   &todo=none | all   → pulpit bez spraw albo ze wszystkimi rodzajami naraz
+//   &steps=1           → „Pierwsze kroki” na Pulpicie, jak w nowym sklepie
 //   &server=problems → problemy w „Stanie serwera” i znacznik w menu; &server=empty → brak danych
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
 //   &queue=many        → stan kolejki separacji, lista w queue-mock.js
+//   &stems=old         → kontener separacji: old | offline | not_installed (stems-mock.js)
+//   &uploads=on        → włączone wgrywanie utworów; nazwy plików i ich wyniki w uploads-mock.js
 
 import { tokenize } from './query.js';
 import { fold } from './util.js';
@@ -16,7 +19,10 @@ import { fold } from './util.js';
 import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads } from './accounts-mock.js';
 import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
+import { STEMS_WORKER, choiceName, stemsChoices, stemsFetch, stemsStatus } from './stems-mock.js';
 import { dashboard } from './dashboard-mock.js';
+import { firstStepsFetch } from './first-steps-mock.js';
+import { linkPreviewFetch } from './link-preview-mock.js';
 import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
@@ -30,10 +36,14 @@ import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { isHidden, hiddenOf, visibilityFetch } from './visibility-mock.js';
 import { noSimilar } from './panel-mock.js';
+import { initWatches } from './watches-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix } from './clean-mock.js';
 import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { qualityFetch } from './quality-mock.js';
+import { matchesOf } from './matching-mock.js';
+import { keyName } from './views/pitch.js';
+import { uploadsFetch, uploadsFolder, UPLOADS_OWN, UPLOADS_PATHS } from './uploads-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -163,6 +173,7 @@ const ALBUMS = { 'Radio Hello': ['Kwadrat', 1], 'My Life Is A Party': ['KWADRAT'
 for (const t of TRACKS) if (t.artist === 'ItaloBrothers') [t.album, t.track_no] = ALBUMS[t.title] || [null, null];
 
 initEdits(TRACKS);
+initWatches((p) => listTracks(p, (x) => x));
 
 // ---------- mutable state ----------
 const FS = {
@@ -474,12 +485,7 @@ const PITCH_MS = 3000;
 
 const mixJobs = new Map(); // `${id}:${nazwa}` -> czas zlecenia
 const stemJobs = new Map(); // id utworu -> czas zlecenia
-const STEMS_WORKER = {
-  version: '1.0.0-mock', config: { threads: 0, output: 'flac', cache_mb: 8192, max_queue: 4, level: true },
-  model: { name: 'Mel-Band RoFormer', author: 'Kimberley Jensen', license: 'MIT', source_url: 'https://huggingface.co/KimberleyJSN/melbandroformer', ready: true },
-  system: { cpus: 4, memory: { total: 8589934592, available: 7900000000 }, disk: { total: 21474836480, free: 17000000000 } },
-  jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
-};
+const stemModels = new Map(); // id utworu -> wybrany model
 // Rozpoznawanie tekstu (symulowane): 4 s na utwór, utwór 2 zawsze kończy się błędem.
 const asrJobs = new Map(), asrTexts = new Map(), asrManual = new Map(), asrModel = new Map();
 const ASR_MODELS = [{ id: 'cohere', name: 'Cohere Transcribe 2.0', ready: true, languages: ['en', 'pl'] }, { id: 'whisper', name: 'Whisper large-v3', ready: true, languages: [] }];
@@ -496,16 +502,19 @@ function lyricsState(t) {
   const file = t._lyrics && { source: 'file', text: t._lyrics, lines: [], model: null, updated_at: '2026-12-24T09:30:00Z' };
   return { status, progress: status === 'processing' ? p : 0, queue_position: 0, lyrics: asrManual.get(t.id) || file || asrTexts.get(t.id) || null };
 }
+const stemKept = new Set(); // rozdzielane od nowa: dotychczasowe ścieżki działają do końca
 function stemJob(t) {
   const start = stemJobs.get(t.id);
   const p = start ? Math.min(1, (Date.now() - start) / 12000) : 0;
   const status = !start ? 'none' : t.id === 2 && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
+  if (status === 'ready') stemKept.delete(t.id);
+  const have = status === 'ready' || stemKept.has(t.id);
   const base = `/api/tracks/${t.id}/stems`;
   const flac = STEMS_WORKER.config.output === 'flac';
-  return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0,
-    mix_url: status === 'ready' ? `${base}/mix/stream` : null,
-    mix_level_url: status === 'ready' && STEMS_WORKER.config.level ? `${base}/mix_level/stream` : null,
-    stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład'], ...(STEMS_WORKER.config.level ? [['instrumental_level', 'Podkład wyrównany']] : [])].map(([id, label]) => (
+  return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0, model: have ? choiceName(stemModels.get(t.id)) : null, model_id: stemModels.get(t.id) || 'kim',
+    mix_url: have ? `${base}/mix/stream` : null,
+    mix_level_url: have && STEMS_WORKER.config.level ? `${base}/mix_level/stream` : null,
+    stems: !have ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład'], ...(STEMS_WORKER.config.level ? [['instrumental_level', 'Podkład wyrównany']] : [])].map(([id, label]) => (
       { id, label, size: flac ? 26000000 : 9600000, format: flac ? 'flac' : 'mp3', stream_url: `${base}/${id}/stream`, download_url: `${base}/${id}/download` })) };
 }
 function pitchLabel(n) {
@@ -528,10 +537,11 @@ function pitchJob(t, n) {
 // Tonacje: utwór 3 bez wyniku, co czwarty niepewny, pierwsze zapytanie zawsze „w trakcie”.
 const keyLabel = ({ tonic, mode }) => `${'C Cis D Es E F Fis G Gis A B H'.split(' ')[tonic]}-${mode === 'minor' ? 'moll' : 'dur'}`.replace(/^\w/, (c) => (mode === 'minor' ? c.toLowerCase() : c));
 const mockKeys = new Map(); // id -> {asked, manual}
-function trackKey(t) {
+/** `peek`: wynik bez zlecania, jak z bazy. */
+function trackKey(t, peek = false) {
   const k = mockKeys.get(t.id) || {};
-  const seen = k.asked;
-  mockKeys.set(t.id, { ...k, asked: true });
+  const seen = k.asked || peek;
+  if (!peek) mockKeys.set(t.id, { ...k, asked: true });
   const out = { status: 'ready', key: null, source: null, confidence: null, alternative: null };
   if (k.manual) return { ...out, key: k.manual, source: 'manual', confidence: 1 };
   if (!seen) return { ...out, status: 'processing' };
@@ -541,6 +551,7 @@ function trackKey(t) {
   return { ...out, key, source: 'auto', confidence: t.id % 4 ? 0.82 : 0.41,
     alternative: key.mode === 'minor' ? { tonic: (tonic + 3) % 12, mode: 'major' } : { tonic: (tonic + 9) % 12, mode: 'minor' } };
 }
+const knownKey = (t) => { const { key, confidence } = trackKey(t, true); return key && { ...key, name: keyName(key), sure: confidence >= 0.6 }; };
 
 // ---------- router ----------
 export async function mockFetch(input, init = {}) {
@@ -571,17 +582,18 @@ export async function mockFetch(input, init = {}) {
   if (PACKS_PATHS.test(path)) return packsFetch({ path, method, body, json, err, empty, tracks: visibleTracks().map(pub) });
   if (PAGES_PATHS.test(path)) return pagesFetch({ path, method, body, json, err });
   if (BRAND_PATHS.test(path)) return (path.startsWith('/api/settings/') && needAuth()) || brandFetch({ path, method, body, url: u, json, err });
+  if (UPLOADS_PATHS.test(path)) return needAuth() || uploadsFetch({ path, method, body, url: u, json, err, empty, library: state.settings, inRoots, dirExists, tracks: TRACKS, pub, logout: () => mockFetch('/api/auth/logout', { method: 'POST' }) });
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
   // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 12 s na utwór) ----
-  if (path === '/api/stems') return json({ available: state.stems.enabled, can_order: state.stems.enabled && (isAdmin() || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
+  if (path === '/api/stems') return json({ available: state.stems.enabled, models: isAdmin() ? stemsChoices() : [], model: isAdmin() ? STEMS_WORKER.config.separation_model : null, can_order: state.stems.enabled && (isAdmin() || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
   if ((m = /^\/api\/tracks\/(\d+)\/stems$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu.');
     if (method === 'POST') {
       if (!isAdmin() && state.stems.access !== 'everyone') return err(401, 'Separację może zlecić tylko administrator');
       if (!STEMS_WORKER.model.ready) return err(503, 'Model separacji nie jest pobrany');
-      if (!stemJobs.has(t.id) || t.id === 2) stemJobs.set(t.id, Date.now());
+      if (!stemJobs.has(t.id) || t.id === 2 || body?.again) { if (stemJob(t).status === 'ready') stemKept.add(t.id); stemJobs.set(t.id, Date.now()); stemModels.set(t.id, body?.model || STEMS_WORKER.config.separation_model); }
       return json(stemJob(t), 202);
     }
     return json(stemJob(t));
@@ -664,7 +676,7 @@ export async function mockFetch(input, init = {}) {
       run: p.run && { source: 'manual', started: p.run.meta.started, until: null, scanning: false, scope: 'all', left: Object.fromEntries(p.run.tasks.map((t) => [t, Math.ceil(total * share)])),
         progress: Object.fromEntries(p.run.tasks.map((t) => [t, { done: total - Math.ceil(total * share), failed: 0, left: Math.ceil(total * share), average: PACE_MOCK[t], seconds: Math.ceil(total * share) * PACE_MOCK[t] }])),
         seconds: Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])), finish: local(new Date(Date.now() + 1000 * Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])))) },
-      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null } }, lyrics_seconds: 610000, lyrics_pace: 1.4 },
+      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null } }, lyrics_seconds: 610000, lyrics_pace: 1.4, matchable: visibleTracks().filter((t) => bpmOf(t)?.sure && knownKey(t)?.sure).length },
     }, method === 'POST' ? 202 : 200);
   }
   if (path === '/api/settings/demo') {
@@ -687,7 +699,7 @@ export async function mockFetch(input, init = {}) {
   if ((m = /^\/api\/tracks\/(\d+)\/clean(\/places)?$/.exec(path))) {
     const a = m[2] && needAuth(); if (a) return a;
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
-    return t ? cleanFetch({ t, places: !!m[2], method, body, params: u.searchParams, offered, marks: isAdmin() || switches.content, admin: isAdmin(), full: canDownload(), stemJobs, everyone: state.stems.access === 'everyone', json, err }) : err(404, 'Nie znaleziono utworu');
+    return t ? cleanFetch({ t, places: !!m[2], method, body, params: u.searchParams, offered, marks: isAdmin() || switches.content, admin: isAdmin(), full: canDownload(), stemJobs, stemKept, everyone: state.stems.access === 'everyone', json, err }) : err(404, 'Nie znaleziono utworu');
   }
   if (/^\/api\/(settings|tracks\/\d+)\/bpm$/.test(path)) {
     return switches.bpm || path.startsWith('/api/settings') ? bpmFetch({ path, method, body, tracks: visibleTracks(), admin: isAdmin(), json, err }) : err(404, 'Tempo utworów jest wyłączone');
@@ -747,6 +759,8 @@ export async function mockFetch(input, init = {}) {
     if (r) return r;
   }
   if (path === '/api/settings/dashboard') return needAuth() || json(await dashboard(mockFetch));
+  if (path === '/api/settings/link-preview') return needAuth() || linkPreviewFetch({ method, body, json, err, ask: async (p) => (await mockFetch(p)).json() });
+  if (path === '/api/settings/first-steps') return needAuth() || firstStepsFetch({ method, body, json, err, ask: async (p) => (await mockFetch(p)).json() });
   if (path === '/api/settings/status') return needAuth() || json(serverStatus());
   if (path.startsWith('/api/settings/update')) {
     const a = needAuth(); if (a) return a;
@@ -766,14 +780,10 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/settings/stems') {
     const a = needAuth(); if (a) return a;
     if (method === 'PUT') { const { worker, ...rest } = body; Object.assign(state.stems, rest); Object.assign(STEMS_WORKER.config, worker); }
-    return json({ ...state.stems, state: 'online', worker: STEMS_WORKER });
+    return json({ ...state.stems, ...stemsStatus() });
   }
   if (path.startsWith('/api/settings/stems/queue')) return needAuth() || queueFetch({ path, method, body, url: u, tracks: TRACKS, json, err });
-  if (path === '/api/settings/stems/cache') {
-    const a = needAuth(); if (a) return a;
-    const removed = STEMS_WORKER.jobs.cache_items; STEMS_WORKER.jobs.cache_items = 0; STEMS_WORKER.jobs.cache_bytes = 0;
-    return json({ removed });
-  }
+  if (path.startsWith('/api/settings/stems/')) { const r = needAuth() || stemsFetch({ path, method, body, url: u, tracks: TRACKS, json, err }); if (r) return r; }
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });
@@ -796,7 +806,7 @@ export async function mockFetch(input, init = {}) {
     const now = demos.get(t.id) || {};
     const status = !now.readyAt ? 'none' : now.readyAt > Date.now() ? 'processing' : 'ready';
     const range = now.manual || (status === 'none' ? { start: null, duration: null } : { start: Math.round(t.duration * 0.35), duration: 30 });
-    return json({ status, ...range, source: now.manual ? 'manual' : range.start == null ? null : 'audio', confidence: now.manual ? 1 : 0.7, ...(u.searchParams.get('clean') === 'true' ? cleanDemo(t, stemJobs, u.searchParams.getAll('kinds'), isAdmin() || switches.content, range) : {}) });
+    return json({ status, ...range, source: now.manual ? 'manual' : range.start == null ? null : 'audio', confidence: now.manual ? 1 : 0.7, ...(u.searchParams.get('clean') === 'true' ? cleanDemo(t, { stemJobs, stemKept }, u.searchParams.getAll('kinds'), isAdmin() || switches.content, range) : {}) });
   }
   if ((m = /^\/api\/tracks\/(\d+)\/key$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
@@ -850,6 +860,10 @@ export async function mockFetch(input, init = {}) {
         .map((x) => ({ ...pub(x), same_artist: fold(mainArtist(x.artist)) === me }))
         .sort((a, b) => (b.same_artist - a.same_artist) || (b.downloads - a.downloads) || a.title.localeCompare(b.title, 'pl'));
       return json({ items: items.slice(0, 24) });
+    }
+    if (sub === 'matches') {
+      if (!offered('matching')) return err(404, 'Podpowiedzi, co pasuje do utworu, są wyłączone');
+      return json(matchesOf(t, { tracks: visibleTracks(), keyOf: switches.pitch ? knownKey : null, bpmOf: switches.bpm ? bpmOf : null, songOf: (x) => songKey(x.title), artistOf: (x) => mainArtist(x.artist), pub, limit: Number(u.searchParams.get('limit')) || 12 }));
     }
     if (sub === 'similar') { // co siódmy utwór nie ma analizy, a przy 13 Navidrome nie odpowiada
       if (t.id === 13) return err(503, 'Navidrome nie odpowiada');
@@ -912,12 +926,14 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/admin/me') return json({ authenticated: isAdmin() });
   if (path === '/api/settings') {
     const a = needAuth(); if (a) return a;
-    if (method === 'GET') return json(state.settings);
+    const out = () => { const uploads_folder = uploadsFolder(state.settings); return json({ ...state.settings, uploads_folder }); };
+    if (method === 'GET') return out();
     if (method === 'PUT') {
       const dirs = Array.isArray(body && body.library_dirs) ? body.library_dirs : null;
       const interval = body && body.scan_interval;
       if (!dirs) return err(422, 'Pole library_dirs jest wymagane.');
       for (const d of dirs) {
+        if (d === UPLOADS_OWN) continue;
         if (!inRoots(d)) return err(422, `Folder poza dozwolonymi lokalizacjami: ${d}`);
         if (!dirExists(d)) return err(422, `Folder nie istnieje: ${d}`);
       }
@@ -926,7 +942,7 @@ export async function mockFetch(input, init = {}) {
       }
       state.settings = { ...state.settings, library_dirs: [...new Set(dirs)], scan_interval: interval };
       startScanState();
-      return json(state.settings);
+      return out();
     }
   }
   if (path === '/api/fs') {

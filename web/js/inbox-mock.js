@@ -2,18 +2,19 @@
 import { isAdmin, mockState, userId } from './accounts-mock.js';
 import { newsOf, seenAt } from './panel-mock.js';
 import { requestNews } from './requests-mock.js';
+import { watchIds, watchNews, watchOptions, watchSeen } from './watches-mock.js';
 
 const KEY = 'melodex-mock-inbox';
-const KINDS = ['followed', 'request', 'access', 'access_reply', 'support_reply', 'broadcast'], DAY = 86400e3;
+const KINDS = ['followed', 'watched', 'request', 'access', 'access_reply', 'support_reply', 'broadcast'], DAY = 86400e3;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
 const st = JSON.parse(sessionStorage.getItem(KEY) || 'null') || {
-  next: 1, on: { on: true, followed: true, request: true, access: true, access_reply: true, support_reply: true, broadcast: true }, off: {}, subs: { 3: 'week', 4: 'month' },
+  next: 1, on: { on: true, followed: true, watched: true, request: true, access: true, access_reply: true, support_reply: true, broadcast: true }, off: {}, subs: { 3: 'week', 4: 'month' },
   rows: { 2: [{ id: 90, kind: 'access_reply', key: 'p:1', data: { ok: true, until: null, text: 'Miłego słuchania!' }, at: ago(9 * DAY), read: true }] },
   digest: { enabled: false, weekday: 4, hour: 17, count: 8, intro: '' }, state: null,
 };
 const store = () => sessionStorage.setItem(KEY, JSON.stringify(st));
 const mailOn = () => !!mockState().db.panel.mail?.enabled;
-const offered = () => KINDS.filter((k) => st.on.on && st.on[k] && (k !== 'request' || mockState().db.panel.requests?.on)
+const offered = () => KINDS.filter((k) => st.on.on && st.on[k] && (k !== 'watched' || watchOptions(mockState().db).on) && (k !== 'request' || mockState().db.panel.requests?.on)
   && (k !== 'support_reply' || mockState().db.support?.on !== false) && (k !== 'broadcast' || mockState().db.broadcasts?.on !== false));
 export const rings = (kind) => st.on.on && st.on[kind];
 const wanted = () => offered().filter((k) => !(st.off[userId()] || []).includes(k));
@@ -31,6 +32,11 @@ function sync(allTracks) {
       if (fresh.length) want[`followed:${artist}`] = { kind: 'followed', data: { artist, count: fresh.length }, at: fresh.map((t) => t.added_at).sort().pop() };
     }
   }
+  if (kinds.includes('watched')) {
+    for (const { w, items } of watchNews(db, me.id)) want[`watched:${w.id}`] = { kind: 'watched', data: { id: w.id, q: w.q, category: w.category, category_name: w.category_name, count: items.length, after: w.seen }, at: items[0].added_at };
+    const mine = watchIds(db, me.id).map((id) => `watched:${id}`);
+    st.rows[me.id] = (st.rows[me.id] || []).filter((r) => r.kind !== 'watched' || mine.includes(r.key));
+  }
   if (kinds.includes('request')) {
     for (const r of requestNews(p, me)) want[`request:${r.id}`] = { kind: 'request', data: { id: r.id, title: r.title, artist: r.artist, status: r.status, reply: r.reply }, at: r.updated_at };
   }
@@ -40,7 +46,7 @@ function sync(allTracks) {
     if (!old) rows.push({ id: st.next++, key, read: false, ...w });
     else if (old.read || old.gone || JSON.stringify(old.data) !== JSON.stringify(w.data)) Object.assign(old, w, { read: false, gone: false });
   }
-  for (const r of rows) if (['followed', 'request'].includes(r.kind) && kinds.includes(r.kind) && !want[r.key]) r.read = true;
+  for (const r of rows) if (['followed', 'watched', 'request'].includes(r.kind) && kinds.includes(r.kind) && !want[r.key]) r.read = true;
   const today = new Date().toLocaleDateString('sv'), until = me.role === 'admin' || !me.can_download ? null : me.access_until;
   const key = until && (until < today ? `access:${until}:ended` : until <= new Date(Date.now() + 7 * DAY).toLocaleDateString('sv') ? `access:${until}:soon` : null);
   if (kinds.includes('access')) {
@@ -81,6 +87,7 @@ export function inboxBadge(allTracks) {
 function settle(row) {
   const { db, me, save } = mockState(), p = db.panel, name = (row.key || '').slice((row.key || '').indexOf(':') + 1);
   if (!row.read && row.kind === 'followed') ((p.seenBy ||= {})[me.id] ||= {})[name] = ago(0);
+  if (!row.read && row.kind === 'watched') watchSeen(db, me.id, +name, row.at);
   if (!row.read && row.kind === 'request') p.requests.news[me.id] = (p.requests.news[me.id] || []).filter((id) => id !== +name);
   if (row.kind === 'support_reply') db.support.threads.filter((t) => t.id === +name).forEach((t) => { t.news = false; });
   row.read = true;

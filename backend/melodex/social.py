@@ -67,6 +67,12 @@ def add(conn: sqlite3.Connection, column: str, target: int, user_id: int, text: 
                             (user_id, target, text, accounts.utcnow())).lastrowid
 
 
+def excerpt(text: str, limit: int = 80) -> str:
+    """Początek komentarza w jednym wierszu, do dziennika zmian."""
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
 def delete(conn: sqlite3.Connection, comment_id: int) -> None:
     conn.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
 
@@ -80,11 +86,11 @@ def dismiss(conn: sqlite3.Connection, comment_id: int) -> None:
 
 
 def reported(conn: sqlite3.Connection, viewer: int | None, limit: int, offset: int) -> tuple[int, list[sqlite3.Row]]:
-    """Najwięcej zgłoszeń pierwsze; wiersze mają też `reports` i `track_title`."""
+    """Najwięcej zgłoszeń pierwsze; wiersze mają też `reports` i `track_title` (NULL, gdy pytający nie widzi ukrytego utworu)."""
     total = conn.execute("SELECT COUNT(DISTINCT c.id) FROM comment_reports r JOIN comments c ON c.id = r.comment_id "
                          "JOIN users u ON u.id = c.user_id AND u.blocked = 0").fetchone()[0]
     return total, conn.execute(
         "SELECT x.*, n.reports, COALESCE(t.title, g.title) AS track_title FROM (SELECT comment_id, COUNT(*) AS reports FROM comment_reports "
         f"GROUP BY comment_id) n JOIN ({_SELECT}) x ON x.id = n.comment_id LEFT JOIN tracks t ON t.id = x.track_id "
-        "LEFT JOIN gone_tracks g ON g.id = x.track_id ORDER BY n.reports DESC, x.id DESC LIMIT :limit OFFSET :offset",
+        "LEFT JOIN gone_tracks g ON g.id = x.track_id AND g.id NOT IN (SELECT track_id FROM unseen) ORDER BY n.reports DESC, x.id DESC LIMIT :limit OFFSET :offset",
         {"viewer": viewer, "limit": limit, "offset": offset}).fetchall()

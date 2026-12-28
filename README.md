@@ -8,15 +8,20 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Formaty: MP3, FLAC, M4A/AAC, OGG/Opus, WAV
 - Folder z muzyką montowany **tylko do odczytu**: Melodex nigdy nie zmienia Twoich plików
 - Wyszukiwanie bez polskich znaków (`zycie` znajdzie „Życie”), z filtrami i po słowach piosenki (z tagów albo z pliku `.lrc`/`.txt` obok utworu)
-- Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport, widok na występ z tonacją i notatkami), listy z warunkami, które same się uzupełniają, role i zgoda na pełne utwory
+- Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport, widok na występ z tonacją i notatkami), listy z warunkami, które same się uzupełniają, kosz na usunięte listy (30 dni), role i zgoda na pełne utwory
+- **Pomocnik**: osoba, która odpowiada klientom, załatwia zgłoszenia utworów, prośby o dostęp i zgłoszone komentarze, ale nie ma wstępu do ustawień serwera, kopii ani haseł
+- **Obserwowanie** wykonawców, gatunków, kolekcji i wyszukiwań: klient dostaje znać pod dzwonkiem, gdy pojawi się coś nowego
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
+- **Podgląd linku**: adres z przycisku „Udostępnij” pokazuje w Messengerze albo WhatsAppie okładkę, tytuł i wykonawcę. Sklep musi być dostępny z internetu bez dodatkowego logowania
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
 - **Tempo (BPM)** rozpoznawane samo, w tle: na stronie utworu, w wyszukiwarce (`bpm:120-130`) i na liście na występ; niepewny wynik jest oznaczony, a pomyłkę poprawisz przyciskiem „×2” lub „÷2”
+- **Co pasuje do tego utworu**: na stronie utworu podpowiedzi, co zagrać następne (zgodna tonacja i podobne tempo). Dla DJ-ów i wodzirejów
 - **Oznaczanie treści** w tekstach (wulgaryzmy, seks, przemoc, narkotyki, alkohol, nienawiść, samobójstwo) po polsku i angielsku: automatyczne, lokalne, do poprawienia ręcznie; dobrze widzi wulgaryzmy, a treści opisane nie wprost często przeoczy
 - **Odsłuch bez wybranych treści**: na czas wulgaryzmów, przemocy i innych zaznaczonych treści cichnie sam wokal, a muzyka gra dalej. Działa bez pobierania, także w demie, a gotową wersję można też zapisać. Wymaga kontenera Melodex Stems; automat może coś przeoczyć, więc miejsca da się poprawić ręcznie
 - Metadane z tagów lub z nazwy pliku („Wykonawca - Tytuł (Official Video).mp3” → czyste dane)
 - Tytuł, wykonawcę, album, rok, gatunek i okładkę administrator poprawi na stronie utworu albo wielu utworom naraz; pobrany plik ma poprawiony opis, a oryginały na dysku się nie zmieniają
+- **Wgrywanie przez stronę** (opcjonalnie): administrator dodaje pliki z przeglądarki, bez kopiowania ich na serwer. Trafiają do osobnego folderu, a folder z muzyką zostaje nietknięty
 
 ## Instalacja
 
@@ -33,7 +38,8 @@ Kreator zapyta o:
 4. montowanie tylko do odczytu (zalecane).
 
 Na końcu dostajesz adres, np. `http://192.168.1.50:8080`. Otwórz go od razu i załóż **konto administratora** (e-mail, nazwa, hasło):
-do tego czasu może to zrobić każdy w Twojej sieci lokalnej.
+do tego czasu może to zrobić każdy w Twojej sieci lokalnej. Potem otworzy się Pulpit z listą **pierwszych kroków**: folder z muzyką, nazwa i logo, poczta oraz to, kto może słuchać.
+Lista zniknie, gdy wszystko będzie gotowe albo pominięte.
 
 Instalacja bez pytań (automatyzacja):
 
@@ -52,12 +58,24 @@ Uruchom polecenie instalacji ponownie. Gdy istnieje kontener Melodex, pojawi si�
 | Zmień folder biblioteki | zmienia folder hosta zamontowany jako `/music` (krótki restart CT) |
 | Dodaj kolejny folder | montuje następny folder hosta jako `/mnt/<nazwa>`; potem dodaj go w UI: Ustawienia → Dodaj folder |
 | Dodaj folder na pliki tonacji | montuje folder hosta z zapisem jako `/mnt/<nazwa>` i tworzy w nim podfolder `melodex-tonacje` (praw Twojego folderu nie zmienia); potem wybierz go w UI: Ustawienia → Dźwięk → Pliki zmienionych tonacji |
+| Dodaj folder na wgrane utwory | tworzy w wybranym folderze hosta podfolder `melodex-wgrane` i montuje sam ten podfolder, z zapisem, zwykle jako `/mnt/melodex-wgrane` (dokładną ścieżkę wypisze); potem wybierz go w UI: Ustawienia → Biblioteka → Wgrywanie utworów |
 | Zresetuj hasło administratora | ustawia nowe hasło konta administratora i wylogowuje jego sesje |
 
 W panelu **Ustawienia** (po zalogowaniu) wybierasz, które z zamontowanych folderów tworzą bibliotekę,
 ustawiasz automatyczne skanowanie (wyłączone / 15 min … 24 h) i uruchamiasz skan ręcznie.
 
 W kontenerze: `melodex-cli info | scan | set-password [e-mail] | admins | set-library /music [/mnt/…]`, logi: `journalctl -u melodex`.
+
+### Wgrywanie utworów przez stronę
+
+Ustawienia → Biblioteka → „Wgrywanie utworów”: wybierz folder na nowe pliki, a potem upuść je na stronie albo wskaż przyciskiem. Utwór jest w sklepie zaraz po wgraniu.
+Folderem może być:
+
+- **miejsce w kontenerze Melodexa** (`/opt/melodex/data/wgrane`): działa od razu, ale dzieli dysk kontenera z resztą danych,
+- **folder na dysku hosta**: najpierw wybierz w menu powyżej „Dodaj folder na wgrane utwory”.
+
+Folderu z muzyką użyć nie można, więc Twoje pliki zostają nietknięte. Na dysku zawsze zostaje 1 GB wolnego miejsca, a jeden plik może mieć do 2 GB.
+Zerwane przesyłanie rusza dalej od miejsca, w którym stanęło. Kopia zapasowa z panelu nie obejmuje wgranych plików, więc zachowaj oryginały.
 
 ### Automatyczne aktualizacje
 
@@ -70,7 +88,7 @@ a w konsoli kontenera po wpisaniu `update --log`, także wtedy, gdy strona nie d
 
 Ustawienia → System → „Kopia zapasowa” zapisuje w jednym pliku ZIP konta, zdjęcia profilowe, listy, liczniki, teksty, poprawione opisy z okładkami i ustawienia.
 Powstaje na żądanie i co noc o 3:00 (zostaje 7 ostatnich; godzinę i liczbę można zmienić), w `/opt/melodex/data/archives`.
-Nie ma w niej muzyki, dem, plików tonacji ani ścieżek z separacji. Przywrócenie sprawdza cały plik, zapisuje obecny stan jako osobną kopię
+Nie ma w niej muzyki (także wgranej przez stronę), dem, plików tonacji ani ścieżek z separacji. Przywrócenie sprawdza cały plik, zapisuje obecny stan jako osobną kopię
 i uruchamia usługę od nowa; gdy coś się nie uda, wraca poprzedni stan. Potem logujesz się hasłem, które obowiązywało w dniu kopii.
 Pobraną kopię trzymaj na innym urządzeniu i w bezpiecznym miejscu: zawiera skróty haseł i dane poczty.
 
@@ -95,7 +113,7 @@ Od wersji 1.1.0 dodatku Melodex może też rozpoznawać **tekst piosenki** ze ś
 - Wystawiając Melodex do internetu, użyj reverse proxy z HTTPS (np. Nginx Proxy Manager) i rozważ ograniczenie dostępu.
   Adres proxy wpisz w `/opt/melodex/melodex.env` jako `FORWARDED_ALLOW_IPS=192.168.1.10`: bez tego limit prób logowania jest wspólny dla wszystkich, a ciasteczko nie ma znacznika Secure.
 - Pliki są serwowane tylko z folderów biblioteki (symlinki poza bibliotekę są blokowane), a usługa działa jako
-  nieuprzywilejowany użytkownik i zapisuje tylko w `/opt/melodex/data` oraz w folderze na pliki tonacji, jeśli go wybierzesz.
+  nieuprzywilejowany użytkownik i zapisuje tylko w `/opt/melodex/data` oraz w folderach na pliki tonacji i na wgrane utwory, jeśli je wybierzesz.
 
 ## Struktura repozytorium
 

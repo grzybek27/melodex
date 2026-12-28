@@ -111,7 +111,7 @@ def test_link_life(admin, ola, ids):
         assert r.status_code == 404 and r.json() == missing.json()
     assert guest.get("/api/shared").json()["total"] == 0
     share(ola, lst)
-    assert ola.delete(f"/api/lists/{lst['id']}").status_code == 204 and guest.get(f"/api/shared/{second}").status_code == 404
+    assert ola.delete(f"/api/lists/{lst['id']}").status_code == 200 and guest.get(f"/api/shared/{second}").status_code == 404
 
 
 def test_public_lists_search_and_pages(admin, ola, ewa):

@@ -17,7 +17,8 @@ const COVER_PX = 1400, SEND_AS_IS = 2 * 1024 * 1024;
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const text = (v) => String(v ?? '').trim().replace(/\s+/g, ' ');
 
-export function editTrackButton(t) {
+/** `after(id)`: co odświeżyć po zapisie; bez niego cała strona. */
+export function editTrackButton(t, after = refresh) {
   const b = h('button.btn.edit-open', { type: 'button', testid: 'edit-open', 'aria-haspopup': 'dialog', 'aria-label': `Popraw opis: ${trackLabel(t)}` }, icon('edit'), 'Popraw opis');
   b.addEventListener('click', async () => {
     if (b.disabled) return;
@@ -27,13 +28,13 @@ export function editTrackButton(t) {
       b.disabled = false;
       if (!b.isConnected) return;
       b.focus({ preventScroll: true }); // wyłączony przycisk stracił fokus, a po zamknięciu okna ma tu wrócić
-      editDialog(t, info);
+      editDialog(t, info, after);
     } catch (e) { b.disabled = false; actionFailed(e, 'Nie udało się wczytać opisu'); }
   });
   return b;
 }
 
-function editDialog(t, first) {
+function editDialog(t, first, after) {
   let info = first, saved = false, closed = false;
 
   // ---------- pola ----------
@@ -121,12 +122,12 @@ function editDialog(t, first) {
         await api.saveTrackEdits(t.id, body);
         saved = true;
       }
-      if (closed) await refresh(t.id); else m.close(); // okno zamknięte w trakcie zapisu: strona i tak musi się odświeżyć
+      if (closed) await after(t.id); else m.close(); // okno zamknięte w trakcie zapisu: strona i tak musi się odświeżyć
       toast(saved ? 'Opis zapisany' : 'Nic się nie zmieniło', { type: saved ? 'ok' : 'info' });
     },
     onError: (e) => { if (e.status === 401) { m.close(); actionFailed(e); } return null; },
   });
-  const m = openModal({ title: 'Popraw opis', body: form, testid: 'edit-dialog', wide: true, onClose: () => { closed = true; forget(); if (saved) refresh(t.id); } });
+  const m = openModal({ title: 'Popraw opis', body: form, testid: 'edit-dialog', wide: true, onClose: () => { closed = true; forget(); if (saved) after(t.id); } });
 }
 
 /** Strona od nowa, z zapisanym opisem; fokus wraca na przycisk, który okno otworzył. */

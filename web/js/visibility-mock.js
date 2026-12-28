@@ -15,6 +15,12 @@ export function isHidden(id) {
 /** Dopisek do utworu, tylko dla administratora. */
 export const hiddenOf = (id) => (isHidden(id) ? { hidden: { premiere: hidden.get(id).until, waiting: !!hidden.get(id).fresh } } : {});
 
+/** Nowy plik: czeka ukryty, jeśli tak chce administrator. */
+export function arrived(id) {
+  if (hideNew) hidden.set(id, { until: null, at: new Date().toISOString(), fresh: true }); else hidden.delete(id); // numer mógł należeć do usuniętego
+  save();
+}
+
 /** /api/visibility i /api/settings/visibility; `tracks`: cała biblioteka. */
 export function visibilityFetch({ path, method, body, params, json, err, tracks, pub }) {
   if (path === '/api/visibility') {

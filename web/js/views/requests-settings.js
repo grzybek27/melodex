@@ -1,12 +1,12 @@
-// Ustawienia → Zgłoszenia: na jakie utwory i jakich wykonawców czekają użytkownicy.
+// Ustawienia → Zgłoszenia: na jakie utwory i jakich wykonawców czekają użytkownicy. Listę ma też pomocnik, bez włączników.
 import { api } from '../api.js';
 import { accounts } from '../accounts-api.js';
 import { h, fmtAgo, fmtDate, fmtNum, plural, debounce } from '../util.js';
-import { icon } from '../components/icons.js';
 import { toast, toastError } from '../components/toast.js';
 import { openModal } from '../components/modal.js';
 import { field, bindForm, required } from '../components/form.js';
 import { confirmDialog } from '../components/lists.js';
+import { pickDialog } from '../components/pick-dialog.js';
 import { STATUS, requestName, statusBadge, nVotes } from '../components/request-track.js';
 import { spotifyField, spotifyLine } from '../components/spotify-link.js';
 import { productHref } from '../components/product.js';
@@ -16,38 +16,9 @@ import { session } from '../session.js';
 const PAGE = 20;
 const nRequests = (n) => plural(n, 'zgłoszenie', 'zgłoszenia', 'zgłoszeń');
 
-/** Okno z wyszukiwarką: load(q) -> [{name, sub, value}], wybór woła run(value). */
-function pickDialog({ title, text, q, load, run, extra = null }) {
-  const input = field('pick-search', 'Szukaj', { type: 'search', value: q, autocomplete: 'off', autofocus: true });
-  const list = h('ul.list-picks', { testid: 'pick-list' }), info = h('p.muted', { role: 'status' }), err = h('p.field-error', { role: 'alert' });
-  let turn = 0;
-  const choose = async (b, value) => {
-    b.disabled = true;
-    err.textContent = '';
-    try { await run(value); m.close(); } catch (e) { b.disabled = false; err.textContent = e.message; }
-  };
-  const look = async () => {
-    const my = ++turn;
-    try {
-      const items = await load(input.value.trim());
-      if (my !== turn) return;
-      info.textContent = items.length ? '' : 'Nic nie znaleziono.';
-      list.replaceChildren(...items.map((i) => {
-        const b = h('button.list-pick', { type: 'button', testid: 'pick-item' }, h('span.t-text', h('span.t-title', { text: i.name }), h('span.t-sub', { text: i.sub })), icon('check'));
-        b.addEventListener('click', () => choose(b, i.value));
-        return h('li', b);
-      }));
-    } catch (e) { if (my === turn) info.textContent = e.message; }
-  };
-  input.input.addEventListener('input', debounce(look, 300));
-  const skip = extra && h('button.btn', { type: 'button', testid: 'pick-skip', text: extra });
-  skip?.addEventListener('click', () => choose(skip, null));
-  const m = openModal({ title, body: [h('p.muted', { text }), input.el, info, list, err], footer: skip, testid: 'pick-dialog' });
-  look();
-}
-
 export function requestsSettings(signal, onUnauthorized) {
   const failed = (e, msg) => { if (e.name === 'AbortError') return; if (e.status === 401) onUnauthorized(); else toastError(e, msg); };
+  const { wanted, list } = requestsList(signal, failed);
   const on = h('input', { type: 'checkbox', id: 'requests-enabled', testid: 'requests-enabled', disabled: true });
   const links = h('input', { type: 'checkbox', testid: 'request-links', disabled: true });
   const linksRow = h('label.check-row', links, h('span', h('b', { text: 'Pole na link do Spotify' }), h('span.muted', { text: 'Serwer pyta Spotify, czy utwór z linku istnieje i jaki ma tytuł. Wysyła tylko numer utworu z linku.' })));
@@ -68,11 +39,27 @@ export function requestsSettings(signal, onUnauthorized) {
     } catch (e) { on.checked = !on.checked; failed(e, 'Nie udało się zapisać'); } finally { on.disabled = false; }
   });
 
+  accounts.settings().then((s) => { on.checked = s.requests; on.disabled = false; links.checked = s.request_links; links.disabled = false; }).catch((e) => failed(e, 'Nie udało się wczytać ustawień zgłoszeń'));
+  return [
+    h('section.card-panel', { testid: 'settings-requests' }, h('h2', { text: 'Brakujące utwory' }),
+      h('label.check-row', on, h('span', h('b', { text: 'Pozwól zgłaszać brakujące utwory' }), h('span.muted', { text: 'Zalogowani mogą zgłosić utwór, którego nie znaleźli. Po wyłączeniu zebrane zgłoszenia zostają.' }))), linksRow, wanted),
+    h('section.card-panel', { testid: 'settings-requests-list' }, h('h2', { text: 'Zgłoszenia' }), list),
+  ];
+}
+
+/** Karty pomocnika. */
+export function requestsDesk(signal, failed, onChange) {
+  const { wanted, list } = requestsList(signal, failed, onChange, 'h2');
+  return [h('section.card-panel', { testid: 'settings-requests-list' }, h('h2', { text: 'Zgłoszenia brakujących utworów' }), h('p.muted', { text: 'Klienci zgłaszają utwory, których nie znaleźli. Zmianę statusu i odpowiedź zobaczą w „Mojej muzyce”.' }), list),
+    h('section.card-panel', wanted)];
+}
+
+function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
   // --- najbardziej wyczekiwani wykonawcy ---
   const wanted = h('div', { testid: 'wanted-artists' });
   const drawWanted = (items) => {
     const max = Math.max(1, ...items.map((a) => a.people));
-    wanted.replaceChildren(h('h3', { text: 'Najbardziej wyczekiwani wykonawcy' }), items.length
+    wanted.replaceChildren(h(heading, { text: 'Najbardziej wyczekiwani wykonawcy' }), items.length
       ? h('ol.wanted', items.map((a) => h('li', h('button.link-btn', { type: 'button', testid: 'wanted-artist', text: a.artist, title: `Pokaż zgłoszenia: ${a.artist}`, on: { click: () => { search.value = a.artist; reload(); search.scrollIntoView({ block: 'center' }); } } }),
         h('span.wanted-bar', { 'aria-hidden': 'true' }, h('i', { style: { width: `${(a.people / max) * 100}%` } })),
         h('span.muted', { text: `${nVotes(a.people)} · ${nRequests(a.requests)}` }))))
@@ -107,7 +94,7 @@ export function requestsSettings(signal, onUnauthorized) {
   const reload = () => load(false).catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń'));
   const artists = () => accounts.wantedArtists(signal).then((r) => drawWanted(r.items));
   /** Po zmianie: ta sama liczba wierszy i świeże podsumowanie. */
-  const refresh = () => Promise.all([load(null), artists()]).catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń'));
+  const refresh = () => Promise.all([load(null), artists(), onChange()]).catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń'));
   search.addEventListener('input', debounce(reload, 300));
   status.addEventListener('change', reload);
   sort.addEventListener('change', reload);
@@ -144,7 +131,7 @@ export function requestsSettings(signal, onUnauthorized) {
     });
     const button = (label, testid, click, cls = '') => h(`button.btn.sm.ghost${cls}`, { type: 'button', testid, text: label, 'aria-label': `${label}: ${requestName(r)}`, on: { click } });
     const song = (label, t) => [label, h('a', { href: productHref(t), text: `${t.artist} – ${t.title}` }), t.hidden ? ' ' : null, hiddenBadge(t)];
-    const later = (r.track || r.candidate)?.hidden && h('div.muted', { testid: 'request-later', text: 'Kto na niego czeka, dowie się, gdy utwór pojawi się w katalogu.' });
+    const later = (r.waits || r.candidate?.hidden) && h('div.muted', { testid: 'request-later', text: 'Kto na niego czeka, dowie się, gdy utwór pojawi się w katalogu.' });
     const known = r.candidate && h('div.request-known', { testid: 'request-candidate' }, h('span', song('W katalogu jest: ', r.candidate)),
       h('button.btn.sm', { type: 'button', testid: 'request-accept', text: 'To ten utwór', on: { click: async (e) => { e.target.disabled = true; try { await save(r, { status: 'added', track_id: r.candidate.id }, 'Oznaczono jako dodane'); } catch (x) { e.target.disabled = false; failed(x, 'Nie udało się zapisać'); } } } }));
     return h('li.request', { testid: 'request' },
@@ -161,12 +148,7 @@ export function requestsSettings(signal, onUnauthorized) {
   }
 
   drawFilter(Object.fromEntries(Object.keys(STATUS).map((s) => [s, 0])));
-  accounts.settings().then((s) => { on.checked = s.requests; on.disabled = false; links.checked = s.request_links; links.disabled = false; }).catch((e) => failed(e, 'Nie udało się wczytać ustawień zgłoszeń'));
   reload();
   artists().catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń'));
-  return [
-    h('section.card-panel', { testid: 'settings-requests' }, h('h2', { text: 'Brakujące utwory' }),
-      h('label.check-row', on, h('span', h('b', { text: 'Pozwól zgłaszać brakujące utwory' }), h('span.muted', { text: 'Zalogowani mogą zgłosić utwór, którego nie znaleźli. Po wyłączeniu zebrane zgłoszenia zostają.' }))), linksRow, wanted),
-    h('section.card-panel', { testid: 'settings-requests-list' }, h('h2', { text: 'Zgłoszenia' }), h('div.request-tools', search, status, sort), info, list, more),
-  ];
+  return { wanted, list: [h('div.request-tools', search, status, sort), info, list, more] };
 }

@@ -181,10 +181,18 @@ def _bell_off(page, q, name):
     tid("inbox-on").check(); expect(tid("inbox-on")).to_be_enabled(); q.cat(page, "wiadomosci"); expect(tid("broadcast-bell-off")).to_be_hidden()
 
 
+# Odpowiedzi na pytania zadane tuż przed kliknięciem przychodzą, gdy zmiana dopiero się zapisuje.
+LATE = """async (id) => { const box = document.querySelector(`[data-testid="${id}"]`);
+  for (let i = 0; i < 12; i++) window.dispatchEvent(new Event('melodex:inbox'));
+  box.click(); const want = box.checked;
+  while (box.disabled) await new Promise((ok) => setTimeout(ok, 5));
+  return box.checked === want; }"""
+
+
 def _off(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     for box in ("support-on", "broadcast-on"):
-        tid(box).uncheck(); expect(tid(box)).to_be_enabled(); _toast(page, "Wyłączono")
+        q.check(page.evaluate(LATE, box), f"{name}: {box}: spóźniona odpowiedź serwera nie cofa włącznika"); expect(tid(box)).to_be_enabled(); _toast(page, "Wyłączono")
     q.check(not tid("broadcast-form").is_visible(), f"{name}: po wyłączeniu nie ma formularza")
     q.tid(tid("support-thread").first, "support-read").click(); expect(tid("support-off-note")).to_be_visible(); q.check(not tid("support-answer").is_visible(), f"{name}: wyłączone: rozmowę widać, ale nie da się odpisać"); page.keyboard.press("Escape")
     _as(page, q, OLA, "#/me/konto")

@@ -9,6 +9,8 @@ PLAYER = f"""async () => {{ const {{ player: p }} = {MODULE % 'player'};
 # Gra od podanej sekundy; syntetyczny dźwięk ma tylko kilkadziesiąt sekund i w dłuższym teście się kończy.
 SEEK = f"async (sec) => {{ const {{ player: p }} = {MODULE % 'player'}; if (!p.active) await p.toggle(); p.seek(sec); }}"
 SEEK_ONLY = f"const {{ player: p }} = {MODULE % 'player'}; p.seek(sec);"
+# Chwila w całym utworze (miejsce wyciszenia, linijka tekstu), także na stronie przełączonej na „Demo”.
+WHOLE = f"async ([t, at]) => {{ const {{ player: p }} = {MODULE % 'player'}; p.playTrack(t, at, {{ anyway: false, whole: true }}); }}"
 START = f"async (t) => {{ const {{ player: p }} = {MODULE % 'player'}; p.playTrack(t); }}"
 LOGOUT = f"async () => {{ const {{ session }} = {MODULE % 'session'}; await session.logout(); }}"
 SESSION = f"async () => {{ const {{ session }} = {MODULE % 'session'}; await session.load(); }}"
@@ -20,6 +22,13 @@ SLOW = "async (old, n, ...a) => { await new Promise((r) => { setTimeout(r, 900);
 LATE = "async (old, n, ...a) => { if (!window.qaOnline) throw Object.assign(new Error('Brak połączenia'), { status: 0 }); return { ...await old(...a), present: ['vulgar', 'drugs'] }; }"
 # Ktoś przewija (także z tekstu albo z klawiatury), gdy wersja się przygotowuje, a potem wstrzymuje.
 HURRY = f"async (sec) => {{ const {{ player: p }} = {MODULE % 'player'}; p.seek(sec); p.resume(); p.pause(); }}"
+# Kontener separacji wstrzymano albo nie ma w nim miejsca: zlecenie czeka i mówi dlaczego.
+HELD = "async (old, n, ...a) => ({ ...await old(...a), status: 'queued', step: 'stems', progress: 0, queue_position: 1, url: null, message: 'Kolejka kontenera separacji jest wstrzymana.' })"
+# Plik nie powstał przy poprzednim odsłuchu, a kontener dawno już działa. ▶ robi go jeszcze raz i trwa to kilka sekund.
+OLD_ERROR = """async (old, n, ...a) => ({ ...await old(...a), ...(n > 8 ? {} : { url: null, download_url: null, missing: [], can_order: true,
+  ...(n < 3 ? { status: 'error', message: 'Nie udało się przetworzyć utworu' } : { status: 'processing', step: 'mix', progress: 0.4, message: null }) }) })"""
+# Tagi zaniżają długość: plik gra o minutę dłużej, niż mówi katalog.
+LONGER = "async (old, n, ...a) => { const x = await old(...a); return { ...x, length: x.length + 60 }; }"
 FAILS = "async (old, n, ...a) => { await new Promise((r) => { setTimeout(r, 1500); }); return { ...await old(...a), status: 'error', url: null, message: 'Nie udało się przygotować pliku.' }; }"
 NO_URL = "async (old, n, ...a) => ({ ...await old(...a), url: null, download_url: null })"
 BUSY = "(old, n, ...a) => { if (n === 1) throw Object.assign(new Error('Serwer przetwarza już inne utwory. Spróbuj za chwilę.'), { status: 429 }); return old(...a); }"
@@ -170,10 +179,16 @@ def czysty(browser, q, mobile=False):
     switch.check(); page.wait_for_timeout(300); page.evaluate(HURRY, 7); page.wait_for_timeout(300)
     s = state(); check(not s["playing"] and not s["preparing"] and s["t"] == 7 and label() == "Posłuchaj", f"przewinięcie i pauza w trakcie przygotowywania: cisza i ta chwila ({s['t']:.1f})")
     switch.uncheck(); real("clean"); tid("clean-play").click(); page.wait_for_timeout(1200); s = state(); check(s["playing"] and muted() and 7 <= s["t"] < 10, f"jedno kliknięcie wznawia od wybranej chwili ({s['t']:.1f})")
-    switch.uncheck(); page.wait_for_timeout(600); tid("loop-start").click(); page.wait_for_timeout(1300); tid("loop-end").click(); fake("clean", FAILS); switch.check(); page.wait_for_timeout(300); page.evaluate("async (sec) => { " + SEEK_ONLY + " }", 12)
+    switch.uncheck(); page.wait_for_timeout(600); tid("loop-start").click(); page.wait_for_timeout(1300); tid("loop-end").click(); fake("clean", FAILS); fake("orderClean", FAILS); switch.check(); page.wait_for_timeout(300); page.evaluate("async (sec) => { " + SEEK_ONLY + " }", 12)
     expect(toast()).to_contain_text("Nie udało się przygotować pliku"); check(tid("loop-off").is_visible(), "pętla została, więc nadal da się ją wyłączyć"); tid("loop-off").click()
     toast().get_by_role("button", name="Odtwórz mimo to").click(); page.wait_for_timeout(700); s = state(); check(s["playing"] and 12 <= s["t"] < 14, f"„Odtwórz mimo to” zaczyna tam, gdzie ktoś przewinął ({s['t']:.1f})")
-    real("clean"); switch.uncheck(); tid("clean-kind-violence").uncheck(); switch.check(); page.wait_for_timeout(1500); seek(5)
+    real("clean"); real("orderClean"); switch.uncheck(); tid("clean-kind-violence").uncheck(); switch.check(); page.wait_for_timeout(1500); seek(5)
+    switch.uncheck(); page.wait_for_timeout(500); fake("clean", HELD); switch.check(); expect(toast()).to_contain_text("jeszcze czeka. Kolejka kontenera separacji jest wstrzymana")
+    tid("clean-kind-violence").check(); expect(status).to_have_text("Rozdzielam wokal i podkład: w kolejce (pozycja 1). Kolejka kontenera separacji jest wstrzymana.")
+    check(not state()["playing"], "gdy praca stoi, panel i odtwarzacz mówią dlaczego"); look("wstrzymana kolejka", "3-czeka", tid("clean-panel"))
+    fake("clean", OLD_ERROR); tid("clean-kind-violence").uncheck(); expect(status).to_contain_text("Nie udało się przetworzyć"); tid("product-play").click(); expect(status).to_contain_text("Przygotowuję plik: 40%")
+    check(True, "panel widzi, że ▶ robi plik jeszcze raz"); expect(status).to_contain_text("Wyciszono 2 miejsca", timeout=20000); page.wait_for_timeout(900)
+    s = state(); check(s["playing"] and muted(), f"po dawnym błędzie odsłuch próbuje raz jeszcze i gra ({s['src'][-45:]})"); real("clean"); seek(5)
     check(not files, "odsłuch niczego nie pobiera")
     src = state()["src"]; tid("clean-kind-vulgar").uncheck(); page.wait_for_timeout(1200)
     check(state()["playing"] and state()["src"] == src and muted(), "gdy nic nie jest zaznaczone, gra dalej ta sama wersja")
@@ -182,7 +197,7 @@ def czysty(browser, q, mobile=False):
     tid("product-play").click(); page.wait_for_timeout(900)
     check(state()["playing"] and muted() and "Zaznacz" in status.inner_text() and tid("clean-download").is_disabled(), "bez wyboru nie ma czego pobierać, a ▶ dalej gra wyciszoną wersję")
     tid("clean-kind-vulgar").check(); page.wait_for_timeout(1500)
-    check(state()["plays"] == plays, f"zmiany wersji nie liczą się jako nowe odsłuchy ({plays} → {state()['plays']})")
+    check(state()["plays"] == plays + 1, f"zmiany wersji nie liczą się jako nowe odsłuchy, a ▶ po zatrzymaniu liczy się raz ({plays} → {state()['plays']})")
     look("odsłuch", "3-odsluch", tid("clean-panel"))
 
     # pobieranie wybranych rodzajów
@@ -204,6 +219,11 @@ def czysty(browser, q, mobile=False):
     with page.expect_download(timeout=20000):
         tid("clean-download").click()
     check(True, "dwa rodzaje w jednym pliku")
+    now = lambda: call("GET", f"/api/tracks/{rude['id']}/clean?kinds=vulgar&kinds=hate")["status"]  # noqa: E731
+    call("POST", f"/api/tracks/{rude['id']}/stems", {"again": True}); page.wait_for_timeout(300); kept = now(); page.wait_for_timeout(12500); gone = now()
+    with page.expect_download(timeout=20000):
+        tid("clean-download").click()
+    check((kept, gone, now()) == ("ready", "none", "ready"), f"po rozdzieleniu od nowa „Pobierz” na otwartej wcześniej stronie robi nowy plik ({kept}, {gone}, {now()})")
     look("wybór rodzajów", "3-pobieranie", tid("clean-download"))
 
     # sam wokal i podkład obok wersji bez wybranych treści; mikser
@@ -229,11 +249,19 @@ def czysty(browser, q, mobile=False):
     tid("mixer").get_by_role("button", name="Całość").click()
 
     # lista miejsc
-    tid("clean-places-box").locator("summary").click(); expect(tid("clean-place").first).to_be_visible()
+    past = f"{int(rude['duration'] + 30) // 60}:{int(rude['duration'] + 30) % 60:02d}"
+    fake("cleanPlaces", LONGER); tid("clean-places-box").locator("summary").click(); expect(tid("clean-place").first).to_be_visible(); real("cleanPlaces")
+    tid("clean-add").click(); tid("clean-from").fill(past); tid("clean-to").fill("0:01"); tid("clean-place-save").click(); expect(tid("clean-to-error")).to_contain_text("Koniec musi być po początku")
+    check(tid("clean-from-error").inner_text() == "", f"o końcu utworu decyduje plik, a nie zaniżona długość z tagów ({past})"); tid("clean-from").press("Escape"); expect(tid("clean-form")).to_have_count(0)
     count = tid("clean-place").count()
     check(count >= 2 and tid("clean-lost").count() == 1, "miejsca z czasem i jedno bez czasu")
     tid("clean-listen").first.click(); page.wait_for_timeout(700)
     s = state(); check(s["playing"] and not muted() and 0.9 < s["t"] < 4, f"odsłuch oryginału tuż przed miejscem ({s['t']:.1f})")
+    bar = lambda: float(tid("waveform").get_attribute("aria-valuenow"))  # noqa: E731
+    tid("mode-demo").click(); page.wait_for_timeout(1200); demo = state()["demo"]; tid("clean-listen").first.click(); page.wait_for_timeout(700)
+    s = state(); check(demo and s["playing"] and not s["demo"] and 0.9 < s["t"] < 4 and abs(bar() - s["t"]) < 1.5, f"na stronie przełączonej na „Demo” miejsca słychać w całym utworze, a pasek pokazuje tę chwilę ({s['t']:.1f}, {bar()})")
+    fake("clean", NO_URL); page.evaluate(WHOLE, [rude, 6]); expect(toast()).to_contain_text("nie jest jeszcze przygotowana"); toast().get_by_role("button", name="Odtwórz mimo to").click(); page.wait_for_timeout(700)
+    s = state(); check(s["playing"] and not s["demo"] and 6 <= s["t"] < 8, f"„Odtwórz mimo to” trzyma się wskazanej chwili ({s['t']:.1f})"); real("clean"); tid("mode-full").click(); page.wait_for_timeout(500)
     tid("clean-remove").first.click(); expect(tid("clean-skipped")).to_have_count(1)
     check(tid("clean-place").count() == count - 1 and not muted(), "usunięte miejsce trafia do pominiętych, a odsłuch oryginału trwa")
     expect(status).to_contain_text("Możesz słuchać od razu")
@@ -241,6 +269,8 @@ def czysty(browser, q, mobile=False):
     tid("clean-place-lost").click(); tid("clean-place-save").click()
     check("Wpisz czas" in tid("clean-from-error").inner_text(), "brak czasu opisany przy polu")
     look("formularz miejsca", "4-formularz", tid("clean-form"))
+    tid("clean-from").fill(past); tid("clean-to").fill("99:00"); tid("clean-place-save").click()
+    check("po końcu utworu" in tid("clean-from-error").inner_text(), f"czas po końcu utworu opisany przy polu ({past})")
     tid("clean-from").fill("0:20,5"); tid("clean-to").fill("0:21"); tid("clean-place-save").click()
     expect(tid("clean-lost")).to_have_count(0)
     check(tid("clean-place").count() == count + 1 and "dodane ręcznie" in tid("clean-places").inner_text(), "podany czas przenosi treść na listę")

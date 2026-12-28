@@ -263,6 +263,91 @@ def test_model_is_chosen_per_song_and_library_uses_the_default(env):
     assert w.models[2:] == ["cohere"]
 
 
+def refuses(w, part, error):
+    """Kontener odrzuca zlecenia z `part` w adresie; zwraca poprzednie zachowanie."""
+    real = w.call
+
+    def call(method, url, *a, **kw):
+        if method == "POST" and part in url:
+            raise error
+        return real(method, url, *a, **kw)
+    w.call = call
+    return real
+
+
+def test_one_bad_order_does_not_stop_the_list(env):
+    conn, w, s = env
+    real = refuses(w, "model=whisper", stems.WorkerError(503, "Model nie jest jeszcze pobrany"))
+    s.order(conn, 1, "whisper"); s.order(conn, 2); s.step(conn)                     # usunięty model dodatkowy
+    assert s.state(conn, track(conn, 1))["status"] == "error" and [p[0][:10] for p in w.posts] == ["/lyrics/2_"]
+    w.call = real
+    refuses(w, "/lyrics/1_", stems.Unreadable(5, "Input/output error"))
+    s.order(conn, 1); s.order(conn, 3); s.step(conn)
+    assert s.state(conn, track(conn, 1))["status"] == "error" and w.posts[-1][0].startswith("/lyrics/3_")
+
+
+def test_reason_of_waiting(env):
+    conn, w, s = env
+    s.order(conn, 1); s.step(conn)
+    w.refuse = 507
+    s.order(conn, 2); s.step(conn)
+    assert s.refusal(1) is None and (s.refusal(2).status, s.refusal(2).detail) == (507, "odmowa")      # pierwszy kontener ma już u siebie
+    w.refuse = 429
+    s.step(conn)
+    assert s.refusal(2) is None                          # pełna kolejka to zwykłe czekanie
+    w.refuse, w.can = None, False
+    s.step(conn)
+    assert s.refusal(2).status == 503
+    w.can = True
+    s.step(conn)
+    assert s.refusal(2) is None and s.refusal(3) is None
+
+
+def test_missing_music_folder_is_not_a_failure(env, tmp_path):
+    """Odłączony udział z muzyką: przebieg biblioteki czeka, aż wróci, zamiast oznaczyć wszystko jako nieudane. Brak samego pliku to dalej błąd."""
+    conn, w, s = env
+    folder = tmp_path / "muzyka"
+    db.set_setting(conn, "library_dirs", [str(folder)])
+    conn.execute("UPDATE tracks SET path = replace(path, ?, ?)", (str(tmp_path), str(folder)))
+    library(s)
+    s.order(conn, 1)
+    for made in (False, True):                           # folderu nie ma, a potem jest pusty, jak punkt montowania bez dysku
+        if made:
+            folder.mkdir()
+        for _ in range(3):
+            assert s.step(conn)
+        assert w.posts == [] and {r[0] for r in conn.execute("SELECT state FROM asr_jobs")} == {"waiting"}
+        assert (s.refusal(1).status, s.refusal(1).detail) == (503, "Folder z muzyką jest niedostępny")
+    (folder / "3.mp3").write_bytes(b"xxx")
+    s.step(conn)
+    assert s.state(conn, track(conn, 1))["status"] == "error" and [p[0][:10] for p in w.posts] == ["/lyrics/3_"]
+
+
+def test_order_moves_a_library_track_forward(env):
+    """Utwór wysłany na zapas, o który ktoś teraz prosi, trafia do kontenera drugi raz, już nie w tle. Kontener tylko zmienia mu miejsce."""
+    conn, w, s = env
+    library(s)
+    s.step(conn)
+    s.order(conn, 3)
+    for _ in range(3):
+        s.step(conn)
+    assert [background for path, background in w.posts if path.startswith("/lyrics/3_")] == ["true", "false"]
+
+
+def test_words_use_the_model_of_the_saved_text(env):
+    """Nieudana próba innym modelem nie zmienia modelu, z którego jest zapisany tekst."""
+    conn, w, s = env
+    s.ready = lambda model="cohere": True
+    for saved, tried in (("cohere", "whisper"), ("whisper", "cohere")):
+        w.result = {**RESULT, "model_id": saved}
+        s.order(conn, 1, saved); s.step(conn); w.finish(); s.step(conn)
+        s.order(conn, 1, tried); s.step(conn)
+        assert s.cancel(conn, track(conn, 1), only_job=True)
+        s.order_words(conn, track(conn, 1)); s.step(conn)
+        assert w.models[-1] == saved
+        w.finish(); s.step(conn)
+
+
 def test_old_database_and_old_worker(env):
     conn, w, s = env
     conn.executescript("DROP TABLE asr_jobs; CREATE TABLE asr_jobs(track_id INTEGER PRIMARY KEY, mark TEXT NOT NULL, "

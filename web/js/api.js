@@ -92,6 +92,7 @@ export const api = {
   categoryFacts: (category, summarize) => cached(`facts:${category}`, async () => summarize(await req(`/api/tracks?${qs({ category, limit: 500 })}`))),
   versions: (id, signal) => req(`/api/tracks/${id}/versions`, { signal }),
   similar: (id, limit, signal) => req(`/api/tracks/${id}/similar?limit=${limit}`, { signal }),
+  matches: (id, limit, signal) => req(`/api/tracks/${id}/matches?limit=${limit}`, { signal }),
   path: (id, to, count, signal) => req(`/api/tracks/${id}/path?${qs({ to, count })}`, { signal }),
   /** Zmiana tonacji: POST zleca (200 gotowe z cache / 202 w toku / 429 kolejka pełna), GET odpytuje stan. */
   pitchStart: (id, semitones) => req(`/api/tracks/${id}/pitch`, json('POST', { semitones })),
@@ -163,7 +164,7 @@ export const api = {
   resetDemo: (id) => req(`/api/tracks/${id}/demo`, { method: 'DELETE' }),
   /** Separacja wokal/podkład (osobny kontener melodex-stems). Trwa minuty: odpytywać co kilka sekund. */
   stems: (signal) => req('/api/stems', { signal }),
-  stemsOrder: (id) => req(`/api/tracks/${id}/stems`, { method: 'POST' }),
+  stemsOrder: (id, d) => req(`/api/tracks/${id}/stems`, d ? json('POST', d) : { method: 'POST' }),
   karaoke: (id, signal) => req(`/api/tracks/${id}/karaoke`, { signal }),
   /** Mikser w innej tonacji ({semitones}) albo gotowy miks do pobrania (z `vocals` i `instrumental` 0–100, co 5): {name, label, status, progress, error, url}. */
   mixOrder: (id, d) => req(`/api/tracks/${id}/mixes`, json('POST', d)),
@@ -229,6 +230,12 @@ export const api = {
   undoStatsReset: () => req('/api/settings/stats/undo', { method: 'POST' }),
   stemsSettings: () => req('/api/settings/stems'),
   saveStemsSettings: (s) => req('/api/settings/stems', json('PUT', s)),
+  stemsModelDownload: (id) => req(`/api/settings/stems/models/${id}`, { method: 'POST' }),
+  stemsModelRemove: (id) => req(`/api/settings/stems/models/${id}`, { method: 'DELETE' }),
+  stemsLog: (signal) => req('/api/settings/stems/service/log', { signal }),
+  stemsRestart: () => req('/api/settings/stems/service/restart', { method: 'POST' }),
+  stemsResults: (p, signal) => req(`/api/settings/stems/results?${qs(p)}`, { signal }),
+  stemsResultsBatch: (d) => req('/api/settings/stems/results/batch', json('POST', d)),
   stemsClearCache: () => req('/api/settings/stems/cache', { method: 'DELETE' }),
   /** Kolejka kontenera separacji; każda zmiana zwraca jej nowy stan. */
   stemsQueue: (signal) => req('/api/settings/stems/queue', { signal }),
@@ -276,6 +283,9 @@ export const api = {
   savePage: (id, d) => req(`/api/settings/pages${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),
   deletePage: (id) => req(`/api/settings/pages/${id}`, { method: 'DELETE' }),
   dashboard: (signal) => req('/api/settings/dashboard', { signal }),
+  saveFirstSteps: (d) => req('/api/settings/first-steps', json('PUT', d)),
+  linkPreview: (signal) => req('/api/settings/link-preview', { signal }),
+  saveLinkPreview: (enabled) => req('/api/settings/link-preview', json('PUT', { enabled })),
   serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),

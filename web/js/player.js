@@ -29,6 +29,7 @@ class Player extends EventTarget {
     this._anyway = null; // zgoda „Odtwórz mimo to”: utwór albo jedna jego wersja (consentOf), dopóki nie zacznie się inny
     this._seq = 0; // rośnie przy każdym starcie i anulowaniu
     this._counted = false; // ten odsłuch jest już w statystykach
+    this._whole = false; // cały utwór także na stronie przełączonej na „Demo”
 
     const a = this.audio;
     const vol = Number(store.get('volume', 0.8));
@@ -81,8 +82,8 @@ class Player extends EventTarget {
   _wanted(t) { return this._agreed(t) ? [] : mutedIn(t); }
 
   /** Odtwarza utwór od początku albo od sekundy `at`. `anyway`: true = oryginał, chociaż włączony jest odsłuch bez wybranych treści, false = cofa tę zgodę.
-      `same`: ciąg dalszy tego samego odsłuchu w innej wersji, więc statystyki liczą go raz. */
-  async playTrack(t, at = 0, { anyway = this._agreed(t), same = false } = {}) {
+      `same`: ciąg dalszy tego samego odsłuchu w innej wersji, więc statystyki liczą go raz. `whole`: `at` to chwila w całym utworze, więc demo się nie nadaje. */
+  async playTrack(t, at = 0, { anyway = this._agreed(t), same = false, whole = same && this._whole } = {}) {
     const my = ++this._seq;
     if (!same) this._counted = false;
     this._anyway = !anyway ? null : this._agreed(t) ? this._anyway : consentOf(t);
@@ -91,7 +92,8 @@ class Player extends EventTarget {
     this.current = t;
     this._startAt = at;
     if (t.id !== this._toolsId) this._resetTools(t.id);
-    this.demo = playsDemo(t);
+    this._whole = whole;
+    this.demo = !whole && playsDemo(t);
     this.preparing = this.demo || !!clean;
     this.audio.defaultPlaybackRate = this.audio.playbackRate = this.demo ? 1 : this._rate; // demo ma własny czas i tempo
     let src;
@@ -111,7 +113,7 @@ class Player extends EventTarget {
         if (my !== this._seq) return;
         const from = this._startAt; // w czasie czekania ktoś mógł przewinąć
         this.stop();
-        if (e instanceof Refused) { this.emit('refused', { message: e.message, track: t, again: () => this.playTrack(t, from, { anyway: true, same }) }); return; }
+        if (e instanceof Refused) { this.emit('refused', { message: e.message, track: t, again: () => this.playTrack(t, from, { anyway: true, same, whole }) }); return; }
         this.emit('error', { message: `${t.artist} – ${t.title}: ${e.message}`, track: t });
         return;
       }

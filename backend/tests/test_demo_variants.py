@@ -25,7 +25,7 @@ class Worker(StemsHandler):
 
     def out(self, key):
         return {"status": self.state["status"], "progress": 0.5, "error": "model padł" if self.state["status"] == "error" else None,
-                "queue_position": 0, "files": None, "key": key}
+                "queue_position": 0, "files": self.state.get("files") or ({"vocals": {}, "instrumental": {}} if self.state["status"] == "ready" else None), "key": key}
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -137,8 +137,10 @@ def test_instrumental_separates_only_the_fragment(shop, tmp_path):
     assert head.content == b"" and head.headers["content-length"] == str(len(r.content))
 
 
-def test_finished_full_stem_is_cut_to_the_fragment(shop, tmp_path):
+@pytest.mark.parametrize("status", ["ready", "processing"])      # processing: ponowne rozdzielanie, a kontener dalej oddaje poprzednie ścieżki
+def test_finished_full_stem_is_cut_to_the_fragment(shop, tmp_path, status):
     ola, t = make_user(shop), shop.track
+    shop.worker.update(status=status, files={"vocals": {}, "instrumental": {}})
     with db.closing(db.connect(shop.app_settings.db_path)) as conn:
         row = dict(conn.execute("SELECT * FROM tracks WHERE id = ?", (t["id"],)).fetchone())
     with open(row["path"], "rb") as f:

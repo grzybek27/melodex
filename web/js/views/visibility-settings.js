@@ -87,6 +87,7 @@ export function visibilitySettings(signal, onUnauthorized) {
   /** Po zmianie. Tylko ta karta, bo w Ustawieniach mogą czekać niezapisane pola, a po wyjściu z nich strona, na którą patrzy administrator. */
   async function redraw() {
     api.invalidate();
+    window.dispatchEvent(new Event('melodex:visibility')); // znaki przy wgranych utworach, patrz upload-settings.js
     if (card.isConnected) await reload(); else await render();
   }
 
@@ -102,13 +103,14 @@ export function visibilitySettings(signal, onUnauthorized) {
 
   const card = h('section.card-panel', { testid: 'settings-visibility' }, h('h2', { text: 'Ukryte i premiery' }),
     h('p.muted', { text: 'Ukryty utwór widzi tylko administrator. Premiera sama pojawia się w katalogu o wybranej porze. Utwór albo album ukryjesz przyciskiem „Widoczność” na jego stronie, a wiele naraz po kliknięciu „Zaznacz” na liście.' }),
-    h('label.check-row', auto, h('span', h('b', { text: 'Nowe pliki dodawaj jako ukryte' }), h('span.muted', { text: 'Po skanowaniu nowe utwory zobaczy tylko administrator. Na Pulpicie pojawi się przypomnienie, że czekają na decyzję.' }))),
+    h('label.check-row', auto, h('span', h('b', { text: 'Nowe pliki dodawaj jako ukryte' }), h('span.muted', { text: 'Utwory znalezione przy skanowaniu i wgrane przez stronę zobaczy tylko administrator. Na Pulpicie pojawi się przypomnienie, że czekają na decyzję.' }))),
     h('div.hidden-head', count, pick), list, more);
   // Karta powstaje raz, a skanowanie i premiery dzieją się same, więc lista wczytuje się za każdym razem, gdy ktoś na nią wraca.
   let visible = false;
   const watch = new ResizeObserver(() => { if ((card.offsetParent !== null) !== visible) { visible = !visible; if (visible) reload(); } });
   watch.observe(card);
   const scanned = onScanDone(() => { if (visible) reload(); });
+  addEventListener('melodex:catalogue', () => { if (visible) reload(); }, { signal }); // utwory wgrane albo usunięte przez stronę
   signal.addEventListener('abort', () => { watch.disconnect(); scanned(); });
   return card;
 }

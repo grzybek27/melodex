@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
-from . import db, ending, joining, mail, requests, social, stems, support, update_api, users, visibility
+from . import db, ending, first_steps, joining, mail, requests, social, stems, support, update_api, users, visibility
 from .stems_queue_api import whole_queue
 
 log = logging.getLogger(__name__)
@@ -96,6 +96,7 @@ def register(app: FastAPI) -> None:
         unseen = ask("visibility", lambda: visibility.waiting(conn))
         reported = ask("comments", lambda: social.reported(conn, None, 1, 0)[0])
         post = ask("mail", lambda: mail.enabled(conn))
+        steps = ask("first_steps", lambda: first_steps.look(conn, app))
         update = ask("update", lambda: {"last": update_api.last()})
         monitor = getattr(app.state, "status", None)    # moduł „Stan serwera”; bez niego pulpit pomija tę część
         server = ask("server", lambda: {k: v for k, v in monitor.snapshot(conn).items() if k in ("ok", "problems")}) if monitor else None
@@ -130,10 +131,11 @@ def register(app: FastAPI) -> None:
         add("requests", wanted)
         add("visibility", unseen)
         add("comments", reported)
-        add("mail", int(post is False))
+        if not (steps and steps["on"]):  # w nowym sklepie ta sama sprawa jest już wśród pierwszych kroków
+            add("mail", int(post is False))
 
         if library:
             library["scan"] = {k: scan[k] for k in ("running", "processed", "total", "last_scan")}
-        return JSONResponse({"todo": todo, "unavailable": unavailable, "accounts": accounts, "library": library, "processing": processing, "queue": queue,
+        return JSONResponse({"todo": todo, "unavailable": unavailable, "accounts": accounts, "library": library, "processing": processing, "queue": queue, "first_steps": steps,
                              **({"server": server and {"ok": server["ok"], "problems": len(server["problems"])}} if monitor else {})},
                             headers={"Cache-Control": "no-store"})

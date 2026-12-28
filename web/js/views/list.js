@@ -8,6 +8,7 @@ import { applyGradient } from '../components/cover.js';
 import { trackRows } from '../components/track-rows.js';
 import { listCover, listDialog, listHref, listCard, confirmDialog } from '../components/lists.js';
 import { shareDialog, VISIBILITY } from '../components/list-share.js';
+import { deleteListDialog } from '../components/list-trash.js';
 import { exportDialog, createWithTracks } from '../components/list-files.js';
 import { actionFailed, loginHref } from '../components/track-actions.js';
 import { navigate, render, parseHash } from '../router.js';
@@ -130,14 +131,6 @@ function listPage(root, list, signal) {
 
   const button = (testid, ic, text, click, cls = 'btn') => h(`button.${cls}`, { type: 'button', testid, on: { click } }, ic && icon(ic), text);
   const share = () => shareDialog(list, { onClose: (dirty) => { if (dirty) render(); } });
-  const del = () => confirmDialog({
-    title: 'Usunąć listę?', text: `Lista „${list.name}” zniknie na stałe. Utwory zostaną w bibliotece.`, label: 'Usuń listę',
-    run: async () => {
-      await accounts.deleteList(list.id);
-      toast(`Usunięto listę „${list.name}”`, { type: 'ok' });
-      navigate('#/me/listy', { replace: true });
-    },
-  });
   const freeze = () => confirmDialog({
     title: 'Zamienić na zwykłą listę?', text: `Lista przestanie się uzupełniać, a warunki znikną. Zostaną na niej utwory, które są teraz (${rows.items.length}), i będzie można je dodawać, usuwać i przestawiać.`, label: 'Zamień', fields: [],
     run: async () => { await accounts.freezeList(list.id); await session.refreshLibrary(); toast('To jest teraz zwykła lista', { type: 'ok' }); render(); },
@@ -202,7 +195,7 @@ function listPage(root, list, signal) {
     list.live && isOwner ? button('live-freeze', null, 'Zamień na zwykłą', freeze) : null,
     canEdit || isOwner ? h('button.btn.icon-on-phone', { type: 'button', testid: 'list-duplicate', title: 'Zrób kopię', 'aria-label': 'Zrób kopię listy', on: { click: duplicate } }, icon('copy'), h('span', { text: 'Zrób kopię' })) : null,
     list.items.length ? button('list-export', 'download', 'Eksportuj', () => exportDialog(list.name, rows.items), 'btn.ghost') : null,
-    isOwner ? button('list-delete', 'trash', 'Usuń listę', del, 'btn.ghost') : null,
+    isOwner ? button('list-delete', 'trash', 'Usuń listę', (e) => deleteListDialog(list, e.currentTarget), 'btn.ghost') : null,
     list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), list.live ? liveNote(list) : '', tools.el, box, note);
   if (list.visibility === 'public' && list.share_token && can('comments')) root.append(commentsSection({ list: list.share_token }, signal));
   syncStage();

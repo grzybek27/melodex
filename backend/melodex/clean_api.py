@@ -107,7 +107,7 @@ def register(app: FastAPI) -> None:
 
     def places_out(conn, track) -> dict:
         a = C.analysis(conn, track)
-        return {"checked": a.checked, "timed": a.timed, "places": [p._asdict() for p in a.places], "skipped": [p._asdict() for p in a.skipped],
+        return {"checked": a.checked, "timed": a.timed, "length": a.length, "places": [p._asdict() for p in a.places], "skipped": [p._asdict() for p in a.skipped],
                 "unplaced": [{"kind": kind, "text": text} for kind, text in a.lost], "edits": edits_out(C.edits(conn, track))}
 
     def edits_out(own: dict) -> dict:
@@ -121,7 +121,8 @@ def register(app: FastAPI) -> None:
     @app.put("/api/tracks/{track_id}/clean/places", dependencies=[Depends(require_admin)])
     def put_places(track_id: int, body: PlacesEdit, conn=Depends(get_conn)):
         track = load_track(conn, track_id, S)
-        if track["duration"] and any(m.start >= track["duration"] for m in body.add):
+        length = C.analysis(conn, track).length
+        if length and any(m.start >= length for m in body.add):
             raise HTTPException(422, "To miejsce jest już po końcu utworu")
         C.save_edits(conn, track, {"add": [[m.start, m.end, m.kind] for m in body.add], "skip": [[m.start, m.end, m.kind] for m in body.skip],
                                    "done": [[d.kind, d.text] for d in body.done]})

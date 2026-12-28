@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 
 from qa_czysty import LOGOUT, THEME
 from qa_edits import CALL, _focus, _look
+from qa_uploads import _file
 
 SONG = 8  # w ulubionych Oli razem z 3 i 12; utwór 9 jest na jej liście nr 10
 ALBUM = "/?mock=1#/artist/ItaloBrothers?album=Kwadrat"
@@ -27,6 +28,8 @@ def visibility(browser, q, mobile=False):
         step(page, q, name)
     _listener(page, q, name, total)
     _logout(page, q, name)
+    _desk(page, q, name)
+    _uploaded(page, q, name)
     ctx.close()
 
 
@@ -347,3 +350,50 @@ def _logout(page, q, name):
     page.evaluate(LOGOUT)
     expect(link).to_have_count(0); expect(count).not_to_have_text(before)
     q.check(seen == 1 and page.locator("#library-status a").count() == 0, f"{name}: wylogowanie od razu zabiera ukrytych z listy wykonawców ({only}: {seen} → 0) i z licznika ({before} → {count.text_content()})")
+
+
+def _desk(page, q, name):
+    """Pomocnik zna prawdziwy stan zgłoszenia i moderuje komentarze, ale ukrytego utworu dalej nie widzi."""
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    kasia = {"email": "kasia@example.com", "password": "haslo-kasia"}
+    new = _call(page, "POST", "/api/auth/register", {**kasia, "name": "Kasia"})
+    q.mock_as(page, "admin")
+    _call(page, "PATCH", f"/api/users/{new['id']}", {"helper": True})
+    title = _call(page, "GET", f"/api/tracks/{SONG}")["title"]
+    _set(page, [5, SONG], "hidden")
+    _call(page, "POST", "/api/auth/login", kasia)
+    q.go(page, "/?mock=1#/obsluga/zgloszenia", 300)
+    page.reload(wait_until="networkidle")
+    row = tid("request").filter(has_text="Szklane góry")
+    expect(q.tid(row, "request-status")).to_have_text("Dodane")
+    expect(q.tid(row, "request-later")).to_have_text("Kto na niego czeka, dowie się, gdy utwór pojawi się w katalogu.")
+    q.check(q.tid(row, "hidden-badge").count() == 0 and row.locator("a").count() == 0, f"{name}: pomocnik widzi prawdziwy stan zgłoszenia, bez odnośnika do ukrytego utworu")
+    row.scroll_into_view_if_needed()
+    _both(page, q, name, "zgłoszenie u pomocnika", "13-pomocnik", "[data-testid=request-later]")
+    q.go(page, "/?mock=1#/obsluga/komentarze", 500)
+    expect(tid("reported")).to_contain_text("utwór niedostępny teraz w katalogu")
+    q.check(title not in page.locator("#view").inner_text() and tid("reported-delete").count() == 1, f"{name}: zgłoszony komentarz da się rozpatrzyć, a tytułu ukrytego utworu nie widać")
+    q.mock_as(page, "admin"); _set(page, [5, SONG], "visible")
+
+
+def _uploaded(page, q, name):
+    """Plik wgrany przez stronę też czeka na decyzję, a karty „Wgrywanie utworów” i „Ukryte i premiery” pokazują to samo."""
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    _set(page, [t["id"] for t in _call(page, "GET", "/api/tracks?limit=100")["items"]], "visible")
+    q.go(page, "/?mock=1&uploads=on#/settings/biblioteka", 700)
+    expect(tid("visibility-count")).to_have_text("Żaden utwór nie jest ukryty.")
+    tid("visibility-new").check(); _toast(page, "Nowe pliki będą czekać ukryte")
+    tid("upload-input").set_input_files([_file("Kapela - Pierwszy.mp3"), _file("Kapela - Drugi.mp3")])
+    _toast(page, "Wgrywanie zakończone: dodano 2 utwory (ukryte: 2)")
+    rows, waiting = tid("upload-added").locator("li"), q.tid(tid("settings-visibility"), "track-row")
+    expect(q.tid(rows, "hidden-badge")).to_have_count(2)
+    expect(tid("visibility-count")).to_have_text("Ukryte: 2 utwory.")
+    expect(waiting.first).to_contain_text("nowy plik, czeka na decyzję")
+    _both(page, q, name, "wgrane pliki czekają na decyzję", "14-wgrane", "[data-testid=upload-added]")
+    q.tid(waiting.first, "visibility-show").click()
+    expect(q.tid(rows, "hidden-badge")).to_have_count(1)
+    left = rows.filter(has=page.locator("[data-testid=hidden-badge]"))
+    q.tid(left, "upload-delete").click(); tid("confirm-yes").click()
+    expect(tid("visibility-count")).to_have_text("Żaden utwór nie jest ukryty.")
+    q.check(rows.count() == 1, f"{name}: „Pokaż teraz” zdejmuje znak z wgranego utworu, a usunięty plik znika z ukrytych")
+    tid("visibility-new").uncheck(); _toast(page, "Nowe pliki będą widoczne od razu")

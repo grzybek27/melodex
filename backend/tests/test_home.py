@@ -71,7 +71,7 @@ def test_picked_shelf(admin):
     admin.put(URL, json=layout("new", list_id=mine))
     assert shop(guest)["picked"] is None                                      # ukryta sekcja nie wysyła utworów
     admin.put(URL, json=layout("picked", list_id=mine))
-    assert admin.delete(f"/api/lists/{mine}").status_code == 204
+    assert admin.delete(f"/api/lists/{mine}").status_code == 200
     assert shop(guest)["picked"] is None and admin.get(URL).json()["list_id"] is None
 
 

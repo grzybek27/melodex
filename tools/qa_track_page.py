@@ -13,7 +13,7 @@ SHOWN = """() => [...document.querySelectorAll('.product-page > [data-part]')].f
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(e => e.dataset.part)"""
 GAPS = """() => { const r = [...document.querySelectorAll('.product-page > header, .product-page > [data-part] > *')].map(e => e.getBoundingClientRect()).filter(r => r.height);
     return r.slice(1).map((x, i) => Math.round(x.top - r[i].bottom)); }"""
-DEFAULT = ["listen", "demo_versions", "clean", "pitch", "stems", "lyrics", "content", "versions", "artist", "similar", "collection", "comments"]
+DEFAULT = ["listen", "demo_versions", "clean", "pitch", "stems", "lyrics", "content", "versions", "artist", "matching", "similar", "collection", "comments"]
 
 
 def track_page(browser, q, mobile=False):
@@ -60,7 +60,7 @@ def _change(page, q, name):
     _settings(page, q)
     expect(tid("track-order-form")).to_be_visible()
     boxes = tid("track-order").locator("input[type=checkbox]")
-    q.check(page.evaluate(ROWS) == DEFAULT and boxes.count() == 12 and all(boxes.nth(i).is_checked() for i in range(12)) and tid("track-order-reset").is_disabled() and tid("track-order-unsaved").inner_text() == "",
+    q.check(page.evaluate(ROWS) == DEFAULT and boxes.count() == 13 and all(boxes.nth(i).is_checked() for i in range(13)) and tid("track-order-reset").is_disabled() and tid("track-order-unsaved").inner_text() == "",
             f"{name}: ustawienia zaczynają od domyślnego układu, wszystko widoczne")
     handle = q.tid(tid("track-row-comments"), "row-handle"); handle.focus()
     for _ in DEFAULT:

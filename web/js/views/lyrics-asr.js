@@ -87,7 +87,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   /** Odtwarza pełny utwór tuż przed początkiem linijki. */
   const listen = (start) => {
     const at = Math.max(0, start - 0.3);
-    if (player.current?.id !== t.id || player.demo || player.preparing || player.audio.error) player.playTrack(t, at);
+    if (player.current?.id !== t.id || player.demo || player.preparing || player.audio.error) player.playTrack(t, at, { whole: true });
     else { player.seek(at); player.resume(); }
   };
   const timeButton = (start) => h('button.asr-time', { type: 'button', testid: 'lyrics-play', 'aria-label': `Odtwórz od ${stamp(start)}`, on: { click: () => listen(start) } }, icon('play'), stamp(start));

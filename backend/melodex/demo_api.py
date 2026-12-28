@@ -53,6 +53,7 @@ def register(app: FastAPI) -> None:
     D = app.state.demo = demo.DemoService(S.data_dir / "cache" / "demo", lambda: db.connect(S.db_path), saved.get("limit_mb", default_mb))
     C = app.state.clean
     V = app.state.demo_variants = demo_variants.StemDemos(D, app.state.stems)
+    C.on_redo = V.discard
 
     def check_semitones(n: int) -> None:
         if not pitch.MIN_SEMITONES <= n <= pitch.MAX_SEMITONES:

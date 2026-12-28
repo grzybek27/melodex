@@ -24,6 +24,13 @@ export const filterQuery = ({ year, quality, lyrics, content }) => [
   content && `treść:${content === 'polite' ? 'bez-wulgaryzmów' : 'sprawdzona'}`,
 ].filter(Boolean).join(' ');
 
+/** Odwrotnie: filtry, które dają to zapytanie; null, gdy nie da się go nimi zapisać. */
+export function filtersOf(q) {
+  const has = (text) => ` ${q} `.includes(` ${text} `), one = (key, values) => values.find((v) => has(filterQuery({ [key]: v }))) || '';
+  const f = { year: /(?:^| )rok:(\d{4}(?:-\d{4})?)(?= |$)/.exec(q)?.[1] || '', quality: one('quality', ['256', 'lossless']), lyrics: one('lyrics', ['1']), content: one('content', ['polite', 'checked']) };
+  return filterQuery(f) === q ? f : null;
+}
+
 /** Co da się zawęzić: opcja ma sens, gdy pasuje do części utworów, a nie do żadnego albo do wszystkich. */
 export function filterFacts({ items, total }) {
   const count = (fn) => items.filter(fn).length;

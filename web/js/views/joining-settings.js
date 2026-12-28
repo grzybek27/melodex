@@ -1,4 +1,4 @@
-// Ustawienia → Użytkownicy: prośby o dostęp i kody dostępu (tylko administrator).
+// Ustawienia → Użytkownicy: prośby o dostęp (tę kartę ma też pomocnik) i kody dostępu.
 import { accounts } from '../accounts-api.js';
 import { saveBlob } from '../api.js';
 import { h, fmtAgo, fmtDate, fmtNum, plural } from '../util.js';
@@ -11,6 +11,7 @@ import { csvCell } from '../components/list-files.js';
 import { field, bindForm } from '../components/form.js';
 import { dayName, daysField, limitField, limitName, untilField, valid } from '../components/access-fields.js';
 import { toast, toastError } from '../components/toast.js';
+import { session } from '../session.js';
 import { groupField } from './groups.js';
 
 const PAGE = 20, STATE = { active: 'Działa', off: 'Wyłączony', expired: 'Po terminie', used: 'Wykorzystany' };
@@ -18,10 +19,50 @@ const codeHref = (c) => pageUrl(`#/kod/${encodeURIComponent(c.code)}`);
 const gives = (c) => (c.group ? `grupa: ${c.group.name}` : [c.days ? `pełny dostęp na ${plural(c.days, 'dzień', 'dni', 'dni')}` : 'pełny dostęp bez końca', c.download_limit ? limitName(c.download_limit) : 'bez limitu pobrań'].join(', '));
 const useCount = (c) => (c.max_uses === null ? `Użycia: ${fmtNum(c.used)}, bez ograniczeń` : `Użycia: ${fmtNum(c.used)} z ${fmtNum(c.max_uses)}`);
 
+/** Prośby o pełny dostęp. Kartę ma też pomocnik, więc grupy przychodzą razem z prośbami, a włącznik (`head`) dokłada tylko administrator. */
+export function accessRequests(signal, failed, onChange, head = null) {
+  let groups = []; // te, które dają pełny dostęp
+  document.addEventListener('melodex:groups', (e) => { groups = e.detail.filter((g) => g.can_download); }, { signal });
+  const asks = h('div', { testid: 'access-requests', tabindex: '-1' }, spinner('Wczytywanie…'));
+  const drawAsks = ({ total, items, groups: found }) => {
+    groups = found;
+    asks.replaceChildren(...(items.length ? [h('p.muted', { role: 'status', text: total > items.length ? `Czeka: ${fmtNum(total)}, widać ${fmtNum(items.length)} najstarszych.` : `Czeka: ${fmtNum(total)}.` }),
+      h('ul.groups-list', items.map((r) => h('li', { testid: 'access-request-row', dataset: { id: r.user.id } },
+        h('div.t-text', h('span.t-title', { text: r.user.name }), h('div.t-sub', { text: [r.user.email, `prośba ${fmtAgo(r.created_at)}`].filter(Boolean).join(', ') }), r.note ? h('blockquote.access-quote', { text: r.note }) : null),
+        r.user.id === session.user?.id ? h('p.muted', { testid: 'request-own', text: 'To Twoja prośba. Zdecyduje o niej administrator.' }) : h('div.actions-inline',
+          h('button.btn.sm.primary', { type: 'button', testid: 'request-grant', text: 'Daj dostęp', 'aria-label': `Daj dostęp: ${r.user.name}`, on: { click: () => grant(r) } }),
+          h('button.btn.sm', { type: 'button', testid: 'request-decline', text: 'Odmów', 'aria-label': `Odmów: ${r.user.name}`, on: { click: () => decline(r) } })))))]
+      : [h('p.muted', { role: 'status', testid: 'access-requests-empty', text: 'Nikt teraz nie czeka na odpowiedź.' })]));
+  };
+  const loadAsks = async () => { try { drawAsks(await accounts.accessRequests(signal)); } catch (e) { failed(e, 'Nie udało się wczytać próśb'); if (!signal.aborted) asks.replaceChildren(h('p.field-error', { role: 'alert', text: e.message })); } };
+  const decided = async (r, d, msg) => { drawAsks(await accounts.decideAccess(r.user.id, d)); toast(`${r.user.name}: ${msg}`, { type: 'ok' }); asks.focus({ preventScroll: true }); await onChange(); };
+  const answerField = () => field('request-answer', 'Wiadomość do tej osoby (opcjonalnie)', { multiline: true, maxlength: 500 });
+
+  function grant(r) {
+    const group = groupField('grant-group', { none: 'Bez grupy, ustawię poniżej' }), until = untilField('grant-until'), limit = limitField('grant-limit'), answer = answerField();
+    const own = h('div', until.el, limit.el);
+    group.set(groups);
+    group.el.hidden = !groups.length;
+    group.input.addEventListener('change', () => { own.hidden = !!group.read(); });
+    confirmDialog({ title: `Daj pełny dostęp: ${r.user.name}`, text: 'Osoba od razu będzie mogła słuchać całych utworów i je pobierać.', label: 'Daj dostęp', fields: [group.el, own, answer.el], run: async () => {
+      if (!group.read() && !valid(until, limit)) return false;
+      await decided(r, { decision: 'grant', answer: answer.value, ...(group.read() ? { group_id: group.read() } : { can_download: true, access_until: until.read(), download_limit: limit.read() }) }, 'ma pełny dostęp');
+      return true;
+    } });
+  }
+  function decline(r) {
+    const answer = answerField();
+    confirmDialog({ title: `Odmów: ${r.user.name}`, text: 'Osoba zobaczy odmowę i Twoją wiadomość. Ponownie poprosi najwcześniej za 7 dni.', label: 'Odmów', fields: [answer.el], run: async () => { await decided(r, { decision: 'decline', answer: answer.value }, 'odmówiono'); return true; } });
+  }
+  loadAsks();
+  return h('section.card-panel', { testid: 'settings-access-requests' }, h('h2', { text: 'Prośby o dostęp' }),
+    head || h('p.muted', { text: 'O pełny dostęp proszą klienci, którzy słuchają tylko demo.' }), asks);
+}
+
 export function joiningSettings(signal, onExpired, onChange) {
   const failed = (e, prefix) => { if (e.name === 'AbortError') return; if (e.status === 401) onExpired(); else toastError(e, prefix); };
-  let groups = [], groupsChanged = () => {};
-  document.addEventListener('melodex:groups', (e) => { groups = e.detail; groupsChanged(); }, { signal });
+  let groups = [];
+  document.addEventListener('melodex:groups', (e) => { groups = e.detail; }, { signal });
   const full = () => groups.filter((g) => g.can_download);
 
   /** Włącznik z kartą pod spodem; po wyłączeniu dane zostają. */
@@ -36,38 +77,6 @@ export function joiningSettings(signal, onExpired, onChange) {
   const reqOn = toggle('requests', 'joining-requests', 'Klienci mogą prosić o dostęp', 'Prośbę wysyła zalogowana osoba, która słucha tylko demo. Trafia tutaj i na Pulpit.');
   const codesOn = toggle('codes', 'joining-codes', 'Klienci mogą wpisywać kody', 'Po wyłączeniu żaden kod nie działa, ale dostęp już przyznany zostaje.');
   accounts.joining(signal).then((s) => { reqOn.box.checked = s.requests; codesOn.box.checked = s.codes; reqOn.box.disabled = codesOn.box.disabled = false; }).catch((e) => failed(e, 'Nie udało się wczytać ustawień dostępu'));
-
-  // ---------- prośby ----------
-  const asks = h('div', { testid: 'access-requests', tabindex: '-1' }, spinner('Wczytywanie…'));
-  const drawAsks = ({ total, items }) => {
-    asks.replaceChildren(...(items.length ? [h('p.muted', { role: 'status', text: total > items.length ? `Czeka: ${fmtNum(total)}, widać ${fmtNum(items.length)} najstarszych.` : `Czeka: ${fmtNum(total)}.` }),
-      h('ul.groups-list', items.map((r) => h('li', { testid: 'access-request-row', dataset: { id: r.user.id } },
-        h('div.t-text', h('span.t-title', { text: r.user.name }), h('div.t-sub', { text: `${r.user.email}, prośba ${fmtAgo(r.created_at)}` }), r.note ? h('blockquote.access-quote', { text: r.note }) : null),
-        h('div.actions-inline',
-          h('button.btn.sm.primary', { type: 'button', testid: 'request-grant', text: 'Daj dostęp', 'aria-label': `Daj dostęp: ${r.user.name}`, on: { click: () => grant(r) } }),
-          h('button.btn.sm', { type: 'button', testid: 'request-decline', text: 'Odmów', 'aria-label': `Odmów: ${r.user.name}`, on: { click: () => decline(r) } })))))]
-      : [h('p.muted', { role: 'status', testid: 'access-requests-empty', text: 'Nikt teraz nie czeka na odpowiedź.' })]));
-  };
-  const loadAsks = async () => { try { drawAsks(await accounts.accessRequests(signal)); } catch (e) { failed(e, 'Nie udało się wczytać próśb'); if (!signal.aborted) asks.replaceChildren(h('p.field-error', { role: 'alert', text: e.message })); } };
-  const decided = async (r, d, msg) => { drawAsks(await accounts.decideAccess(r.user.id, d)); toast(`${r.user.name}: ${msg}`, { type: 'ok' }); asks.focus({ preventScroll: true }); await onChange(); };
-  const answerField = () => field('request-answer', 'Wiadomość do tej osoby (opcjonalnie)', { multiline: true, maxlength: 500 });
-
-  function grant(r) {
-    const group = groupField('grant-group', { none: 'Bez grupy, ustawię poniżej' }), until = untilField('grant-until'), limit = limitField('grant-limit'), answer = answerField();
-    const own = h('div', until.el, limit.el);
-    group.set(full());
-    group.el.hidden = !full().length;
-    group.input.addEventListener('change', () => { own.hidden = !!group.read(); });
-    confirmDialog({ title: `Daj pełny dostęp: ${r.user.name}`, text: 'Osoba od razu będzie mogła słuchać całych utworów i je pobierać.', label: 'Daj dostęp', fields: [group.el, own, answer.el], run: async () => {
-      if (!group.read() && !valid(until, limit)) return false;
-      await decided(r, { decision: 'grant', answer: answer.value, ...(group.read() ? { group_id: group.read() } : { can_download: true, access_until: until.read(), download_limit: limit.read() }) }, 'ma pełny dostęp');
-      return true;
-    } });
-  }
-  function decline(r) {
-    const answer = answerField();
-    confirmDialog({ title: `Odmów: ${r.user.name}`, text: 'Osoba zobaczy odmowę i Twoją wiadomość. Ponownie poprosi najwcześniej za 7 dni.', label: 'Odmów', fields: [answer.el], run: async () => { await decided(r, { decision: 'decline', answer: answer.value }, 'odmówiono'); return true; } });
-  }
 
   // ---------- kody ----------
   const list = h('ul.groups-list', { testid: 'codes-list' }), info = h('p.muted', { role: 'status', testid: 'codes-count' });
@@ -142,10 +151,9 @@ export function joiningSettings(signal, onExpired, onChange) {
       h('div.actions-inline', copy, csv, h('button.btn.ghost', { type: 'button', testid: 'codes-close', text: 'Gotowe', on: { click: () => m.close() } }))));
     copy.focus();
   }
-  loadAsks();
   load();
   return [
-    h('section.card-panel', { testid: 'settings-access-requests' }, h('h2', { text: 'Prośby o dostęp' }), reqOn.el, asks),
+    accessRequests(signal, failed, onChange, reqOn.el),
     h('section.card-panel', { testid: 'settings-codes' }, h('div.panel-head', h('h2', { text: 'Kody dostępu' }), h('button.btn', { type: 'button', testid: 'code-add', on: { click: create } }, icon('plus'), 'Utwórz kody')),
       h('p.muted', { text: 'Klient wpisuje kod i od razu dostaje dostęp. Przydatne przy sprzedaży poza stroną i w promocjach.' }), codesOn.el, info, list, more),
   ];

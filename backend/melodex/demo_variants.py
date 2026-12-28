@@ -10,6 +10,7 @@ import logging
 import sqlite3
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -170,6 +171,17 @@ class StemDemos:
             self._cond.notify_all()
             return bool(again)
 
+    def discard(self, track_id: int) -> bool:
+        """Utwór ma nowe ścieżki: usuwa dema zrobione z poprzednich. False, gdy któreś jeszcze powstaje.
+        Na podkład i wokal ktoś już czekał, więc od razu robimy je z nowych; dema z wyciszeniami powstają przy odsłuchu."""
+        if any(j.track_id == track_id and j.status == "processing" for j in self._active()):
+            return False
+        for semitones, variant in self.demos.discard_variants(track_id):
+            if variant in demo.VARIANTS:
+                with suppress(pitch.TooBusy):
+                    self.request(track_id, semitones, variant, 0, limited=False)
+        return True
+
     def stop(self) -> None:
         with self._cond:
             self._stopped = True
@@ -244,7 +256,7 @@ class StemDemos:
     def _source(self, job: Job, track: dict, plan: demo.Plan) -> tuple[str, float] | None:
         """(klucz gotowej ścieżki, gdzie w niej zaczyna się demo) albo None, gdy trzeba poczekać."""
         whole = self.client.job(track)
-        if whole and whole["status"] == "ready":
+        if stems.usable(whole):
             return self.client.key(track), plan.start
         if whole and whole["status"] in ("queued", "processing"):  # cały utwór i tak zaraz będzie rozdzielony
             job.status, job.fragment = whole["status"], None

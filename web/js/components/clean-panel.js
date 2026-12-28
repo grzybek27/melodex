@@ -95,7 +95,7 @@ export function cleanPanel(t, signal, cleanups) {
     if (on) kinds.mark(s.present || []);
     else if (learn(s.present)) { refresh(); return; } // dopiero rozpoznany tekst pokazał, co w nim jest
     const costly = ['none', 'unchecked', 'error'].includes(s.status) && (s.status === 'error' || s.missing?.length > 0 || !s.can_order);
-    text.textContent = on ? `${cleanStep(s)}. Możesz zamknąć stronę, praca trwa dalej.`
+    text.textContent = on ? `${cleanStep(s)}. ${s.message || 'Możesz zamknąć stronę, praca trwa dalej.'}`
       : s.status !== 'none' || costly ? cleanSummary(s)
         : listens ? 'Możesz słuchać od razu. Przed pierwszym odsłuchem serwer przez chwilę przygotuje tę wersję.' : 'Plik przygotuje się po kliknięciu „Pobierz”. Potrwa to chwilę.';
     bar.hidden = !on;
@@ -110,6 +110,7 @@ export function cleanPanel(t, signal, cleanups) {
     if (on) { timer = setTimeout(load, POLL_MS); return; }
     if (wanted && s.status === 'ready' && s.download_url) download(s);
     wanted = false;
+    if (['none', 'error'].includes(s.status) && player.preparing && here()) timer = setTimeout(load, POLL_MS); // ▶ właśnie zleca ten plik
   }
   /** Kto słucha demo, tego dotyczy tylko fragment. */
   function showDemo(i) {
@@ -188,8 +189,8 @@ export function cleanPanel(t, signal, cleanups) {
     player.playTrack(next, same ? player.position : 0, { anyway: false, same });
   });
   make.addEventListener('click', () => press?.());
+  // Zawsze przez serwer: po rozdzieleniu od nowa gotowego pliku mogło już nie być, a ta strona o tym nie wie.
   save.addEventListener('click', () => {
-    if (state?.status === 'ready') { download(state); return; }
     wanted = true;
     drawSave(false, true);
     order();
@@ -198,7 +199,7 @@ export function cleanPanel(t, signal, cleanups) {
   const onDemo = (e) => { if (!full && e.detail.id === t.id && 'muted' in e.detail.info) showDemo(e.detail.info); };
   const onTrack = () => {
     drawPlay();
-    if (full && player.current?.id === t.id && state?.status === 'none') load(); // odsłuch zlecił brakujący plik
+    if (full && player.current?.id === t.id && ['none', 'error'].includes(state?.status)) load(); // odsłuch zlecił brakujący plik
   };
   /** Administrator zmienił miejsca, tekst albo oznaczenie, więc poprzedni plik już nie istnieje. */
   function moved() { player.expire(t.id); refresh(); }

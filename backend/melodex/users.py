@@ -17,6 +17,7 @@ OWN = "To Twoje konto. Rolę, blokadę i usunięcie może zmienić tylko inny ad
 ALWAYS_FULL = "Administrator zawsze ma pełny dostęp"
 NO_LIMIT = "Administrator nie ma limitu pobrań"
 NO_GROUP = "Administrator nie należy do grup, bo zawsze ma pełny dostęp"
+NO_HELPER = "Administrator może wszystko, co pomocnik"
 IN_GROUP = "Dostęp tego konta ustala grupa. Zmień grupę albo najpierw wypisz z niej konto."
 
 
@@ -27,7 +28,7 @@ class Refused(Exception):
 # --- odczyt ---------------------------------------------------------------------
 
 FILTERS = {
-    "role": {"user": "role = 'user'", "admin": "role = 'admin'"},
+    "role": {"user": "role = 'user' AND NOT helper", "helper": "role = 'user' AND helper", "admin": "role = 'admin'"},
     "access": {"full": access.FULL_SQL, "demo": f"NOT {access.FULL_SQL}"},
     "blocked": {True: "blocked", False: "NOT blocked"},
     "activity": {"active": "last_active >= :since", "inactive": "last_active < :since", "never": "last_active IS NULL"},
@@ -90,7 +91,8 @@ def log_page(conn: sqlite3.Connection, limit: int, offset: int) -> tuple[int, li
 
 # --- zmiany; `actor` to administrator, który je robi ------------------------------
 
-_ACTIONS = {("role", "admin"): "role_admin", ("role", "user"): "role_user", ("blocked", True): "blocked", ("blocked", False): "unblocked"}
+_ACTIONS = {("role", "admin"): "role_admin", ("role", "user"): "role_user", ("blocked", True): "blocked", ("blocked", False): "unblocked",
+            ("helper", True): "helper_on", ("helper", False): "helper_off"}
 
 
 def _until(columns: dict) -> str | None:
@@ -109,10 +111,13 @@ def apply(conn: sqlite3.Connection, user: sqlite3.Row, changes: dict, actor: sql
     if changes.get("role", user["role"]) == "admin":
         if changes.get("group_id"):
             raise Refused(NO_GROUP)
+        if changes.get("helper"):
+            raise Refused(NO_HELPER)
         if user["group_id"]:  # awans na administratora
             changes = {**changes, **groups.join(conn, None)}
+        changes = {**changes, "helper": False}
     new = {k: v for k, v in changes.items() if user[k] != v}
-    if user["id"] == actor["id"] and new.keys() & {"role", "blocked"}:
+    if user["id"] == actor["id"] and new.keys() & {"role", "blocked", "helper"}:
         raise Refused(OWN)
     if changes.get("role", user["role"]) == "admin":
         if changes.get("access_until"):
@@ -121,7 +126,7 @@ def apply(conn: sqlite3.Connection, user: sqlite3.Row, changes: dict, actor: sql
             raise Refused(NO_LIMIT)
     accounts.set_columns(conn, user["id"], new)
     for change in new.items():
-        if change in _ACTIONS:
+        if change in _ACTIONS and not (change[0] == "helper" and "role" in new):  # przy zmianie roli wystarczy jeden wpis
             _log(conn, actor, _ACTIONS[change], user)
     if new.keys() & {"group_id", "group_since"}:
         if changes["group_id"]:
@@ -184,7 +189,9 @@ def create(conn: sqlite3.Connection, email: str, name: str, role: str, grant: di
             user_id = accounts.insert(conn, email, name, hashed, role)
             accounts.set_columns(conn, user_id, grant)
             user = accounts.get(conn, user_id)
-            _log(conn, actor, "created", user, f"z pełnym dostępem {until}" if (until := _until(grant)) else None)
+            until = _until(grant)
+            detail = ["jako pomocnik" if grant.get("helper") else "", f"z pełnym dostępem {until}" if until else ""]
+            _log(conn, actor, "created", user, " ".join(filter(None, detail)) or None)
             return user, *accounts.make_reset(conn, user_id)
     except sqlite3.IntegrityError:
         return None

@@ -43,7 +43,7 @@ class Handler(BaseHTTPRequestHandler):
     def job(self, ready):
         files = {s: {"name": f"{s}.mp3", "ext": "mp3", "size": len(AUDIO)} for s in stems.STEMS if s not in self.state.get("without", ())} if ready else None
         return {"status": "ready" if ready else "queued", "progress": 1.0 if ready else 0.0, "error": None,
-                "queue_position": 0 if ready else 1, "files": files}
+                "queue_position": 0 if ready else 1, "files": files, **self.state.get("job", {})}
 
     def do_GET(self):
         st, path = self.state, self.path.split("?")[0]
@@ -124,7 +124,7 @@ def first(c):
 def test_without_container(env):
     c, sock = env
     t = first(c)["id"]
-    assert c.get("/api/stems").json() == {"available": False, "can_order": False, "max_minutes": 15}
+    assert c.get("/api/stems").json() == {"available": False, "can_order": False, "max_minutes": 15, "model": None, "models": []}
     assert c.get(f"/api/tracks/{t}/stems").status_code == 503
     login(c)
     assert c.get("/api/settings/stems").json()["state"] == "not_installed"
@@ -134,9 +134,18 @@ def test_without_container(env):
     assert c.put("/api/settings/stems", json={"worker": {"threads": 2}}).status_code == 503
 
 
+def test_unreadable_file_is_not_an_offline_container(client):
+    class Broken:
+        def read(self, size=-1):
+            raise OSError(5, "Input/output error")
+
+    with pytest.raises(stems.Unreadable):
+        client.app.state.stems.call("POST", "/jobs/1_1", body=Broken(), headers={"Content-Length": "5"})
+
+
 def test_order_requires_admin_by_default(client):
     t = first(client)["id"]
-    assert client.get("/api/stems").json() == {"available": True, "can_order": False, "max_minutes": 15}
+    assert client.get("/api/stems").json() == {"available": True, "can_order": False, "max_minutes": 15, "model": None, "models": []}
     assert client.post(f"/api/tracks/{t}/stems").status_code == 401
     assert Handler.state["jobs"] == {}
     login(client)

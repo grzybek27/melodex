@@ -1,4 +1,5 @@
 // Atrapa etapów 3 i 4 (docs/KONTA.md): historia, profil, obserwowani, polecane, tonacje, oceny, komentarze i poczta. Woła ją accounts-mock.js.
+import { logStaff, staff } from './helpers-mock.js';
 import { chosenGenres } from './prefs-mock.js';
 import { requestNews, requestsFetch, seedRequests, REQUEST_PATHS } from './requests-mock.js';
 
@@ -69,7 +70,7 @@ export function panelFetch({ path, method, body, url, u, db, done, json, err, em
   if (at('POST', '/api/auth/forgot')) return p.mail?.enabled ? json({}, 202) : err(409, 'Poczta jest wyłączona');
   const author = (id) => { const x = db.users.find((y) => y.id === id); return x && !x.blocked ? { id: x.id, name: x.name, avatar_url: p.avatars[x.id] || null } : null; };
   const listOf = (c) => db.lists.find((l) => c.target === `list:${l.id}`);
-  const comment = (c) => ({ id: c.id, author: author(c.user), text: c.text, created_at: c.at, can_delete: !!u && (u.role === 'admin' || c.user === u.id || listOf(c)?.owner === u.id), reported: !!u && c.reports.includes(u.id) });
+  const comment = (c) => ({ id: c.id, author: author(c.user), text: c.text, created_at: c.at, can_delete: !!u && (staff(db, u, 'comments') || c.user === u.id || listOf(c)?.owner === u.id), reported: !!u && c.reports.includes(u.id) });
   if ((m = /^\/api\/(tracks|shared)\/([\w-]+)\/comments$/.exec(path))) {
     const l = m[1] === 'shared' && db.lists.find((x) => x.share === m[2] && x.visibility === 'public');
     if (!p.commentsOn || (m[1] === 'shared' && !l)) return err(404, 'Nie znaleziono');
@@ -87,7 +88,7 @@ export function panelFetch({ path, method, body, url, u, db, done, json, err, em
     return done(json(comment(c), 201));
   }
 
-  if (!/^\/api\/(me(\/|$)|comments\/|tracks\/\d+\/rating$|settings\/mail)/.test(path) || /^\/api\/me\/(library|favorites)/.test(path)) return null;
+  if (!/^\/api\/(me(\/|$)|comments\/|tracks\/\d+\/rating$|settings\/mail)/.test(path) || /^\/api\/me\/(library|favorites|deleted-lists)/.test(path)) return null;
   if (!u) return err(401, 'Zaloguj się');
 
   // ---------- oceny i komentarze ----------
@@ -99,20 +100,21 @@ export function panelFetch({ path, method, body, url, u, db, done, json, err, em
     return done(json(ratingOf(db, m[1]) || { average: 0, count: 0 }));
   }
   if (at('GET', '/api/comments/reported')) {
-    if (u.role !== 'admin') return err(403, 'Tylko administrator');
+    if (!staff(db, u, 'comments')) return err(403, 'Tylko administrator');
     const all = p.comments.filter((c) => c.reports.length && author(c.user));
     return json({ total: all.length, items: page(all, 20).map((c) => {
       const l = listOf(c), t = !l && getTrack(+c.target.slice(6));
-      return { ...comment(c), reports: c.reports.length, target: l ? { kind: 'list', id: l.id, name: l.name, share_token: l.share } : { kind: 'track', id: t.id, name: `${t.artist} – ${t.title}` } };
+      return { ...comment(c), reports: c.reports.length, target: l ? { kind: 'list', id: l.id, name: l.name, share_token: l.share } : { kind: 'track', id: +c.target.slice(6), name: t ? `${t.artist} – ${t.title}` : null } };
     }) });
   }
   if ((m = /^\/api\/comments\/(\d+)(?:\/(report|dismiss))?$/.exec(path))) {
     const c = p.comments.find((x) => x.id === +m[1]);
     if (!c) return err(404, 'Nie znaleziono komentarza');
     if (m[2] === 'report') { if (!c.reports.includes(u.id)) c.reports.push(u.id); return done(empty()); }
-    if (m[2] === 'dismiss') { if (u.role !== 'admin') return err(403, 'Tylko administrator'); c.reports = []; return done(empty()); }
+    if (m[2] === 'dismiss') { if (!staff(db, u, 'comments')) return err(403, 'Tylko administrator'); c.reports = []; return done(empty()); }
     if (!comment(c).can_delete) return err(403, 'To nie jest Twój komentarz');
     p.comments = p.comments.filter((x) => x !== c);
+    if (c.user !== u.id && listOf(c)?.owner !== u.id) logStaff(db, u, 'comment_deleted', author(c.user)?.name || '', `„${c.text.slice(0, 80)}”`);
     return done(empty());
   }
 

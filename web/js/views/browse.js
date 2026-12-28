@@ -7,6 +7,7 @@ import { categoryTile, productShelf, productCard, appendProducts, categoryHref }
 import { artistCover } from '../components/cover.js';
 import { selectButton } from '../components/select.js';
 import { saveLiveButton } from '../components/live-list.js';
+import { canWatch, watchButton } from '../components/watch.js';
 import { listHref } from '../components/lists.js';
 import { navigate } from '../router.js';
 import { recentShelf } from '../components/recent.js';
@@ -135,7 +136,7 @@ async function searchResults(root, { query, signal }) {
     cards = next;
     const results = section('Utwory', grid, { testid: 'search-results' });
     const pick = res.total > 1 && selectButton((max) => api.allTracks({ q }, max));
-    const buttons = [saveLiveButton(() => ({ q }), (l) => navigate(listHref(l))), pick].filter(Boolean);
+    const buttons = [canWatch() && watchButton(() => ({ q })), saveLiveButton(() => ({ q }), (l) => navigate(listHref(l))), pick].filter(Boolean);
     for (const b of buttons) b.classList.add('sm');
     if (buttons.length) results.querySelector('.section-head').append(h('div.head-actions', buttons));
     parts.push(results);
@@ -163,18 +164,19 @@ function didYouMean(q, signal) {
   return host;
 }
 
-/** Brak wyników: podpowiada, bez którego filtra coś by się znalazło. */
+/** Brak wyników: podpowiada, bez którego filtra coś by się znalazło, i pozwala poczekać, aż się pojawi. */
 function nothing(q, signal) {
+  const wait = canWatch() ? watchButton(() => ({ q }), { labels: ['Daj znać, gdy się pojawi', 'Damy znać, gdy się pojawi'] }) : null;
   const filters = chips(q).slice(0, 6);
   const home = h('a.btn', { href: '#/' }, icon('home'), 'Przeglądaj kategorie');
-  if (!filters.length) return emptyState('search', 'Nic nie znaleziono', `Brak utworów i wykonawców pasujących do „${q}”. Sprawdź pisownię albo wpisz mniej słów.`, [didYouMean(q, signal), h('div.empty-tips', requestButton(q, 'btn primary'), home)]);
+  if (!filters.length) return emptyState('search', 'Nic nie znaleziono', `Brak utworów i wykonawców pasujących do „${q}”. Sprawdź pisownię albo wpisz mniej słów.`, [didYouMean(q, signal), h('div.empty-tips', requestButton(q, 'btn primary'), wait, home)]);
   const tips = h('div.empty-tips', { testid: 'empty-tips' }, home);
   Promise.all(filters.map(async (f) => ({ ...f, n: f.rest ? (await api.tracks({ q: f.rest, limit: 1 }, signal)).total : 0 }))).then((all) => {
     const found = all.filter((f) => f.n).sort((a, b) => b.n - a.n);
     tips.replaceChildren(...(found.length ? found.map((f) => h('a.btn', { href: `#/?${new URLSearchParams({ q: f.rest })}`, testid: 'empty-tip' },
       icon('close'), `Usuń „${f.text}”: ${nTracks(f.n)}`)) : [home]));
   }).catch(() => {}); // sama podpowiedź: bez niej zostaje link do kategorii
-  return emptyState('search', 'Nic nie znaleziono', filters.length > 1 ? 'Żaden utwór nie spełnia wszystkich warunków naraz.' : 'Żaden utwór nie spełnia tego warunku.', tips);
+  return emptyState('search', 'Nic nie znaleziono', filters.length > 1 ? 'Żaden utwór nie spełnia wszystkich warunków naraz.' : 'Żaden utwór nie spełnia tego warunku.', [tips, wait && h('div.empty-tips', wait)]);
 }
 
 /** Dokładanie kolejnych stron do siatki; zwraca funkcję sprzątającą. */

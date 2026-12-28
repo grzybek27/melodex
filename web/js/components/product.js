@@ -117,7 +117,7 @@ export function productCard(t, { note = null } = {}) {
       h('a.pc-artist', { href: artistHref(t), text: t.artist, title: t.artist }),
       hiddenBadge(t),
       contentTile(t),
-      note ? h('div.pc-note', { text: note }) : null,
+      note ? h('div.pc-note', note) : null,
       t.match ? matchNote(t.match) : null,
       h('div.pc-foot',
         h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), session.canDownload ? qualityBadge(t) : demoBadge(), ratingBadge(t)),

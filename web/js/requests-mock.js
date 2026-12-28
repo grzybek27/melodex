@@ -1,5 +1,6 @@
 // Atrapa zgłoszeń brakujących utworów. Woła ją panel-mock.js.
 import { fold } from './util.js';
+import { logStaff, staff } from './helpers-mock.js';
 import { hiddenOf, isHidden } from './visibility-mock.js';
 
 const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
@@ -27,8 +28,9 @@ function spotifyOf(text) {
   const url = `https://open.spotify.com/track/${m[2]}`;
   return m[2].endsWith('U') ? { url, title: null, state: 'unknown' } : { url, title: m[2][0] === 'L' ? 'Latarnie' : 'Zupełnie inny utwór', state: 'ok' };
 }
+const unseen = (r) => !!r.track && isHidden(r.track);
 /** Odpowiedź czeka na pokazanie utworu. */
-const waitsFor = (r, u) => u.role !== 'admin' && !!r.track && isHidden(r.track);
+const waitsFor = (r, u) => u.role !== 'admin' && unseen(r);
 /** Zgłoszenia z odpowiedzią, której ta osoba jeszcze nie widziała. */
 export const requestNews = (panel, u) => (panel.requests?.news?.[u.id] || []).map((id) => panel.requests.items.find((r) => r.id === id)).filter((r) => r && !waitsFor(r, u));
 const withSame = (s, title) => s && { ...s, same: s.title && title ? norm(s.title).includes(norm(title)) || norm(title).includes(norm(s.title)) : null };
@@ -44,7 +46,8 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
   const visible = (r) => votes(r) || r.status !== 'new';
   const admin = u.role === 'admin', waits = (r) => waitsFor(r, u);
   const track = (id) => { const t = id && getTrack(id); return t ? { id: t.id, title: t.title, artist: t.artist, ...(admin ? { hidden: hiddenOf(t.id).hidden || null } : {}) } : null; };
-  const out = (r) => ({ id: r.id, title: r.title, artist: r.artist, status: waits(r) ? 'talks' : r.status, votes: votes(r), voted: u.id in r.votes, track: waits(r) ? null : track(r.track), reply: waits(r) ? null : r.reply, spotify: withSame(r.spotify, r.title) || null, created_at: r.created_at, updated_at: r.updated_at });
+  /** Obsługa (administrator, pomocnik) zna prawdziwy stan, także gdy utwór jest jeszcze ukryty. */
+  const out = (r, real = false) => ({ id: r.id, title: r.title, artist: r.artist, status: waits(r) && !real ? 'talks' : r.status, votes: votes(r), voted: u.id in r.votes, track: track(r.track), reply: waits(r) && !real ? null : r.reply, spotify: withSame(r.spotify, r.title) || null, created_at: r.created_at, updated_at: r.updated_at });
   const at = (m, x) => method === m && path === x;
   const p = url.searchParams;
   const same = (title, artist, but) => s.items.find((r) => r !== but && keyOf(r.title, r.artist) === keyOf(title, artist));
@@ -56,7 +59,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     if (!s.on) return off();
     const words = fold(p.get('title') || '').split(/\s+/).filter(Boolean);
     const hit = (r) => words.length && words.filter((w) => fold(r.title).split(/\s+/).includes(w)).length / words.length >= 0.5;
-    return json({ items: s.items.filter((r) => visible(r) && r.status !== 'rejected' && hit(r)).slice(0, 5).map(out) });
+    return json({ items: s.items.filter((r) => visible(r) && r.status !== 'rejected' && hit(r)).slice(0, 5).map((r) => out(r)) });
   }
   if (at('POST', '/api/requests/link')) {
     const x = spotifyOf(body.url);
@@ -86,14 +89,14 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     return done(empty());
   }
 
-  if (u.role !== 'admin') return err(403, 'Tylko administrator');
+  if (!staff(db, u, 'requests')) return err(403, 'Tylko administrator');
   if (at('GET', '/api/requests')) {
     const all = s.items.filter(visible), q = fold(p.get('q') || '').split(/\s+/).filter(Boolean), status = p.get('status');
     const found = all.filter((x) => (!status || x.status === status) && q.every((w) => fold(`${x.title} ${x.artist}`).includes(w)))
       .sort((a, b) => (p.get('sort') === 'newest' ? 0 : votes(b) - votes(a)) || b.id - a.id);
     const o = +(p.get('offset') || 0);
     return json({ total: found.length, counts: Object.fromEntries(STATUSES.map((x) => [x, all.filter((y) => y.status === x).length])),
-      items: found.slice(o, o + +(p.get('limit') || 30)).map((x) => ({ ...out(x),
+      items: found.slice(o, o + +(p.get('limit') || 30)).map((x) => ({ ...out(x, true), waits: unseen(x),
         candidate: x.status === 'added' ? null : track(allTracks().find((t) => norm(t.title) === norm(x.title))?.id),
         voters: Object.entries(x.votes).filter(([id]) => live(id)).map(([id, note]) => ({ name: live(id).name, note, at: x.created_at })).sort((a, b) => !a.note - !b.note) })) });
   }
@@ -102,7 +105,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     for (const x of s.items) if (x.artist && ['new', 'talks'].includes(x.status) && votes(x)) { const a = by[norm(x.artist)] ||= { artist: x.artist, who: new Set(), requests: 0 }; a.requests++; Object.keys(x.votes).filter(live).forEach((id) => a.who.add(id)); }
     return json({ items: Object.values(by).map((a) => ({ artist: a.artist, people: a.who.size, requests: a.requests })).sort((a, b) => b.people - a.people || b.requests - a.requests).slice(0, +(p.get('limit') || 10)) });
   }
-  if (method === 'DELETE' && m) { s.items = s.items.filter((x) => x !== r); return done(empty()); }
+  if (method === 'DELETE' && m) { if (r) logStaff(db, u, 'request_deleted', r.artist ? `${r.artist} – ${r.title}` : r.title); s.items = s.items.filter((x) => x !== r); return done(empty()); }
   if (!r) return err(404, 'Nie znaleziono zgłoszenia');
   if (m[2] === 'merge') {
     const to = s.items.find((x) => x.id === body.into && x !== r);
