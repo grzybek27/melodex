@@ -406,7 +406,7 @@ class UploadService:
     # --- gotowy plik -----------------------------------------------------------------------
 
     def finish(self, conn: sqlite3.Connection, upload_id: str) -> dict:
-        """Sprawdza plik i dodaje go do sklepu: {status: added | duplicate, id}. Powtórzone wywołanie daje ten sam wynik."""
+        """Sprawdza plik i dodaje go do sklepu: {status: added | duplicate, id, file}. Powtórzone wywołanie daje ten sam wynik."""
         folder = self.folder(conn)
         try:
             upload = self.find(folder, upload_id)
@@ -439,13 +439,13 @@ class UploadService:
                 return Refused(UNREADABLE, 422)
             mark = fingerprint(upload.path, upload.size)
             if (same := self._same(conn, mark, upload.size)) is not None:
-                return {"status": "duplicate", "id": same}
-            track_id = self._store(conn, folder, upload, mark)
+                return {"status": "duplicate", "id": same, "file": None}
+            track_id, file = self._store(conn, folder, upload, mark)
         except (OSError, sqlite3.Error) as exc:
             log.warning("Nie udało się dodać wgranego pliku: %s", exc)
             raise Refused("Nie udało się dodać pliku do sklepu. Spróbuj ponownie.", 503) from exc
         self._settle()
-        return {"status": "added", "id": track_id}
+        return {"status": "added", "id": track_id, "file": file}
 
     @staticmethod
     def _same(conn: sqlite3.Connection, mark: str, size: int) -> int | None:
@@ -457,7 +457,7 @@ class UploadService:
                     return r["id"]
         return None
 
-    def _store(self, conn: sqlite3.Connection, folder: Path, upload: Upload, mark: str) -> int:
+    def _store(self, conn: sqlite3.Connection, folder: Path, upload: Upload, mark: str) -> tuple[int, str]:
         with self._placing:
             target = self._place(conn, folder, upload, mark)
         try:
@@ -469,7 +469,7 @@ class UploadService:
             else:
                 os.rename(target, upload.path)
             raise
-        return track_id
+        return track_id, target.name
 
     @staticmethod
     def _place(conn: sqlite3.Connection, folder: Path, upload: Upload, mark: str) -> Path:

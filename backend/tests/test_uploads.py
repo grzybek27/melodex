@@ -411,7 +411,7 @@ def test_names_never_leave_the_folder_nor_overwrite(shop, songs):
     (shop.own / "Zajęta.mp3").write_bytes(b"cudzy plik")
     os.symlink("/nie/ma", shop.own / "Zajęta (2).mp3")
     r = send(shop, "Zajęta.mp3", songs.inna).json()
-    assert r["track"]["title"].startswith("Zajęta") and (shop.own / "Zajęta (3).mp3").read_bytes() == songs.inna
+    assert r["track"]["title"].startswith("Zajęta") and r["file"] == "Zajęta (3).mp3" and (shop.own / r["file"]).read_bytes() == songs.inna
     assert (shop.own / "Zajęta.mp3").read_bytes() == b"cudzy plik"
     assert {f for f in set(files(root)) - outside if not f.startswith(("data/wgrane/", "data/melodex.db"))} == set()
     assert (shop.own / "ucieczka.mp3").is_file()

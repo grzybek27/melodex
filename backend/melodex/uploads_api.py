@@ -108,10 +108,10 @@ def register(app: FastAPI) -> None:
 
     @app.post(f"{URL}/{{upload_id}}/finish", dependencies=admin)
     def finish(upload_id: str, conn=Depends(get_conn)):
-        """`track` to nowy utwór albo ten, który już ma dokładnie taki plik; null, gdy od tego czasu zniknął."""
+        """`track` to nowy utwór albo ten, który już ma dokładnie taki plik; null, gdy od tego czasu zniknął. `file`: nazwa na dysku."""
         done = U.finish(conn, upload_id)
         versions = uploads.other_versions(conn, done["id"]) if done["status"] == "added" else []
-        return JSONResponse({"status": done["status"], "track": next(iter(tracks(conn, [done["id"]])), None), "versions": tracks(conn, versions)}, headers=NO_STORE)
+        return JSONResponse({"status": done["status"], "track": next(iter(tracks(conn, [done["id"]])), None), "file": done["file"], "versions": tracks(conn, versions)}, headers=NO_STORE)
 
     @app.delete(f"{URL}/{{upload_id}}", dependencies=admin, status_code=204)
     def cancel(upload_id: str, conn=Depends(get_conn)):
