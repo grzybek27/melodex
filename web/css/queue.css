@@ -77,4 +77,4 @@
   .model-list li { flex-wrap: wrap; }
   .model-main { flex-basis: 100%; }
 }
-@media (max-width: 760px) { .stems-list .play-btn { width: 44px; height: 44px; } }
+@media (max-width: 767px) { .stems-list .play-btn { width: 44px; height: 44px; } }
