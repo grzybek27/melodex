@@ -87,7 +87,7 @@ export function visibilitySettings(signal, onUnauthorized) {
   /** Po zmianie. Tylko ta karta, bo w Ustawieniach mogą czekać niezapisane pola, a po wyjściu z nich strona, na którą patrzy administrator. */
   async function redraw() {
     api.invalidate();
-    window.dispatchEvent(new Event('melodex:visibility')); // znaki przy wgranych utworach, patrz upload-settings.js
+    window.dispatchEvent(new Event('melodex:visibility')); // znaki i liczby na innych kartach: wgrane, zgłoszenia, paczki
     if (card.isConnected) await reload(); else await render();
   }
 

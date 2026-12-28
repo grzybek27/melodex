@@ -149,6 +149,7 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
 
   drawFilter(Object.fromEntries(Object.keys(STATUS).map((s) => [s, 0])));
   reload();
+  addEventListener('melodex:visibility', () => load(null).catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń')), { signal });
   artists().catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń'));
   return { wanted, list: [h('div.request-tools', search, status, sort), info, list, more] };
 }
