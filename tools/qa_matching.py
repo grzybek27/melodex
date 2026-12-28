@@ -147,7 +147,7 @@ def _corrections(page, q, name):
     q.check(all(n.endswith(" BPM") for n in notes) and page.evaluate("document.activeElement.dataset.testid") == "bpm-edit", f"{name}: poprawione tempo od razu zmienia podpowiedzi, fokus zostaje {notes}")
 
     _track(page, q, KEY_UNSURE)
-    expect(tid("key-edit")).to_be_visible()
+    expect(tid("key-value")).to_have_text("Fis-dur (F♯)", timeout=10000)      # formularz podpowiada tonację dopiero po rozpoznaniu
     tid("key-edit").click(); tid("key-save").click()
     expect(tid("matching-why")).to_have_text(BOTH)
     notes = [x["note"] for x in page.evaluate(TILES)]
@@ -169,7 +169,7 @@ def _settings(page, q, name):
     ready, link = tid("matching-ready"), tid("matching-prepare")
     q.check(0 < known < total and f"znamy na pewno w {known} z {total} utworów" in ready.inner_text() and tid("matching-enabled").is_checked(), f"{name}: pod włącznikiem widać, ile utworów się do tego nadaje: {ready.inner_text()!r}")
     left = page.evaluate("[document.querySelector('#matching-enabled + span'), document.querySelector('[data-testid=matching-ready]')].map(e => Math.round(e.getBoundingClientRect().left))")
-    q.check(left[0] == left[1], f"{name}: liczba stoi równo z opisem włącznika {left}")
+    q.check(left[0] == left[1] and link.evaluate("e => e.getClientRects().length") == 1, f"{name}: liczba stoi równo z opisem włącznika, a odnośnik się nie łamie {left}")
     _look(page, q, name, "włącznik", "4-ustawienia", "[data-testid=matching-ready]")
     link.click(); page.wait_for_timeout(900)
     q.check(page.evaluate("document.activeElement.dataset.testid") == "prepare-now" and page.evaluate("(() => { const r = document.activeElement.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; })()"), f"{name}: odnośnik przenosi do „Przygotuj całą bibliotekę teraz”")

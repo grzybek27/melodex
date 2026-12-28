@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from melodex import db, keys, pairing, text
+from melodex import db, home, keys, pairing, text
 from melodex.metadata import UNKNOWN_ARTIST
 from test_accounts import admin, make_user, me, other, query  # noqa: F401 — fixtures
 from test_api import TRACK_KEYS, by_title, client, library  # noqa: F401 — fixtures
@@ -233,6 +233,15 @@ def test_key_or_tempo_switched_off(shop):
     assert (got["key"], got["tempo"]) == ("used", "off") and [t["id"] for t in got["items"]] == [same_key] and "bpm" not in got["items"][0]
     switch(shop, bpm=True)                                                                     # wyłączenie niczego nie skasowało
     assert matches(guest, song) == {"key": "used", "tempo": "used", "items": []}
+
+
+def test_place_on_the_track_page(shop):
+    song, guest = add(shop, "Źródło"), other(shop)
+    sections = lambda: guest.get(f"/api/tracks/{song}").json()["sections"]  # noqa: E731
+    assert sections().index("matching") + 1 == sections().index("similar")
+    with db.closing(db.connect(shop.app_settings.db_path)) as conn:                            # układ zapisany, zanim powstała ta sekcja
+        db.set_setting(conn, home.TRACK_SETTING, ["similar", "artist", "listen"])
+    assert sections().index("matching") == sections().index("artist") + 1
 
 
 def test_admin_sees_how_many_tracks_are_ready(shop):
