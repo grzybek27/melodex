@@ -41,7 +41,7 @@ ROUTES = {
              "DELETE /api/me/sessions", "DELETE /api/me/sessions/{session_id}", "POST /api/me/listened", "GET /api/me/history",
              "DELETE /api/me/history", "PUT /api/me/history/settings", "DELETE /api/me/history/{entry_id}", "GET /api/me/stats",
              "GET /api/me/following", "PUT /api/me/following", "DELETE /api/me/following", "GET /api/me/following/new",
-             "POST /api/me/following/seen", "GET /api/me/prefs", "PUT /api/me/prefs", "DELETE /api/me/prefs", "POST /api/me/prefs/hint", "GET /api/me/genres/new",
+             "POST /api/me/following/seen", "GET /api/me/watches", "POST /api/me/watches", "DELETE /api/me/watches/{watch_id}", "GET /api/me/watches/{watch_id}/new", "POST /api/me/watches/seen", "GET /api/me/prefs", "PUT /api/me/prefs", "DELETE /api/me/prefs", "POST /api/me/prefs/hint", "GET /api/me/genres/new",
              "GET /api/me/inbox", "POST /api/me/inbox/read", "DELETE /api/me/inbox", "DELETE /api/me/inbox/{entry_id}", "GET /api/me/inbox/settings", "PUT /api/me/inbox/settings",
              "GET /api/me/digest", "PUT /api/me/digest", "GET /api/me/recommended", "PUT /api/me/keys/{track_id}", "DELETE /api/me/keys/{track_id}",
              f"PUT {T}/rating", f"DELETE {T}/rating", f"POST {T}/comments", "POST /api/shared/{token}/comments",
@@ -79,7 +79,7 @@ ROUTES = {
               "GET /api/settings/broadcasts", "PUT /api/settings/broadcasts", "GET /api/settings/broadcasts/audience",
               "GET /api/settings/broadcasts/sent", "POST /api/settings/broadcasts/sent", "DELETE /api/settings/broadcasts/sent/{broadcast_id}",
               "GET /api/settings/groups", "POST /api/settings/groups", "PUT /api/settings/groups/{group_id}", "DELETE /api/settings/groups/{group_id}",
-              "GET /api/settings/live-lists", "PUT /api/settings/live-lists", "GET /api/settings/personal", "PUT /api/settings/personal", "GET /api/settings/home", "PUT /api/settings/home", "GET /api/settings/track-page", "PUT /api/settings/track-page", "PUT /api/settings/notice", "DELETE /api/settings/notice",
+              "GET /api/settings/live-lists", "PUT /api/settings/live-lists", "GET /api/settings/watches", "PUT /api/settings/watches", "GET /api/settings/personal", "PUT /api/settings/personal", "GET /api/settings/home", "PUT /api/settings/home", "GET /api/settings/track-page", "PUT /api/settings/track-page", "PUT /api/settings/notice", "DELETE /api/settings/notice",
               "GET /api/settings/packs", "PUT /api/settings/packs", "PUT /api/settings/packs/order", "POST /api/packs", "PATCH /api/packs/{pack_id}", "DELETE /api/packs/{pack_id}",
               "POST /api/packs/{pack_id}/items", "DELETE /api/packs/{pack_id}/items", "PUT /api/packs/{pack_id}/order", "PUT /api/packs/{pack_id}/cover", "DELETE /api/packs/{pack_id}/cover",
               "GET /api/settings/pages", "PUT /api/settings/pages", "PUT /api/settings/pages/order", "POST /api/settings/pages", "PUT /api/settings/pages/{page_id}", "DELETE /api/settings/pages/{page_id}",
@@ -144,7 +144,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", request_id=999, item_id=999, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", request_id=999, item_id=999, watch_id=999, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 

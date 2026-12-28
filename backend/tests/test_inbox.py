@@ -93,7 +93,7 @@ def test_read_all_and_unfollow(admin, ola, band):
     assert box(ola)["unread"] == 2
     assert ola.delete("/api/me/following", params={"artist": "Drudzy"}).status_code == 204
     assert me(ola)["news"]["followed"] == 2 and box(ola)["unread"] == 1
-    assert read(ola)["unread"] == 0 and me(ola)["news"] == {"followed": 0, "requests": 0, "support": 0}
+    assert read(ola)["unread"] == 0 and me(ola)["news"] == {"followed": 0, "watched": 0, "requests": 0, "support": 0}
 
 
 def test_answer_to_a_request(admin, ola):

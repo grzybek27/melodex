@@ -468,6 +468,21 @@ CREATE TABLE IF NOT EXISTS missing_searches (
     PRIMARY KEY (phrase, day)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_missing_searches_day ON missing_searches(day);
+
+-- v33: obserwowane gatunki, dekady, kolekcje i wyszukiwania (watches.py)
+CREATE TABLE IF NOT EXISTS watches (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    q             TEXT NOT NULL,          -- '' = cała kategoria
+    category      TEXT NOT NULL,          -- '' = cały katalog; nie NULL, bo UNIQUE nie widziałoby powtórzeń
+    category_name TEXT NOT NULL,          -- nazwa z chwili zapisu: kolekcji, która zniknęła, nie da się już nazwać
+    since         TEXT NOT NULL,
+    seen          TEXT NOT NULL,          -- utwory dodane później są dla tej osoby nowe
+    state         TEXT NOT NULL DEFAULT '',  -- stan biblioteki, dla którego policzono dwie następne kolumny
+    fresh         INTEGER NOT NULL DEFAULT 0,
+    newest        TEXT,
+    UNIQUE (user_id, q, category)
+);
 """
 
 

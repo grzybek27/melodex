@@ -79,6 +79,16 @@ def total(conn: sqlite3.Connection, rule: dict) -> int:
     return found.total(conn) if found else 0
 
 
+def added_after(conn: sqlite3.Connection, rule: dict, after: str) -> list[int]:
+    """Pasujące dodane po podanej chwili, najnowsze pierwsze."""
+    found = _search(conn, rule)
+    if found is None:
+        return []
+    found.where.append("t.added_at > ?")
+    found.params.append(after)
+    return found.by_column(conn, SORTS["new"], -1, 0)
+
+
 def digest(conn: sqlite3.Connection, ids: list[int]) -> dict:
     """Pola ListSummary, które zależą od utworów."""
     rows = conn.execute("SELECT t.id, t.duration, t.has_cover FROM json_each(?) j JOIN tracks t ON t.id = j.value ORDER BY j.key", (json.dumps(ids),)).fetchall()

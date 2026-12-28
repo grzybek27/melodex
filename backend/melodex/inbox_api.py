@@ -12,6 +12,7 @@ class Kinds(BaseModel):
     """Pola pominięte zostają bez zmian."""
     model_config = ConfigDict(extra="forbid")
     followed: StrictBool = True
+    watched: StrictBool = True
     request: StrictBool = True
     access: StrictBool = True
     access_reply: StrictBool = True
