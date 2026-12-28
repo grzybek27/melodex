@@ -1,5 +1,5 @@
 /* Poprawianie opisów: okno na stronie utworu i lista w Ustawieniach */
-.edit-open { min-height: 44px; }
+.ph-actions .edit-open { min-height: 44px; }
 .edit-form { display: grid; gap: var(--s-3); padding-bottom: var(--s-4); }
 .edit-form > p { margin: 0; }
 .edit-form .field { height: 44px; max-width: none; margin-top: var(--s-1); }

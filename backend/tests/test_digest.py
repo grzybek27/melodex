@@ -186,6 +186,16 @@ def test_content(admin, ola, smtp, clock):
     assert "<img" not in html and "http-equiv" not in html and set(re.findall(r'(?:src|href)="(https?://[^/"]+)', html)) == {"https://muzyka.example.com"}
 
 
+def test_premiere_at_the_hour_of_the_mail(admin, ola, smtp, clock):
+    """Wątek premier sprawdza co kilkanaście sekund, więc wysyłka o tej samej godzinie sama otwiera to, czego chwila minęła."""
+    sub(ola)
+    _, premiere, secret = fresh(admin, ("Dawna", "Kapela", "Disco"), ("Premierowa", "Kapela", "Disco"), ("Tajna", "Kapela", "Disco"))
+    run(admin, "INSERT INTO hidden_tracks(track_id, until, at, fresh) VALUES(?, '2026-01-01T17:00:00Z', '2026-01-01T00:00:00Z', 2), (?, NULL, '2026-01-01T00:00:00Z', 2)", premiere, secret)
+    clock.at(FRIDAY)
+    plain = text(got(smtp)[0])
+    assert "Premierowa" in plain and "Dawna" in plain and "Tajna" not in plain
+
+
 def test_without_site_address_there_are_no_links():
     news = {"total": 5, "parts": [("Nowe w sklepie", [{"id": 1, "title": "Raz", "artist": None}])]}
     m = digest.message(news, name="Ola", shop="Sklep", color="#ffee00", intro="", site="", token="abc")

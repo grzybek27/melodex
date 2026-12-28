@@ -11,17 +11,20 @@ import json
 import logging
 import sqlite3
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import db
-from .accounts import utcnow
+from .accounts import iso, utcnow
+from .text import _key, fold, main_artist, song_key
 
 log = logging.getLogger("melodex")
 
 SETTING = "visibility"
 DEFAULTS = {"hide_new": False}      # nowe pliki czekają ukryte, aż administrator je pokaże
 FARTHEST = timedelta(days=5 * 366)  # dalsza premiera to pomyłka w roku
+NOTICED = timedelta(days=1)         # utwór widoczny krócej przed ukryciem jest dla słuchaczy dalej nieznany
 CHECK = 20                          # sekundy; o tyle najwyżej spóźni się premiera
 
 
@@ -38,7 +41,7 @@ def any_hidden(conn: sqlite3.Connection) -> bool:
 def only_visible(conn: sqlite3.Connection) -> None:
     """Od tej chwili to połączenie nie zna ukrytych utworów. Bez ukrytych nic nie robi, więc sklep, który z tego nie korzysta, nic nie płaci.
 
-    `unseen` to ich numery: dla zapytań, które czytają listy albo historię bez tabeli utworów. Na innych połączeniach jest pusty.
+    `unseen` to ich numery: dla zapytań, które czytają listy albo historię bez tabeli utworów. Na innych połączeniach to pusta tabela.
     """
     if any_hidden(conn):
         conn.execute("CREATE TEMP VIEW IF NOT EXISTS tracks AS SELECT * FROM main.tracks WHERE id NOT IN (SELECT track_id FROM main.hidden_tracks)")
@@ -95,10 +98,11 @@ def hide(conn: sqlite3.Connection, track_ids: list[int], until: str | None = Non
     """Ukrywa utwory, a z `until` planuje premierę. Zwraca, ile utworów się zmieniło."""
     with db.transaction(conn):
         ids, now = _present(conn, track_ids), utcnow()
-        before = of(conn, ids)
+        before, recent = of(conn, ids), iso(time.time() - NOTICED.total_seconds())
         changed = [i for i in ids if before.get(i) != {"premiere": until, "waiting": False}]
-        conn.executemany("INSERT INTO hidden_tracks(track_id, until, at) VALUES(?, ?, ?) "
-                         "ON CONFLICT(track_id) DO UPDATE SET until = excluded.until, at = excluded.at, fresh = 2 * (fresh > 0)", [(i, until, now) for i in changed])
+        conn.executemany("INSERT INTO hidden_tracks(track_id, until, at, fresh) SELECT id, ?, ?, 2 * (added_at > ?) FROM tracks WHERE id = ? "
+                         "ON CONFLICT(track_id) DO UPDATE SET until = excluded.until, at = excluded.at, fresh = 2 * (hidden_tracks.fresh > 0)",
+                         [(until, now, recent, i) for i in changed])
         return len(changed)
 
 
@@ -109,29 +113,68 @@ def show(conn: sqlite3.Connection, track_ids: list[int]) -> int:
 
 
 def _publish(conn: sqlite3.Connection, track_ids: list[int], now: str) -> int:
-    """Utwór, którego słuchacze jeszcze nie znali, jest dla nich nowością: data dodania to chwila premiery. Ukryty na chwilę wraca na swoje miejsce."""
+    """Po premierze, a także gdy słuchacze utworu nie znali, jest dla nich nowością: dodany teraz. Ukryty na chwilę i odwołana premiera nie zmieniają daty.
+
+    Teraz, a nie o godzinie premiery: kto sprawdził nowości między jedną a drugą chwilą, ten inaczej nigdy by się o nim nie dowiedział.
+    """
     chosen = json.dumps(track_ids)
-    conn.execute("UPDATE tracks SET added_at = COALESCE((SELECT MIN(until, :now) FROM hidden_tracks WHERE track_id = tracks.id), :now) "
-                 "WHERE id IN (SELECT track_id FROM hidden_tracks WHERE (fresh OR until IS NOT NULL) AND track_id IN (SELECT value FROM json_each(:ids)))",
-                 {"now": now, "ids": chosen})
+    conn.execute("UPDATE tracks SET added_at = ?1 WHERE id IN (SELECT track_id FROM hidden_tracks WHERE (fresh OR until <= ?1) "
+                 "AND track_id IN (SELECT value FROM json_each(?2)))", (now, chosen))
+    # Odpowiedź na zgłoszenie czekała razem z utworem, więc jest z tej chwili.
+    conn.execute("UPDATE requests SET updated_at = ? WHERE track_id IN (SELECT track_id FROM hidden_tracks WHERE track_id IN (SELECT value FROM json_each(?))) "
+                 "AND id IN (SELECT request_id FROM request_votes WHERE news)", (now, chosen))
     return conn.execute("DELETE FROM hidden_tracks WHERE track_id IN (SELECT value FROM json_each(?))", (chosen,)).rowcount
 
 
 def arrived(conn: sqlite3.Connection, track_ids: list[int]) -> None:
-    """Skaner, w swojej transakcji: nowe utwory. Czekają ukryte, jeśli tak chce administrator."""
-    if track_ids and settings(conn)["hide_new"]:
-        now = utcnow()
-        conn.executemany("INSERT OR IGNORE INTO hidden_tracks(track_id, until, at, fresh) VALUES(?, NULL, ?, 1)", [(i, now) for i in track_ids])
+    """Skaner, w swojej transakcji: nowe utwory. Czekają ukryte, jeśli tak chce administrator albo gdy to nowy plik ukrytego utworu."""
+    if not track_ids:
+        return
+    same, everything, now = _hidden_already(conn, track_ids), settings(conn)["hide_new"], utcnow()
+    conn.executemany("INSERT OR IGNORE INTO hidden_tracks(track_id, until, at, fresh) VALUES(?, ?, ?, ?)",
+                     [(i, same.get(i), now, 2 if same.get(i) else 1) for i in track_ids if everything or i in same])
+
+
+def _names(title: str, artist: str) -> set[tuple[str, str]]:
+    """Dwa utwory są tym samym, gdy mają wspólny tytuł albo jego rdzeń i tego samego głównego wykonawcę."""
+    who = _key(main_artist(artist))
+    return {(name, who) for name in (fold(title), song_key(title)) if name}
+
+
+def _hidden_already(conn: sqlite3.Connection, new: list[int]) -> dict[int, str | None]:
+    """{nowy utwór: premiera}, gdy ten sam utwór jest już ukryty. Bez tego poprawiony plik pod inną nazwą pokazałby go przed premierą.
+
+    Decydują wersje, które są w bibliotece, a gdy nie ma żadnej, ta usunięta ostatnio.
+    """
+    if not any_hidden(conn):
+        return {}
+    chosen, found, present = json.dumps(new), {}, set()
+    for r in conn.execute("SELECT n.id, n.title, n.artist, o.title AS title2, o.artist AS artist2, h.track_id AS hidden, h.until FROM tracks n "
+                          "JOIN tracks o ON (o.song_key = n.song_key OR o.sort_title = n.sort_title) AND o.id NOT IN (SELECT value FROM json_each(?1)) "
+                          "LEFT JOIN hidden_tracks h ON h.track_id = o.id WHERE n.id IN (SELECT value FROM json_each(?1)) ORDER BY h.until IS NULL, h.until", (chosen,)):
+        if _names(r["title"], r["artist"]) & _names(r["title2"], r["artist2"]):
+            present.add(r["id"])
+            if r["hidden"]:
+                found[r["id"]] = r["until"]      # wygrywa ostatni: najpóźniejsza premiera, a przed nią „dopóki sam nie pokażę”
+    gone = [(r["id"], _names(r["title"], r["artist"]), r["until"]) for r in conn.execute(
+        "SELECT g.id, g.title, g.artist, h.until FROM hidden_tracks h JOIN gone_tracks g ON g.id = h.track_id ORDER BY g.id DESC LIMIT 1000")]
+    for n in conn.execute("SELECT id, title, artist FROM tracks WHERE id IN (SELECT value FROM json_each(?))", (chosen,)) if gone else ():
+        mine = _names(n["title"], n["artist"])
+        last = next((g for g in gone if mine & g[1]), None) if n["id"] not in present else None
+        if last and not any(mine & _names(r["title"], r["artist"]) for r in conn.execute(
+                "SELECT title, artist FROM gone_tracks WHERE id > ? AND id NOT IN (SELECT track_id FROM hidden_tracks)", (last[0],))):
+            found[n["id"]] = last[2]
+    return found
 
 
 def publish_due(conn: sqlite3.Connection) -> int:
     """Premiery, których chwila już minęła. Gdy pliku akurat nie ma w bibliotece, premiera czeka na jego powrót."""
-    now = utcnow()
     due = "SELECT h.track_id FROM hidden_tracks h JOIN tracks t ON t.id = h.track_id WHERE h.until <= ?"
-    if conn.execute(f"SELECT EXISTS ({due})", (now,)).fetchone()[0]:
-        with db.transaction(conn):
-            return _publish(conn, [r[0] for r in conn.execute(due, (now,))], now)
-    return 0
+    if not conn.execute(f"SELECT EXISTS ({due})", (utcnow(),)).fetchone()[0]:
+        return 0
+    with db.transaction(conn):
+        now = utcnow()
+        return _publish(conn, [r[0] for r in conn.execute(due, (now,))], now)
 
 
 # --- lista w Ustawieniach -----------------------------------------------------------------

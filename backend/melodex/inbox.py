@@ -143,15 +143,19 @@ def sync(conn: sqlite3.Connection, user: sqlite3.Row) -> list[str]:
         for r in requests.news(conn, user_id, since, MAX_LIVE):
             want[f"request:{r['id']}"] = ("request", _json({k: r[k] for k in ("id", "title", "artist", "status", "reply")}), r["updated_at"])
     ends = _ends(user) if "access" in kinds else None
-    have = {r["key"]: r for r in conn.execute("SELECT id, kind, key, data, read, gone FROM inbox WHERE user_id = ? AND kind IN ('followed', 'request', 'access') "
+    have = {r["key"]: r for r in conn.execute("SELECT id, kind, key, data, at, read, gone FROM inbox WHERE user_id = ? AND kind IN ('followed', 'request', 'access') "
                                               "AND key IS NOT NULL", (user_id,)) if r["kind"] in kinds}
     same = lambda key, data: key in have and not have[key]["read"] and not have[key]["gone"] and have[key]["data"] == data  # noqa: E731
     put = [(user_id, kind, key, data, at) for key, (kind, data, at) in want.items() if not same(key, data)]
     seen = [r["id"] for key, r in have.items() if r["kind"] in LIVE and not r["read"] and key not in want]
     stale = [r["id"] for key, r in have.items() if r["kind"] == "access" and (ends is None or key != ends[0])]
+    if seen:  # nowości nie ma, choć nikt do niej nie zajrzał: utwór zniknął albo jest ukryty, więc wpis znika razem z nim
+        looked = {f"followed:{r['artist']}": r["seen"] for r in conn.execute("SELECT artist, seen FROM follows WHERE user_id = ?", (user_id,))}
+        stale += [r["id"] for key, r in have.items() if r["id"] in seen and key in looked and looked[key] < r["at"]]
     asked = [r for r in have.values() if r["kind"] == "request" and not r["gone"]]
-    if asked:  # zgłoszenie usunięte przez administratora albo wycofany głos
+    if asked:  # zgłoszenie usunięte przez administratora, wycofany głos albo utwór znów ukryty
         mine = {f"request:{r['request_id']}" for r in conn.execute("SELECT request_id FROM request_votes WHERE user_id = ?", (user_id,))}
+        mine -= {f"request:{i}" for i in requests.withheld(conn)}
         stale += [r["id"] for r in asked if r["key"] not in mine]
     new_end = ends is not None and ends[2] and ends[0] not in have
     if put or seen or stale or new_end:

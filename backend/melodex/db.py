@@ -477,7 +477,8 @@ CREATE TABLE IF NOT EXISTS hidden_tracks (
     at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_hidden_tracks_until ON hidden_tracks(until) WHERE until IS NOT NULL;
-CREATE VIEW IF NOT EXISTS unseen AS SELECT track_id FROM hidden_tracks WHERE 0;  -- ukryte przed tym połączeniem; visibility.only_visible() zasłania go pełnym
+-- Zawsze pusta. U słuchacza zasłania ją widok z numerami ukrytych (visibility.only_visible). Tabela, bo kopii bazy z widokiem nie da się przywrócić (backup.py).
+CREATE TABLE IF NOT EXISTS unseen (track_id INTEGER PRIMARY KEY);
 """
 
 

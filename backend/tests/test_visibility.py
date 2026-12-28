@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import melodex
-from melodex import db, digest, visibility
+from melodex import db, digest, visibility, visibility_api
 from test_access import ROUTES, all_routes, request
 from test_accounts import admin, make_user, me, other, query  # noqa: F401 — fixtures
 from test_api import by_title, client, ffmpeg, library, sine, tracks  # noqa: F401 — fixtures
@@ -170,7 +170,10 @@ def test_counts_do_not_betray_it(shop, everywhere):
     now = ola.get("/api/stats").json()
     assert now["tracks"] == stats["tracks"] - 1 and shop.get("/api/stats").json()["tracks"] == n + 1
     lst = next(x for x in ola.get("/api/me/library").json()["lists"] if x["id"] == ola.list["id"])
-    assert lst["track_count"] == 2 and ola.get(f"/api/packs/{ola.pack}").json()["track_count"] == 1
+    assert lst["track_count"] == 2
+    seen, mine = (c.get(f"/api/packs/{ola.pack}").json() for c in (ola, shop))
+    assert [(p["track_count"], p["hidden"], p["missing"], len(p["items"])) for p in (seen, mine)] == [(1, 0, 0, 1), (2, 1, 0, 2)]
+    assert shop.get("/api/settings/packs").json()["items"][0]["hidden"] == 1
     assert ola.get("/api/me/history").json()["total"] == 0 and me(ola)["news"].get("followed", 0) == 0
 
 
@@ -222,6 +225,17 @@ def test_lists_keep_the_place(shop, everywhere):
     assert t in [i["track"]["id"] for i in ola.get("/api/me/favorites").json()["items"]]
 
 
+def test_removed_while_hidden(shop, everywhere):
+    """Ukryty, a potem skasowany z dysku: lista nie obiecuje, że wróci na swoje miejsce."""
+    ola = everywhere
+    set_to(shop, [shop.secret], "hidden")
+    shop.path.unlink()
+    scan(shop)
+    full = ola.get(f"/api/lists/{ola.list['id']}").json()
+    assert (len(full["items"]), full["unavailable"]) == (2, 0) and ola.get("/api/me/favorites").json()["unavailable"] == 0
+    assert not words_in(str(full))
+
+
 def test_live_list_forgets_it_at_once(shop, everywhere):
     ola, t = everywhere, shop.secret
     ids = lambda c=ola: {i["track"]["id"] for i in c.get(f"/api/lists/{ola.live['id']}").json()["items"]}  # noqa: E731
@@ -244,11 +258,11 @@ def test_premiere_opens_itself_and_is_news(shop, everywhere):
     assert shop.get(f"/api/tracks/{t}").json()["hidden"] == {"premiere": at, "waiting": False}
     with db.closing(db.connect(shop.app_settings.db_path)) as conn:
         assert visibility.publish_due(conn) == 0 and ola.get(f"/api/tracks/{t}").status_code == 404
-        moment = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        run(shop, "UPDATE hidden_tracks SET until = ? WHERE track_id = ?", moment, t)
+        run(shop, "UPDATE hidden_tracks SET until = ? WHERE track_id = ?", later(minutes=-3), t)
+        run(shop, "UPDATE follows SET seen = ?", later(minutes=-1))   # Ola sprawdziła nowości już po godzinie premiery, ale jeszcze przed nią samą
         assert visibility.publish_due(conn) == 1 and visibility.publish_due(conn) == 0
     got = ola.get(f"/api/tracks/{t}").json()
-    assert got["added_at"] == moment and "hidden" not in got       # nowość od chwili premiery, a nie od pojawienia się pliku
+    assert got["added_at"] >= later(minutes=-1) and "hidden" not in got   # nowość od chwili, w której się pojawił, a nie od wgrania pliku
     assert [x["id"] for x in ola.get("/api/me/following/new").json()["items"]] == [t]
     assert "Widmowy" in ola.get("/api/me/inbox").text
     assert tracks(ola, sort="added", order="desc")["items"][0]["id"] == t
@@ -260,6 +274,17 @@ def test_hidden_for_a_while_is_not_news(shop):
     set_to(shop, [t], "hidden")
     set_to(shop, [t], "visible")
     assert shop.get(f"/api/tracks/{t}").json()["added_at"] == "2026-01-01T00:00:00Z"
+
+
+def test_cancelled_premiere_keeps_the_date(shop):
+    """Pomyłkowa premiera znanego utworu, zaraz odwołana, nie robi z niego nowości. Utwór dodany przed chwilą jest nią dalej."""
+    old, new = shop.secret, shop.rest[0]
+    run(shop, "UPDATE tracks SET added_at = '2026-01-01T00:00:00Z' WHERE id = ?", old)
+    run(shop, "UPDATE tracks SET added_at = ? WHERE id = ?", later(hours=-5), new)
+    set_to(shop, [old, new], "premiere", later(days=2))
+    set_to(shop, [old, new], "visible")
+    added = [shop.get(f"/api/tracks/{i}").json()["added_at"] for i in (old, new)]
+    assert added[0] == "2026-01-01T00:00:00Z" and added[1] >= later(minutes=-1)
 
 
 def test_premiere_waits_for_a_missing_file(shop):
@@ -281,7 +306,7 @@ def test_premiere_waits_for_a_missing_file(shop):
 
 def test_bad_requests(shop):
     t = shop.secret
-    for body in ({}, {"ids": [], "state": "hidden"}, {"ids": [t]}, {"ids": [t], "state": "gone"}, {"ids": ["x"], "state": "hidden"}, {"ids": list(range(1, 502)), "state": "hidden"},
+    for body in ({}, {"ids": [], "state": "hidden"}, {"ids": [t]}, {"ids": [t], "state": "gone"}, {"ids": ["x"], "state": "hidden"}, {"ids": list(range(1, visibility_api.BULK_MAX + 2)), "state": "hidden"},
                  {"ids": [t], "state": "premiere"}, {"ids": [t], "state": "premiere", "at": "2027-01-01T10:00:00"}, {"ids": [t], "state": "premiere", "at": later(hours=-1)},
                  {"ids": [t], "state": "premiere", "at": later(days=6 * 366)}, {"ids": [t], "state": "hidden", "co": 1}):
         r = shop.post(DO, json=body)
@@ -346,6 +371,76 @@ def test_changed_file_stays_as_it_was(shop):
     scan(shop)
     assert other(shop).get(f"/api/tracks/{shop.secret}").status_code == 404 and shop.get(f"/api/tracks/{shop.secret}").json()["title"] == "Skarbiec Zaklęty 2"
     assert all(other(shop).get(f"/api/tracks/{i}").status_code == 200 for i in shop.rest)
+
+
+@pytest.mark.parametrize("scan_between", [False, True])
+def test_new_file_of_a_hidden_song(shop, scan_between):
+    """Poprawiony plik pod inną nazwą to dla biblioteki nowy utwór, a mimo to nie może pokazać się przed premierą."""
+    def replace(old: Path, name: str, title: str) -> dict:
+        old.unlink()
+        if scan_between:
+            scan(shop)
+        add_file(shop, name, **{**SECRET, "title": title})
+        scan(shop)
+        return by_title(shop, title)
+
+    at, guest = later(days=2), other(shop)
+    set_to(shop, [shop.secret], "premiere", at)
+    new = replace(shop.path, "skarbiec-master.mp3", "Skarbiec Zaklęty (Master)")
+    assert new["id"] != shop.secret and new["hidden"] == {"premiere": at, "waiting": False} and guest.get(f"/api/tracks/{new['id']}").status_code == 404
+    assert [x["id"] for x in shop.get(SET).json()["items"]] == [new["id"]] and "visibility" not in todo(shop)
+    set_to(shop, [new["id"]], "visible")
+    third = replace(shop.path.with_name("skarbiec-master.mp3"), "skarbiec-3.mp3", "Skarbiec Zaklęty (Radio Edit)")
+    assert guest.get(f"/api/tracks/{third['id']}").status_code == 200   # liczy się ostatnia wersja, a ta była już widoczna
+
+
+def test_only_the_same_song_stays_hidden(shop):
+    set_to(shop, [shop.secret], "hidden")
+    add_file(shop, "cudzy.mp3", title=SECRET["title"], artist="Zupełnie Kto Inny")
+    add_file(shop, "poprawiony.mp3", **{**SECRET, "title": "SKARBIEC ZAKLETY"})
+    scan(shop)
+    found = {t["artist"]: t for t in tracks(shop, q="skarbiec", limit=50)["items"] if t["id"] != shop.secret}
+    assert set(found) == {"Zupełnie Kto Inny", SECRET["artist"]} and "hidden" not in found["Zupełnie Kto Inny"]
+    assert found[SECRET["artist"]]["hidden"] == {"premiere": None, "waiting": True} and todo(shop)["visibility"] == 1    # o nowym pliku decyduje administrator
+
+
+# --- wiadomości o utworze ----------------------------------------------------------------------------
+
+def test_bell_forgets_it(shop, everywhere):
+    ola = everywhere
+    mine = lambda: [i["data"] for i in ola.get("/api/me/inbox").json()["items"] if i["kind"] == "followed"]  # noqa: E731
+    entry = [{"artist": SECRET["artist"], "count": 1}]
+    assert mine() == entry
+    set_to(shop, [shop.secret], "hidden")
+    assert mine() == [] and me(ola)["inbox"]["unread"] == 0
+    set_to(shop, [shop.secret], "visible")
+    assert mine() == entry
+
+
+def test_answer_waits_for_the_track(shop):
+    """Zgłoszenie oznaczone ukrytym utworem: kto na niego czeka, dostaje odpowiedź dopiero razem z utworem."""
+    ola, ewa = make_user(shop), make_user(shop, EWA)
+    rid = ola.post("/api/requests", json={"title": SECRET["title"], "artist": SECRET["artist"]}).json()["id"]
+    at = later(days=1)
+    set_to(shop, [shop.secret], "premiere", at)
+    item = lambda: shop.get("/api/requests").json()["items"][0]  # noqa: E731
+    assert item()["candidate"]["hidden"] == {"premiere": at, "waiting": False}
+    assert shop.patch(f"/api/requests/{rid}", json={"status": "added", "track_id": shop.secret, "reply": "Już jest!"}).status_code == 204
+    run(shop, "UPDATE requests SET updated_at = '2026-01-01T00:00:00Z'")
+    assert (item()["status"], item()["track"]["hidden"]["premiere"]) == ("added", at)
+
+    def seen_by(c):
+        r = c.get("/api/me/requests").json()["items"][0]
+        return r["status"], r["reply"], r["track"] and r["track"]["id"], r["news"], me(c)["news"]["requests"], [i["kind"] for i in c.get("/api/me/inbox").json()["items"]]
+
+    waits, told = ("talks", None, None, False, 0, []), ("added", "Już jest!", shop.secret, True, 1, ["request"])
+    assert seen_by(ola) == waits and ola.post("/api/me/requests/seen").status_code == 204    # zajrzenie nie gasi odpowiedzi, której jeszcze nie widać
+    assert ewa.put(f"/api/requests/{rid}/vote").status_code == 204 and seen_by(ewa) == waits
+    assert ewa.get("/api/requests/matches", params={"title": SECRET["title"]}).json()["items"][0]["status"] == "talks"
+    set_to(shop, [shop.secret], "visible")
+    assert seen_by(ola) == seen_by(ewa) == told
+    set_to(shop, [shop.secret], "hidden")
+    assert seen_by(ola) == waits
 
 
 # --- e-mail z nowościami i połączenia ----------------------------------------------------------------

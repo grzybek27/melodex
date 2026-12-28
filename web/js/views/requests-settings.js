@@ -10,6 +10,7 @@ import { confirmDialog } from '../components/lists.js';
 import { STATUS, requestName, statusBadge, nVotes } from '../components/request-track.js';
 import { spotifyField, spotifyLine } from '../components/spotify-link.js';
 import { productHref } from '../components/product.js';
+import { hiddenBadge } from '../components/visibility.js';
 import { session } from '../session.js';
 
 const PAGE = 20;
@@ -114,7 +115,7 @@ export function requestsSettings(signal, onUnauthorized) {
 
   const save = async (r, changes, text = 'Zapisano') => { await accounts.updateRequest(r.id, changes); toast(text, { type: 'ok' }); await refresh(); };
   const pickTrack = (r) => pickDialog({ title: 'Który to utwór?', text: 'Osoby, które na niego czekają, dostaną link w swoich zgłoszeniach.', q: requestName(r).replace(' – ', ' '), extra: 'Dodane, bez wskazywania utworu',
-    load: async (q) => (await api.tracks({ q, limit: 8 }, signal)).items.map((t) => ({ name: t.title, sub: t.artist, value: t.id })),
+    load: async (q) => (await api.tracks({ q, limit: 8 }, signal)).items.map((t) => ({ name: t.title, sub: t.hidden ? `${t.artist} · ukryty` : t.artist, value: t.id })),
     run: (id) => save(r, { status: 'added', track_id: id }, 'Oznaczono jako dodane') });
   const mergeInto = (r) => pickDialog({ title: 'Połącz z innym zgłoszeniem', text: `„${requestName(r)}” zniknie, a czekające osoby przejdą do wybranego zgłoszenia.`, q: r.artist || r.title,
     load: async (q) => (await accounts.requests({ q, limit: 20 }, signal)).items.filter((x) => x.id !== r.id).map((x) => ({ name: requestName(x), sub: `${STATUS[x.status]} · ${nVotes(x.votes)}`, value: x.id })),
@@ -142,15 +143,17 @@ export function requestsSettings(signal, onUnauthorized) {
       try { await save(r, { status: next }); } catch (e) { state.value = r.status; failed(e, 'Nie udało się zapisać'); } finally { state.disabled = false; }
     });
     const button = (label, testid, click, cls = '') => h(`button.btn.sm.ghost${cls}`, { type: 'button', testid, text: label, 'aria-label': `${label}: ${requestName(r)}`, on: { click } });
-    const known = r.candidate && h('div.request-known', { testid: 'request-candidate' }, h('span', 'W katalogu jest: ', h('a', { href: productHref(r.candidate), text: `${r.candidate.artist} – ${r.candidate.title}` })),
+    const song = (label, t) => [label, h('a', { href: productHref(t), text: `${t.artist} – ${t.title}` }), t.hidden ? ' ' : null, hiddenBadge(t)];
+    const later = (r.track || r.candidate)?.hidden && h('div.muted', { testid: 'request-later', text: 'Kto na niego czeka, dowie się, gdy utwór pojawi się w katalogu.' });
+    const known = r.candidate && h('div.request-known', { testid: 'request-candidate' }, h('span', song('W katalogu jest: ', r.candidate)),
       h('button.btn.sm', { type: 'button', testid: 'request-accept', text: 'To ten utwór', on: { click: async (e) => { e.target.disabled = true; try { await save(r, { status: 'added', track_id: r.candidate.id }, 'Oznaczono jako dodane'); } catch (x) { e.target.disabled = false; failed(x, 'Nie udało się zapisać'); } } } }));
     return h('li.request', { testid: 'request' },
       h('div.request-votes', { title: nVotes(r.votes) }, h('b', { text: fmtNum(r.votes) }), h('span', { text: plural(r.votes, 'osoba', 'osoby', 'osób').replace(/^\S+\s/, '') })),
       h('div.request-main', h('div.request-name', h('b', { text: r.title }), statusBadge(r.status)), r.artist ? h('div', { text: r.artist }) : null,
         h('div.muted', { title: fmtDate(r.created_at, true), text: `zgłoszone ${fmtAgo(r.created_at)}` }),
-        r.track ? h('div', 'Utwór: ', h('a', { href: productHref(r.track), text: `${r.track.artist} – ${r.track.title}` })) : null,
+        r.track ? h('div', song('Utwór: ', r.track)) : null,
         spotifyLine(r),
-        r.reply ? h('p.request-reply', h('b', { text: 'Odpowiedź: ' }), r.reply) : null, known,
+        r.reply ? h('p.request-reply', h('b', { text: 'Odpowiedź: ' }), r.reply) : null, known, later,
         r.voters.length ? h('details', { testid: 'request-voters' }, h('summary', { text: r.voters.some((v) => v.note) ? 'Kto czeka i uwagi' : 'Kto czeka' }),
           h('ul', r.voters.map((v) => h('li', h('b', { text: v.name }), v.note ? `: ${v.note}` : ''))), r.votes > r.voters.length ? h('p.muted', { text: `i jeszcze ${fmtNum(r.votes - r.voters.length)}` }) : null) : null,
         h('div.request-actions', state, button('Edytuj', 'request-edit-open', () => edit(r)), button('Połącz', 'request-merge', () => mergeInto(r)),

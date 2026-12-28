@@ -8,7 +8,6 @@ import { toast, toastError } from './toast.js';
 import { field, bindForm } from './form.js';
 import { actionFailed } from './track-actions.js';
 import { FIELD_NAMES, IMAGE_TYPES, fitCover } from './edit-track.js';
-import { render } from '../router.js';
 import { session } from '../session.js';
 
 const ATTRS = { artist: { maxlength: 300 }, album: { maxlength: 300 }, year: { maxlength: 4, inputmode: 'numeric' }, genre: { maxlength: 100, list: 'bulk-genres' } };
@@ -25,8 +24,8 @@ function current(f) {
   return `Teraz różne: ${f.examples.map((v) => v ?? 'brak').join(', ')}${more > 0 ? ` i jeszcze ${more}` : ''}`;
 }
 
-/** Zwraca, czy okno się otworzyło. onSaved() po udanym zapisie, zanim strona się odświeży. */
-export async function bulkEditDialog(tracks, { opener, onSaved }) {
+/** Zwraca, czy okno się otworzyło. onSaved() po udanym zapisie, a potem redraw(), które odświeża to, na co patrzy administrator. */
+export async function bulkEditDialog(tracks, { opener, onSaved, redraw }) {
   const ids = [...new Set(tracks.map((t) => t.id))];
   let info;
   try { info = await api.previewEdits({ ids }); } catch (e) { actionFailed(e, 'Nie udało się wczytać opisów'); return false; }
@@ -121,7 +120,7 @@ export async function bulkEditDialog(tracks, { opener, onSaved }) {
         const covers = art.on.checked;
         m.close();
         onSaved();
-        saved(done, ids, covers);
+        saved(done, ids, covers, redraw);
       } catch (e) {
         if (e.status === 409 && picked) picked.name = null; // okładka mogła zniknąć z serwera: następna próba wyśle ją od nowa
         if (!expired(e)) failed.textContent = e.message;
@@ -140,11 +139,11 @@ export async function bulkEditDialog(tracks, { opener, onSaved }) {
   return true;
 }
 
-async function saved({ changed, undo }, ids, covers) {
-  await manyChanged(covers ? ids : []);
+async function saved({ changed, undo }, ids, covers, redraw) {
+  await manyChanged(covers ? ids : [], redraw);
   if (!undo) { toast('Nic się nie zmieniło'); return; }
   offer?.close();
-  offer = toast(`Poprawiono opis: ${nTracks(changed)}`, { type: 'ok', timeout: 15000, action: { label: 'Cofnij', run: () => undoMany(undo, covers ? ids : []).then(() => manyChanged([])).catch((e) => actionFailed(e, 'Nie udało się cofnąć')) } });
+  offer = toast(`Poprawiono opis: ${nTracks(changed)}`, { type: 'ok', timeout: 15000, action: { label: 'Cofnij', run: () => undoMany(undo, covers ? ids : []).then(() => manyChanged([], redraw)).catch((e) => actionFailed(e, 'Nie udało się cofnąć')) } });
 }
 
 /** Cofa wspólną zmianę i mówi, co się stało. Stronę odświeża wołający. */
@@ -159,9 +158,8 @@ export async function undoMany(id, covers = []) {
 
 const refreshCovers = (ids) => Promise.allSettled(ids.slice(0, REFRESH).map((id) => api.refreshCover(id)));
 
-async function manyChanged(covers) {
+async function manyChanged(covers, redraw) {
   api.invalidate();
   await Promise.allSettled([session.refreshLibrary(), refreshCovers(covers)]);
-  try { await render(); } catch (e) { toastError(e); }
-  document.querySelector('[data-testid="select-start"]')?.focus({ preventScroll: true });
+  try { await redraw(); } catch (e) { toastError(e); }
 }

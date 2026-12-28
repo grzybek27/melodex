@@ -11,12 +11,13 @@ import { navigate } from '../router.js';
 import { session } from '../session.js';
 import { setTitle } from '../brand.js';
 import { listActions } from '../components/list-tools.js';
+import { hiddenBadge } from '../components/visibility.js';
 import { guest } from './me.js';
 
 const COUNTS = [10, 25, 50];
 const FOUND = 6;
 
-const trackLine = (t) => [h('span.list-pick-cover', trackCover(t, 64)), h('span.t-text', h('span.t-title', { text: t.title }), h('span.t-sub', { text: t.artist }))];
+const trackLine = (t) => [h('span.list-pick-cover', trackCover(t, 64)), h('span.t-text', h('span.t-title', { text: t.title }), h('span.t-sub', hiddenBadge(t), t.artist))];
 
 /** Pole wyboru utworu: wyszukiwarka, a po wyborze utwór z przyciskiem „Zmień”. */
 function trackPicker(id, label, start, signal, onChange) {

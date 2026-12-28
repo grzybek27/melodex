@@ -976,6 +976,9 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .sb-count { flex: 1; }
   .sb-main { flex: 1 0 100%; }
   .sb-main .btn { flex: 1; min-width: 0; padding: 0 var(--s-3); }
+  .select-bar.has-remove .sb-main .btn { flex: 1 1 auto; padding: 0 var(--s-2); } /* administrator na swojej liście ma aż sześć przycisków */
+  .select-bar.has-remove .sb-main .btn .ico { display: none; }
+  .selecting { --toast-bottom: 136px; }
 }
 @media (max-width: 767px) {
   .toolbar-actions { width: 100%; }
@@ -987,10 +990,10 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .sb-count { flex: 1; min-width: 0; white-space: normal; }
   .select-bar .btn.ghost { padding: 0 var(--s-2); }
 }
-@media (max-width: 480px) { /* administrator na swojej liście ma aż pięć przycisków */
+@media (max-width: 480px) {
+  .selecting:has(.select-bar.has-remove) { --toast-bottom: 240px; }
   .select-bar.has-remove .sb-main { gap: var(--s-1); flex-wrap: wrap; }
-  .select-bar.has-remove .sb-main .btn { flex: 1 0 auto; padding: 0 var(--s-2); }
-  .select-bar.has-remove .sb-main .btn .ico { display: none; }
+  .select-bar.has-remove .sb-main .btn { flex-shrink: 0; }
 }
 @media (max-width: 360px) {
   .sb-main .btn .ico { display: none; }

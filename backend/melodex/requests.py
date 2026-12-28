@@ -61,7 +61,9 @@ def key_of(title: str, artist: str) -> str:
 
 # Głosy zablokowanych kont się nie liczą; nowe zgłoszenie bez głosów jest niewidoczne.
 _VOTES = "(SELECT COUNT(*) FROM request_votes v JOIN users u ON u.id = v.user_id AND u.blocked = 0 WHERE v.request_id = r.id)"
-_SELECT = (f"SELECT r.*, {_VOTES} AS votes, EXISTS (SELECT 1 FROM request_votes v WHERE v.request_id = r.id AND v.user_id = :viewer) AS voted, "
+# Utwór ze zgłoszenia jest jeszcze ukryty: czekający dostaną odpowiedź razem z nim, a do tego czasu widzą „w rozmowach” (requests_api.out).
+_WAITS = "COALESCE(r.track_id IN (SELECT track_id FROM unseen), 0)"
+_SELECT = (f"SELECT r.*, {_WAITS} AS waits, {_VOTES} AS votes, EXISTS (SELECT 1 FROM request_votes v WHERE v.request_id = r.id AND v.user_id = :viewer) AS voted, "
            "t.id AS live_track, t.title AS track_title, t.artist AS track_artist FROM requests r LEFT JOIN tracks t ON t.id = r.track_id")
 _VISIBLE = "(votes > 0 OR status <> 'new')"
 
@@ -88,8 +90,8 @@ def _vote(conn: sqlite3.Connection, row: sqlite3.Row, user_id: int, note: str | 
         raise InCatalogue(row["live_track"])
     if not row["voted"] and conn.execute("SELECT COUNT(*) FROM request_votes WHERE user_id = ?", (user_id,)).fetchone()[0] >= MAX_VOTES:
         raise TooMany
-    conn.execute("INSERT INTO request_votes(request_id, user_id, note, created_at) VALUES(?, ?, ?, ?) "
-                 "ON CONFLICT(request_id, user_id) DO UPDATE SET note = COALESCE(excluded.note, note)", (row["id"], user_id, note, accounts.utcnow()))
+    conn.execute("INSERT INTO request_votes(request_id, user_id, note, created_at, news) VALUES(?, ?, ?, ?, ?) "
+                 "ON CONFLICT(request_id, user_id) DO UPDATE SET note = COALESCE(excluded.note, note)", (row["id"], user_id, note, accounts.utcnow(), row["waits"]))
 
 
 def submit(conn: sqlite3.Connection, user_id: int, title: str, artist: str, note: str | None) -> tuple[int, bool]:
@@ -137,16 +139,21 @@ def mine(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
 
 
 def news_count(conn: sqlite3.Connection, user_id: int) -> int:
-    return conn.execute("SELECT COUNT(*) FROM request_votes WHERE user_id = ? AND news", (user_id,)).fetchone()[0]
+    return conn.execute(f"SELECT COUNT(*) FROM request_votes v JOIN requests r ON r.id = v.request_id WHERE v.user_id = ? AND v.news AND NOT {_WAITS}", (user_id,)).fetchone()[0]
 
 
 def news(conn: sqlite3.Connection, user_id: int, since: str, limit: int) -> list[sqlite3.Row]:
     return conn.execute("SELECT r.id, r.title, r.artist, r.status, r.reply, r.updated_at FROM request_votes v JOIN requests r ON r.id = v.request_id "
-                        "WHERE v.user_id = ? AND v.news AND r.updated_at >= ? ORDER BY r.updated_at DESC, r.id DESC LIMIT ?", (user_id, since, limit)).fetchall()
+                        f"WHERE v.user_id = ? AND v.news AND NOT {_WAITS} AND r.updated_at >= ? ORDER BY r.updated_at DESC, r.id DESC LIMIT ?", (user_id, since, limit)).fetchall()
 
 
 def mark_seen(conn: sqlite3.Connection, user_id: int) -> None:
-    conn.execute("UPDATE request_votes SET news = 0 WHERE user_id = ? AND news", (user_id,))
+    conn.execute(f"UPDATE request_votes SET news = 0 WHERE user_id = ? AND news AND request_id NOT IN (SELECT r.id FROM requests r WHERE {_WAITS})", (user_id,))
+
+
+def withheld(conn: sqlite3.Connection) -> set[int]:
+    """Zgłoszenia, których utwór jest ukryty (tylko na połączeniu słuchacza)."""
+    return {r[0] for r in conn.execute(f"SELECT r.id FROM requests r WHERE {_WAITS}")}
 
 
 # --- administrator ----------------------------------------------------------------

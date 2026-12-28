@@ -8,7 +8,7 @@ import { listActions, trackTools, reuse, UNDO_MS } from '../components/list-tool
 import { actionFailed } from '../components/track-actions.js';
 import { render } from '../router.js';
 import { session } from '../session.js';
-import { unavailableNote } from '../components/visibility.js';
+import { unavailableNote, unavailableState } from '../components/visibility.js';
 
 /** Serwer zmienia ulubione po jednym. Po pierwszym błędzie nie zaczynamy następnych, ale czekamy na te w drodze. */
 async function each(items, run, width) {
@@ -24,14 +24,15 @@ export async function favorites(body, signal) {
   const { items, unavailable } = await accounts.favorites(signal);
   const here = location.hash;
   const meta = h('p.muted', { testid: 'favorites-count' });
-  const box = h('div');
+  const box = h('div'), note = unavailableNote(unavailable);
   const rows = trackRows(items, { pick: (i) => !!i.track }); // bez pliku nie znamy id utworu, więc nie da się go zdjąć
   const { nodes, sync } = listActions(rows);
   const tools = trackTools(rows, { label: 'Szukaj w ulubionych', first: 'Ostatnio dodane', sorts: ['title', 'artist', 'longest', 'shortest'], onSync: sync, remove, removeLabel: 'Usuń z ulubionych' });
 
   function draw() {
     meta.textContent = rows.items.length ? nTracks(rows.items.length) : '';
-    if (!rows.items.length) box.replaceChildren(emptyState('heart', 'Nie masz jeszcze ulubionych', 'Kliknij serduszko przy utworze, a pojawi się tutaj.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
+    note.hidden = !unavailable || !rows.items.length;
+    if (!rows.items.length) box.replaceChildren(unavailable ? unavailableState(unavailable) : emptyState('heart', 'Nie masz jeszcze ulubionych', 'Kliknij serduszko przy utworze, a pojawi się tutaj.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
     else if (box.firstChild !== rows.el) box.replaceChildren(rows.el);
     tools.sync();
   }
@@ -68,6 +69,6 @@ export async function favorites(body, signal) {
 
   // Zdjęte pojedynczo serduszko zostawia wiersz do odświeżenia widoku, żeby pomyłkę dało się cofnąć jednym kliknięciem.
   draw();
-  body.append(h('div.actions', nodes, meta), tools.el, box, unavailableNote(unavailable) || '');
+  body.append(h('div.actions', nodes, meta), tools.el, box, note);
   return () => { tools.destroy(); rows.destroy(); };
 }

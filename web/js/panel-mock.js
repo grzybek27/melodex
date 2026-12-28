@@ -1,6 +1,6 @@
 // Atrapa etapów 3 i 4 (docs/KONTA.md): historia, profil, obserwowani, polecane, tonacje, oceny, komentarze i poczta. Woła ją accounts-mock.js.
 import { chosenGenres } from './prefs-mock.js';
-import { requestsFetch, seedRequests, REQUEST_PATHS } from './requests-mock.js';
+import { requestNews, requestsFetch, seedRequests, REQUEST_PATHS } from './requests-mock.js';
 
 const DAY = 86400e3;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
@@ -48,7 +48,7 @@ export const seenAt = (p, u, artist) => [p.following[u.id]?.[artist], p.seen[u.i
 export function newsOf(db, u, allTracks) {
   const p = db.panel, fol = p.following[u.id] || {};
   const main = (t) => t.main_artist || t.artist;
-  return { support: db.support?.on === false ? 0 : (db.support?.threads || []).filter((t) => t.user === u.id && t.news).length, requests: (p.requests?.news?.[u.id] || []).length, followed: allTracks().filter((t) => fol[main(t)] && t.added_at > seenAt(p, u, main(t))).length };
+  return { support: db.support?.on === false ? 0 : (db.support?.threads || []).filter((t) => t.user === u.id && t.news).length, requests: requestNews(p, u).length, followed: allTracks().filter((t) => fol[main(t)] && t.added_at > seenAt(p, u, main(t))).length };
 }
 
 export const libraryExtras = (db, u) => ({

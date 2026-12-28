@@ -10,6 +10,7 @@ import { field, bindForm, required } from './form.js';
 import { listCover } from './lists.js';
 import { actionFailed } from './track-actions.js';
 import { fitCover, IMAGE_TYPES } from './edit-track.js';
+import { hiddenBadge } from './visibility.js';
 import { session } from '../session.js';
 
 export const PACK_MAX = 200; // tyle mieści jedno archiwum ZIP
@@ -125,7 +126,7 @@ export function packTracksDialog(pack, { onChange }) {
       if (my !== turn) return;
       say.textContent = !total ? 'Nic nie znaleziono.' : total > items.length ? `Pierwsze ${items.length} z ${nTracks(total)}. Dopisz coś, żeby zawęzić.` : nTracks(total);
       found.replaceChildren(...items.map((t) => {
-        const b = h('button.list-pick', { type: 'button', testid: 'pack-found-track' }, h('span.list-pick-cover', trackCover(t, 64)), h('span.t-text', h('span.t-title', { text: t.title }), h('span.t-sub', { text: t.artist })));
+        const b = h('button.list-pick', { type: 'button', testid: 'pack-found-track' }, h('span.list-pick-cover', trackCover(t, 64)), h('span.t-text', h('span.t-title', { text: t.title }), h('span.t-sub', hiddenBadge(t), t.artist)));
         const paint = () => { const on = has.has(t.id); b.lastElementChild.classList.contains('ico') && b.lastElementChild.remove(); b.append(icon(on ? 'check' : 'plus')); b.setAttribute('aria-disabled', String(on)); b.setAttribute('aria-label', `${on ? 'Już w paczce' : 'Dodaj'}: ${trackLabel(t)}`); };
         b.addEventListener('click', async () => {
           if (has.has(t.id) || b.getAttribute('aria-busy')) return;

@@ -274,7 +274,7 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 | PUT, DELETE | `/api/requests/{id}/vote` | dołączenie do zgłoszenia i wycofanie głosu, `204` |
 | GET | `/api/me/requests` | `{"items": [Request + "note", "voted_at", "news"]}`; `news`: nowy status, utwór albo odpowiedź, których ta osoba jeszcze nie widziała |
 | POST | `/api/me/requests/seen` | `204`, wszystkie odpowiedzi obejrzane |
-| GET 🔒 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. `voters`: do 50 osób `{name, note, at}` |
+| GET 🔒 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. W `candidate` i `track` jest tu też `hidden` (jak w Track albo `null`). `voters`: do 50 osób `{name, note, at}` |
 | GET 🔒 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
 | PATCH 🔒 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply, spotify}` (pusty `spotify` usuwa link) -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
 | POST 🔒 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
@@ -600,7 +600,8 @@ Gotowe zestawy ułożone przez administratora. Bez cen: dema dla każdego, a „
 | PUT 🔒 | `/api/packs/{id}/cover` | w treści plik JPG, PNG albo WebP -> paczka. Te same granice co przy okładce utworu (`413`, `422`) |
 | DELETE 🔒 | `/api/packs/{id}/cover` | wraca mozaika -> paczka |
 
-- PackSummary: `{id, name, description, visible, track_count, missing, total_duration, cover_url, cover_track_ids, updated_at}`. `track_count` i czas liczą utwory, które są w bibliotece, a `missing` te, których pliku nie ma. `cover_url: null` = mozaika z `cover_track_ids` (0–4).
+- PackSummary: `{id, name, description, visible, track_count, missing, hidden, total_duration, cover_url, cover_track_ids, updated_at}`. `track_count` i czas liczą utwory, które są w bibliotece, a `missing` te, których pliku nie ma.
+  `hidden`: ile z `track_count` jest ukrytych przed klientami. Dla klientów zawsze 0, bo ich `track_count` już ich nie liczy. `cover_url: null` = mozaika z `cover_track_ids` (0–4).
 - Utwór, którego plik zniknął, widzi tylko administrator (`track: null`). Gdy plik wróci, wraca na swoje miejsce.
 - Okładki leżą w `covers/` razem z okładkami utworów, więc obejmuje je też kopia zapasowa.
 
@@ -835,13 +836,17 @@ rankingach, „Nowościach”, powiadomieniach ani w e-mailu z nowościami, a ka
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST 🔒 | `/api/visibility` | `{ids: 1–500, state: "visible" \| "hidden" \| "premiere", at?}` -> `{"changed": 3, "premiere": "2027-01-05T17:00:00Z" \| null}`. `at` to chwila premiery ze strefą czasową, tylko przy `premiere`: późniejsza niż teraz i najdalej za 5 lat (`422`). `409`, gdy brakuje któregoś utworu, i wtedy nic się nie zmienia |
+| POST 🔒 | `/api/visibility` | `{ids: 1–5000, state: "visible" \| "hidden" \| "premiere", at?}` -> `{"changed": 3, "premiere": "2027-01-05T17:00:00Z" \| null}`. `at` to chwila premiery ze strefą czasową, tylko przy `premiere`: późniejsza niż teraz i najdalej za 5 lat (`422`). `409`, gdy brakuje któregoś utworu, i wtedy nic się nie zmienia |
 | GET 🔒 | `/api/settings/visibility?limit=20&offset=0` | `{"hide_new": false, "total": 12, "planned": 3, "items": [Track]}`: najpierw nowe pliki do decyzji, potem najbliższe premiery, na końcu reszta od ostatnio ukrytych. `planned`: ile ma datę premiery |
 | PUT 🔒 | `/api/settings/visibility` | `{"hide_new": true}`: utwory znalezione przy skanowaniu czekają ukryte, aż administrator je pokaże. Domyślnie wyłączone. Pliku, który zmienił się na dysku, to nie dotyczy |
 
 - W `Track.hidden` `premiere` to chwila premiery albo `null`, a `waiting: true` znaczy, że to nowy plik, o którym administrator jeszcze nie zdecydował. Każda decyzja, także „zostaje ukryty”, zdejmuje go z Pulpitu.
 - Premiera spóźnia się najwyżej o 20 sekund. Gdy serwer był wtedy wyłączony, utwór pojawia się po włączeniu, a gdy pliku nie ma w bibliotece, po jego powrocie.
-- Utwór, którego słuchacze jeszcze nie widzieli, po pokazaniu jest nowością: `added_at` zmienia się na chwilę pokazania. Ukryty tylko na pewien czas wraca ze starą datą.
+- Po premierze utwór jest nowością: `added_at` zmienia się na chwilę pokazania. Tak samo utwór, którego słuchacze nie znali: nowy plik albo ukryty w ciągu doby od dodania.
+  Znany wcześniej i pokazany z powrotem, także po odwołanej premierze, zachowuje datę.
+- Nowy plik ukrytego utworu (ten sam główny wykonawca i ten sam tytuł bez dopisków) też czeka ukryty, z tą samą datą premiery, więc poprawiony plik pod inną nazwą nie pokaże go przed czasem.
+  Gdy w tagach zmieni się też tytuł, Melodex go nie rozpozna i pomoże tylko `hide_new`.
+- Zgłoszenie oznaczone ukrytym utworem ma dla klientów dalej stan `talks`, bez `track` i `reply`. Odpowiedź dostają, gdy utwór się pojawi.
 - Listy, ulubione, oceny, komentarze i historia zostają w bazie, więc po pokazaniu utwór wraca na swoje miejsce. Właściciel listy widzi tylko liczbę niedostępnych pozycji, bez tytułów.
 - W kodzie: połączenie z bazą każdego poza administratorem (`get_conn`, `open_conn`) ma widok `tracks` bez ukrytych utworów, więc nowe zapytanie samo ich nie pokaże. Zapis do tabeli utworów na takim połączeniu wymaga nazwy `main.tracks`.
   Trasa, która czyta listy albo historię bez tabeli utworów, pomija numery z widoku `unseen`.

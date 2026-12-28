@@ -1,5 +1,6 @@
 // Atrapa paczek utworów (docs/API.md). Stan trwa w obrębie karty. ?gone=5: utworu 5 nie ma już w bibliotece.
 import { isAdmin, signedIn } from './accounts-mock.js';
+import { isHidden } from './visibility-mock.js';
 
 const KEY = 'melodex-mock-packs', MAX = 200;
 const GONE = Number(new URLSearchParams(location.search).get('gone') || 0);
@@ -7,19 +8,19 @@ const db = JSON.parse(sessionStorage.getItem(KEY) || 'null') || { on: true, next
 const save = () => sessionStorage.setItem(KEY, JSON.stringify(db));
 export const PACKS_PATHS = /^\/api\/(settings\/)?packs(\/|$)/;
 
-const present = (id) => id !== GONE;
+const present = (id) => id !== GONE && (isAdmin() || !isHidden(id));
 const shown = () => (db.on ? db.items.filter((p) => p.visible && p.items.some((i) => present(i.id))) : []);
 export const packsAvailable = () => shown().length > 0;
 
 function summary(p, tracks) {
   const here = p.items.filter((i) => present(i.id)).map((i) => tracks.find((t) => t.id === i.id)).filter(Boolean);
-  return { id: p.id, name: p.name, description: p.description, visible: p.visible, track_count: here.length, missing: p.items.length - here.length, total_duration: here.reduce((s, t) => s + t.duration, 0),
+  return { id: p.id, name: p.name, description: p.description, visible: p.visible, track_count: here.length, missing: isAdmin() ? p.items.length - here.length : 0, hidden: here.filter((t) => t.hidden).length, total_duration: here.reduce((s, t) => s + t.duration, 0),
     cover_url: p.cover || null, cover_track_ids: here.filter((t) => t.cover_url).slice(0, 4).map((t) => t.id), updated_at: p.updated_at };
 }
 export const shopPacks = (tracks) => shown().map((p) => summary(p, tracks));
 
 export function packsFetch({ path, method, body, json, err, empty, tracks }) {
-  const detail = (p) => ({ ...summary(p, tracks), on: db.on, items: p.items.map((i) => { const t = tracks.find((x) => x.id === i.id); return { item_id: i.item_id, track: present(i.id) ? t : null, title: t.title, artist: t.artist }; }).filter((i) => i.track || isAdmin()) });
+  const detail = (p) => ({ ...summary(p, tracks), on: db.on, items: p.items.filter((i) => present(i.id) || isAdmin()).map((i) => { const t = tracks.find((x) => x.id === i.id); return { item_id: i.item_id, track: present(i.id) ? t : null, title: t.title, artist: t.artist }; }) });
   const settings = () => { save(); return json({ on: db.on, max_tracks: MAX, items: db.items.map((p) => summary(p, tracks)) }); };
   if (path === '/api/packs' && method === 'GET') return json({ items: shopPacks(tracks) });
   const m = /^\/api\/packs\/([^/]+)(\/items|\/order|\/cover)?$/.exec(path);

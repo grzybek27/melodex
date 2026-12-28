@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { trackCover } from './cover.js';
 import { openModal } from './modal.js';
 import { field, bindForm, required } from './form.js';
+import { hiddenBadge } from './visibility.js';
 import { session } from '../session.js';
 
 export const canMakeLive = () => !!session.user && session.features.has('live-lists');
@@ -74,7 +75,7 @@ export function liveDialog({ list = null, rule = {}, name = '', onSaved }) {
       total.textContent = !p.total ? 'Teraz nic nie pasuje. Utwory pojawią się na liście, gdy trafią do katalogu.'
         : p.total > p.track_count ? `Pasujące utwory: ${fmtNum(p.total)}. Na liście będzie ${fmtNum(p.track_count)}.` : `Teraz na liście: ${nTracks(p.total)}`;
       body.replaceChildren(ruleTags(p.rule), ...p.notes.map((text) => h('p.search-note', icon('info'), h('span', { text }))), p.items.length ? h('ul.live-sample', { 'aria-label': 'Pierwsze utwory' }, p.items.map((t) => h('li',
-        h('span.list-pick-cover', trackCover(t, 64)), h('span.t-text', h('span.t-title', { text: t.title }), h('span.t-sub', { text: t.artist }))))) : '');
+        h('span.list-pick-cover', trackCover(t, 64)), h('span.t-text', h('span.t-title', { text: t.title }), h('span.t-sub', hiddenBadge(t), t.artist))))) : '');
     } catch (e) {
       if (e.name === 'AbortError' || mine !== ctrl || closed) return;
       total.textContent = '';

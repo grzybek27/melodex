@@ -254,12 +254,15 @@ function initSidebar() {
     toast(`Skanowanie zakończone${parts.length ? ': ' + parts.join(', ') : ' — bez zmian'}`, { type: 'ok', timeout: 8000, action: { label: 'Odśwież widok', run: () => render() } });
   });
   loadHealth().then(refreshScan);
-  let seesScan = session.seesScan;
+  let seesScan = session.seesScan, admin = session.isAdmin;
   session.addEventListener('change', () => {
-    if (seesScan === session.seesScan) return;
+    if (admin === session.isAdmin && seesScan === session.seesScan) return;
+    admin = session.isAdmin;
     seesScan = session.seesScan;
+    api.invalidate(); // administrator widzi też ukryte utwory, więc po zmianie osoby katalog jest inny
+    load();
     drawFoot(null);
-    refreshScan();
+    loadHealth().then(refreshScan);
   });
   load();
 }

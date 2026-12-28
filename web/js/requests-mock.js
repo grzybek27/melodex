@@ -1,5 +1,6 @@
 // Atrapa zgłoszeń brakujących utworów. Woła ją panel-mock.js.
 import { fold } from './util.js';
+import { hiddenOf, isHidden } from './visibility-mock.js';
 
 const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
 const STATUSES = ['new', 'talks', 'added', 'rejected'];
@@ -26,6 +27,10 @@ function spotifyOf(text) {
   const url = `https://open.spotify.com/track/${m[2]}`;
   return m[2].endsWith('U') ? { url, title: null, state: 'unknown' } : { url, title: m[2][0] === 'L' ? 'Latarnie' : 'Zupełnie inny utwór', state: 'ok' };
 }
+/** Odpowiedź czeka na pokazanie utworu. */
+const waitsFor = (r, u) => u.role !== 'admin' && !!r.track && isHidden(r.track);
+/** Zgłoszenia z odpowiedzią, której ta osoba jeszcze nie widziała. */
+export const requestNews = (panel, u) => (panel.requests?.news?.[u.id] || []).map((id) => panel.requests.items.find((r) => r.id === id)).filter((r) => r && !waitsFor(r, u));
 const withSame = (s, title) => s && { ...s, same: s.title && title ? norm(s.title).includes(norm(title)) || norm(title).includes(norm(s.title)) : null };
 
 const norm = (s) => fold(s).replace(/[^\p{L}\p{N}]/gu, '');
@@ -37,15 +42,16 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
   const live = (id) => { const x = db.users.find((y) => y.id === +id); return x && !x.blocked ? x : null; };
   const votes = (r) => Object.keys(r.votes).filter(live).length;
   const visible = (r) => votes(r) || r.status !== 'new';
-  const track = (id) => { const t = id && getTrack(id); return t ? { id: t.id, title: t.title, artist: t.artist } : null; };
-  const out = (r) => ({ id: r.id, title: r.title, artist: r.artist, status: r.status, votes: votes(r), voted: u.id in r.votes, track: track(r.track), reply: r.reply, spotify: withSame(r.spotify, r.title) || null, created_at: r.created_at, updated_at: r.updated_at });
+  const admin = u.role === 'admin', waits = (r) => waitsFor(r, u);
+  const track = (id) => { const t = id && getTrack(id); return t ? { id: t.id, title: t.title, artist: t.artist, ...(admin ? { hidden: hiddenOf(t.id).hidden || null } : {}) } : null; };
+  const out = (r) => ({ id: r.id, title: r.title, artist: r.artist, status: waits(r) ? 'talks' : r.status, votes: votes(r), voted: u.id in r.votes, track: waits(r) ? null : track(r.track), reply: waits(r) ? null : r.reply, spotify: withSame(r.spotify, r.title) || null, created_at: r.created_at, updated_at: r.updated_at });
   const at = (m, x) => method === m && path === x;
   const p = url.searchParams;
   const same = (title, artist, but) => s.items.find((r) => r !== but && keyOf(r.title, r.artist) === keyOf(title, artist));
   const off = () => err(403, 'Zgłaszanie utworów jest wyłączone');
 
-  if (at('GET', '/api/me/requests')) return json({ items: s.items.filter((r) => u.id in r.votes).sort((a, b) => b.id - a.id).map((r) => ({ ...out(r), note: r.votes[u.id], voted_at: r.created_at, news: (s.news[u.id] || []).includes(r.id) })) });
-  if (at('POST', '/api/me/requests/seen')) { s.news[u.id] = []; return done(empty()); }
+  if (at('GET', '/api/me/requests')) return json({ items: s.items.filter((r) => u.id in r.votes).sort((a, b) => b.id - a.id).map((r) => ({ ...out(r), note: r.votes[u.id], voted_at: r.created_at, news: !waits(r) && (s.news[u.id] || []).includes(r.id) })) });
+  if (at('POST', '/api/me/requests/seen')) { s.news[u.id] = (s.news[u.id] || []).filter((id) => s.items.some((r) => r.id === id && waits(r))); return done(empty()); }
   if (at('GET', '/api/requests/matches')) {
     if (!s.on) return off();
     const words = fold(p.get('title') || '').split(/\s+/).filter(Boolean);

@@ -1,6 +1,6 @@
 // Paczki utworów: wszystkie widoczne (#/packs) i jedna (#/pack/…). Administrator układa paczkę na jej stronie.
 import { api } from '../api.js';
-import { h, nTracks, fmtLong, plural } from '../util.js';
+import { h, nTracks, fmtLong } from '../util.js';
 import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
 import { toast } from '../components/toast.js';
@@ -50,18 +50,22 @@ export async function packView(root, { params, signal }) {
   }
   function draw() {
     const all = pack.items.filter((i) => i.track), lost = pack.items.length - all.length;
+    const unseen = [lost && `bez pliku: ${lost}`, pack.hidden && `ukryte: ${pack.hidden}`].filter(Boolean).join(', ');
     pic.replaceChildren(packCover(pack));
-    meta.replaceChildren(h('b', { text: nTracks(all.length) }), ` · ${fmtLong(all.reduce((s, i) => s + (i.track.duration || 0), 0))}`, lost ? ` · ${plural(lost, 'pozycja', 'pozycje', 'pozycji')} bez pliku, klienci ich nie widzą` : '');
+    meta.replaceChildren(h('b', { text: nTracks(all.length) }), ` · ${fmtLong(all.reduce((s, i) => s + (i.track.duration || 0), 0))}`, unseen ? ` · ${unseen} (klienci ich nie widzą)` : '');
     kicker.textContent = pack.visible && pack.on ? 'Paczka' : pack.visible ? 'Paczka · wyłączone w sklepie' : 'Paczka · szkic';
     if (admin) drawState();
     tools.sync();
     if (!rows.items.length) box.replaceChildren(emptyState('library', 'Ta paczka jest pusta', admin ? 'Dodaj utwory po tytule albo całą swoją listę.' : 'Zajrzyj tu później.'));
     else if (box.firstChild !== rows.el) box.replaceChildren(rows.el);
   }
+  const allHidden = () => !!pack.hidden && pack.hidden === pack.track_count;
   function drawState() {
-    if (pack.visible && pack.on) { state.replaceChildren(); return; }
-    state.replaceChildren(h('div.note.pack-draft', icon('lock'), pack.visible ? h('span', 'Paczki są wyłączone, więc klienci tego nie widzą. ', h('a', { href: SETTINGS, text: 'Ustawienia' }))
-      : h('span', { text: pack.items.some((i) => i.track) ? 'To jest szkic. Klienci zobaczą paczkę, gdy ją pokażesz.' : 'To jest szkic. Dodaj utwory, a potem pokaż paczkę w sklepie.' }),
+    if (pack.visible && pack.on && !allHidden()) { state.replaceChildren(); return; }
+    state.replaceChildren(h('div.note.pack-draft', icon(pack.visible && pack.on ? 'eyeOff' : 'lock'),
+      !pack.visible ? h('span', { text: pack.items.some((i) => i.track) ? 'To jest szkic. Klienci zobaczą paczkę, gdy ją pokażesz.' : 'To jest szkic. Dodaj utwory, a potem pokaż paczkę w sklepie.' })
+        : pack.on ? h('span', { text: 'Wszystkie utwory z tej paczki są ukryte. Klienci zobaczą ją, gdy pokażesz choć jeden.' })
+          : h('span', 'Paczki są wyłączone, więc klienci tego nie widzą. ', h('a', { href: SETTINGS, text: 'Ustawienia' })),
       pack.visible ? null : h('button.btn.primary.sm', { type: 'button', testid: 'pack-publish', disabled: !pack.items.some((i) => i.track), on: { click: () => show(true) } }, 'Pokaż w sklepie')));
   }
 
@@ -69,7 +73,7 @@ export async function packView(root, { params, signal }) {
   async function show(visible) {
     try { changed(await api.updatePack(pack.id, { visible })); } catch (e) { actionFailed(e, 'Nie udało się zapisać'); return; }
     loadHome(true).catch(() => {});
-    toast(visible ? 'Paczka jest widoczna w sklepie' : 'Paczka jest teraz szkicem', { type: 'ok' });
+    toast(!visible ? 'Paczka jest teraz szkicem' : allHidden() ? 'Paczka pojawi się w sklepie razem z utworami' : 'Paczka jest widoczna w sklepie', { type: 'ok' });
     if (root.isConnected) { drawActions(); actions.querySelector('[data-testid="pack-add"]').focus({ preventScroll: true }); } // kliknięty przycisk zniknął
   }
   async function reorder(items) {

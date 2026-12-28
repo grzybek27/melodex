@@ -1,6 +1,7 @@
 // Atrapa powiadomień pod dzwonkiem i e-maila z nowościami (docs/KONTA.md). Stan trwa w obrębie karty. Niczego nie wysyła.
 import { isAdmin, mockState, userId } from './accounts-mock.js';
 import { newsOf, seenAt } from './panel-mock.js';
+import { requestNews } from './requests-mock.js';
 
 const KEY = 'melodex-mock-inbox';
 const KINDS = ['followed', 'request', 'access', 'access_reply', 'support_reply', 'broadcast'], DAY = 86400e3;
@@ -31,10 +32,7 @@ function sync(allTracks) {
     }
   }
   if (kinds.includes('request')) {
-    for (const id of p.requests?.news?.[me.id] || []) {
-      const r = p.requests.items.find((x) => x.id === id);
-      if (r) want[`request:${id}`] = { kind: 'request', data: { id, title: r.title, artist: r.artist, status: r.status, reply: r.reply }, at: r.updated_at };
-    }
+    for (const r of requestNews(p, me)) want[`request:${r.id}`] = { kind: 'request', data: { id: r.id, title: r.title, artist: r.artist, status: r.status, reply: r.reply }, at: r.updated_at };
   }
   const rows = st.rows[me.id] ||= [];
   for (const [key, w] of Object.entries(want)) {

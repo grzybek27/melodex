@@ -20,7 +20,7 @@ import { guest, load } from './me.js';
 import { stageDialog } from '../components/stage-prep.js';
 import { openStage } from '../components/stage.js';
 import { stageOf } from '../stage-data.js';
-import { unavailableNote } from '../components/visibility.js';
+import { unavailableNote, unavailableState } from '../components/visibility.js';
 
 const missing = (text) => emptyState('queue', 'Nie ma takiej listy', text, h('a.btn', { href: session.user ? '#/me/listy' : '#/', text: session.user ? 'Moje listy' : 'Przeglądaj utwory' }));
 
@@ -59,7 +59,7 @@ function listPage(root, list, signal) {
   const isOwner = list.role === 'owner', canEdit = !list.live && (isOwner || list.role === 'editor'); // w liście z warunkami nic nie zmienia się ręcznie
   const can = (feature) => session.features.has(feature);
   const meta = h('div.hero-meta', { testid: 'list-meta' });
-  const box = h('div');
+  const box = h('div'), note = unavailableNote(list.unavailable);
   const base = parseHash().path.replace(/\/stage$/, ''), here = `#${base}`;
 
   const changed = () => {
@@ -124,7 +124,8 @@ function listPage(root, list, signal) {
   function draw() {
     drawMeta();
     tools.sync();
-    if (rows.items.length) { if (box.firstChild !== rows.el) box.replaceChildren(rows.el); } else box.replaceChildren(emptyState('queue', 'Ta lista jest pusta', list.live ? 'Nic w katalogu nie spełnia teraz warunków. Utwory pojawią się tu same.' : canEdit ? 'Znajdź utwór i wybierz przy nim „Dodaj do listy”.' : 'Właściciel nie dodał jeszcze żadnego utworu.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
+    note.hidden = !list.unavailable || !rows.items.length;
+    if (rows.items.length) { if (box.firstChild !== rows.el) box.replaceChildren(rows.el); } else box.replaceChildren(list.unavailable ? unavailableState(list.unavailable) : emptyState('queue', 'Ta lista jest pusta', list.live ? 'Nic w katalogu nie spełnia teraz warunków. Utwory pojawią się tu same.' : canEdit ? 'Znajdź utwór i wybierz przy nim „Dodaj do listy”.' : 'Właściciel nie dodał jeszcze żadnego utworu.', h('a.btn', { href: '#/', text: 'Przeglądaj utwory' })));
   }
 
   const button = (testid, ic, text, click, cls = 'btn') => h(`button.${cls}`, { type: 'button', testid, on: { click } }, ic && icon(ic), text);
@@ -164,8 +165,8 @@ function listPage(root, list, signal) {
     const named = (n) => { const end = n > 1 ? ` (kopia ${n})` : ' (kopia)'; return `${[...list.name].slice(0, 80 - end.length).join('')}${end}`; };
     let n = 1;
     while (!made.list && taken.has(named(n))) n++; // ponowienie po błędzie trafia w tę samą listę
-    const lost = rows.items.filter((i) => !i.track).length;
-    copy(e, made.list?.name || named(n), `To jest kopia listy „${list.name}”${lost ? `, bez utworów, których nie ma już w bibliotece: ${lost}` : ''}`);
+    const lost = rows.items.filter((i) => !i.track).length + (list.unavailable || 0);
+    copy(e, made.list?.name || named(n), `To jest kopia listy „${list.name}”${lost ? `, bez utworów, których nie ma teraz w katalogu: ${lost}` : ''}`);
   };
 
   // ---------- występ: osobny adres nad tą samą stroną, więc „Wstecz” go zamyka, a lista pod spodem zostaje także bez internetu ----------
@@ -202,7 +203,7 @@ function listPage(root, list, signal) {
     canEdit || isOwner ? h('button.btn.icon-on-phone', { type: 'button', testid: 'list-duplicate', title: 'Zrób kopię', 'aria-label': 'Zrób kopię listy', on: { click: duplicate } }, icon('copy'), h('span', { text: 'Zrób kopię' })) : null,
     list.items.length ? button('list-export', 'download', 'Eksportuj', () => exportDialog(list.name, rows.items), 'btn.ghost') : null,
     isOwner ? button('list-delete', 'trash', 'Usuń listę', del, 'btn.ghost') : null,
-    list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), list.live ? liveNote(list) : '', tools.el, box, unavailableNote(list.unavailable) || '');
+    list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), list.live ? liveNote(list) : '', tools.el, box, note);
   if (list.visibility === 'public' && list.share_token && can('comments')) root.append(commentsSection({ list: list.share_token }, signal));
   syncStage();
   return Object.assign(() => { closeStage(); tools.destroy(); rows.destroy(); }, {

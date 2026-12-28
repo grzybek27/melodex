@@ -3,7 +3,7 @@ import { h, nTracks, trackLabel } from '../util.js';
 import { icon } from './icons.js';
 import { toast, toastError } from './toast.js';
 import { session } from '../session.js';
-import { onRoute } from '../router.js';
+import { onRoute, render } from '../router.js';
 import { addToListDialog } from './lists.js';
 import { downloadZip } from './actions.js';
 import { addToPackDialog } from './packs.js';
@@ -32,7 +32,7 @@ export function selectable(card, t) {
 /**
  * Przycisk trybu zaznaczania; `loadAll(max)` zwraca utwory całej kategorii, także jeszcze niewczytane. null, gdy nie ma co z nimi zrobić.
  * Na liście: remove(pozycje) -> czy się udało, removeLabel to napis przycisku, skip to id tej listy.
- * redraw(): co odświeżyć po zmianie widoczności, gdy nie całą stronę.
+ * redraw(): co odświeżyć po zmianie widoczności albo opisów, gdy nie całą stronę.
  */
 export function selectButton(loadAll, opts = {}) {
   if (!canSelect()) return null;
@@ -81,7 +81,12 @@ export function selectionChanged() {
   paint();
 }
 
-function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', skip = null, redraw }) {
+async function refreshPage() {
+  await render();
+  document.querySelector('#view [data-testid="select-start"]')?.focus({ preventScroll: true });
+}
+
+function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', skip = null, redraw = refreshPage }) {
   const many = !!remove || session.isAdmin; // co najmniej trzy przyciski: na telefonie mieszczą się tylko z krótkimi napisami
   const count = h('span.sb-count', { role: 'status', testid: 'select-count' });
   const btn = (cls, testid, ic, text, click, short = text) => h(`button.btn${cls}`, { type: 'button', testid, 'aria-label': many && short !== text ? text : null, on: { click } }, ic && icon(ic),
@@ -95,7 +100,7 @@ function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', 
   }, 'ZIP');
   const edit = session.isAdmin && btn('', 'select-edit', 'edit', 'Popraw opisy', async () => {
     edit.disabled = true;
-    try { await bulkEditDialog(pickedTracks(), { opener: edit, onSaved: stop }); } finally { if (bar) paint(); }
+    try { await bulkEditDialog(pickedTracks(), { opener: edit, onSaved: stop, redraw }); } finally { if (bar) paint(); }
   }, 'Popraw');
   const seen = session.isAdmin && btn('', 'select-visibility', 'eye', 'Widoczność', () => visibilityDialog(pickedTracks(), { onSaved: stop, redraw }));
   const del = remove && btn('', 'select-remove', 'trash', removeLabel, async () => {

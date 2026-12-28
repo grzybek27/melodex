@@ -244,6 +244,7 @@ class DigestService:
             return
         while not self._stop.is_set():
             with db.closing(db.connect(self.db_path)) as conn:
+                visibility.publish_due(conn)      # premiera o godzinie wysyłki trafia do tego samego listu u wszystkich
                 visibility.only_visible(conn)
                 job = self._claim(conn)
                 if job is None:

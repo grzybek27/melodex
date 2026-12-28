@@ -8,7 +8,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Quer
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts, auth, requests, social, spotify
+from . import accounts, auth, requests, social, spotify, visibility
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Limit, Offset = Annotated[int, Query(ge=1, le=100)], Annotated[int, Query(ge=0, le=2**53)]
@@ -81,10 +81,10 @@ def register(app: FastAPI) -> None:
         return {"url": spotify.url(track), "title": title, "state": state, "same": spotify.same_song(ours, title)} if track else None
 
     def out(r: sqlite3.Row) -> dict:
-        return {"id": r["id"], "title": r["title"], "artist": r["artist"], "status": r["status"], "votes": r["votes"], "voted": bool(r["voted"]),
+        return {"id": r["id"], "title": r["title"], "artist": r["artist"], "status": "talks" if r["waits"] else r["status"], "votes": r["votes"], "voted": bool(r["voted"]),
                 "track": {"id": r["live_track"], "title": r["track_title"], "artist": r["track_artist"]} if r["live_track"] else None,
                 "spotify": link_out(r["spotify_id"], r["spotify_title"], r["spotify_state"], r["title"]),
-                "reply": r["reply"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
+                "reply": None if r["waits"] else r["reply"], "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
     def private(content: dict, status: int = 200) -> JSONResponse:
         return JSONResponse(content, status_code=status, headers={"Cache-Control": "no-store"})
@@ -139,7 +139,7 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/me/requests")
     def mine(user=Depends(require_user), conn=Depends(get_conn)):
-        return private({"items": [{**out(r), "note": r["note"], "voted_at": r["voted_at"], "news": bool(r["news"])} for r in requests.mine(conn, user["id"])]})
+        return private({"items": [{**out(r), "note": r["note"], "voted_at": r["voted_at"], "news": bool(r["news"] and not r["waits"])} for r in requests.mine(conn, user["id"])]})
 
     @app.post("/api/me/requests/seen", status_code=204)
     def seen(user=Depends(require_user), conn=Depends(get_conn)):
@@ -158,6 +158,10 @@ def register(app: FastAPI) -> None:
             t = requests.candidate(conn, r)
             items.append({**out(r), "candidate": t and {"id": t["id"], "title": t["title"], "artist": t["artist"]},
                           "voters": [{"name": v["name"], "note": v["note"], "at": v["created_at"]} for v in requests.voters(conn, r["id"])]})
+        shown = [t for x in items for t in (x["track"], x["candidate"]) if t]
+        hidden = visibility.of(conn, [t["id"] for t in shown])
+        for t in shown:
+            t["hidden"] = hidden.get(t["id"])
         if any(r["spotify_state"] == "unknown" for r in rows):
             tasks.add_task(requests.recheck, app.state.settings.db_path)
         return private({"total": total, "counts": counts, "items": items})

@@ -10,7 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
 from . import search, visibility
 
-BULK_MAX = 500   # tyle samo co przy poprawianiu opisów
+BULK_MAX = 5000   # tyle najwyżej ma album na stronie wykonawcy, a zmiana ma objąć go w całości
 GONE = "Części z tych utworów nie ma już w bibliotece. Odśwież stronę i spróbuj ponownie."
 
 

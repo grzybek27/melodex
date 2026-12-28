@@ -34,7 +34,7 @@ export function packsSettings(signal, onUnauthorized) {
     } });
     list.append(...items.map((p) => {
       const li = h('li', { dataset: { id: String(p.id) }, testid: 'pack-row' });
-      const about = [nTracks(p.track_count), p.missing && `bez pliku: ${p.missing}`, p.visible && !p.track_count && 'klienci jej teraz nie widzą'].filter(Boolean).join(' · ');
+      const about = [nTracks(p.track_count), p.missing && `bez pliku: ${p.missing}`, p.hidden && `ukryte: ${p.hidden}`, p.visible && p.hidden === p.track_count && 'klienci jej teraz nie widzą'].filter(Boolean).join(' · ');
       li.append(order.handle(li, p.name), h('span.row-pic', packCover(p, 64)), h('div.row-name', h('a', { href: packHref(p), testid: 'pack-open', text: p.name }), h('span.muted', { text: about })),
         p.visible ? '' : h('span.badge.warn', { text: 'Szkic' }));
       return li;

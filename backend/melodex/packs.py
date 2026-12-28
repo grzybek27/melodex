@@ -51,11 +51,12 @@ def all_ids(conn: sqlite3.Connection) -> list[int]:
 
 
 def summaries(conn: sqlite3.Connection, ids: list[int], covers_dir: Path) -> list[dict]:
-    """PackSummary w kolejności `ids`. `track_count` i czas liczą tylko utwory, które są w bibliotece, `missing` resztę."""
+    """PackSummary w kolejności `ids`. `track_count` i czas liczą tylko utwory, które są w bibliotece, `missing` resztę, a `hidden` ukryte przed klientami."""
     chosen = ", ".join(map(str, ids))
     rows = {r["id"]: r for r in conn.execute(
-        "SELECT p.*, COUNT(i.id) AS all_items, COUNT(t.id) AS present, COALESCE(SUM(t.duration), 0) AS total_duration FROM packs p "
-        f"LEFT JOIN pack_items i ON i.pack_id = p.id AND i.track_id NOT IN (SELECT track_id FROM unseen) LEFT JOIN tracks t ON t.id = i.track_id WHERE p.id IN ({chosen}) GROUP BY p.id")}
+        "SELECT p.*, COUNT(i.id) AS all_items, COUNT(t.id) AS present, COUNT(h.track_id) AS hidden, COALESCE(SUM(t.duration), 0) AS total_duration FROM packs p "
+        "LEFT JOIN pack_items i ON i.pack_id = p.id AND i.track_id NOT IN (SELECT track_id FROM unseen) LEFT JOIN tracks t ON t.id = i.track_id "
+        f"LEFT JOIN hidden_tracks h ON h.track_id = t.id WHERE p.id IN ({chosen}) GROUP BY p.id")}
     covers: dict[int, list[int]] = {}
     for r in conn.execute("SELECT pack_id, track_id FROM (SELECT i.pack_id, i.track_id, ROW_NUMBER() OVER (PARTITION BY i.pack_id ORDER BY i.position, i.id) AS n "
                           f"FROM pack_items i JOIN tracks t ON t.id = i.track_id WHERE i.pack_id IN ({chosen}) AND t.has_cover) WHERE n <= 4 ORDER BY n"):
@@ -65,7 +66,7 @@ def summaries(conn: sqlite3.Connection, ids: list[int], covers_dir: Path) -> lis
         there = r["cover"] and edits.cover_path(covers_dir, r["cover"]).is_file()   # bez pliku zostaje mozaika
         return f"/api/packs/{r['id']}/cover?v={r['cover']}" if there else None
     return [{"id": r["id"], "name": r["name"], "description": r["description"], "visible": bool(r["visible"]), "track_count": r["present"],
-             "missing": r["all_items"] - r["present"], "total_duration": round(r["total_duration"], 1), "cover_url": cover_url(r),
+             "missing": r["all_items"] - r["present"], "hidden": r["hidden"], "total_duration": round(r["total_duration"], 1), "cover_url": cover_url(r),
              "cover_track_ids": covers.get(r["id"], []), "updated_at": r["updated_at"]} for r in (rows[i] for i in ids if i in rows)]
 
 
