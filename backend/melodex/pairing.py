@@ -38,7 +38,7 @@ def key_of(conn: sqlite3.Connection, track_id: int) -> tuple[Key, bool] | None:
 
 
 def ready(conn: sqlite3.Connection) -> int:
-    """Ile utworów ma pewną tonację i pewne tempo: tylko z nich wybieramy podpowiedzi."""
+    """Ile utworów ma i pewną tonację, i pewne tempo."""
     return conn.execute(f"SELECT COUNT(*) FROM track_keys k JOIN tracks t ON t.id = k.track_id WHERE {_FRESH} AND {_SURE} AND t.bpm_state >= {bpm.CERTAIN}").fetchone()[0]
 
 

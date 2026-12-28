@@ -1,5 +1,6 @@
 /* „Co pasuje do tego utworu”: powód na kafelku i liczba utworów pod włącznikiem w Ustawieniach */
 [data-part="matching"] .pc-note { margin-top: var(--s-1); font-size: var(--fs-sm); line-height: 1.4; color: var(--text-2); }
-.check-note { margin: calc(-1 * var(--s-2)) 0 var(--s-4) 32px; }
-:is(.check-note, [data-part="matching"] .section-note) a { color: var(--accent-soft); text-decoration: underline; text-underline-offset: 3px; }
+[data-part="matching"] .pc-note span { white-space: nowrap; }
+.card-panel p.check-note { margin: calc(-1 * var(--s-2)) 0 var(--s-4) 32px; }
+:is(.check-note, [data-part="matching"] .section-note) a { color: var(--accent-soft); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 @media (pointer: coarse), (max-width: 760px) { :is(.check-note, [data-part="matching"] .section-note) a { display: inline-block; padding: var(--s-3) 0; } }
