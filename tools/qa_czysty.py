@@ -192,7 +192,7 @@ def czysty(browser, q, mobile=False):
     tid("product-play").click(); page.wait_for_timeout(900)
     check(state()["playing"] and muted() and "Zaznacz" in status.inner_text() and tid("clean-download").is_disabled(), "bez wyboru nie ma czego pobierać, a ▶ dalej gra wyciszoną wersję")
     tid("clean-kind-vulgar").check(); page.wait_for_timeout(1500)
-    check(state()["plays"] == plays, f"zmiany wersji nie liczą się jako nowe odsłuchy ({plays} → {state()['plays']})")
+    check(state()["plays"] == plays + 1, f"zmiany wersji nie liczą się jako nowe odsłuchy, a ▶ po zatrzymaniu liczy się raz ({plays} → {state()['plays']})")
     look("odsłuch", "3-odsluch", tid("clean-panel"))
 
     # pobieranie wybranych rodzajów
