@@ -251,7 +251,7 @@ export function queueSettings(signal, onUnauthorized) {
     loading.remove();
     const online = s.state === 'online', running = s.now.length > 0, { total, matched, items } = s.waiting;
     if (online) showNote();
-    else if (s.state === 'not_installed') showNote('Kontener separacji nie jest zainstalowany. Instrukcja jest w Ustawieniach, w karcie ', h('a', { href: '#/settings/dzwiek', text: 'Dźwięk → Kontener separacji' }), '.');
+    else if (s.state === 'not_installed') showNote('Kontener separacji nie jest zainstalowany. Instrukcja jest w Ustawieniach, w części ', h('a', { href: '#/settings/separacja', text: 'Kontener separacji' }), '.');
     else if (s.state === 'outdated') showNote('Kontener separacji wymaga aktualizacji, żeby pokazać kolejkę. Zaktualizujesz go w Ustawieniach: ', h('a', { href: '#/settings/system', text: 'System' }), '.');
     else showNote('Kontener separacji nie odpowiada. Lista pojawi się sama, gdy wróci.');
     for (const el of [summary, nowBox, actions]) el.hidden = !online;

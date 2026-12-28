@@ -9,6 +9,7 @@
 //   &server=problems → problemy w „Stanie serwera” i znacznik w menu; &server=empty → brak danych
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
 //   &queue=many        → stan kolejki separacji, lista w queue-mock.js
+//   &stems=old         → kontener separacji: old | offline | not_installed (stems-mock.js)
 
 import { tokenize } from './query.js';
 import { fold } from './util.js';
@@ -16,6 +17,7 @@ import { fold } from './util.js';
 import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads } from './accounts-mock.js';
 import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
+import { STEMS_WORKER, choiceName, stemsChoices, stemsFetch, stemsStatus } from './stems-mock.js';
 import { dashboard } from './dashboard-mock.js';
 import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
@@ -469,12 +471,7 @@ const PITCH_MS = 3000;
 
 const mixJobs = new Map(); // `${id}:${nazwa}` -> czas zlecenia
 const stemJobs = new Map(); // id utworu -> czas zlecenia
-const STEMS_WORKER = {
-  version: '1.0.0-mock', config: { threads: 0, output: 'flac', cache_mb: 8192, max_queue: 4, level: true },
-  model: { name: 'Mel-Band RoFormer', author: 'Kimberley Jensen', license: 'MIT', source_url: 'https://huggingface.co/KimberleyJSN/melbandroformer', ready: true },
-  system: { cpus: 4, memory: { total: 8589934592, available: 7900000000 }, disk: { total: 21474836480, free: 17000000000 } },
-  jobs: { active: null, queued: 0, cache_bytes: 58000000, cache_items: 3 },
-};
+const stemModels = new Map(); // id utworu -> wybrany model
 // Rozpoznawanie tekstu (symulowane): 4 s na utwór, utwór 2 zawsze kończy się błędem.
 const asrJobs = new Map(), asrTexts = new Map(), asrManual = new Map(), asrModel = new Map();
 const ASR_MODELS = [{ id: 'cohere', name: 'Cohere Transcribe 2.0', ready: true, languages: ['en', 'pl'] }, { id: 'whisper', name: 'Whisper large-v3', ready: true, languages: [] }];
@@ -497,7 +494,7 @@ function stemJob(t) {
   const status = !start ? 'none' : t.id === 2 && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
   const base = `/api/tracks/${t.id}/stems`;
   const flac = STEMS_WORKER.config.output === 'flac';
-  return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0,
+  return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0, model: status === 'ready' ? choiceName(stemModels.get(t.id)) : null, model_id: stemModels.get(t.id) || 'kim',
     mix_url: status === 'ready' ? `${base}/mix/stream` : null,
     mix_level_url: status === 'ready' && STEMS_WORKER.config.level ? `${base}/mix_level/stream` : null,
     stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład'], ...(STEMS_WORKER.config.level ? [['instrumental_level', 'Podkład wyrównany']] : [])].map(([id, label]) => (
@@ -569,14 +566,14 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
   // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 12 s na utwór) ----
-  if (path === '/api/stems') return json({ available: state.stems.enabled, can_order: state.stems.enabled && (isAdmin() || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
+  if (path === '/api/stems') return json({ available: state.stems.enabled, models: isAdmin() ? stemsChoices() : [], model: isAdmin() ? STEMS_WORKER.config.separation_model : null, can_order: state.stems.enabled && (isAdmin() || state.stems.access === 'everyone'), max_minutes: state.stems.max_minutes });
   if ((m = /^\/api\/tracks\/(\d+)\/stems$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu.');
     if (method === 'POST') {
       if (!isAdmin() && state.stems.access !== 'everyone') return err(401, 'Separację może zlecić tylko administrator');
       if (!STEMS_WORKER.model.ready) return err(503, 'Model separacji nie jest pobrany');
-      if (!stemJobs.has(t.id) || t.id === 2) stemJobs.set(t.id, Date.now());
+      if (!stemJobs.has(t.id) || t.id === 2 || body?.again) { stemJobs.set(t.id, Date.now()); stemModels.set(t.id, body?.model || STEMS_WORKER.config.separation_model); }
       return json(stemJob(t), 202);
     }
     return json(stemJob(t));
@@ -760,14 +757,10 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/settings/stems') {
     const a = needAuth(); if (a) return a;
     if (method === 'PUT') { const { worker, ...rest } = body; Object.assign(state.stems, rest); Object.assign(STEMS_WORKER.config, worker); }
-    return json({ ...state.stems, state: 'online', worker: STEMS_WORKER });
+    return json({ ...state.stems, ...stemsStatus() });
   }
   if (path.startsWith('/api/settings/stems/queue')) return needAuth() || queueFetch({ path, method, body, url: u, tracks: TRACKS, json, err });
-  if (path === '/api/settings/stems/cache') {
-    const a = needAuth(); if (a) return a;
-    const removed = STEMS_WORKER.jobs.cache_items; STEMS_WORKER.jobs.cache_items = 0; STEMS_WORKER.jobs.cache_bytes = 0;
-    return json({ removed });
-  }
+  if (path.startsWith('/api/settings/stems/')) { const r = needAuth() || stemsFetch({ path, method, body, url: u, tracks: TRACKS, json, err }); if (r) return r; }
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });

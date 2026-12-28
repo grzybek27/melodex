@@ -792,7 +792,7 @@ select.field { cursor: pointer; }
 .set-h3 { margin: var(--s-5) 0 var(--s-2); font-size: 15px; }
 .note.warn { background: var(--note-warn-bg); }
 .note.warn .ico { color: var(--warn); }
-[data-testid="settings-pitch"] .scan-summary, [data-testid="settings-stems"] .scan-summary, [data-testid="settings-lyrics"] .scan-summary { margin-top: var(--s-3); }
+[data-testid="settings-pitch"] .scan-summary, [data-testid="settings-stems-control"] .scan-summary, [data-testid="settings-lyrics"] .scan-summary { margin-top: var(--s-3); }
 .asr-lines { max-height: 320px; overflow-y: auto; margin: var(--s-2) 0 var(--s-3); padding: var(--s-3); border-radius: var(--radius-sm); background: var(--surface-3); }
 .asr-lines p { display: flex; gap: var(--s-3); margin: 0; padding: 3px 0; line-height: 1.45; }
 .asr-lines p.now, .asr-row.now { color: var(--accent-2-soft); }

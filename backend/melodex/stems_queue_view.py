@@ -23,6 +23,7 @@ FAILED_SHOWN = 100
 RECENT_SHOWN = 20
 SAMPLES, FADE = 20, 0.7     # tempo: tyle ostatnich zadań tego samego rodzaju, każde starsze waży 0,7 nowszego
 FRAGMENT = 10 ** 12         # druga liczba klucza fragmentu, zob. StemsClient.fragment_key
+BASIC = "kim"               # podstawowy model separacji; pozostałe wybory mają własne tempo
 MIN_PROGRESS = 0.1          # od tego miejsca własne tempo zadania jest pewniejsze niż średnia
 STATUS_TTL = 10.0           # stan kontenera liczy też zajęte miejsce, więc nie pytamy o niego przy każdym odświeżeniu
 REASONS = {
@@ -62,7 +63,7 @@ def is_fragment(key: str) -> bool:
 
 def work(kind: str, key: str, model: str | None) -> str:
     """Rodzaj pracy o wspólnym tempie. Krótkie fragmenty osobno, bo przeważa w nich wczytywanie modelu."""
-    return f"lyrics:{model or asr.DEFAULT_MODEL}" if kind == "lyrics" else "fragment" if is_fragment(key) else "stems"
+    return f"lyrics:{model or asr.DEFAULT_MODEL}" if kind == "lyrics" else "fragment" if is_fragment(key) else "stems" if model in (None, BASIC) else f"stems:{model}"
 
 
 def paces(history: list[dict]) -> dict[str, float]:
@@ -109,7 +110,7 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
                 return None
             system, jobs = s.get("system") or {}, s.get("jobs") or {}
             cached.update(at=time.monotonic(), info={
-                "version": s.get("version"), "cpus": system.get("cpus"), "threads": (s.get("config") or {}).get("threads"),
+                "version": s.get("version"), "cpus": system.get("cpus"), "model": (s.get("config") or {}).get("separation_model"), "threads": (s.get("config") or {}).get("threads"),
                 "cpu": system.get("cpu"), "memory": system.get("memory"), "disk": system.get("disk"),
                 "active": jobs.get("active_kind") or ("stems" if jobs.get("active") else None), "queued": jobs.get("queued", 0)})
         return cached["info"]
@@ -218,6 +219,7 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
                 continue
             items.append(item(job_kind, key or W.key(r), r, by_key.get((job_kind, key)), background=background, position=n, starts_in=starts, takes=takes))
 
+        worker = worker_info()
         failed_total, failed = failed_items(conn, jobs, FAILED_SHOWN)
         done = (history or [])[:RECENT_SHOWN]
         finished = rows(conn, {id_of(e["key"]) for e in done})
@@ -225,8 +227,8 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
                        finished=datetime.fromtimestamp(e["finished"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")) for e in done]
         return {"state": "online", "paused": paused, "now": now, "waiting": {"total": len(waiting), "matched": matched, "offset": offset, "items": items},
                 "failed": {"total": failed_total, "items": failed}, "recent": None if history is None else recent,
-                "seconds": None if ahead is None else round(ahead), "pace": {"stems": pace.get("stems"), "lyrics": pace.get(default)},
-                "library": len(library), "until": until, "worker": worker_info()}
+                "seconds": None if ahead is None else round(ahead), "pace": {"stems": pace.get(work("stems", "0_0", (worker or {}).get("model"))), "lyrics": pace.get(default)},
+                "library": len(library), "until": until, "worker": worker}
 
     @app.get("/api/settings/stems/queue/view", dependencies=ADMIN)
     def get_view(kind: Literal["all", "stems", "lyrics"] = "all", q: str = Query("", max_length=200), limit: int = Query(25, ge=1, le=PAGE_MAX),
@@ -332,7 +334,8 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
             return True
         if is_fragment(ref.key):
             return app.state.demo_variants.retry(r["id"])       # ponawia usługa, która czeka na wynik
-        W.order(r)
+        failed = next((j for j in worker_queue()["jobs"] if j["kind"] == "stems" and j["key"] == ref.key), {})
+        W.order(r, failed.get("model"), again=True)     # nieudane ponowne rozdzielanie zostawia poprzedni wynik
         if W.key(r) != ref.key:         # plik zmienił się od błędu
             drop("stems", ref.key)
         return True
