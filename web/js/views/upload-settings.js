@@ -140,22 +140,23 @@ export function uploadSettings(signal, onUnauthorized, { pickFolder, foldersChan
   });
   const total = h('div.scan-box.upload-total', h('div.upload-head', text, stop), bar.el);
   const again = h('button.btn.sm', { type: 'button', testid: 'upload-retry-all', on: { click: () => { uploads.retry(uploads.items.filter((i) => i.status === 'failed' && !i.final)); choose.focus({ preventScroll: true }); } } }, icon('refresh'), 'Ponów nieudane');
-  const clear = h('button.btn.sm.ghost', { type: 'button', testid: 'upload-clear', text: 'Wyczyść', 'aria-label': 'Wyczyść wyniki; utwory zostają w sklepie', on: { click: () => { uploads.clear(); choose.focus({ preventScroll: true }); loadOlder(); } } });
+  const clear = (id, label) => h('button.btn.sm.ghost', { type: 'button', testid: `upload-${id}-clear`, text: 'Wyczyść', 'aria-label': label,
+    on: { click: () => { uploads.drop(uploads.items.filter((i) => i.status === id)); choose.focus({ preventScroll: true }); if (id === 'added') loadOlder(); } } });
   const groups = {
     open: group('open', 'W kolejce', QUEUED),
-    failed: group('failed', 'Nie udało się', PAGE, again),
-    added: group('added', 'Dodane teraz', PAGE, clear),
-    duplicate: group('duplicate', 'Były już w sklepie', PAGE),
+    failed: group('failed', 'Nie udało się', PAGE, again, clear('failed', 'Wyczyść listę nieudanych plików')),
+    added: group('added', 'Dodane teraz', PAGE, clear('added', 'Wyczyść listę dodanych teraz; utwory zostają w sklepie')),
+    duplicate: group('duplicate', 'Były już w sklepie', PAGE, clear('duplicate', 'Wyczyść listę plików, które były już w sklepie')),
   };
   const kindOf = (i) => (i.status in groups ? i.status : 'open');
 
-  /** Nagłówek z liczbą, przycisk dla całej grupy i wiersze; z długiej listy widać początek. */
-  function group(id, title, max, action = null) {
+  /** Nagłówek z liczbą, przyciski dla całej grupy i wiersze; z długiej listy widać początek. */
+  function group(id, title, max, ...actions) {
     const head = h('h3.set-h3', { testid: `upload-${id}-title` }), list = h('ul.upload-list', { testid: `upload-${id}` });
     const more = h('button.btn.sm', { type: 'button', testid: `upload-${id}-more` });
     let all = false;
     more.addEventListener('click', () => { all = true; drawWork(); list.children[max]?.querySelector('a, button')?.focus({ preventScroll: true }); });
-    const el = h('div', { hidden: true }, h('div.upload-head', head, action), list, more);
+    const el = h('div', { hidden: true }, h('div.upload-head', head, h('div.upload-tools', actions)), list, more);
     return { el, show(items) {
       el.hidden = !items.length;
       head.textContent = `${title} (${fmtNum(items.length)})`;
@@ -184,7 +185,7 @@ export function uploadSettings(signal, onUnauthorized, { pickFolder, foldersChan
     open(item) {
       const state = h('div.t-sub', { testid: 'upload-state' }), line = progressBar(`Postęp: ${item.name}`);
       const cancel = h('button.icon-btn', { type: 'button', testid: 'upload-cancel', title: 'Przerwij', 'aria-label': `Przerwij: ${item.name}` }, icon('close'));
-      cancel.addEventListener('click', () => { if (item.status !== 'checking') leave(cancel, () => uploads.drop(item)); });
+      cancel.addEventListener('click', () => { if (item.status !== 'checking') leave(cancel, () => uploads.drop([item])); });
       return { el: h('li', { testid: 'upload-item' }, h('div.t-text', h('div.t-title', { text: item.name }), state, line.el), cancel), draw() {
         const t = item.status === 'sending' && uploads.total();
         line.el.hidden = !item.sent && item.status === 'waiting';
@@ -199,7 +200,7 @@ export function uploadSettings(signal, onUnauthorized, { pickFolder, foldersChan
       const hide = h('button.icon-btn', { type: 'button', testid: 'upload-dismiss', title: 'Usuń z listy', 'aria-label': `Usuń z listy: ${item.name}` }, icon('close'));
       const why = h('p.field-error', { testid: 'upload-error' });
       retry.addEventListener('click', () => leave(retry, () => uploads.retry([item])));
-      hide.addEventListener('click', () => leave(hide, () => uploads.drop(item)));
+      hide.addEventListener('click', () => leave(hide, () => uploads.drop([item])));
       return { el: h('li', { testid: 'upload-item' }, h('div.t-text', h('div.t-title', { text: item.name }), why), h('div.upload-actions', retry, hide)),
         draw() { why.textContent = item.error; retry.hidden = item.final; } };
     },
@@ -221,7 +222,7 @@ export function uploadSettings(signal, onUnauthorized, { pickFolder, foldersChan
     for (const i of uploads.items) by[kindOf(i)].push(i);
     by.added.reverse(); // ostatnio dodany na górze, jak na liście wgranych wcześniej
     for (const [id, g] of Object.entries(groups)) g.show(by[id]);
-    again.hidden = !by.failed.some((i) => !i.final);
+    again.hidden = by.failed.filter((i) => !i.final).length < 2; // jeden ma własne „Ponów”
     for (const key of rows.keys()) if (!uploads.items.some((i) => i.key === key)) rows.delete(key);
     drawOlder();
     if (held && document.activeElement === document.body) (work.querySelector('[data-testid="upload-cancel"]') || choose).focus({ preventScroll: true });

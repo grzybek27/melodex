@@ -1,7 +1,7 @@
 // Atrapa wgrywania utworów (docs/API.md, „Wgrywanie utworów”). Ustawienia, listę i odpowiedzi podaje przez mock.js, a wysyłanie z postępem przez send().
 // &uploads=on → wgrywanie jest włączone i coś już wgrano. O wyniku decyduje nazwa pliku:
 //   „uszkodzony” nie jest dźwiękiem, „powtórka” już jest w sklepie, „duże-części” trafia na pośrednika z limitem 512 KB, „bez-sieci” gubi połączenie, dopóki trwa window.__offline;
-//   tylko za pierwszym razem: „zrywa” gubi połączenie w połowie, „pełny” trafia na brak miejsca, „wygasa” na koniec sesji, „odłączony” na odłączony dysk.
+//   tylko za pierwszym razem dla każdego pliku: „zrywa” gubi połączenie w połowie, „pełny” trafia na brak miejsca, „wygasa” na koniec sesji, „odłączony” na odłączony dysk.
 // window.__hold zatrzymuje wysyłanie w miejscu, żeby test mógł się przyjrzeć.
 export const UPLOADS_PATHS = /^\/api\/(settings\/)?uploads(\/|$)/;
 export const UPLOADS_OWN = '/opt/melodex/data/wgrane';
@@ -11,7 +11,7 @@ const FORMATS = ['.aac', '.flac', '.m4a', '.mp3', '.ogg', '.opus', '.wav'];
 const ROOM = { [UPLOADS_OWN]: 12.4 * GB, '/mnt/nas/Backup': 640 * GB };
 const s = { on: false, folder: null, problem: null, start: new URLSearchParams(location.search).get('uploads') === 'on' };
 const jobs = new Map(), done = [], met = new Set(); // done: {track, file, at}, od najnowszych; met: kłopoty, które już były
-const once = (name, word) => name.includes(word) && !met.has(word) && !!met.add(word);
+const once = (name, word) => name.includes(word) && !met.has(name) && !!met.add(name);
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 const sleep = (ms, signal) => new Promise((ok, no) => { setTimeout(() => (signal?.aborted ? no(new DOMException('Przerwano', 'AbortError')) : ok()), ms); });
 

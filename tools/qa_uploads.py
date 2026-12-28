@@ -157,7 +157,8 @@ def _send(page, q, name):
     tid("upload-dismiss").first.click(); expect(_rows(page, q, "failed")).to_have_count(1)
     q.check(page.evaluate(FOCUS) == "upload-dismiss", f"{name}: po zdjęciu z listy fokus na następnym")
     tid("upload-dismiss").first.click(); expect(tid("upload-failed")).to_be_hidden(); expect(tid("upload-choose")).to_be_focused()
-    tid("upload-clear").click(); expect(added).to_have_count(0); expect(tid("upload-older")).to_contain_text("Drugi Raz")
+    tid("upload-added-clear").click(); expect(added).to_have_count(0); expect(tid("upload-older")).to_contain_text("Drugi Raz")
+    tid("upload-duplicate-clear").click(); expect(tid("upload-duplicate")).to_be_hidden(); expect(tid("upload-choose")).to_be_focused()
 
 
 def _leave(page, q, name):
@@ -194,12 +195,15 @@ def _trouble(page, q, name):
     expect(_rows(page, q, "added")).to_have_count(3, timeout=25000)
     q.check(not tid("upload-failed").is_visible(), f"{name}: zerwane połączenie i odrzucone duże części kończą się dodaniem")
 
-    # Brak miejsca dotyczy jednego pliku i można go ponowić
-    _add(page, q, "Kłopot - pełny.mp3", "Kłopot - mały.mp3")
-    expect(_rows(page, q, "added")).to_have_count(4); expect(tid("upload-error")).to_contain_text("Na dysku brakuje miejsca")
+    # Brak miejsca dotyczy pojedynczych plików i można je ponowić
+    _add(page, q, "Kłopot - pełny.mp3", "Kłopot - pełny drugi.mp3", "Kłopot - pełny trzeci.mp3", "Kłopot - mały.mp3")
+    expect(_rows(page, q, "added")).to_have_count(4); expect(_rows(page, q, "failed")).to_have_count(3); expect(tid("upload-error").first).to_contain_text("Na dysku brakuje miejsca")
     _look(page, q, name, "można ponowić", "5-ponow")
-    tid("upload-retry").click(); expect(_rows(page, q, "added")).to_have_count(5); expect(tid("upload-failed")).to_be_hidden()
-    _add(page, q, _file("Kłopot - za duży.mp3", 1)); expect(_rows(page, q, "added")).to_have_count(6)
+    tid("upload-retry").first.click(); expect(_rows(page, q, "added")).to_have_count(5); expect(_rows(page, q, "failed")).to_have_count(2)
+    tid("upload-retry-all").click(); expect(_rows(page, q, "added")).to_have_count(7); expect(tid("upload-failed")).to_be_hidden()
+    _add(page, q, "uszkodzony pierwszy.mp3", "uszkodzony drugi.mp3"); expect(_rows(page, q, "failed")).to_have_count(2)
+    q.check(tid("upload-retry-all").is_hidden(), f"{name}: „Ponów nieudane” tylko wtedy, gdy jest co ponawiać")
+    tid("upload-failed-clear").click(); expect(tid("upload-failed")).to_be_hidden(); expect(_rows(page, q, "added")).to_have_count(7)
 
 
 def _stops(page, q, name):

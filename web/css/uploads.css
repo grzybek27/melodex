@@ -16,6 +16,7 @@
 .upload-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-3); }
 .upload-head:has(.set-h3) { min-height: 32px; margin: var(--s-4) 0 var(--s-1); }
 .upload-head .set-h3 { margin: 0; }
+.upload-tools { display: flex; gap: var(--s-1); }
 .upload-total { padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
 .upload-total .progress { height: 6px; }
 .upload-total .scan-text { font-variant-numeric: tabular-nums; }
