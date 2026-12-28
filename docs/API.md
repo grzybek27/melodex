@@ -206,7 +206,7 @@ Wiadomość administratora do klientów, tylko pod dzwonek:
 | GET | `/api/lists` | `{"items": [ListSummary]}`, własne i współtworzone (`role: "editor"`), ostatnio zmienione pierwsze |
 | POST | `/api/lists` | `{name, description}` -> `201` ListSummary. Nazwa 1–80 znaków, opis do 300, najwyżej 200 list na konto |
 | GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]` i `share_token` (tylko dla `public`, inaczej `null`); cudza lista daje `404`, także administratorowi |
-| PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204`. Tylko właściciel, współtwórca dostaje `403` |
+| PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `{"trash_id": 7}`, patrz „Kosz na usunięte listy”. Tylko właściciel, współtwórca dostaje `403` |
 | POST | `/api/lists/{id}/items` | `{track_ids: [1–500], stage?: [{track_id, note, semitones}]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. `stage` nadaje notatki i tonacje tylko nowym pozycjom (cofnięcie usunięcia, kopia, import). Lista mieści 5000 pozycji (`422`) |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [1–500]}` -> `204` |
 | GET | `/api/lists/{id}/stage` | Stage: wszystko na występ w jednej odpowiedzi. Właściciel i współtwórca, obcy `404`; `403`, gdy `stage` jest wyłączone. `?text=false` pomija teksty (dopytywanie o tonacje) |
@@ -246,6 +246,18 @@ Rule = {"q": "remix rok:2010-2020", "category": "genre:Dance", "sort": "new", "l
 - `q`: składnia wyszukiwarki, może być puste. `category`: id z `/api/categories` albo `null`. `sort`: `new`, `title`, `artist` albo `popular` (pobrania, potem odsłuchy). `limit`: 1–500.
 - ListSummary takiej listy ma dodatkowo `"live": true`, a u właściciela także `rule` z polem `category_name` (`null`, gdy kategorii już nie ma). W ListItem `item_id` jest równe id utworu, `added_by` to `null`, a `added_at` to data dodania do katalogu.
 - `POST` i `DELETE` pozycji, zmiana kolejności i nowe zaproszenie dają `409`. Po wyłączeniu funkcji `409` dają też tworzenie, zmiana warunków i podgląd.
+
+#### Kosz na usunięte listy
+
+Usunięte listy trafiają do kosza, gdy serwer zgłosi `"list_trash"` w `features`. Każdy widzi tylko swój kosz, także po wyłączeniu funkcji. Opis zachowania: [KONTA.md](KONTA.md).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| DELETE | `/api/lists/{id}?promised=true` | `{"trash_id": 7}`; `null`: kosz jest wyłączony i lista zniknęła na stałe. `promised` (domyślnie `false`): pytanie obiecało, że listę da się przywrócić; gdy to już nieprawda, `409` i lista zostaje |
+| GET | `/api/me/deleted-lists` | `{on, days: 30, nearly_full, items: [{id, name, track_count, deleted_at, days_left, shared, live}]}`, ostatnio usunięte pierwsze. `nearly_full`: następne usunięte listy mogą wypchnąć najstarsze przed terminem |
+| POST | `/api/me/deleted-lists/{id}/restore` | `{"without_full": false}`, treść opcjonalna -> ListSummary. `404`: listy nie ma już w koszu; `422`: konto ma komplet list; `409`: ktoś ze współtwórców ma ich komplet, a `without_full: true` przywraca listę bez niego. Po odmowie lista zostaje w koszu |
+| DELETE | `/api/me/deleted-lists/{id}`, `/api/me/deleted-lists` | usuwa na stałe jedną listę albo wszystkie, `204`; powtórzenie nie jest błędem |
+| GET, PUT 🔒 | `/api/settings/list-trash` | `{"on": true}`; wyłączenie niczego nie usuwa z kosza |
 
 ### Panel użytkownika, oceny, komentarze i poczta
 

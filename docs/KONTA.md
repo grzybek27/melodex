@@ -29,7 +29,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 - Cudza lista prywatna daje `404`, nie `403`, żeby nie zdradzać jej istnienia.
 - Limit prób obejmuje logowanie, rejestrację i reset hasła. Rejestracja ma osobny licznik na IP, żeby nie blokowała logowania.
 - `409` przy rejestracji zdradza, że adres ma już konto. Bez SMTP nie da się tego uniknąć: to świadomy kompromis.
-- Usunięcie konta kasuje jego listy i ulubione. Utwory dodane przez nie do cudzych list zostają, z `added_by: null`.
+- Usunięcie konta kasuje jego listy, także te w koszu, i ulubione. Utwory dodane przez nie do cudzych list zostają, z `added_by: null`.
 - Zawsze musi zostać co najmniej jeden aktywny administrator (`409` przy próbie usunięcia, blokady lub odebrania roli ostatniemu).
 - Błędy jak dotąd: `{"detail": "opis po polsku"}`; 401 = brak sesji, 403 = brak uprawnień, 422 = błędne dane.
 
@@ -57,7 +57,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 | GET | `/api/me/favorites` | `{"items": [...]}`: ten sam kształt pozycji co w liście, najnowsze pierwsze |
 | PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem |
 | GET, POST | `/api/lists` | moje listy i te, które współtworzę; `{name, description}` |
-| GET, PATCH, DELETE | `/api/lists/{id}` | `{...ListSummary, items: [{item_id, track, title, artist, added_by, added_at}]}` |
+| GET, PATCH, DELETE | `/api/lists/{id}` | `{...ListSummary, items: [{item_id, track, title, artist, added_by, added_at}]}`; DELETE przenosi listę do kosza, patrz „Kosz na usunięte listy” |
 | POST | `/api/lists/{id}/items` | `{track_ids: [...]}` (do 500) -> `{added, skipped}`; duplikaty są pomijane |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [...]}` |
 | GET 🔒 | `/api/users` | konta dla administratora, z wyszukiwaniem i stronami |
@@ -133,6 +133,22 @@ Lista z warunkami w `lists.rule` (JSON, schemat 25) i bez wierszy w `list_items`
 - Otwarcie listy liczy ją od nowa. Skrót w `/api/me/library` i na liście publicznych (liczba, czas, okładki) serwer pamięta do 60 s albo do zmiany liczby utworów w bibliotece.
 - Kategoria, która zniknęła, zostaje w warunkach: lista jest pusta i wypełni się, gdy kategoria wróci.
 - Administrator ma włącznik i limit na konto. Wyłączenie blokuje tworzenie i zmianę warunków; istniejące listy, linki i półka na stronie głównej działają dalej.
+
+### Kosz na usunięte listy (`list_trash`)
+
+Usuniętą listę właściciel może przywrócić przez 30 dni. Endpointy: [API.md](API.md), „Kosz na usunięte listy”.
+
+- Usunięcie kasuje wiersz z `lists`, więc lista od razu znika wszędzie: z linku, ze spisu publicznego, u współtwórców, ze strony głównej i z limitu.
+  W tej samej transakcji jej pełna migawka trafia do `deleted_lists`, a komentarze do `deleted_list_comments` (schemat 33). Tabela, która dostanie klucz do listy, musi wejść też do migawki; pilnuje tego test.
+- Wraca wszystko: kolejność, notatki, tonacje, warunki, współtwórcy, komentarze ze zgłoszeniami, link, zaproszenie i półka „Wybrane przez sklep”, jeśli administrator nie wskazał w tym czasie innej listy.
+  Lista odzyskuje dawne `id`, a gdy jest już zajęte, dostaje nowe. Konta usunięte w tym czasie są pomijane, a utwory, których już nie ma, są niedostępne jak na każdej liście.
+- Przywrócenie pilnuje limitów: 200 list na konto, limitu list z warunkami i 200 list współtworzonych. Lista, która się nie mieści, zostaje w koszu, a odpowiedź mówi, co zrobić.
+  Współtwórca z kompletem list nie blokuje powrotu: listę można przywrócić bez niego.
+- Po 30 dniach lista znika na stałe: przy okazji porządków w statystykach i przy każdym otwarciu kosza.
+- Kosz jednego konta mieści 200 list i 20 MB. Ponad to najstarsze znikają przed terminem; strona uprzedza o tym, gdy kosz jest prawie pełny.
+- Kosz widzi tylko właściciel. Administrator ma sam włącznik, bez nazw i zawartości. Usunięcie konta kasuje jego kosz, a z cudzych koszy jego komentarze. Kopia zapasowa obejmuje kosz.
+- Wyłączenie niczego nie kasuje: następne usunięcia są od razu na stałe, a listy z kosza można przywrócić do ich terminu.
+  Gdy strona obiecała powrót (`promised=true`), a administrator wyłączył kosz chwilę wcześniej, serwer niczego nie usuwa i odpowiada `409`.
 
 ### Gatunki z Navidrome (`navidrome`)
 
