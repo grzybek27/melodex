@@ -9,7 +9,7 @@ import { parseTime } from './demo-panel.js';
 import { KINDS } from './content-mark.js';
 import { player } from '../player.js';
 
-const SOURCE = { word: 'słowo', line: 'cały wers', manual: 'dodane ręcznie' };
+const SOURCE = { word: 'słowo', line: 'cały wers, bo nie wiadomo, kiedy pada samo słowo', manual: 'dodane ręcznie' };
 const stamp = (sec) => { const n = Math.round(sec * 100), s = (n % 6000) / 100; return `${Math.floor(n / 6000)}:${s < 10 ? '0' : ''}${s.toFixed(2).replace('.', ',')}`; };
 const same = (a, b) => a.start === b.start && a.end === b.end && a.kind === b.kind;
 const bare = ({ start, end, kind }) => ({ start, end, kind });

@@ -59,13 +59,29 @@ def test_last_word_of_a_line_without_a_length():
     words = [[[5, 5.4, "chcę"], [5.5, 5.9, "twojego"], [6, 6, "seksu"]]]
     for text in ("", "chcę twojego seksu"):
         a = look(text, words)
-        assert marks(a) == [(5, 6.3, "sex", "line")] and a.spans(S) == ((4.75, 6.35),) and a.length == 6.3
+        assert marks(a) == [(6, 6.3, "sex", "word")] and a.spans(S) == ((5.75, 6.35),) and a.length == 6.3
     assert look("", [[[12.3, 12.34, "kurwa"]]], own={"skip": [[12.3, 12.34, "vulgar"]]}).places == ()      # pominięte, zanim poprawialiśmy końce słów
 
 
-def test_other_kinds_mute_the_whole_line():
+def test_every_kind_mutes_only_the_word():
     a = look("", [line(1, "nowy", "dzień"), line(5, "seks", "w", "wielkim", "mieście"), line(9, "koniec")])
-    assert marks(a) == [(5, 6.9, "sex", "line")]
+    assert marks(a) == [(5, 5.4, "sex", "word")]
+    words = [line(1, "potem", "wyciągam", "gnata", "nocą")]                             # wyrażenie milknie w całości, bez sąsiadów
+    for a in (look("", words), look("potem wyciągam gnata nocą", words)):
+        assert marks(a) == [(1.5, 2.4, "violence", "word")]
+
+
+def test_phrase_found_in_part_mutes_the_line():
+    """Gdy rozpoznanie zna czas tylko części wyrażenia, reszta zostałaby słyszalna, więc milknie wers."""
+    a = look("nocą na ulicy zostawiam ślady i wyciągam gnata", [line(1, "nocą", "na", "ulicy", "zostawiam", "ślady", "i", "wyciągam")])
+    assert marks(a) == [(1, 4.4, "violence", "line")] and a.lost == ()
+
+
+def test_line_skipped_before_words_were_muted():
+    """Dawniej milkł cały wers. Kto go wtedy pominął, nie ma teraz wyciszonego słowa z tego wersu."""
+    words = [line(5, "seks", "w", "wielkim", "mieście"), line(9, "kurwa", "mać")]
+    a = look("", words, own={"skip": [[5, 6.9, "sex"], [8, 12, "vulgar"]]})
+    assert [p.kind for p in a.places] == ["vulgar"] and [p.kind for p in a.skipped] == ["sex"]      # szerokie zgadywanie nie odsłania wulgaryzmu
 
 
 def test_text_from_file_finds_misheard_and_missing_words():
@@ -528,7 +544,7 @@ def test_kinds_volume_and_places(shop):
     assert [(x["kind"], x["text"]) for x in p["places"]] == [("vulgar", "kurwa"), ("sex", "seks")]
     vulgar = {k: p["places"][0][k] for k in ("start", "end", "kind")}
     p = shop.put(f"{url}/places", json={"skip": [vulgar], "add": [{"start": 2.5, "end": 2.9, "kind": "vulgar"}]}).json()
-    assert [x["source"] for x in p["places"]] == ["manual", "line"] and len(p["skipped"]) == 1
+    assert [x["source"] for x in p["places"]] == ["manual", "word"] and len(p["skipped"]) == 1
     assert shop.get(url, params={"kinds": ["vulgar", "sex"]}).json()["status"] == "none"       # inna lista, inny plik
     with db.closing(db.connect(shop.app_settings.db_path)) as conn:                         # ponowne rozpoznanie nie rusza poprawek
         shop.app.state.asr.order_words(conn, conn.execute("SELECT * FROM tracks WHERE id = ?", (shop.track["id"],)).fetchone())
@@ -1171,13 +1187,145 @@ def test_muted_files_leave_the_cache_last(shop):
         os.utime(f, (time.time() - age,) * 2)
 
     left = lambda: {f.name.split("_")[0] for f in P.cache_dir.iterdir()}  # noqa: E731
-    for name, age in (("1_7_+0_v100i100c1-0a1b2c3d.mp3", 500), ("2_7_+0_mixc1-0a1b2c3d.flac", 400), ("3_7_+2.mp3", 300), ("4_7_+2_v50i100-0a1b2c3d.mp3", 200)):
+    for name, age in (("1_7_+0_v100i100c3-0a1b2c3d.mp3", 500), ("2_7_+0_mixc1-0a1b2c3d.flac", 400), ("3_7_+2.mp3", 300), ("4_7_+2_v50i100-0a1b2c3d.mp3", 200)):
         put(name, age)
     P.set_limit(1)
     assert left() == {"2", "3", "4"}                                               # drugi plik z wyciszeniami nie mieści się już w połowie, więc liczy się tylko jego wiek
     put("5_7_+1.mp3", 100)
     P.set_limit(1)
     assert left() == {"2", "4", "5"}
+
+
+def test_prepared_files_have_their_own_room(shop):
+    """Wersje bez wulgaryzmów i zwykłe tonacje nie wypychają się nawzajem, także zaraz po starcie usługi."""
+    P = shop.app.state.pitch
+    for n in range(4):
+        for name in (f"{n}_7_+0_v100i100c1-0a1b2c3d.mp3", f"{n}_7_+2.mp3"):
+            (P.cache_dir / name).write_bytes(b"x" * 300 * 1024)
+            os.utime(P.cache_dir / name, (time.time() - 100 + n,) * 2)
+    P.set_limit(1, 10)
+    assert P.usage()["files"] == 3 and P.kept_usage()["kept_files"] == 4
+    P.set_limit(1, 1)
+    assert P.usage()["files"] == 3 and {f.name[0] for f in P.cache_dir.glob("*c1-*")} == {"1", "2", "3"}
+    r = shop.put("/api/settings/pitch", json={"kept_limit_mb": 500}).json()
+    assert (r["kept_limit_mb"], r["limit_mb"], r["kept_files"]) == (500, 2048, 3)
+    again = shop.app.state.pitch.__class__
+    from melodex.main import create_app
+    fresh = create_app(shop.app_settings, background=False).state.pitch
+    assert isinstance(fresh, again) and fresh.kept_limit == 500 * 1024 * 1024 and fresh.kept_usage()["kept_files"] == 3
+
+
+# --- na zapas -------------------------------------------------------------------------------------
+
+RUN = "/api/settings/processing"
+
+
+def swears(c, *ids):
+    """Teksty z wulgaryzmami w tych utworach; oznaczenia liczą się w tle, więc wpisujemy je od razu."""
+    for i in ids:
+        sql(c, "INSERT OR REPLACE INTO lyrics(track_id, text, source, updated_at) VALUES(?, ?, 'file', '2026')", i, TEXT)
+        sql(c, "UPDATE tracks SET content = ? WHERE id = ?", V, i)
+
+
+def real(c, n):
+    """Utwory, których pliki naprawdę da się otworzyć."""
+    return [r["id"] for r in sql(c, "SELECT id FROM tracks ORDER BY id") if c.get(f"/api/tracks/{r['id']}/clean").status_code == 200][:n]
+
+
+def rounds(c, until, times=300):
+    for _ in range(times):
+        turn(c)
+        with db.closing(db.connect(c.app_settings.db_path)) as conn:
+            c.app.state.processing.tick(conn)
+        if until():
+            return
+        time.sleep(0.05)
+    raise AssertionError(c.get(RUN).json()["run"])
+
+
+def test_prepared_for_the_whole_library(shop):
+    ids = real(shop, 3)
+    swears(shop, *ids)
+    sql(shop, "UPDATE tracks SET plays = 9 WHERE id = ?", ids[2])
+    Handler.state["ready"] = True
+    s = shop.get(RUN).json()
+    assert s["library"]["left"]["clean"] == 3 and s["library"]["clean_ready"] and s["schedule"]["tasks"] == ["lyrics", "key", "demo"]     # droga praca tylko na życzenie
+    space = s["library"]["clean_space"]
+    assert space["files"] == 0 and space["needs_bytes"] > 0
+    turn(shop, 3)
+    assert orders(shop) == []                                                                 # bez przebiegu nic nie rusza
+    assert shop.post(f"{RUN}/run", json={"tasks": ["clean"]}).json()["run"]["left"] == {"clean": 3}
+    turn(shop)
+    assert [r["track_id"] for r in orders(shop)] == [ids[2]]                                  # po jednym, najpierw najczęściej słuchany
+    rounds(shop, lambda: shop.get(RUN).json()["run"] is None)
+    s = shop.get(RUN).json()
+    assert s["last"]["reason"] == "done" and s["last"]["done"] == {"clean": 3} and s["library"]["left"]["clean"] == 0 and s["library"]["clean_space"]["files"] == 3
+    assert s["library"]["estimate"]["clean"]["average"] is not None
+    for i in ids:
+        assert shop.get(f"/api/tracks/{i}/clean").json()["status"] == "ready"
+    place = shop.get(f"/api/tracks/{ids[0]}/clean/places").json()["places"][0]                 # poprawka administratora: potrzebny jest inny plik
+    shop.put(f"/api/tracks/{ids[0]}/clean/places", json={"add": [{"start": place["end"] + 1, "end": place["end"] + 1.5, "kind": "vulgar"}]})
+    assert shop.get(RUN).json()["library"]["left"]["clean"] == 1
+
+
+def test_listener_goes_first_and_restart_keeps_the_run(shop):
+    ids = real(shop, 3)
+    swears(shop, *ids[:2])
+    shop.post(f"{RUN}/run", json={"tasks": ["clean"]})
+    swears(shop, ids[2])
+    assert shop.post(f"/api/tracks/{ids[2]}/clean", json={}).status_code == 202
+    turn(shop, 4)
+    assert [r["track_id"] for r in orders(shop)] == [ids[2]]
+    old = shop.app.state.clean
+    shop.app.state.clean = new = clean.CleanService(shop.app_settings.db_path, shop.app.state.stems, shop.app.state.asr, shop.app.state.pitch)
+    new.run, new.on_done = old.run, old.on_done
+    shop.app.state.processing.clean = new
+    Handler.state["ready"] = True
+    rounds(shop, lambda: shop.get(RUN).json()["run"] is None)
+    assert shop.get(RUN).json()["library"]["left"]["clean"] == 0
+
+
+def test_run_does_not_repeat_failures(shop, monkeypatch):
+    ids = real(shop, 2)
+    swears(shop, *ids)
+    sql(shop, "UPDATE tracks SET duration = 90000, plays = 5 WHERE id = ?", ids[0])            # za długi dla kontenera
+    Handler.state["ready"] = True
+    shop.post(f"{RUN}/run", json={"tasks": ["clean"]})
+    rounds(shop, lambda: shop.get(RUN).json()["run"] is None)
+    s = shop.get(RUN).json()
+    assert s["last"]["done"] == {"clean": 1} and s["last"]["failed"] == {"clean": 1} and s["library"]["left"]["clean"] == 0
+    C = shop.app.state.clean
+    with db.closing(db.connect(shop.app_settings.db_path)) as conn:
+        C.again(conn, every=False)
+        assert C.left(conn) == 0
+        C.again(conn, every=True)
+        assert C.left(conn) == 1
+        for why, back in ((clean.GONE, 1), (clean.UNREADABLE, 1), (clean.REMOVED, 0)):          # wyłączony kontener albo dysk to nie wina utworu
+            conn.execute("INSERT INTO clean_jobs(track_id, name, error) VALUES(?, '0v100i100c1', ?)", (ids[0], why))
+            C.again(conn, every=False)
+            assert C.left(conn) == back
+
+
+def test_run_ends_when_there_is_no_room(shop, monkeypatch):
+    swears(shop, shop.track["id"])
+    monkeypatch.setattr(clean, "MIN_FREE", 1 << 60)
+    shop.post(f"{RUN}/run", json={"tasks": ["clean"]})
+    rounds(shop, lambda: shop.get(RUN).json()["run"] is None, 5)
+    assert shop.get(RUN).json()["last"]["reason"] == "space" and orders(shop) == []
+
+
+def test_run_needs_a_container_that_knows_words(shop):
+    swears(shop, shop.track["id"])
+    Handler.state["words"] = False
+    s = shop.get(RUN).json()["library"]
+    assert s["lyrics_ready"] and not s["clean_ready"]
+    assert shop.post(f"{RUN}/run", json={"tasks": ["clean"]}).status_code == 503
+    assert shop.post(f"{RUN}/run", json={"tasks": ["key", "clean"]}).status_code == 202
+    turn(shop, 3)
+    assert orders(shop) == [] and sql(shop, "SELECT * FROM clean_jobs") == []                  # utwory czekają, a nie psują się po kolei
+    assert shop.delete(f"{RUN}/run").status_code == 204
+    shop.put(RUN, json={"features": {"clean": False, "cleanmix": False}})
+    assert shop.post(f"{RUN}/run", json={"tasks": ["clean"]}).status_code in (409, 503)
 
 
 def test_migration(shop):

@@ -25,6 +25,7 @@ MAX_DURATION = 3 * 3600       # dłuższych plików nie transponujemy
 RENDER_TIMEOUT = 30 * 60      # minimum; długie pliki dostają 0,5 × czas trwania (pomiar: ~0,09 ×)
 CACHE_DIRNAME = "melodex-tonacje"   # własny podfolder w miejscu wybranym w ustawieniach; skaner go pomija
 # Sprzątamy i przenosimy wyłącznie pliki o naszych nazwach: wybrany folder może należeć do użytkownika.
+KEPT_LIMIT_MB = 4096
 FILE_RE = re.compile(r"\d+_-?\d+_[+-]\d{1,2}(_[a-z0-9-]+)?\.(mp3|flac)")   # z końcówką: miksy (mixes.py)
 TEMP_RE = re.compile(FILE_RE.pattern + r"\.(part|move|mix)")     # mix: źródło z kontenera separacji (mixes.py)
 
@@ -91,6 +92,8 @@ class PitchService:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.cache_limit = cache_limit_mb * 1024 * 1024
         self.precious: re.Pattern | None = None     # pliki, których ponowne zrobienie bywa drogie, po nazwie
+        self.kept: re.Pattern | None = None         # pliki z osobnym limitem miejsca (wersje bez wulgaryzmów): ani one, ani zwykłe tonacje nie wypychają się nawzajem
+        self.kept_limit = KEPT_LIMIT_MB * 1024 * 1024
         self.rubberband = _has_rubberband()
         _drop_temp(self.cache_dir)
         self._jobs: dict[str, Job] = {}
@@ -230,8 +233,15 @@ class PitchService:
             return []
         return sorted(found, key=lambda x: x[1].st_mtime)
 
+    def _group(self, kept: bool) -> list[tuple[Path, os.stat_result]]:
+        return [f for f in self._files(self.cache_dir) if bool(self.kept and self.kept.match(f[0].name)) == kept]
+
+    def kept_usage(self) -> dict:
+        files = self._group(True)
+        return {"kept_files": len(files), "kept_bytes": sum(st.st_size for _, st in files), "kept_limit_mb": self.kept_limit // (1024 * 1024)}
+
     def usage(self) -> dict:
-        files = self._files(self.cache_dir)
+        files = self._group(False)
         try:
             free = shutil.disk_usage(self.cache_dir).free
         except OSError:
@@ -239,8 +249,10 @@ class PitchService:
         return {"files": len(files), "used_bytes": sum(st.st_size for _, st in files),
                 "free_bytes": free, "moving": self._moving > 0}
 
-    def set_limit(self, limit_mb: int) -> None:
+    def set_limit(self, limit_mb: int, kept_mb: int | None = None) -> None:
         self.cache_limit = limit_mb * 1024 * 1024
+        if kept_mb is not None:
+            self.kept_limit = kept_mb * 1024 * 1024
         if not self._moving:  # w trakcie przenosin posprząta ich koniec
             self._cleanup()
 
@@ -275,17 +287,18 @@ class PitchService:
         threading.Thread(target=self._move, args=(old, self.cache_dir), name="pitch-move", daemon=True).start()
 
     def _move(self, old: Path, new: Path) -> None:
-        copied = 0
+        room = {True: self.kept_limit, False: self.cache_limit}
         try:
             for src, st in reversed(self._files(old)):  # najpierw ostatnio używane
                 dst = new / src.name
                 tmp = new / f"{src.name}.move"
+                kept = bool(self.kept and self.kept.match(src.name))
                 try:
-                    if copied + st.st_size <= self.cache_limit and not dst.exists():
+                    if st.st_size <= room[kept] and not dst.exists():
                         shutil.copyfile(src, tmp)
                         os.utime(tmp, (st.st_atime, st.st_mtime))
                         os.replace(tmp, dst)
-                        copied += st.st_size
+                        room[kept] -= st.st_size
                 except OSError as exc:  # to tylko cache: plik, który się nie zmieścił, można zrobić ponownie
                     log.warning("Nie przeniesiono %s: %s", src.name, exc)
                     _discard(tmp)
@@ -304,13 +317,16 @@ class PitchService:
     def _cleanup(self, keep: Path | None = None) -> None:
         """Usuwa najdawniej używane pliki, gdy cache przekroczy limit. `keep` (świeży render) zostaje zawsze.
         Pliki `precious` idą na koniec, dopóki zajmują najwyżej połowę limitu: inaczej wypchnęłyby każdą zwykłą tonację."""
-        files = self._files(self.cache_dir)
-        total, room, last = sum(st.st_size for _, st in files), self.cache_limit / 2, set()
+        self._trim(self._group(True), self.kept_limit, keep)
+        self._trim(self._group(False), self.cache_limit, keep)
+
+    def _trim(self, files: list[tuple[Path, os.stat_result]], limit: int, keep: Path | None) -> None:
+        total, room, last = sum(st.st_size for _, st in files), limit / 2, set()
         for p, st in reversed(files):
             if self.precious and self.precious.search(p.name) and (room := room - st.st_size) >= 0:
                 last.add(p)
         for p, st in sorted(files, key=lambda f: f[0] in last):
-            if total <= self.cache_limit:
+            if total <= limit:
                 break
             if p != keep and _discard(p):
                 total -= st.st_size

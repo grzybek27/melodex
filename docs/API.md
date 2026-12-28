@@ -602,7 +602,7 @@ Podpowiada, o ile zmienić tonację, żeby melodia zmieściła się w czyimś g�
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET 🔒 | `/api/settings/pitch` | PitchSettings |
-| PUT 🔒 | `/api/settings/pitch` | dowolny podzbiór `{"limit_mb":2048,"location":"/mnt/dysk"}` → PitchSettings. `location: null` = folder domyślny. `422` zły limit albo folder (poza `allowed_roots`, nie istnieje, bez prawa zapisu), `409` folder zmieniany w trakcie renderowania lub przenoszenia |
+| PUT 🔒 | `/api/settings/pitch` | dowolny podzbiór `{"limit_mb":2048,"kept_limit_mb":4096,"location":"/mnt/dysk"}` → PitchSettings. `location: null` = folder domyślny. `422` zły limit albo folder (poza `allowed_roots`, nie istnieje, bez prawa zapisu), `409` folder zmieniany w trakcie renderowania lub przenoszenia |
 
 ```json
 PitchSettings = {
@@ -611,6 +611,7 @@ PitchSettings = {
   "path": "/opt/melodex/data/cache/pitch",           // gdzie pliki są zapisywane teraz
   "default_path": "/opt/melodex/data/cache/pitch",
   "files": 14, "used_bytes": 152000000, "free_bytes": 6900000000,
+  "kept_files": 9, "kept_bytes": 74000000, "kept_limit_mb": 4096,   // wersje bez wulgaryzmów (całe utwory w oryginalnej tonacji) mają osobny limit; `files` i `used_bytes` ich nie liczą
   "moving": false,                                   // trwa przenoszenie do nowego folderu (w tle)
   "warning": null                                    // np. wybrany dysk był niedostępny przy starcie usługi
 }
@@ -1297,7 +1298,7 @@ Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words
 |---|---|---|
 | GET | `/api/tracks/{id}/clean?kinds=vulgar&kinds=sex&semitones=0&mixer=false&levelled=false` | Clean. Dla każdego, bez cytatów; adresy plików tylko z pełnym dostępem. `403`, gdy funkcja jest wyłączona |
 | POST | `/api/tracks/{id}/clean` | `{"kinds":["vulgar"],"semitones":0,"mixer":false,"levelled":false}`; `levelled`: plik miksera z wyrównanym podkładem. Jedno zlecenie robi po kolei to, czego brakuje: czasy słów, rozdzielenie, plik. Gdy rozpoznanie nic nie znajdzie, kończy się bez rozdzielania. `200` gotowe, `202` w toku, `403` bez prawa do separacji (sam brakujący plik może zlecić każdy z pełnym dostępem), `409` z powodem, `429`. Czasy słów i rozdzielenie są wspólne dla utworu: gdy trwają dla innych rodzajów, każdy dostaje `202` z ich postępem |
-| GET 🔒 | `/api/tracks/{id}/clean/places` | `{"checked":true,"timed":true,"length":212.4,"places":[Place],"skipped":[Place],"unplaced":[{"kind":"vulgar","text":"…"}],"edits":Edits}`; Place = `{start, end, kind, text, source: "word"\|"line"\|"manual"}`. `length`: ile trwa nagranie według tagów, rozpoznania i analizy dema (najdłuższe z nich, bo tagi bywają zaniżone); `0` = nie wiadomo |
+| GET 🔒 | `/api/tracks/{id}/clean/places` | `{"checked":true,"timed":true,"length":212.4,"places":[Place],"skipped":[Place],"unplaced":[{"kind":"vulgar","text":"…"}],"edits":Edits}`; Place = `{start, end, kind, text, source: "word"\|"line"\|"manual"}`. Milknie samo słowo albo wyrażenie (`word`), a cały wers (`line`) tylko wtedy, gdy nie wiadomo, kiedy ono w nim pada. `length`: ile trwa nagranie według tagów, rozpoznania i analizy dema (najdłuższe z nich, bo tagi bywają zaniżone); `0` = nie wiadomo |
 | PUT 🔒 | `/api/tracks/{id}/clean/places` | Edits: `{"add":[{"start":12.3,"end":12.8,"kind":"vulgar"}],"skip":[…],"done":[{"kind":"vulgar","text":"…"}]}`, zawsze całość. Zostają po ponownym rozpoznaniu, a przestają obowiązywać po podmianie nagrania. `422`, gdy dodane miejsce zaczyna się po `length` |
 | GET | `/api/tracks/{id}/mixes/{name}/stream` | odtwarzanie gotowej wersji z Range; nie liczy się do pobrań |
 
@@ -1332,8 +1333,12 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 |---|---|---|
 | GET 🔒 | `/api/settings/processing` | Processing |
 | PUT 🔒 | `/api/settings/processing` | `{"features":{"demo":false}}` i/lub `{"schedule":{…}}` → Processing; `422` zły termin |
-| POST 🔒 | `/api/settings/processing/run` | `{"tasks":["lyrics","key","demo"]}` cała biblioteka od razu, `202` Processing; `409` już trwa albo funkcje wyłączone, `503` same teksty bez kontenera separacji |
-| DELETE 🔒 | `/api/settings/processing/run` | zatrzymuje przebieg, `204` |
+| POST 🔒 | `/api/settings/processing/run` | `{"tasks":["lyrics","key","demo","clean"]}` cała biblioteka od razu (bez `tasks` pierwsze trzy), `202` Processing; `409` już trwa albo funkcje wyłączone, `503` same teksty lub wersje bez wulgaryzmów, gdy kontener separacji nie może ich zrobić |
+| DELETE 🔒 | `/api/settings/processing/run` | zatrzymuje przebieg, `204`. Zaczęta wersja bez wulgaryzmów skończy się mimo to |
+
+Praca `clean` robi po kolei wersje bez wulgaryzmów (`0v100i100c1`) wszystkich utworów, które mają je w tekście, od najczęściej słuchanych. `scope` jej nie dotyczy, bo zawsze obejmuje całą bibliotekę.
+Wymaga funkcji `stems` i `lyrics` oraz `clean` albo `cleanmix`. Następny utwór zaczyna dopiero, gdy nikt nie czeka na swoją wersję, więc słuchacze mają pierwszeństwo. Restart usługi i kontenera separacji jej nie szkodzi.
+Kończy się, gdy zajęte jest 95% `kept_limit_mb` albo na dysku zostaje mniej niż 1 GB (`reason: "space"`). Nieudane utwory wracają po kliknięciu „Przygotuj całą bibliotekę teraz”, a te, którym przeszkodził wyłączony kontener albo odłączony dysk, w następnym przebiegu. Usunięte z kolejki nie wracają.
 
 ```json
 Processing = {
@@ -1349,8 +1354,10 @@ Processing = {
   "run": {"source": "manual", "started": "…Z", "until": null, "scanning": false, "scope": "all", "left": {"lyrics": 12, "key": 0, "demo": 4},
           "progress": {"lyrics": {"done": 40, "failed": 1, "left": 12, "average": 268.4, "seconds": 3100}, …},   // average: sekundy na utwór, seconds: do końca
           "seconds": 3100, "finish": "2026-12-26T14:57"},   // całość (prace idą równolegle), czas serwera; null, dopóki nie wiadomo
-  "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done", "done": {"lyrics": 52}, "failed": {"lyrics": 1}},   // done | stopped | time | offline; albo null
-  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4, "matchable": 480, "voiced": 35,   // matchable: utwory z pewną tonacją i pewnym tempem; voiced: utwory ze znaną skalą melodii
+  "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done", "done": {"lyrics": 52}, "failed": {"lyrics": 1}},   // done | stopped | time | offline | space; albo null
+  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22, "clean": 12}, "lyrics_seconds": 9400, "lyrics_pace": 1.4, "matchable": 480, "voiced": 35,
+              "clean_ready": true, "clean_space": {"files": 9, "used_bytes": 74000000, "limit_bytes": 4294967296, "needs_bytes": 96000000},   // clean_ready: kontener umie zrobić wersje bez wulgaryzmów; needs_bytes: ile mniej więcej zajmie reszta
+              // matchable: utwory z pewną tonacją i pewnym tempem; voiced: utwory ze znaną skalą melodii
               "estimate": {"lyrics": {"average": 268.4, "seconds": 13160}, "key": {…}, "demo": {"average": null, "seconds": null}}}   // null: jeszcze nie zmierzono
 }
 ```

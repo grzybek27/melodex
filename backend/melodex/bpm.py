@@ -146,7 +146,7 @@ class BpmService:
             if row is not None and not self._failed(row):
                 return row, True
             self._asked.popleft()
-        if db.get_setting(conn, "processing_run"):       # przygotowywanie na zapas ma pierwszeństwo
+        if processing.heavy(conn):       # przygotowywanie na zapas ma pierwszeństwo
             return None, False
         rows = conn.execute(f"SELECT t.* {_PENDING} ORDER BY t.plays DESC, t.id")
         return next((r for r in rows if not self._failed(r)), None), False

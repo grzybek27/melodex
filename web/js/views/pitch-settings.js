@@ -13,7 +13,7 @@ export function pitchSettings(signal, onUnauthorized, pickFolder) {
   const body = h('div', spinner('Wczytywanie…'));
   const root = h('section.card-panel', { testid: 'settings-pitch' },
     h('h2', { text: 'Pliki zmienionych tonacji' }),
-    h('p.muted', { text: 'Gotowe tonacje czekają na dysku, żeby kolejne pobranie było natychmiastowe.' }),
+    h('p.muted', { text: 'Gotowe tonacje i wersje bez wulgaryzmów czekają na dysku, żeby kolejne odtworzenie i pobranie było natychmiastowe.' }),
     body);
   let timer = 0;
   signal.addEventListener('abort', () => clearTimeout(timer));
@@ -25,13 +25,15 @@ export function pitchSettings(signal, onUnauthorized, pickFolder) {
   function drawStatus(s) {
     clearTimeout(timer);
     status.replaceChildren(
-      tile('Gotowe pliki', fmtNum(s.files)),
-      tile('Zajęte miejsce', `${fmtSize(s.used_bytes)} z ${fmtNum(toGb(s.limit_mb))} GB`),
+      tile('Pliki tonacji', fmtNum(s.files)),
+      tile('Tonacje zajmują', `${fmtSize(s.used_bytes)} z ${fmtNum(toGb(s.limit_mb))} GB`),
+      tile('Wersje bez wulgaryzmów', fmtNum(s.kept_files)),
+      tile('Te wersje zajmują', `${fmtSize(s.kept_bytes)} z ${fmtNum(toGb(s.kept_limit_mb))} GB`),
       tile('Wolne na dysku', s.free_bytes == null ? '—' : fmtSize(s.free_bytes)),
       ...(s.moving ? [tile('Stan', 'Przenoszenie plików…')] : []));
-    const room = s.free_bytes == null ? Infinity : s.free_bytes + s.used_bytes;
+    const room = s.free_bytes == null ? Infinity : s.free_bytes + s.used_bytes + s.kept_bytes;
     warning.textContent = s.warning
-      || (s.limit_mb * 1024 * 1024 > room ? 'Limit jest większy niż miejsce na dysku. Dysk może się zapełnić, zanim zadziała zastępowanie.' : '');
+      || ((s.limit_mb + s.kept_limit_mb) * 1024 * 1024 > room ? 'Oba limity razem są większe niż miejsce na dysku. Dysk może się zapełnić, zanim zadziała zastępowanie.' : '');
     if (s.moving) timer = setTimeout(async () => {
       try { const next = await api.pitchSettings(); if (!signal.aborted) drawStatus(next); } catch (e) { if (e.status === 401 && !signal.aborted) onUnauthorized(); }
     }, POLL_MS);
@@ -40,7 +42,9 @@ export function pitchSettings(signal, onUnauthorized, pickFolder) {
   function draw(s) {
     let location = s.location;
     let picked = false; // ponowny wybór tego samego folderu też zapisujemy (np. po powrocie odłączonego dysku)
-    const limit = h('input.field', { type: 'number', id: 'pitch-limit', testid: 'pitch-limit', value: String(toGb(s.limit_mb)), min: '0.1', max: String(s.max_limit_mb / 1024), step: '0.1', required: true, 'aria-describedby': 'pitch-limit-hint' });
+    const size = (id, mb) => h('input.field', { type: 'number', id, testid: id, value: String(toGb(mb)), min: '0.1', max: String(s.max_limit_mb / 1024), step: '0.1', required: true, 'aria-describedby': `${id}-hint` });
+    const limit = size('pitch-limit', s.limit_mb), kept = size('pitch-kept-limit', s.kept_limit_mb);
+    const toMb = (el) => Math.max(s.min_limit_mb, Math.round(Number(el.value) * 1024));
     const err = h('p.field-error', { role: 'alert', testid: 'pitch-settings-error' });
     const where = h('code', { testid: 'pitch-location' });
     const choose = h('button.btn.sm', { type: 'button', testid: 'pitch-choose' }, icon('folder'), 'Zmień folder');
@@ -53,21 +57,26 @@ export function pitchSettings(signal, onUnauthorized, pickFolder) {
     const save = h('button.btn.primary', { type: 'submit', testid: 'pitch-save' }, icon('check'), 'Zapisz');
     const form = h('form', { novalidate: true },
       h('div.set-grid', h('div.set-field',
-        h('label.label', { for: 'pitch-limit', text: 'Limit miejsca (GB)' }), limit,
-        h('p.muted', { id: 'pitch-limit-hint', text: 'Po przekroczeniu nowe pliki zastępują te najdawniej używane, a wersje bez wybranych treści znikają na końcu, dopóki zajmują najwyżej połowę limitu.' }))),
+        h('label.label', { for: 'pitch-limit', text: 'Limit na tonacje (GB)' }), limit,
+        h('p.muted', { id: 'pitch-limit-hint', text: 'Po przekroczeniu nowe pliki zastępują te najdawniej używane, a pliki z innymi wyciszeniami znikają na końcu, dopóki zajmują najwyżej połowę limitu.' })),
+      h('div.set-field',
+        h('label.label', { for: 'pitch-kept-limit', text: 'Limit na wersje bez wulgaryzmów (GB)' }), kept,
+        h('p.muted', { id: 'pitch-kept-limit-hint', text: 'Osobne miejsce, więc tonacje ich nie wypychają. Gdy się skończy, przygotowywanie na zapas przestaje robić nowe.' }))),
       h('h3.set-h3', { text: 'Folder zapisu' }),
       h('div.dir-item.pitch-dir', icon('folder'), where, choose, reset),
       h('p.note', icon('info'), h('span', { text: 'W wybranym miejscu powstanie podfolder melodex-tonacje, a gotowe pliki zostaną do niego przeniesione. Folder z dysku hosta dodasz skryptem melodex.sh (»Dodaj folder na pliki tonacji«).' })),
       err, h('div.set-actions', save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!limit.checkValidity()) { err.textContent = `Podaj limit od 0,1 do ${fmtNum(s.max_limit_mb / 1024)} GB.`; limit.focus(); return; }
+      const bad = [limit, kept].find((el) => !el.checkValidity());
+      if (bad) { err.textContent = `Podaj limit od 0,1 do ${fmtNum(s.max_limit_mb / 1024)} GB.`; bad.focus(); return; }
       err.textContent = '';
-      const payload = { limit_mb: Math.max(s.min_limit_mb, Math.round(Number(limit.value) * 1024)) };
+      const payload = { limit_mb: toMb(limit), kept_limit_mb: toMb(kept) };
       if (picked) payload.location = location;
       save.disabled = true;
       try {
         draw(await api.savePitchSettings(payload));
+        document.dispatchEvent(new CustomEvent('melodex:room')); // karta „Przygotowywanie na zapas” liczy z tego limitu
         toast('Zapisano ustawienia plików tonacji', { type: 'ok' });
       } catch (ex) {
         if (ex.status === 401) onUnauthorized(); else err.textContent = ex.message;

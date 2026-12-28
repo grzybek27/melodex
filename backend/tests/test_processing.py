@@ -47,6 +47,7 @@ def test_window_goes_over_midnight():
 class Fake:
     def __init__(self):
         self.n, self.online, self.since, self.requested = 0, True, [], []
+        self.free, self.retried = True, []
 
     def left(self, conn, since=""):
         self.since.append(since)
@@ -57,6 +58,8 @@ class Fake:
 
     def ready(self): return self.online
     def wake(self): pass
+    def room(self): return self.free
+    def again(self, conn, *, every): self.retried.append(every)
     def poke(self): pass
     def request(self, track_id, semitones): self.requested.append(track_id)
 
@@ -68,7 +71,7 @@ def svc(tmp_path):
     scans = []
     scanner = SimpleNamespace(state=SimpleNamespace(running=False), start_async=lambda: scans.append(1))
     clock = [NOW]
-    p = processing.ProcessingService(path, scanner, Fake(), Fake(), Fake(), now=lambda: clock[0])
+    p = processing.ProcessingService(path, scanner, Fake(), Fake(), Fake(), Fake(), now=lambda: clock[0])
     p.clock, p.scans = clock, scans
     conn = db.connect(path)
     yield p, conn
@@ -179,6 +182,34 @@ def test_offline_container_does_not_block_demos_or_run_forever(svc, monkeypatch)
     assert last(conn)["reason"] == "offline"
 
 
+def test_versions_without_swearing(svc):
+    p, conn = svc
+    p.clean.n = 3
+    assert p.begin(conn, ["clean"], source="manual") and p.clean.retried == [True] and p.scope(conn, "clean")
+    assert not processing.heavy(conn)                                               # skale melodii i tempo liczą się dalej
+    p.clean.on_done({"duration": 200}, 300.0, True)
+    s = p.current(conn, True)
+    assert s["progress"]["clean"]["seconds"] == 900 and p.current(conn, False)["seconds"] is None
+    p.tick(conn)
+    assert run(conn)
+    p.clean.free = False
+    p.tick(conn)
+    assert last(conn)["reason"] == "space"
+    p.clean.free, p.clean.online, p.keys.n = True, False, 1
+    p.begin(conn, ["key", "clean"], source="schedule")
+    assert p.clean.retried == [True, False] and processing.heavy(conn)
+    p.tick(conn)
+    p._offline -= processing.OFFLINE_LIMIT + 1
+    p.tick(conn)
+    assert run(conn)                                                                # tonacje nie potrzebują kontenera
+    p.keys.n = 0
+    p.tick(conn)
+    assert last(conn)["reason"] == "offline"
+    for off in ({"stems": False}, {"lyrics": False}, {"clean": False, "cleanmix": False}):
+        processing.set_features(conn, {"stems": True, "lyrics": True, "clean": True, "cleanmix": True, **off})
+        assert not p.begin(conn, ["clean"], source="manual"), off
+
+
 def test_switched_off_feature_leaves_the_run(svc):
     p, conn = svc
     p.demos.n = 1
@@ -195,7 +226,7 @@ def test_old_library_switch_becomes_a_schedule(tmp_path):
     with db.closing(db.connect(path)) as conn:
         db.set_setting(conn, "asr", {"library": True, "max_minutes": 9})
         for _ in range(2):
-            processing.ProcessingService(path, None, Fake(), Fake(), Fake())
+            processing.ProcessingService(path, None, Fake(), Fake(), Fake(), Fake())
         assert db.get_setting(conn, "asr") == {"max_minutes": 9}
         s = processing.schedule(conn)
         assert (s["when"], s["scope"], s["tasks"]) == ("scan", "all", ["lyrics"])

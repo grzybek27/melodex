@@ -1,7 +1,7 @@
 // Atrapa wersji z wyciszonymi słowami (tylko ?mock=1). Miejsca i zdania są zmyślone. Czasy słów 2 s, rozdzielenie 12 s (jak panel separacji), miks 1,5 s.
 import { contentOf } from './content-mock.js';
 
-const TEXT = { vulgar: 'k***a', sex: 'całą noc seks i nic więcej', violence: 'wyciągam broń i strzelam w głowę', drugs: 'kreska na stole, w kieszeni piguły', alcohol: 'polej wódki, noc jest młoda', hate: 'biała siła, wynocha stąd', selfharm: 'podetnę żyły dzisiaj w nocy' };
+const TEXT = { vulgar: 'k***a', sex: 'seks', violence: 'wyciągam broń', drugs: 'piguły', alcohol: 'wódki', hate: 'biała siła', selfharm: 'podetnę żyły' };
 const NAMES = { vulgar: 'wulgaryzmy', sex: 'seks', violence: 'przemoc', drugs: 'narkotyki', alcohol: 'alkohol', hate: 'nienawiść', selfharm: 'samobójstwo' };
 const maskOf = (kinds) => Object.keys(NAMES).reduce((sum, k, i) => sum + (kinds.includes(k) ? 1 << i : 0), 0);
 export const cleanLabel = (mask) => `wyciszone: ${Object.values(NAMES).filter((_, i) => mask & (1 << i)).join(', ')}`;
@@ -16,7 +16,7 @@ const over = (a, b) => a.kind === b.kind && Math.min(a.end, b.end) > Math.max(a.
 
 function placesOf(t) {
   const c = contentOf(t), e = own.get(t.id) || none();
-  const auto = (c.kinds || []).flatMap((kind, i) => (kind === 'vulgar' ? [[3, 3.4], [8.2, 8.6]] : [[12 + i * 3, 14.5 + i * 3]]).map(([start, end]) => ({ start, end, kind, text: TEXT[kind], source: kind === 'vulgar' ? 'word' : 'line' })));
+  const auto = (c.kinds || []).flatMap((kind, i) => (kind === 'vulgar' ? [[3, 3.4], [8.2, 8.6]] : [[12 + i * 3, 14.5 + i * 3]]).map(([start, end]) => ({ start, end, kind, text: TEXT[kind], source: 'word' })));
   const lost = c.kinds?.includes('vulgar') ? [{ kind: 'vulgar', text: 'zmyślona linijka, której k***a nie słychać' }] : [];
   const skipped = auto.filter((p) => e.skip.some((x) => over(x, p)));
   return { checked: c.checked, timed: past(words, t.id, WORDS_MS), length: t.duration, skipped, places: [...auto.filter((p) => !skipped.includes(p)), ...e.add.map((p) => ({ ...p, text: '', source: 'manual' }))].sort((a, b) => a.start - b.start),

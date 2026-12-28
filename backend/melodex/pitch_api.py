@@ -13,13 +13,14 @@ from .config import Settings, is_within
 
 log = logging.getLogger(__name__)
 
-SETTING = "pitch_cache"  # {"limit_mb": int, "location": str | None, "previous": str | None}
+SETTING = "pitch_cache"  # {"limit_mb": int, "kept_limit_mb": int, "location": str | None, "previous": str | None}
 MIN_LIMIT_MB, MAX_LIMIT_MB = 100, 1024 * 1024
 
 
 class PitchSettingsUpdate(BaseModel):
     """Pola pominięte zostają bez zmian; `location: null` = folder domyślny w kontenerze."""
     limit_mb: int | None = Field(None, ge=MIN_LIMIT_MB, le=MAX_LIMIT_MB)
+    kept_limit_mb: int | None = Field(None, ge=MIN_LIMIT_MB, le=MAX_LIMIT_MB)       # wersje bez wulgaryzmów
     location: str | None = Field(None, max_length=4096)
 
 
@@ -40,13 +41,13 @@ def register(app: FastAPI) -> None:
         return p if p.name == pitch.CACHE_DIRNAME else p / pitch.CACHE_DIRNAME
 
     def stored(conn) -> dict:
-        return {"limit_mb": default_mb, "location": None, "previous": None, **db.get_setting(conn, SETTING, {})}
+        return {"limit_mb": default_mb, "kept_limit_mb": pitch.KEPT_LIMIT_MB, "location": None, "previous": None, **db.get_setting(conn, SETTING, {})}
 
     def out(conn) -> dict:
         cfg = stored(conn)
         return {"limit_mb": cfg["limit_mb"], "location": cfg["location"], "path": str(P.cache_dir),
                 "default_path": str(default_dir), "min_limit_mb": MIN_LIMIT_MB, "max_limit_mb": MAX_LIMIT_MB,
-                "warning": warning["text"], **P.usage()}
+                "warning": warning["text"], **P.usage(), **P.kept_usage()}
 
     def validated(location: str) -> str:
         p = Path(location)
@@ -74,7 +75,7 @@ def register(app: FastAPI) -> None:
     # Z folderu domyślnego przeniosło już use_dir; tu tylko wcześniejszy wybrany folder.
     if warning["text"] is None and cfg["previous"] and Path(cfg["previous"]) != default_dir:
         P.adopt(Path(cfg["previous"]))  # dokończenie przenosin przerwanych restartem
-    P.set_limit(cfg["limit_mb"])
+    P.set_limit(cfg["limit_mb"], cfg["kept_limit_mb"])
 
     @app.get("/api/settings/pitch", dependencies=[Depends(require_admin)])
     def get_pitch_settings(conn=Depends(get_conn)):
@@ -100,6 +101,8 @@ def register(app: FastAPI) -> None:
             warning["text"] = None
         if body.limit_mb is not None:
             cfg["limit_mb"] = body.limit_mb
+        if body.kept_limit_mb is not None:
+            cfg["kept_limit_mb"] = body.kept_limit_mb
         db.set_setting(conn, SETTING, cfg)  # najpierw zapis: sprzątanie może chwilę potrwać
-        P.set_limit(cfg["limit_mb"])
+        P.set_limit(cfg["limit_mb"], cfg["kept_limit_mb"])
         return out(conn)

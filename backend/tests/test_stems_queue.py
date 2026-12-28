@@ -358,3 +358,10 @@ def test_failed_reasons_retry_and_dismiss(q):
     conn.execute("UPDATE asr_jobs SET state='error'")
     assert c.post(BATCH, json={"action": "remove", "items": refs(("lyrics", keys[d]))}).json()["done"] == 1
     assert conn.execute("SELECT state FROM asr_jobs WHERE track_id=?", (d,)).fetchone()[0] == "done"
+
+
+def test_clearing_the_queue_stops_versions_made_ahead(q):
+    c, w, conn, items, keys = q
+    db.set_setting(conn, "processing_run", {**RUN, "tasks": ["key", "clean"]})
+    assert c.delete(URL).status_code == 200
+    assert db.get_setting(conn, "processing_run")["tasks"] == ["key"]

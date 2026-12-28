@@ -297,7 +297,7 @@ class StatusService:
 
     def _pitch(self) -> dict:
         folder = self.state.pitch.cache_dir   # administrator mógł wybrać inny dysk
-        return {"bytes": self.state.pitch.usage()["used_bytes"], "own_disk": folder.stat().st_dev != self.settings.data_dir.stat().st_dev}
+        return {"bytes": self.state.pitch.usage()["used_bytes"] + self.state.pitch.kept_usage()["kept_bytes"], "own_disk": folder.stat().st_dev != self.settings.data_dir.stat().st_dev}
 
     def _stems(self) -> dict:
         client = self.state.stems

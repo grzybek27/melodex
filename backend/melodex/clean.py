@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import sqlite3
 import threading
 import time
@@ -42,6 +43,10 @@ STEM_TRIES = 3               # tyle razy wysyłamy utwór do rozdzielenia, gdy k
 MIX_TRIES, MIX_PAUSE = 3, 60.0   # tyle razy i nie częściej robimy sam plik, zanim uznamy, że się nie da
 REFUSAL_PAUSE = 20.0         # tyle nie wysyłamy następnych utworów, gdy kontener odmówił przyjęcia
 SPARE = 99                   # w asked_stems: wersja robiona przy okazji. Nikt o nią nie prosił, więc drogich kroków nie zaczyna
+PREPARED = mixes.Spec(0, (100, 100), VULGAR)      # tę wersję robimy na zapas: o nią proszą goście i konta bez własnych ustawień
+FULL = 0.95                  # tak wypełniony limit miejsca kończy pracę na zapas; dalej nowe pliki wypychałyby dopiero co zrobione
+MIN_FREE = 1024 ** 3         # tyle na dysku zostawiamy dla reszty Melodexa
+SURVEY = 0.3                 # s; tyle najwyżej jedno pytanie „ile zostało” czyta teksty, resztę sprawdzą następne
 WAITING = {"status": "queued", "progress": 0.0, "queue_position": 0}
 REDO = "clean_redo"          # ustawienie: utwory w trakcie rozdzielania (id: czy miały już ścieżki i kiedy one powstały), których pliki z wyciszeniami trzeba potem zrobić jeszcze raz
 
@@ -51,7 +56,7 @@ class Place(NamedTuple):
     end: float
     kind: str
     text: str
-    source: str              # word | line | manual
+    source: str              # word (słowo albo wyrażenie) | line (cały wers, gdy nie wiadomo, kiedy pada samo słowo) | manual
 
 
 @dataclass(frozen=True)
@@ -120,8 +125,8 @@ class _Aligned:
         same = sum(count[key] for key in mine)
         self.ops = SequenceMatcher(None, mine, heard, autojunk=same > MAX_SAME).get_opcodes() if heard and max(len(mine), len(heard)) <= MAX_TOKENS else []
 
-    def when(self, line: int, start: int = 0, end: int = 1 << 30) -> tuple[float, float] | None:
-        """Czas słów z kawałka linijki; None, gdy rozpoznanie nie daje na to odpowiedzi."""
+    def when(self, line: int, start: int = 0, end: int = 1 << 30, *, share: float = 1.0) -> tuple[float, float] | None:
+        """Czas słów z kawałka linijki; None, gdy rozpoznanie nie daje na to odpowiedzi. `share`: jaką część tych słów trzeba znaleźć."""
         mine = [i for i, (n, a, b, _) in enumerate(self.tokens) if n == line and a < end and b > start]
         found, sure = [], 0
         for tag, i1, i2, j1, j2 in self.ops if mine else ():
@@ -138,7 +143,7 @@ class _Aligned:
                 if b - a <= WORD_GAP:
                     found.append((a, b))
                     sure += hi - lo
-        if not found or sure < len(mine) / 2:
+        if not found or sure < len(mine) * share:
             return None
         a, b = min(x for x, _ in found), max(x for _, x in found)
         return (a, b) if b - a <= LINE_MAX else None
@@ -173,9 +178,6 @@ def analyse(text: str, language: str | None, lines_json: str | None, words_json:
         if h.kind not in kinds:
             continue
         line, at = heard[h.line], 0
-        if h.kind != "vulgar":      # pojedyncze słowo nie usuwa sensu
-            add(line[0][0], line[-1][1], h.kind, heard_lines[h.line], "line")
-            continue
         mine = []
         for w in line:
             if at < h.end and at + len(w[2]) > h.start:
@@ -189,17 +191,20 @@ def analyse(text: str, language: str | None, lines_json: str | None, words_json:
     for h in hits:
         if h.kind not in kinds:
             continue
-        line, word = lines[h.line], h.kind == "vulgar"
-        when = aligned.when(h.line, h.start, h.end) if word else aligned.when(h.line)
-        if when:
-            add(*when, h.kind, line[h.start:h.end] if word else line, "word" if word else "line")
+        line = lines[h.line]
+        # Milknie samo słowo albo wyrażenie. Cały wers tylko wtedy, gdy nie wiadomo, w którym miejscu wersu ono pada.
+        if when := aligned.when(h.line, h.start, h.end):
+            add(*when, h.kind, line[h.start:h.end], "word")
+        elif len(line[h.start:h.end].split()) > 1 and (when := aligned.when(h.line, share=0.5)):
+            add(*when, h.kind, line, "line")
         elif timed_lines and timed_lines[h.line]["end"] > timed_lines[h.line]["start"]:
             add(timed_lines[h.line]["start"], timed_lines[h.line]["end"], h.kind, line, "line")
         else:
-            lost[(h.kind, h.line, h.start) if word else (h.kind, h.line)] = (h.kind, line.strip())
+            lost[h.kind, h.line, h.start] = (h.kind, line.strip())
 
     skip = [(a, _end(a, b), k) for a, b, k in own["skip"]]
-    skipped = [p for p in places if any(k == p.kind and _same(a, b, p.start, p.end) for a, b, k in skip)]
+    # Dawniej inne rodzaje niż wulgaryzmy milkły całymi wersami. Pominięty wtedy wers dalej pomija słowa, które w nim są.
+    skipped = [p for p in places if any(k == p.kind and (_same(a, b, p.start, p.end) or k != "vulgar" and a <= p.start and p.end <= b) for a, b, k in skip)]
     places = [p for p in places if p not in skipped] + [Place(a, b, k, "", "manual") for a, b, k in own["add"]]
     done = {tuple(x) for x in own["done"]}
     left = [x for x in lost.values() if x not in done]
@@ -220,6 +225,7 @@ OLD_STEMS = "Kontener separacji nie podaje czasów słów. Zaktualizuj go w Usta
 NO_PLACE = "W tekście są takie treści, ale nie wiadomo, w którym miejscu nagrania."
 OFFLINE = "Kontener separacji jest niedostępny."
 GONE = "Kontener separacji był zbyt długo niedostępny."
+UNREADABLE = "Nie udało się odczytać pliku utworu."
 PAUSED = "Kolejka kontenera separacji jest wstrzymana."
 REMOVED = "Usunięto z kolejki."
 NO_LEVEL = "Ten utwór nie ma wyrównanego podkładu. Wybierz oryginalny albo rozdziel go ponownie."
@@ -250,7 +256,11 @@ class CleanService:
         self._refused: tuple[float, stems.WorkerError | None] = (0.0, None)    # ostatnia odmowa kontenera i do kiedy obowiązuje następne utwory
         self.on_redo = lambda track_id: True               # utwór ma nowe ścieżki: usuwa dema z poprzednich; False, gdy któreś jeszcze powstaje
         lyrics.on_cancel = lambda conn, track_id: self.drop(conn, lambda i: i == track_id, "words")
-        files.precious = mixes.MUTED
+        self.run = lambda conn: None                       # processing.Scope, gdy trwa przygotowywanie na zapas
+        self.on_done = lambda track, seconds, ok: None
+        self._begun: dict[int, float] = {}                 # utwory zaczęte na zapas i kiedy
+        self._seen: tuple[str, set[int]] = ("", set())     # przebieg i utwory, które już w nim były: nieudanych nie powtarza bez końca
+        self._wanted: dict[int, tuple[str, str | None]] = {}      # z czego wynika potrzebny plik i jego version(); None = nie ma czego wyciszać
         self._cuts: dict[str, str] = {}                    # wycinane fragmenty demo: processing | error
         self._lock, self._cutting = threading.Lock(), threading.Lock()
 
@@ -413,7 +423,7 @@ class CleanService:
 
     def _default(self, conn: sqlite3.Connection, track) -> None:
         """O same wulgaryzmy proszą słuchacze bez własnych ustawień i goście. Kontener kiedyś usunie ścieżki, więc ta wersja powstaje, póki są."""
-        spec = mixes.Spec(0, (100, 100), VULGAR)
+        spec = PREPARED
         whole, key = self.spec(conn, track, spec), (track["id"], spec.name)
         file = mixes.status(self.files, track, whole, None) if whole.spans else None
         if whole.spans and not (file and file.status == "ready"):
@@ -443,6 +453,111 @@ class CleanService:
     def forgive(conn: sqlite3.Connection, track_id: int) -> None:
         """Nowe rozpoznanie tekstu: dawne niepowodzenia przestają się liczyć. Zlecenia same nie wracają, bo po rozpoznaniu ruszyłoby długie rozdzielanie, o które nikt teraz nie prosił."""
         conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND error IS NOT NULL", (track_id,))
+
+    # --- na zapas (processing.py mówi, kiedy) ----------------------------------------------------
+
+    def _waiting(self, conn: sqlite3.Connection) -> list[sqlite3.Row]:
+        """Utwory z wulgaryzmami bez gotowej wersji, od najczęściej słuchanych. Nieudane czekają, aż ktoś ponowi je ręcznie."""
+        files: dict[tuple[int, int], set[str]] = {}
+        for path, _ in self.files._files(self.files.cache_dir):
+            if m := mixes.PREPARED.match(path.name):
+                files.setdefault((int(m[1]), int(m[2])), set()).add(m[3])
+        rows = conn.execute(
+            "SELECT t.*, t.content || ' ' || t.mtime || ' ' || t.size || ' ' || IFNULL(t.duration, '') || ' ' || IFNULL(l.updated_at, '') || ' ' || IFNULL(w.at, '') || ' ' || "
+            "IFNULL(w.mark, '') || ' ' || IFNULL(e.places, '') || ' ' || IFNULL(m.kinds, '') || ' ' || IFNULL(d.seconds, '') AS stamp "
+            "FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id LEFT JOIN track_words w ON w.track_id = t.id LEFT JOIN clean_edits e ON e.track_id = t.id "
+            "LEFT JOIN content_manual m ON m.track_id = t.id LEFT JOIN track_demos d ON d.track_id = t.id "
+            "WHERE t.content & ? AND NOT EXISTS (SELECT 1 FROM clean_jobs j WHERE j.track_id = t.id AND j.name = ? AND j.error IS NOT NULL) ORDER BY t.plays DESC, t.id",
+            (VULGAR, PREPARED.name)).fetchall()
+        busy = {r[0] for r in conn.execute("SELECT track_id FROM clean_jobs WHERE name = ? AND error IS NULL", (PREPARED.name,))}
+        scope, out, until = self.run(conn), [], time.monotonic() + SURVEY
+        done = self._seen[1] - busy if scope and self._seen[0] == scope.id else set()
+        for r in rows:
+            have = files.get((r["id"], int(r["mtime"])), set())
+            known = self._wanted.get(r["id"])
+            if known is None or known[0] != r["stamp"]:
+                if time.monotonic() > until:        # duża biblioteka po restarcie: na razie wystarczy, że jakiś plik jest
+                    known = ("", next(iter(have), ""))
+                else:
+                    known = self._wanted[r["id"]] = (r["stamp"], self._version(conn, r))
+            if known[1] is not None and known[1] not in have and r["id"] not in done:
+                out.append(r)
+        return out
+
+    def _version(self, conn: sqlite3.Connection, track) -> str | None:
+        a = self.analysis(conn, track)
+        spans = a.spans(VULGAR)
+        if not spans:
+            return None if a.timed or not a.found(VULGAR) else ""       # bez czasów słów dopiero rozpoznanie powie, gdzie są
+        return mixes.version(replace(PREPARED, spans=spans))
+
+    def left(self, conn: sqlite3.Connection, since: str = "") -> int:
+        """Zawsze z całej biblioteki, bo wulgaryzmy znajdują się też w dawno dodanych utworach."""
+        return len(self._waiting(conn))
+
+    def space(self, conn: sqlite3.Connection) -> dict:
+        """Miejsce na te wersje; `needs`: ile mniej więcej zajmie reszta (plik jest podobnej wielkości co utwór)."""
+        used = self.files.kept_usage()
+        return {"files": used["kept_files"], "used_bytes": used["kept_bytes"], "limit_bytes": self.files.kept_limit, "needs_bytes": sum(r["size"] for r in self._waiting(conn))}
+
+    def room(self) -> bool:
+        try:
+            free = shutil.disk_usage(self.files.cache_dir).free
+        except OSError:
+            return False
+        return free > MIN_FREE and self.files.kept_usage()["kept_bytes"] < self.files.kept_limit * FULL
+
+    def ready(self) -> bool:
+        """Czy kontener separacji umie teraz wszystko, czego potrzeba od rozpoznania słów po gotowy plik."""
+        try:
+            status = self.worker.status()
+        except (stems.Offline, stems.WorkerError):
+            return False
+        return bool(status.get("mix") and status.get("lyrics_words")) and self.lyrics.ready()
+
+    def again(self, conn: sqlite3.Connection, *, every: bool) -> None:
+        """Początek przebiegu: wracają utwory, którym przeszkodził wyłączony kontener albo odłączony dysk z muzyką, a na ręczne polecenie (`every`) wszystkie nieudane. Usunięte z kolejki nie wracają."""
+        conn.execute("DELETE FROM clean_jobs WHERE name = ? AND error IS NOT NULL AND error != ? AND (? OR error IN (?, ?))", (PREPARED.name, REMOVED, every, GONE, UNREADABLE))
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def _feed(self, conn: sqlite3.Connection) -> bool:
+        """Następny utwór na zapas, po jednym i tylko wtedy, gdy nikt nie czeka na swoją wersję. True, gdy jest co robić."""
+        scope = self.run(conn)
+        if scope is None:
+            return False
+        if self._seen[0] != scope.id:
+            self._seen = scope.id, set()
+        track = next(iter(self._waiting(conn)), None)
+        if track is None or not self.room():
+            return False
+        if time.monotonic() < self._refused[0] or not self.ready():
+            return True
+        self._seen[1].add(track["id"])
+        error = None
+        try:
+            self.missing(conn, track, self.analysis(conn, track), PREPARED)
+        except Problem as exc:
+            error = str(exc)
+        except (stems.Offline, stems.WorkerError):
+            self._seen[1].discard(track["id"])
+            return True
+        conn.execute("INSERT INTO clean_jobs(track_id, name, error) VALUES(?, ?, ?) ON CONFLICT DO NOTHING", (track["id"], PREPARED.name, error))
+        self._begun[track["id"]] = time.monotonic()
+        self._report(conn, (track["id"], PREPARED.name))
+        return True
+
+    def _report(self, conn: sqlite3.Connection, key: tuple[int, str]) -> None:
+        """Skończony utwór na zapas idzie do licznika i średniego czasu."""
+        if key[1] != PREPARED.name or key[0] not in self._begun:
+            return
+        row = conn.execute("SELECT error FROM clean_jobs WHERE track_id = ? AND name = ?", key).fetchone()
+        if row and row[0] is None:
+            return
+        seconds, track = time.monotonic() - self._begun.pop(key[0]), conn.execute("SELECT * FROM tracks WHERE id = ?", (key[0],)).fetchone()
+        if track:
+            self.on_done(track, None if row else seconds, row is None)
 
     # --- pętla --------------------------------------------------------------------------------
 
@@ -497,11 +612,15 @@ class CleanService:
                 self._fail(conn, key, str(exc))
             except OSError as exc:
                 log.warning("Wersja z wyciszeniami %s/%s: nie można odczytać utworu: %s", *key, exc)
-                self._fail(conn, key, "Nie udało się odczytać pliku utworu.")
+                self._fail(conn, key, UNREADABLE)
             except Exception as exc:
                 log.warning("Wersja z wyciszeniami %s/%s nieudana: %s", *key, exc)
                 self._fail(conn, key, "Nie udało się przygotować tej wersji.")
-        return bool(keys) or redone
+        for track_id in list(self._begun):      # także usunięte z kolejki albo ukończone razem z cudzym zleceniem
+            self._report(conn, (track_id, PREPARED.name))
+        if conn.execute("SELECT 1 FROM clean_jobs WHERE error IS NULL LIMIT 1").fetchone():
+            return True
+        return self._feed(conn) or bool(keys) or redone
 
     def _redone(self, conn: sqlite3.Connection) -> bool:
         """Usuwa pliki z wyciszeniami utworów, które mają już nowe ścieżki. True, gdy na któreś jeszcze czekamy."""

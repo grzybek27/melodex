@@ -18,6 +18,7 @@ from . import content_rules, pitch, stems
 
 NAME = re.compile(r"(0|-?[1-9]\d?)(?:v(\d{1,3})i(\d{1,3}))?(w)?(?:c([1-9]\d{0,2}))?")
 MUTED = re.compile(r"_(?:v\d+i\d+|mix)w?c\d+-")     # plik z wyciszeniami po końcówce nazwy z suffix()
+PREPARED = re.compile(r"(\d+)_(-?\d+)_\+0_v100i100c1-([0-9a-f]{8})\.")     # cały utwór bez samych wulgaryzmów: (utwór, mtime, version())
 STEP = 5   # procent; drobniejsze kroki tylko mnożyłyby prawie takie same pliki
 RATE = 44100         # ścieżki z separacji mają zawsze tyle
 FADE = 0.03          # s; tyle trwa ściszenie i powrót wokalu, żeby nic nie trzasnęło

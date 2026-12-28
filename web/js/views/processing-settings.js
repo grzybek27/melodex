@@ -1,6 +1,6 @@
 // Ustawienia → „Funkcje” i „Przygotowywanie na zapas” (docs/API.md, /api/settings/processing).
 import { api } from '../api.js';
-import { h, fmtNum, fmtDate, fmtLong } from '../util.js';
+import { h, fmtNum, fmtDate, fmtLong, fmtSize } from '../util.js';
 import { icon } from '../components/icons.js';
 import { toast, toastError } from '../components/toast.js';
 import { spinner } from '../components/ui.js';
@@ -25,10 +25,13 @@ const FEATURES = [
   ['stage', 'Lista na występ', 'Widok własnej listy na scenę: tonacja, notatka i następny utwór. Dla każdego konta, bez tekstów piosenek.'],
   ['stage_text', 'Teksty na liście na występ', 'Pełne teksty wszystkich utworów z listy w widoku na scenę, dla kont z dostępem do pełnych utworów. Teksty chroni prawo autorskie, więc włącz tylko, jeśli wolno Ci je pokazywać.'],
 ];
-const TASKS = [['lyrics', 'Teksty piosenek', 'lyrics'], ['key', 'Tonacje', 'pitch'], ['demo', 'Dema z refrenem', 'demo']];
+const TASKS = [
+  ['lyrics', 'Teksty piosenek', (f) => f.lyrics], ['key', 'Tonacje', (f) => f.pitch], ['demo', 'Dema z refrenem', (f) => f.demo],
+  ['clean', 'Wersje bez wulgaryzmów', (f) => f.stems && f.lyrics && (f.clean || f.cleanmix), 'Dla wszystkich utworów z wulgaryzmami, także dawno dodanych. Jeden zajmuje kontenerowi separacji kilka minut, więc najlepiej ustawić to na noc.'],
+];
 const WHEN = [['off', 'Wyłączony (tylko na żądanie)'], ['scan', 'Po każdym skanowaniu biblioteki'], ['daily', 'Codziennie'], ['weekly', 'Raz w tygodniu'], ['once', 'Jednorazowo']];
 const DAYS = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
-const REASON = { done: 'wszystko gotowe', stopped: 'zatrzymane ręcznie', time: 'minęła godzina zakończenia', offline: 'kontener separacji nie odpowiadał' };
+const REASON = { done: 'wszystko gotowe', stopped: 'zatrzymane ręcznie', time: 'minęła godzina zakończenia', offline: 'kontener separacji nie odpowiadał', space: 'skończyło się miejsce na wersje bez wulgaryzmów' };
 
 /** „2026-12-27T01:00” to czas serwera, więc nie przeliczamy go na strefę przeglądarki. */
 const serverTime = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}, ${s.slice(11, 16)}`;
@@ -47,6 +50,7 @@ export function processingSettings(signal, onUnauthorized, open) {
   const status = h('div', { testid: 'prepare-status', 'aria-live': 'polite' });
   let state = null, timer = 0;
   signal.addEventListener('abort', () => clearTimeout(timer));
+  document.addEventListener('melodex:room', () => refresh(), { signal });
   const failed = (e, msg) => { if (signal.aborted) return; if (e.status === 401) onUnauthorized(); else toastError(e, msg); };
 
   // ---------- funkcje ----------
@@ -95,15 +99,22 @@ export function processingSettings(signal, onUnauthorized, open) {
   /** Jedna praca: ile gotowe, ile zostało, średni czas utworu i czas do końca. */
   function taskRow(id, name, run, lib) {
     const p = run ? run.progress[id] : { left: lib.left[id], ...lib.estimate[id] };
-    const made = run && p.done + p.failed, all = made + p.left, offline = id === 'lyrics' && !lib.lyrics_ready;
+    const made = run && p.done + p.failed, all = made + p.left, offline = (id === 'lyrics' && !lib.lyrics_ready) || (id === 'clean' && !lib.clean_ready);
     const count = run ? `${fmtNum(made)} z ${fmtNum(all)} przetworzone · zostało ${fmtNum(p.left)}${p.failed ? ` · nieudane: ${fmtNum(p.failed)}` : ''}`
-      : p.left ? `Brakuje ${fmtNum(p.left)} z ${fmtNum(lib.total)}` : 'Wszystko gotowe';
+      : p.left ? (id === 'clean' ? `Do przygotowania: ${fmtNum(p.left)}` : `Brakuje ${fmtNum(p.left)} z ${fmtNum(lib.total)}`) : 'Wszystko gotowe';
     const time = [p.average != null && `średnio ${average(p.average)} na utwór`,
       p.left > 0 && !offline && (p.seconds == null ? 'czas do końca poznamy po pierwszych utworach' : `${run ? 'jeszcze' : 'razem'} ${duration(p.seconds)}`)].filter(Boolean).join(' · ');
     const pct = all ? Math.floor((made / all) * 100) : 100;
     return h('div.task-row', { testid: `prepare-task-${id}` }, h('div.task-head', h('b', { text: name }), run ? h('span', { text: `${pct}%` }) : null),
       run ? h('div.progress', { role: 'progressbar', 'aria-label': name, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('i', { style: { width: `${pct}%` } })) : null,
-      h('div', { text: count }), time ? h('div.muted', { text: time.replace(/^./, (c) => c.toUpperCase()) }) : null);
+      h('div', { text: count }), time ? h('div.muted', { text: time.replace(/^./, (c) => c.toUpperCase()) }) : null, id === 'clean' ? spaceRow(lib.clean_space) : null);
+  }
+  /** Wersje bez wulgaryzmów mają własny limit miejsca. Gdy reszta się nie zmieści, prowadzi do niego. */
+  function spaceRow({ files, used_bytes: used, limit_bytes: limit, needs_bytes: needs }) {
+    const short = used + needs > limit * 0.95;
+    return h('div', { class: short ? 'prepare-space is-short' : 'prepare-space muted', testid: 'prepare-space' },
+      `${files ? `Gotowe zajmują ${fmtSize(used)} z ${fmtSize(limit)}.` : `Limit miejsca: ${fmtSize(limit)}.`}${needs ? ` Reszta zajmie około ${fmtSize(needs)}${short ? ', więc nie wszystkie się zmieszczą.' : '.'}` : ''} `,
+      short ? h('button.btn.sm', { type: 'button', testid: 'prepare-space-limit', text: 'Zmień limit', on: { click: () => open('pitch-kept-limit') } }) : null);
   }
   function finishText(run) {
     if (run.scanning) return '';
@@ -137,7 +148,8 @@ export function processingSettings(signal, onUnauthorized, open) {
         : last ? h('p.muted', { testid: 'prepare-last', text: `Ostatnio: ${fmtDate(last.finished, true)}, ${REASON[last.reason] || last.reason}${summary(last) ? `. Przygotowano: ${summary(last)}` : ''}.` }) : '',
       h('div.task-rows', TASKS.filter(([id]) => id in left).map(([id, name]) => taskRow(id, name, run, lib))),
       'lyrics' in left && !lib.lyrics_ready ? h('p.note.warn', { testid: 'prepare-offline' }, icon('info'), h('span', { text: 'Kontener separacji jest niedostępny, więc teksty na razie nie powstaną.' })) : '',
-      run ? '' : h('p.muted', { testid: 'prepare-time', text: 'Czas liczony z ostatnich utworów na tym serwerze, przy pracy bez przerwy. Teksty, tonacje i dema powstają równolegle.' }),
+      'clean' in left && lib.lyrics_ready && !lib.clean_ready ? h('p.note.warn', { testid: 'prepare-clean-offline' }, icon('info'), h('span', { text: 'Kontener separacji wymaga aktualizacji, żeby robić wersje bez wulgaryzmów.' })) : '',
+      run ? '' : h('p.muted', { testid: 'prepare-time', text: 'Czas liczony z ostatnich utworów na tym serwerze, przy pracy bez przerwy. Teksty, tonacje i dema powstają równolegle, a wersje bez wulgaryzmów po jednej.' }),
       h('div.set-actions', run ? stop : start));
     if (run) timer = setTimeout(refresh, POLL_MS);
   }
@@ -154,7 +166,7 @@ export function processingSettings(signal, onUnauthorized, open) {
     drawStatus();
     matchable.draw(s);
     drawVoiced(s);
-    for (const t of tasks) t.box.disabled = !s.features[t.needs];
+    for (const t of tasks) t.box.disabled = !t.can(s.features);
     drawNext();
   }
 
@@ -166,7 +178,7 @@ export function processingSettings(signal, onUnauthorized, open) {
 
   function drawPrepare() {
     const s = state.schedule;
-    tasks = TASKS.map(([id, name, needs]) => ({ id, needs, name, box: h('input', { type: 'checkbox', id: `prepare-${id}`, testid: `prepare-${id}`, checked: s.tasks.includes(id), disabled: !state.features[needs] }) }));
+    tasks = TASKS.map(([id, name, can, hint]) => ({ id, can, name, hint, box: h('input', { type: 'checkbox', id: `prepare-${id}`, testid: `prepare-${id}`, checked: s.tasks.includes(id), disabled: !can(state.features) }) }));
     const when = choice('prepare-when', WHEN, s.when), scope = choice('prepare-scope', [['new', 'Tylko nowe utwory'], ['all', 'Wszystkie, którym czegoś brakuje']], s.scope);
     const day = choice('prepare-day', DAYS.map((d, i) => [i, d]), s.day);
     const date = h('input.field', { type: 'date', id: 'prepare-date', testid: 'prepare-date', value: s.date || state.now.slice(0, 10), min: state.now.slice(0, 10) });
@@ -202,7 +214,7 @@ export function processingSettings(signal, onUnauthorized, open) {
       } catch (ex) { if (ex.status === 401) onUnauthorized(); else err.textContent = ex.message; } finally { save.disabled = false; }
     });
     prepare.replaceChildren(
-      h('fieldset.plain', { testid: 'prepare-tasks' }, h('legend', { text: 'Co przygotowywać' }), tasks.map((t) => h('label.check-row', t.box, h('span', h('b', { text: t.name }))))),
+      h('fieldset.plain', { testid: 'prepare-tasks' }, h('legend', { text: 'Co przygotowywać' }), tasks.map((t) => h('label.check-row', t.box, h('span', h('b', { text: t.name }), t.hint ? h('span.muted', { text: t.hint }) : null)))),
       status, form);
   }
 

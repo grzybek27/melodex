@@ -147,7 +147,7 @@ class VoiceService:
         if track := self._first(conn, self._asked):
             return track, self._asked
         # Wyłączoną funkcję widzi tylko administrator i wystarczy mu utwór, który otworzył. Przygotowywanie na zapas ma pierwszeństwo.
-        if not processing.features(conn)["voice"] or db.get_setting(conn, "processing_run"):
+        if not processing.features(conn)["voice"] or processing.heavy(conn):
             return None
         if self._listed is None or (not self._found and time.monotonic() - self._listed >= POLL):
             self._list()

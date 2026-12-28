@@ -1,7 +1,7 @@
-"""Przygotowywanie na zapas: teksty, tonacje i dema całej biblioteki, na polecenie albo według harmonogramu.
+"""Przygotowywanie na zapas: teksty, tonacje, dema i wersje bez wulgaryzmów całej biblioteki, na polecenie albo według harmonogramu.
 
 Domyślnie nic nie liczy się z góry: demo, tonacja i tekst powstają, gdy ktoś po nie sięgnie. Tutaj jest tylko decyzja,
-czy i dla których utworów wolno pracować na zapas; samą pracę wykonują AsrService, KeyService i DemoService (`run`).
+czy i dla których utworów wolno pracować na zapas; samą pracę wykonują AsrService, KeyService, DemoService i CleanService (`run`).
 Stan przebiegu leży w ustawieniach, więc restart usługi go nie gubi.
 """
 from __future__ import annotations
@@ -20,8 +20,9 @@ from .scanner import utcnow
 
 log = logging.getLogger(__name__)
 
-TASKS = ("lyrics", "key", "demo")
-NEEDS = {"lyrics": "lyrics", "key": "pitch", "demo": "demo"}      # praca -> funkcja, która musi być włączona
+TASKS = ("lyrics", "key", "demo", "clean")
+DEFAULT_TASKS = TASKS[:3]     # clean: kilka minut pracy kontenera separacji i kilka MB na utwór, więc tylko na wyraźne życzenie
+NEEDS = {"lyrics": ("lyrics",), "key": ("pitch",), "demo": ("demo",), "clean": ("stems", "lyrics")}      # praca -> funkcje, które muszą być włączone
 FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice")
 LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
             "stage": True, "stage_text": False,
@@ -30,7 +31,7 @@ LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "mixdown": True,    
             "voice": True}                        # Tonacja do mojego głosu; bez zmiany tonacji nie ma czego dopasować
 ANY_ACCOUNT = {"stage"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu
 EVERYONE = {"clean", "matching", "voice"}     # z LISTENER: także bez konta. clean dotyczy też dema, matching to tylko lista utworów, a voice dwie liczby
-SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(TASKS)}
+SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(DEFAULT_TASKS)}
 TICK = 15.0
 SAMPLES = 40                  # z tylu ostatnich utworów liczymy średni czas
 OFFLINE_LIMIT = 30 * 60       # tyle czekamy na kontener separacji (np. aktualizacja), potem kończymy bez tekstów
@@ -50,6 +51,16 @@ def features(conn) -> dict[str, bool]:
     return {"demo": own.get("demo", True), "pitch": own.get("pitch", True), "content": own.get("content", True), "bpm": own.get("bpm", True),
             "stems": {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}["enabled"], "lyrics": asr.config(conn)["enabled"],
             **{name: own.get(name, on) for name, on in LISTENER.items()}}
+
+
+def able(on: dict[str, bool], task: str) -> bool:
+    return all(on[f] for f in NEEDS[task]) and (task != "clean" or on["clean"] or on["cleanmix"])
+
+
+def heavy(conn) -> bool:
+    """Czy trwa przygotowywanie, które potrzebuje procesora tego kontenera. Wersje bez wulgaryzmów liczy głównie kontener separacji i zajmują wiele nocy, więc nic na nie nie czeka."""
+    run = db.get_setting(conn, "processing_run")
+    return bool(run and set(run["tasks"]) - {"clean"})
 
 
 def set_features(conn, changes: dict[str, bool]) -> None:
@@ -89,17 +100,18 @@ def window_end(start: datetime, until: str | None) -> datetime | None:
 
 
 class ProcessingService:
-    def __init__(self, db_path: Path, scanner, lyrics, keys, demos, now: Callable[[], datetime] = datetime.now):
+    def __init__(self, db_path: Path, scanner, lyrics, keys, demos, clean, now: Callable[[], datetime] = datetime.now):
         self.db_path, self.scanner, self.now = db_path, scanner, now
-        self.lyrics, self.keys, self.demos = lyrics, keys, demos
+        self.lyrics, self.keys, self.demos, self.clean = lyrics, keys, demos, clean
         self._lock = threading.RLock()
         self._wake, self._stop = threading.Event(), threading.Event()
         self._offline: float | None = None      # od kiedy kontener separacji nie odpowiada
         lyrics.run = lambda conn: self.scope(conn, "lyrics")
         keys.run = lambda conn: self.scope(conn, "key")
         demos.run = lambda conn: self.scope(conn, "demo")
+        clean.run = lambda conn: self.scope(conn, "clean")
         lyrics.on_text = self._text_arrived
-        for task, service in (("lyrics", lyrics), ("key", keys), ("demo", demos)):
+        for task, service in (("lyrics", lyrics), ("key", keys), ("demo", demos), ("clean", clean)):
             service.on_done = lambda track, seconds, ok, task=task: self._finished(task, track, seconds, ok)
         with db.closing(db.connect(db_path)) as conn:
             old = db.get_setting(conn, "asr", {})
@@ -112,7 +124,7 @@ class ProcessingService:
 
     def tasks(self, conn, run: dict | None) -> list[str]:
         on = features(conn)
-        return [t for t in (run or {}).get("tasks", []) if on[NEEDS[t]]]
+        return [t for t in (run or {}).get("tasks", []) if able(on, t)]
 
     def scope(self, conn, task: str) -> Scope | None:
         run = db.get_setting(conn, "processing_run")
@@ -195,6 +207,8 @@ class ProcessingService:
                 text["seconds"] = None
             elif demo and demo["left"]:  # dema powstają po tekstach tych samych utworów
                 demo["seconds"] = None if None in (text["seconds"], demo["seconds"]) else max(text["seconds"], demo["seconds"])
+        if (clean := items.get("clean")) and clean["left"]:         # ten sam kontener, po jednym utworze naraz
+            clean["seconds"] = None if not online or clean["seconds"] is None or text and text["seconds"] is None else clean["seconds"] + (text["seconds"] if text else 0)
         times = [x["seconds"] for x in items.values()]          # prace idą równolegle, więc decyduje najdłuższa
         seconds = None if None in times else max(times, default=0)
         return {"progress": items, "seconds": seconds,
@@ -216,6 +230,8 @@ class ProcessingService:
             if db.get_setting(conn, "processing_run") or not self.tasks(conn, {"tasks": tasks}):
                 return False
             self._offline = None
+            if "clean" in tasks:
+                self.clean.again(conn, every=source == "manual")
             if "lyrics" in tasks and not self.lyrics.ready():
                 self._offline = time.monotonic()
             db.set_setting(conn, "processing_run", {"tasks": tasks, "source": source, "since": since, "started": utcnow(),
@@ -279,7 +295,7 @@ class ProcessingService:
                 self._scheduled(conn)
 
     def left(self, conn, tasks: list[str], since: str = "") -> dict[str, int]:
-        count = {"lyrics": self.lyrics.left, "key": self.keys.left, "demo": self.demos.left}
+        count = {"lyrics": self.lyrics.left, "key": self.keys.left, "demo": self.demos.left, "clean": self.clean.left}
         return {t: count[t](conn, since) for t in self.tasks(conn, {"tasks": tasks})}
 
     def tick(self, conn) -> None:
@@ -304,16 +320,18 @@ class ProcessingService:
 
     def _check(self, conn, run: dict) -> None:
         left = self.left(conn, run["tasks"], run["since"])
-        if left.get("lyrics"):
-            if self.lyrics.ready():
-                self._offline = None
-            elif self._offline is None:
-                self._offline = time.monotonic()
-            if self._offline is not None and time.monotonic() - self._offline > OFFLINE_LIMIT and not any(v for t, v in left.items() if t != "lyrics"):
-                self.end(conn, "offline")
-                return
-        if not any(left.values()):
-            self.end(conn, "done")
+        full = bool(left.get("clean")) and not self.clean.room()
+        if full:
+            left["clean"] = 0
+        blocked = {t for t, service in (("lyrics", self.lyrics), ("clean", self.clean)) if left.get(t) and not service.ready()}
+        if not blocked:
+            self._offline = None
+        elif self._offline is None:
+            self._offline = time.monotonic()
+        if blocked and time.monotonic() - self._offline > OFFLINE_LIMIT and not any(v for t, v in left.items() if t not in blocked):
+            self.end(conn, "offline")
+        elif not any(left.values()):
+            self.end(conn, "space" if full else "done")
 
     # --- wątek ----------------------------------------------------------------------------------
 
@@ -328,6 +346,7 @@ class ProcessingService:
         self.lyrics.wake()
         self.keys.wake()
         self.demos.poke()
+        self.clean.wake()
 
     def _loop(self) -> None:
         while not self._stop.is_set():

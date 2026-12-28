@@ -650,7 +650,7 @@ export async function mockFetch(input, init = {}) {
   }
   if (path.startsWith('/api/settings/processing')) {
     const a = needAuth(); if (a) return a;
-    const PACE_MOCK = { lyrics: 268.4, key: 3.4, demo: 5.1 };
+    const PACE_MOCK = { lyrics: 268.4, key: 3.4, demo: 5.1, clean: 352 };
     const p = state.processing, total = visibleTracks().length;
     const end = (reason) => { p.last = { ...p.run.meta, finished: new Date().toISOString(), reason }; p.run = null; };
     if (p.run && Date.now() - p.run.at > 20000) end('done'); // cała biblioteka atrapy trwa 20 s
@@ -677,7 +677,7 @@ export async function mockFetch(input, init = {}) {
       run: p.run && { source: 'manual', started: p.run.meta.started, until: null, scanning: false, scope: 'all', left: Object.fromEntries(p.run.tasks.map((t) => [t, Math.ceil(total * share)])),
         progress: Object.fromEntries(p.run.tasks.map((t) => [t, { done: total - Math.ceil(total * share), failed: 0, left: Math.ceil(total * share), average: PACE_MOCK[t], seconds: Math.ceil(total * share) * PACE_MOCK[t] }])),
         seconds: Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])), finish: local(new Date(Date.now() + 1000 * Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])))) },
-      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null } }, lyrics_seconds: 610000, lyrics_pace: 1.4, voiced: 14, matchable: visibleTracks().filter((t) => bpmOf(t)?.sure && knownKey(t)?.sure).length },
+      last: p.last, library: { total, lyrics_ready: true, clean_ready: true, clean_space: { files: 9, used_bytes: 74e6, limit_bytes: (state.pitchCache?.kept_limit_mb ?? 4096) * 1048576, needs_bytes: 96e6 }, left: { lyrics: 31, key: 40, demo: 22, clean: 12 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null }, clean: { average: 352, seconds: 4224 } }, lyrics_seconds: 610000, lyrics_pace: 1.4, voiced: 14, matchable: visibleTracks().filter((t) => bpmOf(t)?.sure && knownKey(t)?.sure).length },
     }, method === 'POST' ? 202 : 200);
   }
   if (path === '/api/settings/demo') {
@@ -721,7 +721,7 @@ export async function mockFetch(input, init = {}) {
   }
   if (path === '/api/settings/pitch') {
     const a = needAuth(); if (a) return a;
-    const s = (state.pitchCache ||= { limit_mb: 2048, location: null, movedAt: 0 });
+    const s = (state.pitchCache ||= { limit_mb: 2048, kept_limit_mb: 4096, location: null, movedAt: 0 });
     if (method === 'PUT') {
       if ('location' in body) {
         if (body.location === '/music') return err(422, 'Folder /music jest zamontowany tylko do odczytu');
@@ -729,10 +729,11 @@ export async function mockFetch(input, init = {}) {
         s.location = body.location;
       }
       if (body.limit_mb) s.limit_mb = body.limit_mb;
+      if (body.kept_limit_mb) s.kept_limit_mb = body.kept_limit_mb;
     }
     const def = '/opt/melodex/data/cache/pitch';
     return json({ limit_mb: s.limit_mb, location: s.location, path: s.location ? `${s.location}/melodex-tonacje` : def, default_path: def, min_limit_mb: 100, max_limit_mb: 1048576,
-      warning: null, files: 14, used_bytes: 152e6, free_bytes: 6.9e9, moving: Date.now() - s.movedAt < 2000 });
+      warning: null, files: 14, used_bytes: 152e6, kept_files: 9, kept_bytes: 74e6, kept_limit_mb: s.kept_limit_mb, free_bytes: 6.9e9, moving: Date.now() - s.movedAt < 2000 });
   }
   if (path.startsWith('/api/settings/trends')) return needAuth() || trendsFetch({ path, method, body, params: u.searchParams, json, err, tracks: visibleTracks(), cleared: state.statsBackup });
   if (path.startsWith('/api/settings/stats')) {

@@ -138,6 +138,7 @@ def register(app: FastAPI) -> None:
         # Bieżący utwór z biblioteki przestaje do niej należeć, bo koniec przebiegu by go przerwał.
         conn.execute("UPDATE asr_jobs SET demand=1 WHERE state='waiting' AND manual=0 AND track_id IN (SELECT value FROM json_each(?))", (kept,))
         app.state.processing.drop_task(conn, "lyrics")
+        app.state.processing.drop_task(conn, "clean")
         conn.execute("UPDATE asr_jobs SET state='done', manual=0, demand=0 WHERE state IN ('waiting', 'error') AND track_id NOT IN (SELECT value FROM json_each(?))", (kept,))
         for j in jobs:
             if j["status"] != "processing":

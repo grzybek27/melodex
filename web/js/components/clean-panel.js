@@ -218,7 +218,7 @@ export function cleanPanel(t, signal, cleanups) {
   });
 
   const panel = h('section.card-panel.clean-panel', { testid: 'clean-panel' }, h('h2', { text: 'Bez wybranych treści' }),
-    h('p.muted', { text: `Na czas niechcianych słów cichnie sam wokal, a muzyka gra dalej. Wulgaryzmy znikają jako pojedyncze słowa, pozostałe treści całymi wersami.${listens && saves ? ' Słuchasz bez pobierania, a plik zapisujesz tylko wtedy, gdy chcesz.' : ''}` }),
+    h('p.muted', { text: `Na czas niechcianych słów cichnie sam wokal, a muzyka gra dalej. Znikają same słowa i wyrażenia, a reszta wersu zostaje.${listens && saves ? ' Słuchasz bez pobierania, a plik zapisujesz tylko wtedy, gdy chcesz.' : ''}` }),
     kinds.el, h('div.set-actions', make, listens ? play : null, saves ? save : null), h('div.clean-state', text, bar),
     listens ? h('label.check-row', box, h('span', h('b', { text: 'Graj ten utwór w tej wersji' }),
       h('span.muted', 'Dotyczy odtwarzacza na tej stronie.', session.user ? [' Dla wszystkich utworów włączysz to w ', h('a', { href: '#/me/konto', text: 'ustawieniach konta' }), '.'] : null))) : null,
