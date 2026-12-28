@@ -82,14 +82,17 @@ def test_edges_of_the_scale():
 
 
 def test_short_leaps_are_mistakes():
-    def heard(*parts):
-        midi = np.concatenate([np.r_[np.full(round(seconds * 100), float(note)), np.full(10, np.nan)] for note, seconds in parts])
+    def heard(*parts):                                                                      # (wysokość, sekundy, wibrato w półtonach), po każdym dźwięku krótka przerwa
+        sound = lambda note, seconds, sway=0: note + sway * np.sin(2 * np.pi * 5.5 * np.arange(round(seconds * 100)) / 100)  # noqa: E731
+        midi = np.concatenate([np.r_[sound(*part), np.full(10, np.nan)] for part in parts])
         return melody.scale(melody.held(midi, np.zeros(len(midi))))
-    song = [(57, 0.5), (60, 0.5), (62, 0.5), (64, 0.5)] * 15
-    assert heard(*song) == (57, 64)
-    assert heard(*[(45, 0.25), (57, 0.5), (60, 0.5), (62, 0.5), (64, 0.5), (76, 0.25)] * 15) == (57, 64)        # mignięcia o oktawę niżej i wyżej
-    assert heard(*song, (69, 0.6), (72, 1), *song) == (57, 72)                                                  # długi dźwięk w kulminacji jest prawdziwy
-    assert heard(*[(45, 0.3), (47, 0.3), (50, 0.3)] * 20, *[(65, 0.3), (69, 0.3), (72, 0.3)] * 20) == (45, 72)   # niska zwrotka i wysoki refren z krótkich dźwięków
+    song = [(57, 0.5), (60, 0.5), (62, 0.5), (64, 0.5)] * 5
+    assert heard(*song * 3) == (57, 64)
+    assert heard(*[(45, 0.6), *song[:4], (76, 0.6)] * 15) == (57, 64)                       # chórek i pomyłki o oktawę niżej i wyżej
+    assert heard(*[*song, (72, 2, 0.7)] * 3) == (57, pytest.approx(72, abs=0.6))            # skok do długiego dźwięku z wibrato jest prawdziwy
+    phrase = [(note, 0.5) for note in (57, 60, 62, 64, 62, 60, 57, 60, 62, 64, 69, 74)] * 12
+    assert heard(*phrase) == heard(*phrase[::-1]) == (57, 74)                               # krótki szczyt każdej frazy: melodia dochodzi do niego albo z niego schodzi krokami
+    assert heard(*[(45, 0.3), (47, 0.3), (50, 0.3)] * 20, *[(65, 0.3), (69, 0.3), (72, 0.3)] * 60) == (45, 72)     # niska zwrotka i dużo dłuższy wysoki refren
 
 
 # --- liczenie w tle -----------------------------------------------------------------------------------

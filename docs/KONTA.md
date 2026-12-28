@@ -199,7 +199,7 @@ albo z nazwą bez treści („Other”) zachowuje ten z pliku.
 
 ## Etap 3: panel użytkownika
 
-UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `features`: `"history"`, `"profile"`, `"follow"`, `"recommend"`, `"track-key"`.
+UI pokazuje funkcję dopiero, gdy serwer zgłosi ją w `features`: `"history"`, `"profile"`, `"follow"`, `"recommend"`, `"track-key"`, `"voice"`.
 Wszystko pod `/api/me` wymaga sesji (`401` dla gościa) i dotyczy wyłącznie własnego konta.
 
 | Funkcja | Metoda i ścieżka | Opis |

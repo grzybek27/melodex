@@ -32,6 +32,8 @@ FULL_GUEST = f"async () => {{ const {{ session }} = {MODULE % 'session'}; sessio
 REFUSE = f"async ([method, status]) => {{ const {{ accounts }} = {MODULE % 'accounts-api'}; const real = accounts[method]; accounts[method] = async () => {{ accounts[method] = real; throw Object.assign(new Error(status ? 'Zaloguj się' : 'Brak połączenia z serwerem'), {{ status }}); }}; }}"
 # Czy element widać w całości w przewijanej części okna.
 SEEN = "(id) => { const e = document.querySelector(`[data-testid=${id}]`).getBoundingClientRect(), b = document.querySelector('[data-testid=voice-dialog] .modal-body').getBoundingClientRect(); return e.height > 0 && e.top >= b.top - 1 && e.bottom <= b.bottom + 1; }"
+# Głos, który przeskakuje o oktawę: w dół co czwarty odczyt (także ten pierwszy), w górę co czwarty, i równy dźwięk z jedną pomyłką.
+CREAKY = f"async () => {{ const {{ holder }} = {MODULE % 'voice-pitch'}; return [(i) => i % 4 ? 45 : 33, (i) => i % 4 ? 45 : 57, (i) => i ? 60 : 48].map((voice) => {{ const push = holder(); let out; for (let i = 0; i < 24; i++) out = push(voice(i), i * 50); return out.held === 1 ? out.note : out; }}); }}"
 FOCUS = "document.activeElement.dataset.testid"
 ORDER = "[...document.querySelector('[data-testid=pitch-panel]').children].map((e) => e.dataset.testid || e.className)"
 # Kontrast znaków na obrazku, liczony z kolorów po nałożeniu warstw: melodia na polu głosu, to, co wystaje, na tle paska, granice pola na tle paska.
@@ -128,7 +130,7 @@ def _sing(page, q, name):
     raw = page.evaluate("Object.values(qaMic.want.audio)")
     q.check(before and not after and raw == [False, False, False], f"{name}: śpiewanie zatrzymuje utwór, a mikrofon działa bez poprawiania dźwięku")
     expect(tid("voice-low")).to_have_value(str(A2))
-    q.check(tid("voice-live").inner_text() == "Najniższy dźwięk: A2. Teraz najwyższy." and page.evaluate(FOCUS) == "voice-high-sing" and mic() == {"opened": 1, "closed": 0}, f"{name}: po najniższym dźwięku od razu kolej na najwyższy, mikrofon czeka włączony")
+    q.check(tid("voice-live").inner_text() == "Najniższy dźwięk: A2. Naciśnij „Zaśpiewaj” przy najwyższym." and page.evaluate(FOCUS) == "voice-high-sing" and mic() == {"opened": 1, "closed": 0}, f"{name}: po najniższym dźwięku okno mówi, co nacisnąć, a mikrofon czeka włączony")
     page.evaluate("qaMic.sing(63.8)")                       # trochę nieczysto: liczy się najbliższy dźwięk
     page.keyboard.press("Enter")
     expect(tid("voice-high")).to_have_value(str(E4))
@@ -160,6 +162,10 @@ def _trouble(page, q, name):
     q.check(tid("voice-low").input_value() == str(A2) and tid("voice-heard").inner_text() == "–", f"{name}: cisza niczego nie zmienia i dostaje podpowiedź")
     tid("voice-low-sing").click()
     q.check(page.evaluate("qaMic.opened === qaMic.closed") and live.inner_text() == "" and tid("voice-low-sing").inner_text() == "Zaśpiewaj", f"{name}: „Przerwij” wyłącza mikrofon")
+    page.evaluate("() => { let i = 0; window.qaTune = setInterval(() => qaMic.sing(i++ % 2 ? 50 : 55), 300); }"); tid("voice-low-sing").click()
+    expect(live).to_contain_text("i nie zmieniaj wysokości.", timeout=12000); page.evaluate("clearInterval(qaTune)"); tid("voice-low-sing").click()
+    q.check(tid("voice-low").input_value() == str(A2) and page.evaluate("qaMic.opened === qaMic.closed"), f"{name}: kto śpiewa melodię zamiast jednego dźwięku, dostaje tę samą podpowiedź")
+    q.check(page.evaluate(CREAKY) == [45, 45, 60], f"{name}: chrypiący głos nie daje dźwięku o oktawę obok {page.evaluate(CREAKY)}")
     page.evaluate("qaMic.sing(30)"); tid("voice-high-sing").click()
     page.wait_for_timeout(1500); page.keyboard.press("Escape"); expect(tid("voice-dialog")).to_have_count(0)
     q.check(page.evaluate("qaMic.opened === qaMic.closed") and tid("voice-open").inner_text() == "Zmień mój głos", f"{name}: Esc zamyka okno razem z mikrofonem i nic nie zapisuje")
@@ -176,7 +182,7 @@ def _trouble(page, q, name):
     q.check(tid("voice-low").input_value() == "40" and tid("voice-low-sing").inner_text() == "Zaśpiewaj" and page.evaluate("qaMic.opened === qaMic.closed"), f"{name}: spóźniona zgoda na mikrofon nie zmienia dźwięku wybranego z listy")
 
     tid("voice-high").select_option(""); page.evaluate("() => { window.qaMinute = 4000; qaMic.sing(45); }")
-    tid("voice-low-sing").click(); expect(live).to_have_text("Najniższy dźwięk: A2. Teraz najwyższy.")
+    tid("voice-low-sing").click(); expect(live).to_have_text("Najniższy dźwięk: A2. Naciśnij „Zaśpiewaj” przy najwyższym.")
     still = page.evaluate("qaMic.opened - qaMic.closed")
     expect(live).to_have_text("Mikrofon wyłączył się po minucie. Możesz spróbować jeszcze raz.", timeout=12000)
     q.check(still == 1 and page.evaluate("qaMic.opened === qaMic.closed"), f"{name}: mikrofon czekający na drugi dźwięk gaśnie po minucie")
@@ -341,9 +347,11 @@ def _settings(page, q, name):
 def _no_https(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     q.mock_as(page, "full"); _track(page, q, SHIFTED)
+    tid("product-play").click(); page.wait_for_timeout(1200); before = page.evaluate(PLAYER)["playing"]
     tid("voice-open").click()
     q.check(tid("voice-low-sing").count() + tid("voice-high-sing").count() == 0 and tid("voice-privacy").inner_text().startswith("Mikrofon działa tylko na stronie z HTTPS, więc wybierz dźwięki z listy i sprawdź je przyciskiem „Posłuchaj”."), f"{name}: bez HTTPS nie ma „Zaśpiewaj”, a okno mówi, co zrobić")
     _look(page, q, name, "okno bez HTTPS", "9-bez-https", DIALOG)
-    tid("voice-low").select_option(str(A2)); tid("voice-high").select_option(str(E4)); tid("voice-save").click()
-    expect(tid("voice-advice")).to_contain_text("+3 półtony")
+    tid("voice-low").select_option(str(A2)); tid("voice-high").select_option(str(E4)); page.evaluate("qaNotes.length = 0"); tid("voice-low-play").click(); page.wait_for_timeout(200)
+    q.check(before and not page.evaluate(PLAYER)["playing"] and page.evaluate("qaNotes") == [A2], f"{name}: „Posłuchaj” zatrzymuje utwór, żeby było słychać sam dźwięk")
+    tid("voice-save").click(); expect(tid("voice-advice")).to_contain_text("+3 półtony")
     q.check(page.evaluate("qaMic.opened") == 0, f"{name}: podpowiedź działa z samej listy")

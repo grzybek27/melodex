@@ -582,7 +582,7 @@ Matches = {
 
 ### Tonacja do mojego głosu
 
-Podpowiada, o ile zmienić tonację, żeby melodia zmieściła się w czyimś głosie. Dla wszystkich, także bez konta. Po wyłączeniu `voice` w `/api/settings/processing` dostaje ją tylko administrator i liczą się tylko utwory, które otworzy, a po wyłączeniu `pitch` nie dostaje jej nikt.
+Podpowiada, o ile zmienić tonację, żeby melodia zmieściła się w czyimś głosie. Skalę melodii oddaje wszystkim, także bez konta, a podpowiedź widzi na stronie ten, kto może zmienić tonację: osoba z pełnym dostępem albo konto z demem w innych tonacjach. Po wyłączeniu `voice` w `/api/settings/processing` dostaje ją tylko administrator i liczą się tylko utwory, które otworzy, a po wyłączeniu `pitch` nie dostaje jej nikt.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
@@ -593,7 +593,7 @@ Podpowiada, o ile zmienić tonację, żeby melodia zmieściła się w czyimś g�
 
 - Skalę liczy `backend/melodex/melody.py` z wokalu, który rozdzielił kontener separacji: bez sieci neuronowej, w osobnym procesie i jednym wątku. Utwór, na który ktoś patrzy, idzie pierwszy, a pozostałe rozdzielone liczą się same, gdy nie trwa nic ważniejszego.
 - Wynik zostaje w bazie także wtedy, gdy kontener usunie ścieżki, ktoś wyłączy separację albo utwór zniknie z biblioteki i wróci. Należy do nagrania: przeniesiony plik zachowuje skalę, inny pod tą samą ścieżką nie, a po rozdzieleniu od nowa liczy się ona jeszcze raz.
-- Skrajny dźwięk musi trwać łącznie co najmniej 0,4 s i 0,7% czasu śpiewu, więc pojedyncze okrzyki i pomyłki się nie liczą. Cichych resztek instrumentów też nie bierze pod uwagę, dlatego utwór bez śpiewu ma `scale: null`. Chórki i ozdobniki, które słychać w wokalu, mogą jednak poszerzyć skalę.
+- Skrajny dźwięk musi trwać łącznie co najmniej 0,4 s i 0,7% czasu śpiewu, więc pojedyncze okrzyki i pomyłki się nie liczą. Krótki dźwięk daleko od śpiewu z 10 sekund przed nim i po nim liczy się tylko wtedy, gdy melodia dochodzi do niego krokami; inaczej to zwykle chórek albo pomyłka o oktawę. Cichych resztek instrumentów też nie bierze pod uwagę, dlatego utwór bez śpiewu ma `scale: null`. Chórki i ozdobniki, które słychać w wokalu, mogą jednak poszerzyć skalę.
 - O ile zmienić tonację, liczy strona (`web/js/voice-fit.js`): najmniejsza zmiana, przy której melodia mieści się w głosie, także śpiewana oktawę niżej albo wyżej niż w nagraniu. Taka oktawa liczy się jak 4 półtony, więc wygrywa dopiero, gdy oszczędza większą zmianę. Gdy melodia nie mieści się nigdzie, wygrywa zmiana, przy której wystaje najmniej.
 - Śpiew do mikrofonu rozpoznaje sama przeglądarka (`web/js/voice-pitch.js`): nic nie jest nagrywane ani wysyłane. Przeglądarki dają mikrofon tylko stronom z HTTPS; bez niego dźwięki wybiera się z listy.
 

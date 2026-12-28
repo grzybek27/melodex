@@ -33,15 +33,18 @@ export function pitchOf(x, rate) {
 
 /** Czeka, aż ktoś utrzyma jeden dźwięk. Zwrócona funkcja bierze wysokość (albo null) i czas w ms, oddaje {note, held: 0–1}. */
 export function holder() {
-  let heard = [], from = 0, last = -Infinity;
+  let heard = [], octaves = 0, from = 0, last = -Infinity;
   const middle = () => [...heard].sort((a, b) => a - b)[heard.length >> 1];
   return (midi, now) => {
-    if (midi != null && (!heard.length || Math.abs(midi - middle()) <= NEAR)) {
+    const away = midi == null || !heard.length ? 0 : Math.abs(midi - middle());
+    if (midi != null && away <= NEAR) {
       if (!heard.length) from = now;
       heard.push(midi);
       last = now;
-    } else if (now - last > GAP_MS) { // cisza albo inny dźwięk; krótkie potknięcie nie przerywa
+    } else if (now - last > GAP_MS || (Math.abs(away - 12) <= NEAR && ++octaves > heard.length)) {
+      // Cisza, inny dźwięk albo głos chrypi i częściej słychać go o oktawę obok niż na początku. Krótkie potknięcie nie przerywa.
       heard = midi == null ? [] : [midi];
+      octaves = 0;
       from = last = now;
     }
     return heard.length ? { note: Math.round(middle()), held: Math.min(1, (last - from) / HOLD_MS) } : { note: null, held: 0 };

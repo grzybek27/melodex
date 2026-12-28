@@ -21,7 +21,9 @@ BEST = 0.05                      # o tyle najwyżej gorszy od najlepszego może 
 QUIET = 30.0                     # dB poniżej głośnego śpiewu: to już pogłos i resztki po separacji
 SILENT = -45.0                   # dB: ciszej nikt nie śpiewa, a z utworu bez śpiewu separacja zostawia same ciche resztki instrumentów
 STEADY, HOLD = 1.0, 9            # przez tyle klatek wysokość zmienia się najwyżej o tyle półtonów
-NEAR, LEAP, LONG = 500, 8.5, 40  # dźwięk krótszy niż LONG klatek i o LEAP półtonów od śpiewu z NEAR klatek przed nim i po nim to pomyłka o oktawę albo chórek
+GAP, SWAY = 18, 1.5              # krótsza przerwa (w klatkach) i mniejsza zmiana wysokości, np. wibrato, nie kończą dźwięku
+NEAR, LEAP = 1000, 8.5           # dźwięk o tyle półtonów wyżej albo niżej niż śpiew z NEAR klatek przed nim i po nim to pomyłka o oktawę albo chórek,
+LONG, STEP = 150, 6.0            # chyba że trwa tyle klatek albo melodia dochodzi do niego krokami mniejszymi niż tyle półtonów
 EDGE, EDGE_SHARE = 0.4, 0.007    # skrajny dźwięk musi trwać łącznie tyle sekund i taką część śpiewu, inaczej to pomyłka albo okrzyk
 APART, FEW = 7.0, 0.05           # dźwięki o tyle półtonów dalej niż reszta i z mniejszą częścią śpiewu to przeciek innego instrumentu
 MIN_SUNG = 8.0                   # s; mniej śpiewu to za mało, żeby mówić o melodii (rap, mowa, utwór bez wokalu)
@@ -72,15 +74,20 @@ def held(midi: np.ndarray, level: np.ndarray) -> np.ndarray:
     around = np.lib.stride_tricks.sliding_window_view(np.pad(midi, HOLD // 2, constant_values=np.nan), HOLD)
     steady = np.max(around, axis=1) - np.min(around, axis=1) <= STEADY       # NaN w pobliżu daje fałsz
     at = np.flatnonzero(steady & (level > max(loud - QUIET, SILENT)))
+    if not len(at):
+        return np.empty(0)
     notes = np.median(around[at], axis=1)
-    kept = [np.empty(0)]
-    for part in np.split(np.arange(len(at)), np.flatnonzero((np.diff(at) > 1) | (np.abs(np.diff(notes)) > STEADY)) + 1):       # dźwięk po dźwięku
-        if 0 < len(part) < LONG:
-            near = notes[np.searchsorted(at, at[part[0]] - NEAR):np.searchsorted(at, at[part[-1]] + NEAR, "right")]
-            if abs(np.median(notes[part]) - np.median(near)) >= LEAP:
-                continue
-        kept.append(notes[part])
-    return np.concatenate(kept)
+    sounds = np.split(np.arange(len(at)), np.flatnonzero((np.diff(at) > GAP) | (np.abs(np.diff(notes)) > SWAY)) + 1)
+    middle, sure = [np.median(notes[s]) for s in sounds], []
+    for s, m in zip(sounds, middle):
+        near = notes[np.searchsorted(at, at[s[0]] - NEAR):np.searchsorted(at, at[s[-1]] + NEAR, "right")]
+        sure.append(abs(m - np.median(near)) < LEAP or at[s[-1]] - at[s[0]] >= LONG)
+    for order in (range(len(sounds)), range(len(sounds) - 1, -1, -1)):       # sąsiad może być przed dźwiękiem albo po nim
+        last = None
+        for i in order:
+            if sure[i] or (last is not None and abs(middle[i] - last) < STEP):
+                sure[i], last = True, middle[i]
+    return np.concatenate([np.empty(0), *(notes[s] for s, ok in zip(sounds, sure) if ok)])
 
 
 def scale(found: np.ndarray) -> tuple[float, float] | None:

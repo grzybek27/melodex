@@ -151,7 +151,7 @@ function openVoice(onChange) {
     const singText = h('span'), sing = canSing() ? h('button.btn', { type: 'button', testid: `voice-${id}-sing` }, icon('mic'), singText) : null;
     const f = { label, which, select, play, sing, singText, get: () => (select.value ? Number(select.value) : null) };
     select.addEventListener('change', () => { rest(); say(''); check(); });
-    play.addEventListener('click', () => { rest(); say(''); playNote(f.get()); });
+    play.addEventListener('click', () => { rest(); say(''); player.pause(); playNote(f.get()); }); // spod okna utworu nie da się zatrzymać
     sing?.addEventListener('click', () => (active === f ? (rest(), say('')) : listen(f)));
     f.el = h('div.voice-field', { role: 'group', 'aria-labelledby': `voice-${id}-label` }, h('label.label', { id: `voice-${id}-label`, for: `voice-${id}`, text: label }), h('div.voice-tools', select, play, sing));
     return f;
@@ -220,17 +220,16 @@ function openVoice(onChange) {
       const now = performance.now(), { note, held } = push(mic.hear(), now);
       heard.textContent = note == null ? '–' : noteName(note);
       bar.firstElementChild.style.width = `${Math.round(held * 100)}%`;
-      if (note != null) {
-        last = now;
-        if (held >= 1) caught(f, clamp(note, LOWEST, HIGHEST));
-      } else if (now - last > QUIET_MS) say('Nie słyszymy jednego wyraźnego dźwięku. Zaśpiewaj głośniej, bliżej mikrofonu, i nie zmieniaj wysokości.');
+      if (held >= 1) caught(f, clamp(note, LOWEST, HIGHEST));
+      else if (held > 0.5) last = now;
+      else if (now - last > QUIET_MS) say('Nie słyszymy jednego wyraźnego dźwięku. Zaśpiewaj głośniej, bliżej mikrofonu, i nie zmieniaj wysokości.');
     }, LISTEN_MS);
   }
   function caught(f, note) {
     const other = f === low ? high : low, more = other.get() == null;
     f.select.value = String(note);
     rest(more);
-    say(`${f.label}: ${noteName(note)}.${more ? ` Teraz ${other.which}.` : ''}`);
+    say(`${f.label}: ${noteName(note)}.${more ? ` Naciśnij „Zaśpiewaj” przy ${other.which}m.` : ''}`);
     (more ? other.sing : save.disabled ? f.select : save).focus();
   }
 
