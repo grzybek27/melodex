@@ -176,7 +176,7 @@ function initNews() {
   link.append(badge);
   const draw = () => {
     const under = (kind) => session.inbox?.kinds.includes(kind);
-    const n = (under('followed') ? 0 : session.news.followed) + (under('request') ? 0 : session.news.requests) + (under('support_reply') ? 0 : session.news.support);
+    const n = (under('followed') ? 0 : session.news.followed) + (under('watched') ? 0 : session.news.watched) + (under('request') ? 0 : session.news.requests) + (under('support_reply') ? 0 : session.news.support);
     badge.hidden = !n;
     badge.replaceChildren(h('span', { 'aria-hidden': 'true', text: n > 99 ? '99+' : String(n) }), h('span.sr-only', { text: `, ${plural(n, 'nowość', 'nowości', 'nowości')}` }));
   };

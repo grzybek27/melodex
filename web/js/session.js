@@ -17,11 +17,13 @@ class Session extends EventTarget {
   /** Funkcje, które serwer już obsługuje (docs/KONTA.md). Starszy serwer nie zgłasza żadnej. */
   features = new Set();
   following = new Set();
+  /** Obserwowane gatunki, kolekcje i wyszukiwania: [{id, q, category}]. */
+  watches = [];
   /** Zapamiętana tonacja: id utworu -> półtony; własne oceny: id utworu -> 1–5. */
   keys = new Map();
   ratings = new Map();
-  /** Czego jeszcze nie widział: nowe utwory obserwowanych, odpowiedzi na zgłoszenia i od obsługi. */
-  news = { followed: 0, requests: 0, support: 0 };
+  /** Czego jeszcze nie widział: nowe utwory obserwowanych wykonawców, gatunków i wyszukiwań, odpowiedzi na zgłoszenia i od obsługi. */
+  news = { followed: 0, watched: 0, requests: 0, support: 0 };
   /** Dzwonek: {unread, kinds}; null, gdy administrator go wyłączył albo nikt się nie zalogował. */
   inbox = null;
   /** Wielkość kafli i strona startowa (prefs.js); {} dla gościa. */
@@ -82,13 +84,14 @@ class Session extends EventTarget {
     this.favorites = new Set(lib.favorites);
     this.lists = lib.lists;
     this.following = new Set(lib.following);
+    this.watches = lib.watches || [];
     const byId = (o) => new Map(Object.entries(o || {}).map(([id, v]) => [Number(id), v]));
     this.keys = byId(lib.keys);
     this.ratings = byId(lib.ratings);
     this.#changed();
   }
 
-  /** Po obejrzeniu; `kind`: followed | requests. */
+  /** Po obejrzeniu; `kind`: followed | watched | requests. */
   seenNews(kind) {
     this.#setNews({ ...this.news, [kind]: 0 });
     if (this.inbox?.unread) this.syncNews().catch(() => {}); // to samo gaśnie pod dzwonkiem
@@ -110,7 +113,7 @@ class Session extends EventTarget {
   }
 
   #setNews(news) {
-    const next = { followed: news?.followed || 0, requests: news?.requests || 0, support: news?.support || 0 };
+    const next = { followed: news?.followed || 0, watched: news?.watched || 0, requests: news?.requests || 0, support: news?.support || 0 };
     if (Object.keys(next).every((k) => next[k] === this.news[k])) return;
     this.news = next;
     this.dispatchEvent(new Event('news'));
@@ -130,6 +133,11 @@ class Session extends EventTarget {
 
   setPrefs(prefs) {
     this.prefs = prefs;
+    this.#changed();
+  }
+
+  setWatches(watches) {
+    this.watches = watches;
     this.#changed();
   }
 
@@ -169,6 +177,7 @@ class Session extends EventTarget {
     this.favorites = new Set();
     this.lists = [];
     this.following = new Set();
+    this.watches = [];
     this.keys = new Map();
     this.ratings = new Map();
     this.#changed();

@@ -91,7 +91,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `inbox` (KONTA.md, „Powiadomienia”), `quota` i `group` (nazwa grupy, jeśli administrator pozwolił ją pokazać, inaczej `null`). `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `inbox` (KONTA.md, „Powiadomienia”), `quota` i `group` (nazwa grupy, jeśli administrator pozwolił ją pokazać, inaczej `null`). `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "watched": 1, "requests": 1}`: nowe utwory obserwowanych wykonawców oraz gatunków i wyszukiwań, nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -200,7 +200,7 @@ Wiadomość administratora do klientów, tylko pod dzwonek:
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary], "following": [wykonawca], "keys": {"<id>": półtony}, "ratings": {"<id>": 1–5}}`; bez utworów, których plik zniknął |
+| GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary], "following": [wykonawca], "keys": {"<id>": półtony}, "ratings": {"<id>": 1–5}, "watches": [{"id", "q", "category"}]}`; bez utworów, których plik zniknął |
 | GET | `/api/me/favorites` | `{"items": [ListItem]}`, najnowsze pierwsze |
 | PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem; `404` nieznany utwór (tylko PUT) |
 | GET | `/api/lists` | `{"items": [ListSummary]}`, własne i współtworzone (`role: "editor"`), ostatnio zmienione pierwsze |
@@ -246,6 +246,12 @@ Rule = {"q": "remix rok:2010-2020", "category": "genre:Dance", "sort": "new", "l
 - `q`: składnia wyszukiwarki, może być puste. `category`: id z `/api/categories` albo `null`. `sort`: `new`, `title`, `artist` albo `popular` (pobrania, potem odsłuchy). `limit`: 1–500.
 - ListSummary takiej listy ma dodatkowo `"live": true`, a u właściciela także `rule` z polem `category_name` (`null`, gdy kategorii już nie ma). W ListItem `item_id` jest równe id utworu, `added_by` to `null`, a `added_at` to data dodania do katalogu.
 - `POST` i `DELETE` pozycji, zmiana kolejności i nowe zaproszenie dają `409`. Po wyłączeniu funkcji `409` dają też tworzenie, zmiana warunków i podgląd.
+
+#### Obserwowanie gatunków i wyszukiwań
+
+Działa, gdy serwer zgłosi `"watches"` w `features`. Endpointy klienta (`/api/me/watches`) i zachowanie: [KONTA.md](KONTA.md).
+
+`GET /api/settings/watches` 🔒, `PUT /api/settings/watches` 🔒: `{"on": true, "limit": 20}`, włącznik i liczba obserwowań na konto (1–50). `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje, a mniejszy limit nie rusza już zapisanych. Nie widać, kto co obserwuje.
 
 ### Panel użytkownika, oceny, komentarze i poczta
 
@@ -564,7 +570,7 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 
 ### Powiadomienia klientów
 
-`GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, request, access, access_reply, support_reply, broadcast}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.
+`GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, watched, request, access, access_reply, support_reply, broadcast}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.
 
 E-mail z nowościami, domyślnie wyłączony (po stronie klienta: KONTA.md):
 

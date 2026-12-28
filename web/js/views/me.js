@@ -13,6 +13,7 @@ import { session } from '../session.js';
 import { setTitle } from '../brand.js';
 import { favorites } from './me-favorites.js';
 import { forYou } from './me-foryou.js';
+import { watched } from './me-watch.js';
 import { history } from './me-history.js';
 import { requests } from './me-requests.js';
 import { account } from './me-account.js';
@@ -20,16 +21,16 @@ import { personal } from './me-prefs.js';
 import { notify } from './me-notify.js';
 import { messages } from './me-messages.js';
 
-/** Zakładka -> rodzaj nowości z session.news. */
-const NEWS = { 'dla-ciebie': 'followed', zgloszenia: 'requests', wiadomosci: 'support' };
+/** Zakładka -> rodzaje nowości z session.news. */
+const NEWS = { 'dla-ciebie': ['followed', 'watched'], zgloszenia: ['requests'], wiadomosci: ['support'] };
 function tabNews(id) {
-  const n = session.news[NEWS[id]];
+  const n = (NEWS[id] || []).reduce((sum, kind) => sum + session.news[kind], 0);
   return n ? h('b.news-badge', { testid: `news-${id}`, title: `Nowe: ${n}`, 'aria-label': `, nowe: ${n}`, text: n > 99 ? '99+' : String(n) }) : null;
 }
 
 /** [adres, nazwa, ikona, widok, wymagane funkcje serwera (wystarczy jedna), zakładka nadrzędna] */
 const TABS = [
-  ['dla-ciebie', 'Dla Ciebie', 'star', forYou, ['recommend', 'follow']],
+  ['dla-ciebie', 'Dla Ciebie', 'star', (body, signal, ctx) => (ctx.id ? watched : forYou)(body, signal, ctx), ['recommend', 'follow', 'watches']],
   ['ulubione', 'Ulubione', 'heart', favorites],
   ['listy', 'Listy', 'queue', lists],
   ['historia', 'Historia', 'clock', history, ['history']],
