@@ -182,7 +182,7 @@ def czysty(browser, q, mobile=False):
     switch.uncheck(); page.wait_for_timeout(500); fake("clean", HELD); switch.check(); expect(toast()).to_contain_text("jeszcze czeka. Kolejka kontenera separacji jest wstrzymana")
     tid("clean-kind-violence").check(); expect(status).to_have_text("Rozdzielam wokal i podkład: w kolejce (pozycja 1). Kolejka kontenera separacji jest wstrzymana.")
     check(not state()["playing"], "gdy praca stoi, panel i odtwarzacz mówią dlaczego"); look("wstrzymana kolejka", "3-czeka", tid("clean-panel"))
-    fake("clean", OLD_ERROR); tid("clean-kind-violence").uncheck(); expect(status).to_contain_text("Nie udało się przetworzyć"); switch.uncheck(); switch.check(); page.wait_for_timeout(2500)
+    fake("clean", OLD_ERROR); tid("clean-kind-violence").uncheck(); expect(status).to_contain_text("Nie udało się przetworzyć"); tid("product-play").click(); expect(status).to_contain_text("Wyciszono 2 miejsca", timeout=9000)
     s = state(); check(s["playing"] and muted(), f"po dawnym błędzie odsłuch próbuje raz jeszcze i gra ({s['src'][-45:]})"); real("clean"); seek(5)
     check(not files, "odsłuch niczego nie pobiera")
     src = state()["src"]; tid("clean-kind-vulgar").uncheck(); page.wait_for_timeout(1200)

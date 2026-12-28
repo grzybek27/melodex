@@ -198,7 +198,7 @@ export function cleanPanel(t, signal, cleanups) {
   const onDemo = (e) => { if (!full && e.detail.id === t.id && 'muted' in e.detail.info) showDemo(e.detail.info); };
   const onTrack = () => {
     drawPlay();
-    if (full && player.current?.id === t.id && state?.status === 'none') load(); // odsłuch zlecił brakujący plik
+    if (full && player.current?.id === t.id && ['none', 'error'].includes(state?.status)) load(); // odsłuch zlecił brakujący plik
   };
   /** Administrator zmienił miejsca, tekst albo oznaczenie, więc poprzedni plik już nie istnieje. */
   function moved() { player.expire(t.id); refresh(); }
