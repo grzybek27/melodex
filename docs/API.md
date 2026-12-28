@@ -508,7 +508,7 @@ Podpowiedzi, co zagrać następne: zgodna tonacja i podobne tempo. Dla wszystkic
 
 ```json
 Matches = {
-  "key": "used", "tempo": "used",     // po czym dobrano: used | unsure (wynik tego utworu jest niepewny) | unknown (jeszcze go nie ma) | off (wyłączona funkcja pitch albo bpm)
+  "key": "used", "tempo": "used",     // po czym dobrano: used | unsure (wynik tego utworu jest niepewny) | unknown (nie ma wyniku) | off (wyłączona funkcja pitch albo bpm)
   "items": [{…Track, "fit": {
     "key": {"tonic": 4, "mode": "minor", "name": "e-moll (Em)"}, "relation": "near",   // same | relative (te same dźwięki, np. a-moll i C-dur) | near (sąsiednia na kole kwintowym); null, gdy nie dobrano po tonacji
     "bpm": 64.0, "pace": "half"}}]                                                     // same | half (dwa razy wolniejszy) | double; null, gdy nie dobrano po tempie

@@ -10,14 +10,15 @@ import { knownKey } from '../views/pitch.js';
 const TITLE = 'Co pasuje do tego utworu', LIMIT = 12;
 const PACE = { same: 'podobne tempo', half: 'połowa tempa', double: 'podwójne tempo' };
 
-/** Dlaczego pasuje, jedną linijką na kafelek: „Ta sama tonacja, 126 BPM”. */
-export function fitNote({ key, relation, bpm, pace }) {
-  const text = [
-    key && (relation === 'same' ? 'ta sama tonacja' : `zgodna tonacja: ${key.name}`),
-    pace && (pace !== 'same' || !key) && PACE[pace],
-    bpm && bpmText({ value: bpm, sure: true }),
-  ].filter(Boolean).join(', ');
-  return text[0].toUpperCase() + text.slice(1);
+/** Dlaczego pasuje, krótko na kafelek: „Ta sama tonacja, 126 BPM”. Nazwa tonacji i liczba zostają w całości w jednej linijce. */
+function fitNote({ key, relation, bpm, pace }) {
+  const whole = (text) => h('span', { text });
+  const parts = [
+    key && (relation === 'same' ? 'Ta sama tonacja' : ['Zgodna tonacja: ', whole(key.name)]),
+    pace && (!key ? PACE[pace].replace(/^./, (c) => c.toUpperCase()) : pace !== 'same' && PACE[pace]),
+    bpm && whole(bpmText({ value: bpm, sure: true })),
+  ];
+  return parts.filter(Boolean).map((part, i) => (i ? [', ', part] : part));
 }
 
 /** Po czym dobraliśmy. `key` i `tempo`: used | unsure | unknown | off (wyłączone, o tym słuchaczowi nie mówimy). */

@@ -66,12 +66,12 @@ export function processingSettings(signal, onUnauthorized, open) {
     }));
   }
 
-  /** Pod włącznikiem „Co pasuje do tego utworu”: z ilu utworów wybieramy. Tempo liczy się samo, a tonacje dopiero na żądanie. */
+  /** Pod włącznikiem „Co pasuje do tego utworu”: ile utworów się do tego nadaje. Tempo liczy się samo, a tonacje dopiero na żądanie. */
   const matchable = (() => {
     const text = h('span'), link = h('a', { href: '#/settings/dzwiek', testid: 'matching-prepare', text: 'Przygotuj całą bibliotekę', on: { click: (e) => { e.preventDefault(); open('prepare-now'); } } });
     const el = h('p.muted.check-note', { testid: 'matching-ready' }, text, ' ', link);
     return { el, draw({ features: f, library: lib }) {
-      text.textContent = f.pitch && f.bpm ? `Tonację i tempo znamy na pewno w ${fmtNum(lib.matchable)} z ${fmtNum(lib.total)} utworów i tylko z nich wybieramy.`
+      text.textContent = f.pitch && f.bpm ? `Tonację i tempo znamy na pewno w ${fmtNum(lib.matchable)} z ${fmtNum(lib.total)} utworów. Im więcej takich, tym więcej podpowiedzi.`
         : f.pitch ? 'Tempo utworów jest wyłączone, więc dobieramy tylko po tonacji.'
           : f.bpm ? 'Zmiana tonacji jest wyłączona, więc dobieramy tylko po tempie.' : 'Zmiana tonacji i tempo utworów są wyłączone, więc nie mamy po czym dobierać.';
       link.hidden = !f.pitch || !lib.left.key;

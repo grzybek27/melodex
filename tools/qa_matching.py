@@ -75,6 +75,8 @@ def _guest(page, q, name):
         if not (x["note"].startswith("Ta sama tonacja, " if k == key else "Zgodna tonacja: ") and x["note"].endswith(f", {round(b)} BPM") and abs(b / tempo - 1) <= 0.06):
             wrong.append(x)
     q.check(len(tiles) == 5 and not wrong, f"{name}: notki zgadzają się z tonacją i tempem na stronach tych utworów {wrong or [x['note'] for x in tiles]}")
+    broken = page.evaluate("[...document.querySelectorAll('[data-testid=matching] .pc-note span')].filter(e => e.getClientRects().length !== 1).map(e => e.textContent)")
+    q.check(not broken, f"{name}: nazwa tonacji i liczba nie łamią się na dwie linijki {broken}")
     same = [x["note"].startswith("Ta sama") for x in tiles]
     q.check(same == sorted(same, reverse=True) and True in same and False in same, f"{name}: ta sama tonacja jest przed zgodną {same}")
     q.check(max(sum(x["artist"] == y["artist"] for y in tiles) for x in tiles) <= 2, f"{name}: najwyżej dwa utwory jednego wykonawcy")
@@ -161,7 +163,9 @@ def _settings(page, q, name):
     known, total = page.evaluate(KNOWN)
     q.go(page, "/?mock=1#/settings/dzwiek", 900)
     ready, link = tid("matching-ready"), tid("matching-prepare")
-    q.check(0 < known < total and f"znamy na pewno w {known} z {total} utworów" in ready.inner_text() and tid("matching-enabled").is_checked(), f"{name}: pod włącznikiem widać, z ilu utworów wybieramy: {ready.inner_text()!r}")
+    q.check(0 < known < total and f"znamy na pewno w {known} z {total} utworów" in ready.inner_text() and tid("matching-enabled").is_checked(), f"{name}: pod włącznikiem widać, ile utworów się do tego nadaje: {ready.inner_text()!r}")
+    left = page.evaluate("[document.querySelector('#matching-enabled + span'), document.querySelector('[data-testid=matching-ready]')].map(e => Math.round(e.getBoundingClientRect().left))")
+    q.check(left[0] == left[1], f"{name}: liczba stoi równo z opisem włącznika {left}")
     _look(page, q, name, "włącznik", "4-ustawienia", "[data-testid=matching-ready]")
     link.click(); page.wait_for_timeout(900)
     q.check(page.evaluate("document.activeElement.dataset.testid") == "prepare-now" and page.evaluate("(() => { const r = document.activeElement.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; })()"), f"{name}: odnośnik przenosi do „Przygotuj całą bibliotekę teraz”")
