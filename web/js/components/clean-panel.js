@@ -95,7 +95,7 @@ export function cleanPanel(t, signal, cleanups) {
     if (on) kinds.mark(s.present || []);
     else if (learn(s.present)) { refresh(); return; } // dopiero rozpoznany tekst pokazał, co w nim jest
     const costly = ['none', 'unchecked', 'error'].includes(s.status) && (s.status === 'error' || s.missing?.length > 0 || !s.can_order);
-    text.textContent = on ? `${cleanStep(s)}. Możesz zamknąć stronę, praca trwa dalej.`
+    text.textContent = on ? `${cleanStep(s)}. ${s.message || 'Możesz zamknąć stronę, praca trwa dalej.'}`
       : s.status !== 'none' || costly ? cleanSummary(s)
         : listens ? 'Możesz słuchać od razu. Przed pierwszym odsłuchem serwer przez chwilę przygotuje tę wersję.' : 'Plik przygotuje się po kliknięciu „Pobierz”. Potrwa to chwilę.';
     bar.hidden = !on;

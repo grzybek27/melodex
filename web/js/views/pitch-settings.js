@@ -54,7 +54,7 @@ export function pitchSettings(signal, onUnauthorized, pickFolder) {
     const form = h('form', { novalidate: true },
       h('div.set-grid', h('div.set-field',
         h('label.label', { for: 'pitch-limit', text: 'Limit miejsca (GB)' }), limit,
-        h('p.muted', { id: 'pitch-limit-hint', text: 'Po przekroczeniu nowe pliki zastępują te najdawniej używane.' }))),
+        h('p.muted', { id: 'pitch-limit-hint', text: 'Po przekroczeniu nowe pliki zastępują te najdawniej używane, a wersje bez wybranych treści znikają na końcu.' }))),
       h('h3.set-h3', { text: 'Folder zapisu' }),
       h('div.dir-item.pitch-dir', icon('folder'), where, choose, reset),
       h('p.note', icon('info'), h('span', { text: 'W wybranym miejscu powstanie podfolder melodex-tonacje, a gotowe pliki zostaną do niego przeniesione. Folder z dysku hosta dodasz skryptem melodex.sh (»Dodaj folder na pliki tonacji«).' })),

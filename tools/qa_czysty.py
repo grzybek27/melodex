@@ -20,6 +20,11 @@ SLOW = "async (old, n, ...a) => { await new Promise((r) => { setTimeout(r, 900);
 LATE = "async (old, n, ...a) => { if (!window.qaOnline) throw Object.assign(new Error('Brak połączenia'), { status: 0 }); return { ...await old(...a), present: ['vulgar', 'drugs'] }; }"
 # Ktoś przewija (także z tekstu albo z klawiatury), gdy wersja się przygotowuje, a potem wstrzymuje.
 HURRY = f"async (sec) => {{ const {{ player: p }} = {MODULE % 'player'}; p.seek(sec); p.resume(); p.pause(); }}"
+# Kontener separacji wstrzymano albo nie ma w nim miejsca: zlecenie czeka i mówi dlaczego.
+HELD = "async (old, n, ...a) => ({ ...await old(...a), status: 'queued', step: 'stems', progress: 0, queue_position: 1, url: null, message: 'Kolejka kontenera separacji jest wstrzymana.' })"
+# Plik nie powstał przy poprzednim odsłuchu, a kontener dawno już działa.
+OLD_ERROR = "async (old, n, ...a) => ({ ...await old(...a), ...(n < 3 ? { status: 'error', url: null, download_url: null, missing: [], can_order: true, message: 'Nie udało się przetworzyć utworu' } : {}) })"
+LONGER = "async (old, n, ...a) => { const x = await old(...a); return { ...x, length: x.length + 60 }; }"
 FAILS = "async (old, n, ...a) => { await new Promise((r) => { setTimeout(r, 1500); }); return { ...await old(...a), status: 'error', url: null, message: 'Nie udało się przygotować pliku.' }; }"
 NO_URL = "async (old, n, ...a) => ({ ...await old(...a), url: null, download_url: null })"
 BUSY = "(old, n, ...a) => { if (n === 1) throw Object.assign(new Error('Serwer przetwarza już inne utwory. Spróbuj za chwilę.'), { status: 429 }); return old(...a); }"
@@ -170,10 +175,15 @@ def czysty(browser, q, mobile=False):
     switch.check(); page.wait_for_timeout(300); page.evaluate(HURRY, 7); page.wait_for_timeout(300)
     s = state(); check(not s["playing"] and not s["preparing"] and s["t"] == 7 and label() == "Posłuchaj", f"przewinięcie i pauza w trakcie przygotowywania: cisza i ta chwila ({s['t']:.1f})")
     switch.uncheck(); real("clean"); tid("clean-play").click(); page.wait_for_timeout(1200); s = state(); check(s["playing"] and muted() and 7 <= s["t"] < 10, f"jedno kliknięcie wznawia od wybranej chwili ({s['t']:.1f})")
-    switch.uncheck(); page.wait_for_timeout(600); tid("loop-start").click(); page.wait_for_timeout(1300); tid("loop-end").click(); fake("clean", FAILS); switch.check(); page.wait_for_timeout(300); page.evaluate("async (sec) => { " + SEEK_ONLY + " }", 12)
+    switch.uncheck(); page.wait_for_timeout(600); tid("loop-start").click(); page.wait_for_timeout(1300); tid("loop-end").click(); fake("clean", FAILS); fake("orderClean", FAILS); switch.check(); page.wait_for_timeout(300); page.evaluate("async (sec) => { " + SEEK_ONLY + " }", 12)
     expect(toast()).to_contain_text("Nie udało się przygotować pliku"); check(tid("loop-off").is_visible(), "pętla została, więc nadal da się ją wyłączyć"); tid("loop-off").click()
     toast().get_by_role("button", name="Odtwórz mimo to").click(); page.wait_for_timeout(700); s = state(); check(s["playing"] and 12 <= s["t"] < 14, f"„Odtwórz mimo to” zaczyna tam, gdzie ktoś przewinął ({s['t']:.1f})")
-    real("clean"); switch.uncheck(); tid("clean-kind-violence").uncheck(); switch.check(); page.wait_for_timeout(1500); seek(5)
+    real("clean"); real("orderClean"); switch.uncheck(); tid("clean-kind-violence").uncheck(); switch.check(); page.wait_for_timeout(1500); seek(5)
+    switch.uncheck(); page.wait_for_timeout(500); fake("clean", HELD); switch.check(); expect(toast()).to_contain_text("jeszcze czeka. Kolejka kontenera separacji jest wstrzymana")
+    tid("clean-kind-violence").check(); expect(status).to_have_text("Rozdzielam wokal i podkład: w kolejce (pozycja 1). Kolejka kontenera separacji jest wstrzymana.")
+    check(not state()["playing"], "gdy praca stoi, panel i odtwarzacz mówią dlaczego"); look("wstrzymana kolejka", "3-czeka", tid("clean-panel"))
+    fake("clean", OLD_ERROR); tid("clean-kind-violence").uncheck(); expect(status).to_contain_text("Nie udało się przetworzyć"); switch.uncheck(); switch.check(); page.wait_for_timeout(2500)
+    s = state(); check(s["playing"] and muted(), f"po dawnym błędzie odsłuch próbuje raz jeszcze i gra ({s['src'][-45:]})"); real("clean"); seek(5)
     check(not files, "odsłuch niczego nie pobiera")
     src = state()["src"]; tid("clean-kind-vulgar").uncheck(); page.wait_for_timeout(1200)
     check(state()["playing"] and state()["src"] == src and muted(), "gdy nic nie jest zaznaczone, gra dalej ta sama wersja")
@@ -241,6 +251,9 @@ def czysty(browser, q, mobile=False):
     tid("clean-place-lost").click(); tid("clean-place-save").click()
     check("Wpisz czas" in tid("clean-from-error").inner_text(), "brak czasu opisany przy polu")
     look("formularz miejsca", "4-formularz", tid("clean-form"))
+    past = f"{int(rude['duration'] + 30) // 60}:{int(rude['duration'] + 30) % 60:02d}"
+    tid("clean-from").fill(past); tid("clean-to").fill("99:00"); tid("clean-place-save").click()
+    check("po końcu utworu" in tid("clean-from-error").inner_text(), f"czas po końcu utworu opisany przy polu ({past})")
     tid("clean-from").fill("0:20,5"); tid("clean-to").fill("0:21"); tid("clean-place-save").click()
     expect(tid("clean-lost")).to_have_count(0)
     check(tid("clean-place").count() == count + 1 and "dodane ręcznie" in tid("clean-places").inner_text(), "podany czas przenosi treść na listę")

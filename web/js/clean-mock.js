@@ -19,7 +19,7 @@ function placesOf(t) {
   const auto = (c.kinds || []).flatMap((kind, i) => (kind === 'vulgar' ? [[3, 3.4], [8.2, 8.6]] : [[12 + i * 3, 14.5 + i * 3]]).map(([start, end]) => ({ start, end, kind, text: TEXT[kind], source: kind === 'vulgar' ? 'word' : 'line' })));
   const lost = c.kinds?.includes('vulgar') ? [{ kind: 'vulgar', text: 'zmyślona linijka, której k***a nie słychać' }] : [];
   const skipped = auto.filter((p) => e.skip.some((x) => over(x, p)));
-  return { checked: c.checked, timed: past(words, t.id, WORDS_MS), skipped, places: [...auto.filter((p) => !skipped.includes(p)), ...e.add.map((p) => ({ ...p, text: '', source: 'manual' }))].sort((a, b) => a.start - b.start),
+  return { checked: c.checked, timed: past(words, t.id, WORDS_MS), length: t.duration, skipped, places: [...auto.filter((p) => !skipped.includes(p)), ...e.add.map((p) => ({ ...p, text: '', source: 'manual' }))].sort((a, b) => a.start - b.start),
     unplaced: lost.filter((x) => !e.done.some((d) => d.text === x.text)), edits: e };
 }
 const ready = (t, stemJobs) => past(words, t.id, WORDS_MS) && past(stemJobs, t.id, STEMS_MS);

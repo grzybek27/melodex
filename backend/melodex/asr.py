@@ -55,6 +55,8 @@ class AsrService:
         self._sent: dict[int, float] = {}                  # id -> kiedy utwór z biblioteki trafił do kontenera
         self._held: set[int] = set()                       # utwory, które kontener ma u siebie
         self._full = False                                 # w tym obiegu kontener nie przyjął kolejnego zlecenia
+        self._refused: tuple[int, str] | None = None       # czemu kontener nie przyjmuje teraz niczego: nie ma modelu albo miejsca
+        self.on_cancel = lambda conn, track_id: None       # administrator zrezygnował z rozpoznawania tego utworu
         self.on_done = lambda track, seconds, ok: None     # koniec utworu poza zleceniami administratora; seconds = None, gdy nie zmierzono
         self.on_text = lambda track_id: None               # tekst zlecony odsłuchem jest gotowy
 
@@ -105,7 +107,8 @@ class AsrService:
     def order_words(self, conn: sqlite3.Connection, track) -> None:
         """Rozpoznanie dla samych czasów słów. Tekst z pliku i ręczna poprawka zostają, bo lyrics.save() nie nadpisuje ich rozpoznaniem.
         Rozpoznany wcześniej tekst liczymy tym samym modelem, żeby nie zmienić go przy okazji."""
-        old = conn.execute("SELECT j.model FROM asr_jobs j JOIN lyrics l ON l.track_id = j.track_id WHERE j.track_id = ? AND l.source = 'asr'", (track["id"],)).fetchone()
+        old = conn.execute("SELECT COALESCE(json_extract(j.result, '$.model_id'), ?) AS model FROM asr_jobs j JOIN lyrics l ON l.track_id = j.track_id "
+                           "WHERE j.track_id = ? AND l.source = 'asr'", (DEFAULT_MODEL, track["id"])).fetchone()     # j.model bywa z próby, która się nie udała
         self._forget(track)      # kontener oddałby zapamiętany wynik, a w starszych nie ma czasów słów
         self.order(conn, track["id"], old["model"] if old and self.ready(old["model"]) else DEFAULT_MODEL)
 
@@ -162,6 +165,8 @@ class AsrService:
         if only_job and conn.execute("SELECT 1 FROM asr_jobs WHERE track_id=? AND state='waiting'", (track["id"],)).fetchone() is None:
             return False
         changed = conn.execute("UPDATE asr_jobs SET state='done', manual=0, demand=0 WHERE track_id=? AND state='waiting'", (track["id"],)).rowcount
+        if changed:
+            self.on_cancel(conn, track["id"])
         try:
             self.client.call("DELETE", self._url(track))
         except (stems.Offline, stems.WorkerError):
@@ -210,6 +215,10 @@ class AsrService:
         if job is None or job["status"] in ("ready", "error"):  # wynik za chwilę odbierze pętla
             return {**out, "status": "queued" if job is None else "processing", "progress": 0.0 if job is None else 1.0}
         return {"status": job["status"], "progress": job["progress"], "queue_position": job["queue_position"]}
+
+    def refusal(self, track_id: int) -> stems.WorkerError | None:
+        """Czemu ten utwór czeka, choć kolejka nie jest pełna. None, gdy kontener ma go już u siebie."""
+        return stems.WorkerError(*self._refused) if self._refused and track_id not in self._held else None
 
     def summary(self, conn: sqlite3.Connection) -> dict:
         n = dict(conn.execute("SELECT state, COUNT(*) FROM asr_jobs GROUP BY state").fetchall())
@@ -265,6 +274,7 @@ class AsrService:
             return False
         if not self.ready():
             self._sent.clear()
+            self._refused = 503, "Rozpoznawanie tekstu jest niedostępne"
             return False
         self._full = False
         rows = conn.execute("SELECT t.*, j.manual, j.demand, j.model FROM asr_jobs j JOIN tracks t ON t.id = j.track_id "
@@ -305,6 +315,8 @@ class AsrService:
             self._finish(conn, r, "error", {"reason": job.get("reason"), "text": job.get("error")})
             return True
         if job["status"] != "ready":
+            if ordered and self._sent.pop(r["id"], None) is not None:
+                return self._submit(conn, r)    # wysłany wcześniej na zapas: ponowne zlecenie daje mu w kontenerze pierwszeństwo
             if job["status"] == "processing":
                 self._seen.setdefault(r["id"], time.monotonic())
             return False
@@ -340,11 +352,14 @@ class AsrService:
             self._finish(conn, r, "error", {"reason": "unreadable", "text": None})
             return True
         except stems.WorkerError as exc:
-            if exc.status not in (429, 503, 507):  # zajęty, bez modelu, bez miejsca: spróbujemy później
+            # Zajęty, bez modelu, bez miejsca: spróbujemy później. Usunięty model dodatkowy sam nie wróci, a wstrzymałby resztę listy.
+            if exc.status not in (429, 503, 507) or (exc.status == 503 and r["model"] != DEFAULT_MODEL):
                 self._finish(conn, r, "error", {"reason": None, "text": exc.detail})
                 return True
             self._full = self._full or bool(r["manual"] or r["demand"])
+            self._refused = None if exc.status == 429 else (exc.status, exc.detail)
             return False
+        self._refused = None
         self._held.add(r["id"])
         if not r["manual"] and not r["demand"]:
             self._sent[r["id"]] = time.monotonic()
