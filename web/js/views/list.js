@@ -20,6 +20,7 @@ import { guest, load } from './me.js';
 import { stageDialog } from '../components/stage-prep.js';
 import { openStage } from '../components/stage.js';
 import { stageOf } from '../stage-data.js';
+import { unavailableNote } from '../components/visibility.js';
 
 const missing = (text) => emptyState('queue', 'Nie ma takiej listy', text, h('a.btn', { href: session.user ? '#/me/listy' : '#/', text: session.user ? 'Moje listy' : 'Przeglądaj utwory' }));
 
@@ -201,7 +202,7 @@ function listPage(root, list, signal) {
     canEdit || isOwner ? h('button.btn.icon-on-phone', { type: 'button', testid: 'list-duplicate', title: 'Zrób kopię', 'aria-label': 'Zrób kopię listy', on: { click: duplicate } }, icon('copy'), h('span', { text: 'Zrób kopię' })) : null,
     list.items.length ? button('list-export', 'download', 'Eksportuj', () => exportDialog(list.name, rows.items), 'btn.ghost') : null,
     isOwner ? button('list-delete', 'trash', 'Usuń listę', del, 'btn.ghost') : null,
-    list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), list.live ? liveNote(list) : '', tools.el, box);
+    list.role === 'editor' ? button('list-leave', 'logout', 'Opuść listę', leave, 'btn.ghost') : null), list.live ? liveNote(list) : '', tools.el, box, unavailableNote(list.unavailable) || '');
   if (list.visibility === 'public' && list.share_token && can('comments')) root.append(commentsSection({ list: list.share_token }, signal));
   syncStage();
   return Object.assign(() => { closeStage(); tools.destroy(); rows.destroy(); }, {

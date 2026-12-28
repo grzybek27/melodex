@@ -46,14 +46,14 @@ def only_visible(conn: sqlite3.Connection) -> None:
 
 
 def of(conn: sqlite3.Connection, track_ids: list[int]) -> dict[int, dict]:
-    """{id: {"premiere": chwila albo None}} tylko dla ukrytych."""
-    rows = conn.execute("SELECT track_id, until FROM hidden_tracks WHERE track_id IN (SELECT value FROM json_each(?))", (json.dumps(track_ids),))
-    return {r["track_id"]: {"premiere": r["until"]} for r in rows}
+    """{id: {"premiere": chwila albo None, "waiting": nowy, o którym administrator jeszcze nie zdecydował}} tylko dla ukrytych."""
+    rows = conn.execute("SELECT track_id, until, fresh FROM hidden_tracks WHERE track_id IN (SELECT value FROM json_each(?))", (json.dumps(track_ids),))
+    return {r["track_id"]: {"premiere": r["until"], "waiting": r["fresh"] == 1} for r in rows}
 
 
-def stamp(conn: sqlite3.Connection) -> tuple:
+def stamp(conn: sqlite3.Connection) -> int:
     """Do klucza wyników trzymanych w pamięci: inny dla administratora niż dla słuchacza i inny po ukryciu lub pokazaniu utworu."""
-    return tuple(conn.execute("SELECT COUNT(*), TOTAL(track_id), TOTAL(track_id * track_id) FROM unseen").fetchone())
+    return hash(conn.execute("SELECT group_concat(track_id) FROM unseen").fetchone()[0])
 
 
 # --- ustawienia -----------------------------------------------------------------------
@@ -94,12 +94,12 @@ def _present(conn: sqlite3.Connection, track_ids: list[int]) -> list[int]:
 def hide(conn: sqlite3.Connection, track_ids: list[int], until: str | None = None) -> int:
     """Ukrywa utwory, a z `until` planuje premierę. Zwraca, ile utworów się zmieniło."""
     with db.transaction(conn):
-        ids = _present(conn, track_ids)
+        ids, now = _present(conn, track_ids), utcnow()
         before = of(conn, ids)
-        now = utcnow()
-        conn.executemany("INSERT INTO hidden_tracks(track_id, until, at) VALUES(?, ?, ?) ON CONFLICT(track_id) DO UPDATE SET until = excluded.until, at = excluded.at",
-                         [(i, until, now) for i in ids if i not in before or before[i]["premiere"] != until])
-        return sum(i not in before or before[i]["premiere"] != until for i in ids)
+        changed = [i for i in ids if before.get(i) != {"premiere": until, "waiting": False}]
+        conn.executemany("INSERT INTO hidden_tracks(track_id, until, at) VALUES(?, ?, ?) "
+                         "ON CONFLICT(track_id) DO UPDATE SET until = excluded.until, at = excluded.at, fresh = 2 * (fresh > 0)", [(i, until, now) for i in changed])
+        return len(changed)
 
 
 def show(conn: sqlite3.Connection, track_ids: list[int]) -> int:
@@ -136,11 +136,16 @@ def publish_due(conn: sqlite3.Connection) -> int:
 
 # --- lista w Ustawieniach -----------------------------------------------------------------
 
+def waiting(conn: sqlite3.Connection) -> int:
+    """Nowe utwory, o których administrator jeszcze nie zdecydował: sprawa na Pulpicie."""
+    return conn.execute("SELECT COUNT(*) FROM hidden_tracks h JOIN tracks t ON t.id = h.track_id WHERE h.fresh = 1").fetchone()[0]
+
+
 def listed(conn: sqlite3.Connection, limit: int, offset: int) -> tuple[dict, list[int]]:
-    """({total, planned}, id utworów): najbliższe premiery, potem ukryte bez daty od ostatnio ukrytych."""
+    """({total, planned}, id utworów): nowe do decyzji, najbliższe premiery, a potem reszta od ostatnio ukrytych."""
     source = "FROM hidden_tracks h JOIN tracks t ON t.id = h.track_id"
     r = conn.execute(f"SELECT COUNT(*) AS total, COUNT(h.until) AS planned {source}").fetchone()
-    ids = [x[0] for x in conn.execute(f"SELECT h.track_id {source} ORDER BY h.until IS NULL, h.until, h.at DESC, h.track_id DESC LIMIT ? OFFSET ?", (limit, offset))]
+    ids = [x[0] for x in conn.execute(f"SELECT h.track_id {source} ORDER BY h.fresh = 1 DESC, h.until IS NULL, h.until, h.at DESC, h.track_id DESC LIMIT ? OFFSET ?", (limit, offset))]
     return dict(r), ids
 
 

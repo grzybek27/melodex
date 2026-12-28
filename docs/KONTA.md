@@ -54,7 +54,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 | PUT | `/api/auth/password` | `{current_password, new_password}`; `403` przy złym obecnym; wylogowuje inne urządzenia |
 | POST | `/api/auth/reset` | `{token, new_password}`; link jednorazowy, ważny 24 h |
 | GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary]}`: jednym zapytaniem stan serduszek i menu „Dodaj do listy” |
-| GET | `/api/me/favorites` | `{"items": [...]}`: ten sam kształt pozycji co w liście, najnowsze pierwsze |
+| GET | `/api/me/favorites` | `{"items": [...], "unavailable": 0}`: ten sam kształt pozycji co w liście, najnowsze pierwsze; `unavailable` to liczba utworów ukrytych teraz przez administratora |
 | PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem |
 | GET, POST | `/api/lists` | moje listy i te, które współtworzę; `{name, description}` |
 | GET, PATCH, DELETE | `/api/lists/{id}` | `{...ListSummary, items: [{item_id, track, title, artist, added_by, added_at}]}` |

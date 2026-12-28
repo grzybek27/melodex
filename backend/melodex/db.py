@@ -473,7 +473,7 @@ CREATE INDEX IF NOT EXISTS ix_missing_searches_day ON missing_searches(day);
 CREATE TABLE IF NOT EXISTS hidden_tracks (
     track_id INTEGER PRIMARY KEY,
     until    TEXT,                        -- chwila premiery (UTC); NULL = dopóki administrator sam nie pokaże
-    fresh    INTEGER NOT NULL DEFAULT 0,  -- 1 = słuchacze jeszcze go nie widzieli, więc po pokazaniu jest nowością
+    fresh    INTEGER NOT NULL DEFAULT 0,  -- słuchacze jeszcze go nie widzieli, więc po pokazaniu jest nowością; 1 = czeka na decyzję administratora, 2 = już ją podjął
     at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_hidden_tracks_until ON hidden_tracks(until) WHERE until IS NOT NULL;

@@ -34,7 +34,8 @@ Wszystkie odpowiedzi JSON w UTF-8. Błędy: `{"detail": "opis"}` + kod HTTP (400
   "demo": { "start": 62.4, "duration": 30, "source": "lyrics" },  // fragment demo; null = jeszcze nieprzygotowany; source: manual | lyrics | audio
   "rating": { "average": 4.67, "count": 3 },  // null bez ocen
   "content": { "checked": true, "kinds": ["vulgar"], "source": "auto" },  // kontrowersyjne treści w tekście (niżej, „Oznaczanie treści”); pola nie ma, gdy administrator wyłączył oznaczanie
-  "bpm": { "value": 124.0, "sure": true, "source": "auto" }  // tempo (niżej, „Tempo utworu”); null = jeszcze nie wiadomo albo brak wyraźnego rytmu; pola nie ma, gdy funkcja jest wyłączona
+  "bpm": { "value": 124.0, "sure": true, "source": "auto" },  // tempo (niżej, „Tempo utworu”); null = jeszcze nie wiadomo albo brak wyraźnego rytmu; pola nie ma, gdy funkcja jest wyłączona
+  "hidden": { "premiere": "2027-01-05T17:00:00Z", "waiting": false }  // tylko przy utworze ukrytym przed słuchaczami, czyli widzi to wyłącznie administrator (niżej, „Ukrywanie i premiery”)
 }
 ```
 
@@ -201,11 +202,11 @@ Wiadomość administratora do klientów, tylko pod dzwonek:
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary], "following": [wykonawca], "keys": {"<id>": półtony}, "ratings": {"<id>": 1–5}}`; bez utworów, których plik zniknął |
-| GET | `/api/me/favorites` | `{"items": [ListItem]}`, najnowsze pierwsze |
+| GET | `/api/me/favorites` | `{"items": [ListItem], "unavailable": 0}`, najnowsze pierwsze. `unavailable`: ile ulubionych jest teraz ukrytych przed pytającym (niżej, „Ukrywanie i premiery”) |
 | PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem; `404` nieznany utwór (tylko PUT) |
 | GET | `/api/lists` | `{"items": [ListSummary]}`, własne i współtworzone (`role: "editor"`), ostatnio zmienione pierwsze |
 | POST | `/api/lists` | `{name, description}` -> `201` ListSummary. Nazwa 1–80 znaków, opis do 300, najwyżej 200 list na konto |
-| GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]` i `share_token` (tylko dla `public`, inaczej `null`); cudza lista daje `404`, także administratorowi |
+| GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]`, `unavailable` (jak w ulubionych) i `share_token` (tylko dla `public`, inaczej `null`); cudza lista daje `404`, także administratorowi |
 | PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204`. Tylko właściciel, współtwórca dostaje `403` |
 | POST | `/api/lists/{id}/items` | `{track_ids: [1–500], stage?: [{track_id, note, semitones}]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. `stage` nadaje notatki i tonacje tylko nowym pozycjom (cofnięcie usunięcia, kopia, import). Lista mieści 5000 pozycji (`422`) |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [1–500]}` -> `204` |
@@ -659,7 +660,7 @@ Karta w Ustawienia → Użytkownicy: komu pełny dostęp niedługo minie, komu n
 
 - `kind`: `folders` (niedostępne foldery), `scan_errors` (nieodczytane pliki), `scan`, `update`, `update_stems`, `queue` (nieudane zadania), `processing` (błędy ostatniego
   przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `access` (prośby o dostęp),
-  `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `comments`, `mail` (poczta wyłączona).
+  `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `visibility` (nowe pliki, które czekają ukryte na decyzję), `comments`, `mail` (poczta wyłączona).
 - `queue` bez zainstalowanego kontenera to `{"state": "not_installed"}`. Na odpowiedź kontenera czeka się razem najwyżej 2 s, potem źródło jest niedostępne.
 - `run` jest `null`, gdy nic nie trwa; `done` i `left` to suma prac, `finish` to czas serwera, a `seconds` i `finish` są `null`, dopóki nie wiadomo.
 
@@ -825,6 +826,25 @@ TrackEdits = {
   Ma `ETag`, stały dla tej samej poprawki, a `If-Range` z innym `ETag` daje cały plik od nowa. Po zmianie tytułu lub wykonawcy oba pola są takie jak w katalogu.
   Obsługiwane: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV i AAC. Pliku uszkodzonego albo nietypowego (np. M4A w kawałkach, WAV powyżej 4 GB) Melodex nie rusza: pobiera się oryginał, a w dzienniku jest powód.
 - Kopia bazy robiona przy aktualizacji nie obejmuje folderu `covers/` (kopia zapasowa z panelu tak). Gdy brakuje pliku przesłanej okładki, widać tę z utworu.
+
+### Ukrywanie i premiery 🔒
+
+Administrator ukrywa utwór albo wybiera chwilę, w której utwór sam pojawi się w katalogu. Pliki zostają na miejscu, a skanowanie dalej je odświeża.
+Ukryty utwór widzi tylko administrator. Dla wszystkich pozostałych nie istnieje: nie ma go w katalogu, wyszukiwarce, podpowiedziach, licznikach, listach, paczkach, historii,
+rankingach, „Nowościach”, powiadomieniach ani w e-mailu z nowościami, a każdy adres z jego numerem (strona, okładka, odsłuch, demo, pobranie, ZIP) odpowiada tak, jak przy nieznanym utworze.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST 🔒 | `/api/visibility` | `{ids: 1–500, state: "visible" \| "hidden" \| "premiere", at?}` -> `{"changed": 3, "premiere": "2027-01-05T17:00:00Z" \| null}`. `at` to chwila premiery ze strefą czasową, tylko przy `premiere`: późniejsza niż teraz i najdalej za 5 lat (`422`). `409`, gdy brakuje któregoś utworu, i wtedy nic się nie zmienia |
+| GET 🔒 | `/api/settings/visibility?limit=20&offset=0` | `{"hide_new": false, "total": 12, "planned": 3, "items": [Track]}`: najpierw nowe pliki do decyzji, potem najbliższe premiery, na końcu reszta od ostatnio ukrytych. `planned`: ile ma datę premiery |
+| PUT 🔒 | `/api/settings/visibility` | `{"hide_new": true}`: utwory znalezione przy skanowaniu czekają ukryte, aż administrator je pokaże. Domyślnie wyłączone. Pliku, który zmienił się na dysku, to nie dotyczy |
+
+- W `Track.hidden` `premiere` to chwila premiery albo `null`, a `waiting: true` znaczy, że to nowy plik, o którym administrator jeszcze nie zdecydował. Każda decyzja, także „zostaje ukryty”, zdejmuje go z Pulpitu.
+- Premiera spóźnia się najwyżej o 20 sekund. Gdy serwer był wtedy wyłączony, utwór pojawia się po włączeniu, a gdy pliku nie ma w bibliotece, po jego powrocie.
+- Utwór, którego słuchacze jeszcze nie widzieli, po pokazaniu jest nowością: `added_at` zmienia się na chwilę pokazania. Ukryty tylko na pewien czas wraca ze starą datą.
+- Listy, ulubione, oceny, komentarze i historia zostają w bazie, więc po pokazaniu utwór wraca na swoje miejsce. Właściciel listy widzi tylko liczbę niedostępnych pozycji, bez tytułów.
+- W kodzie: połączenie z bazą każdego poza administratorem (`get_conn`, `open_conn`) ma widok `tracks` bez ukrytych utworów, więc nowe zapytanie samo ich nie pokaże. Zapis do tabeli utworów na takim połączeniu wymaga nazwy `main.tracks`.
+  Trasa, która czyta listy albo historię bez tabeli utworów, pomija numery z widoku `unseen`.
 
 ### Gatunki z Navidrome
 

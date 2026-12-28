@@ -11,6 +11,7 @@ import { trackCover, applyGradient } from '../components/cover.js';
 import { soundsLike } from '../components/mix.js';
 import { shareTrackButton } from '../components/share-track.js';
 import { editTrackButton } from '../components/edit-track.js';
+import { hiddenNote, visibilityButton } from '../components/visibility.js';
 import { remember } from '../components/recent.js';
 import { ratingPanel } from '../components/rating.js';
 import { commentsSection } from '../components/comments.js';
@@ -81,13 +82,14 @@ function hero(t, bpm) {
       h('h1', { text: t.title, testid: 'product-title' }),
       h('a.ph-artist', { href: artistHref(t), text: t.artist, testid: 'product-artist' }),
       facts ? h('div.ph-facts', { text: facts }) : null,
+      hiddenNote(t),
       h('div.ph-tech', qualityBadge(t), h('span', { text: techLine(t) })),
       bpm,
       contentLine(t),
       session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
-        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null),
+        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null, session.isAdmin ? visibilityButton([t]) : null),
       h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' }),
       session.features.has('support') ? reportLink(t) : null));
   applyGradient(el, t.artist);

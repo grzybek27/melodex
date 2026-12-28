@@ -88,6 +88,7 @@ ROUTES = {
               f"GET {T}/edits", f"PATCH {T}/edits", f"DELETE {T}/edits", f"GET {T}/edits/cover", f"PUT {T}/cover", f"DELETE {T}/cover", "GET /api/settings/edits",
               f"GET {T}/content", f"PUT {T}/content", f"GET {T}/clean/places", f"PUT {T}/clean/places", "GET /api/settings/content", "POST /api/settings/content/check",
               "POST /api/edits/preview", "PUT /api/edits/cover", "POST /api/edits", "POST /api/edits/undo",
+              "POST /api/visibility", "GET /api/settings/visibility", "PUT /api/settings/visibility",
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
               "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}",
               "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",

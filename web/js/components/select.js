@@ -8,6 +8,7 @@ import { addToListDialog } from './lists.js';
 import { downloadZip } from './actions.js';
 import { addToPackDialog } from './packs.js';
 import { bulkEditDialog } from './bulk-edit.js';
+import { visibilityDialog } from './visibility.js';
 
 /** Tyle utworów przyjmuje jedno dodanie do listy. */
 const MAX = 500;
@@ -31,6 +32,7 @@ export function selectable(card, t) {
 /**
  * Przycisk trybu zaznaczania; `loadAll(max)` zwraca utwory całej kategorii, także jeszcze niewczytane. null, gdy nie ma co z nimi zrobić.
  * Na liście: remove(pozycje) -> czy się udało, removeLabel to napis przycisku, skip to id tej listy.
+ * redraw(): co odświeżyć po zmianie widoczności, gdy nie całą stronę.
  */
 export function selectButton(loadAll, opts = {}) {
   if (!canSelect()) return null;
@@ -79,7 +81,7 @@ export function selectionChanged() {
   paint();
 }
 
-function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', skip = null }) {
+function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', skip = null, redraw }) {
   const many = !!remove || session.isAdmin; // co najmniej trzy przyciski: na telefonie mieszczą się tylko z krótkimi napisami
   const count = h('span.sb-count', { role: 'status', testid: 'select-count' });
   const btn = (cls, testid, ic, text, click, short = text) => h(`button.btn${cls}`, { type: 'button', testid, 'aria-label': many && short !== text ? text : null, on: { click } }, ic && icon(ic),
@@ -95,6 +97,7 @@ function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', 
     edit.disabled = true;
     try { await bulkEditDialog(pickedTracks(), { opener: edit, onSaved: stop }); } finally { if (bar) paint(); }
   }, 'Popraw');
+  const seen = session.isAdmin && btn('', 'select-visibility', 'eye', 'Widoczność', () => visibilityDialog(pickedTracks(), { onSaved: stop, redraw }));
   const del = remove && btn('', 'select-remove', 'trash', removeLabel, async () => {
     const mine = bar;
     el.inert = true;
@@ -121,9 +124,9 @@ function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', 
   all.setAttribute('aria-label', 'Zaznacz wszystkie');
   const none = btn('.ghost', 'select-none', null, 'Odznacz', () => { picked.clear(); bar.full = false; paint(); all.focus(); });
   const close = h('button.icon-btn', { type: 'button', testid: 'select-cancel', title: 'Zakończ zaznaczanie', 'aria-label': 'Zakończ zaznaczanie', on: { click: stop } }, icon('close'));
-  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, pack, zip, edit, del));
+  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, pack, zip, edit, seen, del));
   el.classList.toggle('has-remove', many);
-  bar = { el, count, all, none, full: false, opener, del, needTracks: [add, pack, zip, edit].filter(Boolean) };
+  bar = { el, count, all, none, full: false, opener, del, needTracks: [add, pack, zip, edit, seen].filter(Boolean) };
   path = location.hash;
   opener.setAttribute('aria-pressed', 'true');
   document.body.classList.add('selecting');

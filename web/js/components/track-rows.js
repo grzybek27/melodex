@@ -6,6 +6,7 @@ import { playButton, productHref, keyOf, isCurrent } from './product.js';
 import { onDownloadClick } from './actions.js';
 import { favoriteButton, addButton } from './track-actions.js';
 import { contentBadge } from './content-mark.js';
+import { hiddenBadge } from './visibility.js';
 import { demoBadge } from './access.js';
 import { reorderable } from './reorder.js';
 import { selectable } from './select.js';
@@ -90,7 +91,7 @@ export function trackRows(items, { onRemove = null, onReorder = null, showAuthor
     if (dl) dl.addEventListener('click', (e) => onDownloadClick(e, t));
     const li = h('li.track-row', { testid: 'track-row', dataset: { cardKey: keyOf(t) } },
       h('span.row-cover', trackCover(t, 64), playButton(t, { cls: 'play-btn.row-play', testid: 'row-play' })),
-      h('div.t-text', h('a.t-title', { href: productHref(t), text: t.title }), h('div.t-sub', contentBadge(t), h('a', { href: artistHref(t), text: t.artist }), extra(i))),
+      h('div.t-text', h('a.t-title', { href: productHref(t), text: t.title }), h('div.t-sub', hiddenBadge(t), contentBadge(t), h('a', { href: artistHref(t), text: t.artist }), extra(i))),
       session.canDownload ? h('span.row-time', { text: fmtTime(t.duration) }) : demoBadge(),
       h('div.row-actions', favoriteButton(t), addButton(t), dl, onRemove ? removeButton(i) : null));
     li.classList.toggle('is-current', isCurrent(t));

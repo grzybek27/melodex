@@ -2,7 +2,7 @@
 //   &todo=none → nic do zrobienia     &todo=all → wszystkie rodzaje spraw naraz
 const MODE = new URLSearchParams(location.search).get('todo');
 const WEEK = 7 * 86400e3;
-const ALL = [['folders', 1], ['scan_errors', 5], ['scan', 1], ['update', 1], ['update_stems', 1], ['queue', 2], ['processing', 3], ['access', 2], ['ending', 3], ['support', 3], ['requests', 2], ['comments', 22], ['mail', 1]];
+const ALL = [['folders', 1], ['scan_errors', 5], ['scan', 1], ['update', 1], ['update_stems', 1], ['queue', 2], ['processing', 3], ['access', 2], ['ending', 3], ['support', 3], ['requests', 2], ['visibility', 4], ['comments', 22], ['mail', 1]];
 
 export async function dashboard(mockFetch) {
   const unavailable = [];

@@ -123,6 +123,10 @@ export const api = {
   saveManyEdits: (d) => req('/api/edits', json('POST', d)),
   undoManyEdits: (id) => req('/api/edits/undo', json('POST', { id })),
   editedTracks: (p, signal) => req(`/api/settings/edits?${qs(p)}`, { signal }),
+  /** Kto widzi utwory (administrator). `d`: {ids, state: visible | hidden | premiere, at}; `hide_new`: nowe pliki czekają ukryte. */
+  setVisibility: (d) => req('/api/visibility', json('POST', d)),
+  hiddenTracks: (p, signal) => req(`/api/settings/visibility?${qs(p)}`, { signal }),
+  saveVisibility: (d) => req('/api/settings/visibility', json('PUT', d)),
   /** Tempo utworu: {status, bpm}; processing = odpytuj dalej. Zapis (administrator) obowiązuje wszystkich, null przywraca automat. */
   trackBpm: (id, signal) => req(`/api/tracks/${id}/bpm`, { signal }),
   saveTrackBpm: (id, value) => req(`/api/tracks/${id}/bpm`, json('PUT', { value })),

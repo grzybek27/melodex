@@ -8,6 +8,7 @@ import { onDownloadClick } from './actions.js';
 import { ratingBadge } from './rating.js';
 import { trackActions } from './track-actions.js';
 import { selectable } from './select.js';
+import { hiddenBadge } from './visibility.js';
 import { contentTile } from './content-mark.js';
 import { downloadLock, demoBadge } from './access.js';
 import { session } from '../session.js';
@@ -114,12 +115,14 @@ export function productCard(t, { note = null } = {}) {
     h('div.pc-body',
       h('a.pc-title', { href: productHref(t), text: t.title, title: t.title, testid: 'product-link' }),
       h('a.pc-artist', { href: artistHref(t), text: t.artist, title: t.artist }),
+      hiddenBadge(t),
       contentTile(t),
       note ? h('div.pc-note', { text: note }) : null,
       t.match ? matchNote(t.match) : null,
       h('div.pc-foot',
         h('div.pc-meta', h('span', { text: fmtTime(t.duration) }), session.canDownload ? qualityBadge(t) : demoBadge(), ratingBadge(t)),
         ctaButton(t))));
+  card.classList.toggle('is-hidden', !!t.hidden);
   if (isCurrent(heard)) { card.classList.add('is-current'); if (player.playing) card.classList.add('is-playing'); }
   return selectable(card, t);
 }

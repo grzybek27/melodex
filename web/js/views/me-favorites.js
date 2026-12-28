@@ -8,6 +8,7 @@ import { listActions, trackTools, reuse, UNDO_MS } from '../components/list-tool
 import { actionFailed } from '../components/track-actions.js';
 import { render } from '../router.js';
 import { session } from '../session.js';
+import { unavailableNote } from '../components/visibility.js';
 
 /** Serwer zmienia ulubione po jednym. Po pierwszym błędzie nie zaczynamy następnych, ale czekamy na te w drodze. */
 async function each(items, run, width) {
@@ -20,7 +21,7 @@ async function each(items, run, width) {
 }
 
 export async function favorites(body, signal) {
-  const { items } = await accounts.favorites(signal);
+  const { items, unavailable } = await accounts.favorites(signal);
   const here = location.hash;
   const meta = h('p.muted', { testid: 'favorites-count' });
   const box = h('div');
@@ -67,6 +68,6 @@ export async function favorites(body, signal) {
 
   // Zdjęte pojedynczo serduszko zostawia wiersz do odświeżenia widoku, żeby pomyłkę dało się cofnąć jednym kliknięciem.
   draw();
-  body.append(h('div.actions', nodes, meta), tools.el, box);
+  body.append(h('div.actions', nodes, meta), tools.el, box, unavailableNote(unavailable) || '');
   return () => { tools.destroy(); rows.destroy(); };
 }

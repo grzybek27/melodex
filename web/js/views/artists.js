@@ -10,6 +10,7 @@ import { selectButton } from '../components/select.js';
 import { sortControl } from '../components/sort-control.js';
 import { shareButton } from '../components/share.js';
 import { groupAlbums, albumKey, albumTile, albumCover, albumHref } from '../components/albums.js';
+import { visibilityButton } from '../components/visibility.js';
 import { similarArtists } from '../components/similar-artists.js';
 import { downloadZip } from '../components/actions.js';
 import { toastError } from '../components/toast.js';
@@ -129,7 +130,7 @@ export async function artistView(root, { params, query, signal }) {
   root.append(hero, h('div.actions',
     album ? h('a.btn', { href: artistHref(name), testid: 'album-back' }, icon('mic'), 'Cały wykonawca') : null,
     known && !album && session.features.has('follow') ? followButton(name) : null,
-    data.first.total > 1 ? selectButton(every) : null, session.canDownload ? zipBtn : null, share));
+    data.first.total > 1 ? selectButton(every) : null, session.canDownload ? zipBtn : null, share, album && session.isAdmin ? visibilityButton(album.tracks, 'Widoczność albumu') : null));
 
   const body = h('div', { testid: 'artist-tracks' });
   if (album) root.append(body);

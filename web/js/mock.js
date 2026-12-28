@@ -28,6 +28,7 @@ import { pagesFetch, PAGES_PATHS } from './pages-mock.js';
 import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
 import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
+import { isHidden, hiddenOf, visibilityFetch } from './visibility-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix } from './clean-mock.js';
@@ -183,7 +184,8 @@ const state = {
 };
 
 function visibleTracks() {
-  return EMPTY || state.settings.library_dirs.length === 0 ? [] : TRACKS;
+  const all = EMPTY || state.settings.library_dirs.length === 0 ? [] : TRACKS;
+  return isAdmin() ? all : all.filter((t) => !isHidden(t.id));
 }
 
 function dirExists(p) {
@@ -198,7 +200,10 @@ const inRoots = (p) => state.settings.allowed_roots.some((r) => p === r || p.sta
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Jak backend: main_artist = artist bez „ft./feat./featuring …” (&, x i przecinki nie są dzielone).
 const mainArtist = (a) => String(a).replace(/\s*[([]?\s*\b(?:ft|feat|featuring)\b\.?\s.*$/i, '').trim() || a;
-const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id), ...(switches.content ? { content: contentOf(t) } : {}), ...(switches.bpm ? { bpm: bpmOf(t) } : {}) }; };
+const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id), ...(switches.content ? { content: contentOf(t) } : {}), ...(switches.bpm ? { bpm: bpmOf(t) } : {}), ...(isAdmin() ? hiddenOf(t.id) : {}) }; };
+/** Ukryty przed oglądającym; administrator widzi wszystko. */
+const unseen = (id) => !isAdmin() && isHidden(id);
+const known = (id) => (unseen(id) ? undefined : TRACKS.find((x) => x.id === id));
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
@@ -549,9 +554,9 @@ export async function mockFetch(input, init = {}) {
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
   if (INBOX_PATHS.test(path)) return inboxFetch({ path, method, body, json, err, empty, allTracks: () => visibleTracks().map(pub) });
-  if (MESSAGES_PATHS.test(path)) return messagesFetch({ path, method, body, url: u, json, err, empty, getTrack: (id) => TRACKS.find((x) => x.id === id) });
+  if (MESSAGES_PATHS.test(path)) return messagesFetch({ path, method, body, url: u, json, err, empty, getTrack: known });
   if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
-  const forAccounts = accountsFetch(u, method, body, { json, err, empty, getTrack: (id) => { const t = TRACKS.find((x) => x.id === id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
+  const forAccounts = accountsFetch(u, method, body, { json, err, empty, unseen, getTrack: (id) => { const t = known(id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
     keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')),
     find: (p) => listTracks(p, (x) => x), categoryName: (id) => [...FEATURED, COLLECTION].find((c) => c.id === id)?.name || (/^genre:/.test(id) ? id.slice(6) : /^decade:/.test(id) ? `Lata ${id.slice(7)}.` : null) });
   if (forAccounts) return forAccounts;
@@ -772,12 +777,13 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });
+  if (path === '/api/visibility' || path === '/api/settings/visibility') return needAuth() || visibilityFetch({ path, method, body, params: u.searchParams, json, err, tracks: visibleTracks(), pub });
   const edited = editsFetch(u, path, method, body, { json, err, denied: needAuth(), pub });
   if (edited) return edited;
   const versions = versionsFetch(u, path, method, body, { json, err, track: (id) => visibleTracks().find((x) => x.id === id), on: switches, who: { admin: isAdmin(), full: canDownload(), signedIn: signedIn() } });
   if (versions) return versions;
   if ((m = /^\/api\/tracks\/(\d+)\/demo(\/info)?$/.exec(path))) {
-    const t = TRACKS.find((x) => x.id === Number(m[1]));
+    const t = known(Number(m[1]));
     if (!t) return err(404, 'Nie znaleziono utworu');
     if (method !== 'GET') { const a = needAuth(); if (a) return a; }
     const d = demos.get(t.id) || {};

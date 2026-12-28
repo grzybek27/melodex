@@ -83,8 +83,8 @@ const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', '
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar'] });
 
-/** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
-export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks, keyOf, textOf, find, categoryName }) {
+/** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id), unseen(id)} z mock.js. */
+export function accountsFetch(url, method, body, { json, err, empty, getTrack, unseen, allTracks, keyOf, textOf, find, categoryName }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
   if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/joining|settings\/ending|settings\/missing|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
@@ -163,7 +163,8 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
     const track = getTrack(i.track_id);
     return { item_id: i.item_id, track, title: track?.title ?? i.title, artist: track?.artist ?? i.artist, added_by: userRef(i.added_by), added_at: i.added_at };
   };
-  const entries = (l) => (l.rule ? liveEntries(l.rule, find) : l.items);
+  const entries = (l) => (l.rule ? liveEntries(l.rule, find) : l.items).filter((i) => !unseen(i.track_id));
+  const away = (items) => (items || []).filter((i) => unseen(i.track_id)).length;
   const summary = (l) => {
     const items = entries(l), tracks = items.map((i) => getTrack(i.track_id)).filter(Boolean);
     return {
@@ -207,7 +208,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
   const newItem = (track_id) => ({ item_id: db.nextId++, track_id, added_by: u.id, added_at: now() });
 
   if (at('GET', '/api/me/library')) return json({ favorites: fav.filter((i) => getTrack(i.track_id)).map((i) => i.track_id), lists: mine().map(summary), ...(STAGE < 4 ? {} : libraryExtras(db, u)) });
-  if (at('GET', '/api/me/favorites')) return json({ items: fav.map(outItem) });
+  if (at('GET', '/api/me/favorites')) return json({ items: fav.filter((i) => !unseen(i.track_id)).map(outItem), unavailable: away(fav) });
   if ((m = match('PUT', /^\/api\/me\/favorites\/(\d+)$/))) {
     if (!getTrack(+m[1])) return err(404, 'Nie znaleziono utworu');
     if (!fav.some((i) => i.track_id === +m[1])) fav.unshift(newItem(+m[1]));
@@ -264,7 +265,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
     if (!l) return err(404, 'Nie znaleziono listy');
     if (!m[2]) {
       if (method !== 'GET' && l.owner !== u.id) return err(403, 'Tylko właściciel może to zrobić');
-      if (method === 'GET') return json({ ...summary(l), share_token: l.visibility === 'public' ? l.share : null, items: entries(l).map((i) => ({ ...outItem(i), ...stageFields(i) })) });
+      if (method === 'GET') return json({ ...summary(l), share_token: l.visibility === 'public' ? l.share : null, items: entries(l).map((i) => ({ ...outItem(i), ...stageFields(i) })), unavailable: away(l.items) });
       if (method === 'DELETE') { db.lists = db.lists.filter((x) => x !== l); return done(empty()); }
       if (method === 'PATCH') {
         const e = badList(body);
