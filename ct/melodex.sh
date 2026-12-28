@@ -22,6 +22,7 @@ umask 022  # przy umask 077 na hoście kontener nie powstaje, a usługa nie czyt
 APP="Melodex"
 TAG="melodex"
 PITCH_DIR="melodex-tonacje"  # jak CACHE_DIRNAME w backend/melodex/pitch.py
+UPLOAD_DIR="melodex-wgrane"
 REPO="${MELODEX_REPO:-grzybek27/melodex}"
 BRANCH="${MELODEX_BRANCH:-main}"  # skąd biorą się aktualizacje; nowa instalacja używa najnowszego wydania
 # Uruchomiony z pliku czy przez bash -c "$(curl …)"? W drugim przypadku nie ma katalogu skryptu ani $0.
@@ -389,10 +390,10 @@ host_id() {  # host_id uid_map|gid_map PID ID_W_KONTENERZE -> ID na hoście (uwz
   awk -v id="$3" 'id >= $1 && id < $1 + $3 { printf "%d", $2 + id - $1; exit }' "/proc/$2/$1"
 }
 
-# Tworzy podfolder na tonacje i oddaje go użytkownikowi melodex z kontenera. Folderu użytkownika nie zmienia.
-prepare_pitch_dir() {  # prepare_pitch_dir "folder hosta"
-  local sub="$1/$PITCH_DIR" pid uid gid new=0
-  [[ "${1##*/}" != "$PITCH_DIR" ]] || die "Wybierz folder nadrzędny: podfolder $PITCH_DIR powstanie w nim sam"
+# Tworzy podfolder i oddaje go użytkownikowi melodex z kontenera. Folderu użytkownika nie zmienia.
+prepare_own_dir() {  # prepare_own_dir "folder hosta" "podfolder" "co kontener zobaczy: folder albo sam podfolder"
+  local sub="$1/$2" seen="$3" pid uid gid new=0 rule="Dysk musi być zapisywalny"
+  [[ "${1##*/}" != "$2" ]] || die "Wybierz folder nadrzędny: podfolder $2 powstanie w nim sam"
   pid=$(lxc-info -n "$CTID" -pH) || die "Kontener $CTID nie działa"
   uid=$(host_id uid_map "$pid" "$(pct exec "$CTID" -- id -u melodex)")
   gid=$(host_id gid_map "$pid" "$(pct exec "$CTID" -- id -g melodex)")
@@ -401,11 +402,12 @@ prepare_pitch_dir() {  # prepare_pitch_dir "folder hosta"
   [[ ! -L "$sub" ]] || die "$sub jest dowiązaniem symbolicznym"
   if [[ ! -e "$sub" ]]; then mkdir -m 755 "$sub" || die "Nie można utworzyć $sub"; new=1; fi
   [[ -d "$sub" ]] || die "$sub nie jest folderem"
-  # Sprawdzamy jako melodex, od wybranego folderu w dół: tylko tyle widać w kontenerze.
+  # Sprawdzamy jako melodex, od montowanego folderu w dół: tylko tyle widać w kontenerze.
   if ! chown -h "$uid:$gid" "$sub" ||
-     ! (cd "$1" && setpriv --reuid "$uid" --regid "$gid" --clear-groups test -w "$PITCH_DIR" -a -x "$PITCH_DIR"); then
+     ! (cd "$seen" && setpriv --reuid "$uid" --regid "$gid" --clear-groups test -w ".${sub#"$seen"}" -a -x ".${sub#"$seen"}"); then
     if ((new)); then rmdir "$sub" || true; fi
-    die "Melodex nie może zapisywać w $sub. Folder $1 musi być przechodni (chmod o+x), a dysk zapisywalny i z obsługą właścicieli plików."
+    [[ "$seen" == "$sub" ]] || rule="Folder $1 musi być przechodni (chmod o+x), a dysk zapisywalny"
+    die "Melodex nie może zapisywać w $sub. $rule i z obsługą właścicieli plików."
   fi
   msg_ok "Podfolder $sub gotowy do zapisu"
 }
@@ -415,9 +417,27 @@ do_add_pitch_folder() {
   pick_host_dir "/" "Folder na pliki tonacji" "Wybierz folder na zmienione tonacje. Powstanie w nim podfolder $PITCH_DIR."
   [[ -n "$HOST_DIR" ]] || die "Nie wybrano folderu"
   grep -q running <<<"$(pct status "$CTID")" || pct start "$CTID"
-  prepare_pitch_dir "$HOST_DIR"
+  prepare_own_dir "$HOST_DIR" "$PITCH_DIR" "$HOST_DIR"
   mount_under_mnt "$HOST_DIR"
   printf ' W Melodexie otwórz Ustawienia → Pliki zmienionych tonacji → Zmień folder, wybierz %s%s%s i zapisz.\n' "$BD" "$TARGET" "$CL"
+}
+
+do_add_upload_folder() {
+  pick_ct
+  pick_host_dir "/" "Folder na wgrane utwory" "Wybierz miejsce poza folderem z muzyką. Powstanie w nim podfolder $UPLOAD_DIR."
+  [[ -n "$HOST_DIR" ]] || die "Nie wybrano folderu"
+  local sub="$HOST_DIR/$UPLOAD_DIR" seen="" mp src to
+  while IFS= read -r mp; do
+    src=$(realpath -m "${mp%%,*}"); to=$(sed -n 's/.*,mp=\([^,]*\).*/\1/p' <<<"$mp")
+    [[ "$sub/" == "$src/"* ]] || continue
+    # Folderu z muzyką Melodex nie zmienia, a plik widoczny w dwóch miejscach byłby w sklepie dwa razy.
+    [[ "$to" != /music && "$mp," != *,ro=1,* ]] || die "Folder $src jest w kontenerze folderem z muzyką albo tylko do odczytu. Wybierz miejsce poza nim, na przykład folder obok."
+    if [[ "$to" == /mnt/* || "$to" == /media/* ]]; then seen="$src"; TARGET="$to${sub#"$src"}"; fi
+  done < <(pct config "$CTID" | sed -n 's/^mp[0-9]*: \(\/.*\)/\1/p')
+  grep -q running <<<"$(pct status "$CTID")" || pct start "$CTID"
+  prepare_own_dir "$HOST_DIR" "$UPLOAD_DIR" "${seen:-$sub}"
+  [[ -n "$seen" ]] || mount_under_mnt "$sub"  # sam podfolder: reszty wybranego folderu kontener nie musi widzieć
+  printf ' W Melodexie otwórz Ustawienia → Biblioteka → Wgrywanie utworów, zaznacz „W innym folderze”, wybierz %s%s%s i zapisz.\n' "$BD" "$TARGET" "$CL"
 }
 
 do_reset_password() {
@@ -448,16 +468,17 @@ main() {
   if [[ "$NI" == 1 ]] || [[ -z "$(melodex_cts)" ]]; then do_install; return; fi
 
   local choice
-  choice=$(whiptail --backtitle "$BT" --title "$APP" --menu "Znaleziono istniejący kontener Melodex. Co zrobić?" 17 70 6 \
+  choice=$(whiptail --backtitle "$BT" --title "$APP" --menu "Znaleziono istniejący kontener Melodex. Co zrobić?" 18 70 7 \
     "1" "Nowa instalacja (kolejny kontener)" \
     "2" "Aktualizuj aplikację" \
     "3" "Zmień folder biblioteki (/music)" \
     "4" "Dodaj kolejny folder z hosta (/mnt/…)" \
     "5" "Zresetuj hasło administratora" \
-    "6" "Dodaj folder na pliki tonacji" 3>&1 1>&2 2>&3) || die "Anulowano"
+    "6" "Dodaj folder na pliki tonacji" \
+    "7" "Dodaj folder na wgrane utwory" 3>&1 1>&2 2>&3) || die "Anulowano"
   case "$choice" in
     1) do_install ;; 2) do_update ;; 3) do_change_folder ;; 4) do_add_folder ;; 5) do_reset_password ;;
-    6) do_add_pitch_folder ;;
+    6) do_add_pitch_folder ;; 7) do_add_upload_folder ;;
   esac
 }
 
