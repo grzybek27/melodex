@@ -2,7 +2,7 @@
 import { isAdmin, signedIn, canDownload, myGroup } from './accounts-mock.js';
 import { layoutFor, prefsHintOn } from './prefs-mock.js';
 import { shopPacks } from './packs-mock.js';
-import { TRACK_SECTIONS, trackOrder } from './track-page.js';
+import { TRACK_SECTIONS } from './track-page.js';
 
 const KEY = 'melodex-mock-home';
 const ON = { featured: true, picked: false, packs: true, new: true, popular: false, recent: true, foryou: true, mygenres: false, followed: false, collection: true, genre: true, decade: true };
@@ -10,7 +10,10 @@ let saved = JSON.parse(sessionStorage.getItem(KEY) || 'null') || { sections: Obj
 const set = (next) => { saved = { ...saved, ...next }; sessionStorage.setItem(KEY, JSON.stringify(saved)); };
 const today = () => new Date().toLocaleDateString('sv'); // RRRR-MM-DD
 export const shopLayout = () => saved;
-export const trackSections = () => trackOrder(JSON.parse(sessionStorage.getItem(`${KEY}-track`) || '[]'));
+const trackDefault = () => Object.keys(TRACK_SECTIONS).map((id) => ({ id, on: true }));
+const trackLayout = () => JSON.parse(sessionStorage.getItem(`${KEY}-track`) || 'null') || trackDefault();
+/** Widoczne sekcje strony utworu, po kolei. */
+export const trackSections = () => trackLayout().filter((s) => s.on).map((s) => s.id);
 const active = (n) => !!n && (!n.until || today() <= n.until);
 
 /** `ask(ścieżka)`: odczyt z atrapy jako obecny użytkownik. */
@@ -23,12 +26,11 @@ export async function homeFetch({ path, method, body, json, err, ask, tracks }) 
   }
   if (!isAdmin()) return err(signedIn() ? 403 : 401, 'Tylko administrator');
   if (path === '/api/settings/track-page') {
-    const all = Object.keys(TRACK_SECTIONS);
     if (method === 'PUT') {
-      if (String([...body.sections].sort()) !== String([...all].sort())) return err(422, 'Lista sekcji jest niepełna. Odśwież stronę i spróbuj ponownie');
+      if (String(body.sections.map((s) => s.id).sort()) !== String(Object.keys(TRACK_SECTIONS).sort())) return err(422, 'Lista sekcji jest niepełna. Odśwież stronę i spróbuj ponownie');
       sessionStorage.setItem(`${KEY}-track`, JSON.stringify(body.sections));
     }
-    return json({ sections: trackSections(), default: all });
+    return json({ sections: trackLayout(), default: trackDefault() });
   }
   if (path === '/api/settings/home' && method === 'PUT') {
     if (body.sections.find((s) => s.id === 'picked').on && !body.list_id) return err(422, 'Wybierz listę, z której mają być utwory');

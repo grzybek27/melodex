@@ -25,7 +25,7 @@ class Layout(BaseModel):
 
 class TrackPage(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    sections: list[Annotated[str, Field(max_length=20)]] = Field(max_length=50)
+    sections: list[Section] = Field(max_length=50)
 
 
 class Notice(BaseModel):
@@ -90,7 +90,7 @@ def register(app: FastAPI) -> None:
         return settings_out(request, conn)
 
     def track_page_out(conn) -> dict:
-        return {"sections": home.track_sections(conn), "default": list(home.TRACK_SECTIONS)}
+        return {"sections": home.track_layout(conn), "default": [{"id": key, "on": True} for key in home.TRACK_SECTIONS]}
 
     @app.get("/api/settings/track-page", dependencies=admin)
     def get_track_page(conn=Depends(get_conn)):
@@ -99,7 +99,7 @@ def register(app: FastAPI) -> None:
     @app.put("/api/settings/track-page", dependencies=admin)
     def put_track_page(body: TrackPage, conn=Depends(get_conn)):
         try:
-            home.save_track_sections(conn, body.sections)
+            home.save_track_layout(conn, [s.model_dump() for s in body.sections])
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         return track_page_out(conn)

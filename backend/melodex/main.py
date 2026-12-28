@@ -576,7 +576,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             n = conn.execute("SELECT COUNT(*) FROM tracks WHERE folder = ?", (folder,)).fetchone()[0]
             if n >= categories.MIN_TRACKS:
                 out["collection"] = {"id": categories.folder_id(folder), "name": os.path.basename(folder), "track_count": n}
-        out["sections"] = home.track_sections(conn)   # kolejność sekcji strony utworu
+        out["sections"] = home.track_sections(conn)   # widoczne sekcje strony utworu, po kolei
         return out
 
     @app.get("/api/tracks/{track_id}/versions")

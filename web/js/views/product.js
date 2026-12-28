@@ -31,7 +31,7 @@ import { bpmLine } from '../components/bpm.js';
 import { contentLine } from '../components/content-mark.js';
 import { loadContentPanel } from '../components/content-panel.js';
 import { cleanPanel } from '../components/clean-panel.js';
-import { trackOrder } from '../track-page.js';
+import { shownSections } from '../track-page.js';
 
 export async function productView(root, { params, signal }) {
   let t;
@@ -47,24 +47,26 @@ export async function productView(root, { params, signal }) {
   const page = h('div.product-page', { testid: 'product-page', dataset: { trackId: String(t.id) } });
   root.append(page);
 
-  // Każda sekcja ma swoje miejsce w kolejności ustawionej przez administratora. Doładowują się obok siebie, a błąd jednej nie psuje reszty.
-  const at = Object.fromEntries(trackOrder(t.sections).map((id) => [id, h('div.product-part', { dataset: { part: id } })]));
+  // Miejsce na stronie mają tylko sekcje, których administrator nie ukrył, w jego kolejności; pozostałe nic nie wczytują.
+  // Doładowują się obok siebie, a błąd jednej nie psuje reszty.
+  const at = Object.fromEntries(shownSections(t.sections).map((id) => [id, h('div.product-part', { dataset: { part: id } })]));
+  const fill = (id, allowed, draw) => { if (at[id] && allowed) draw(at[id]); };
   page.append(hero(t, bpmLine(t, signal, cleanups)), ...Object.values(at));
 
-  const versions = demoVersions(t, signal, cleanups);
-  at.listen.append(listen(t, cleanups, () => versions?.show(playsDemo(t))));
-  if (versions) at.demo_versions.append(versions.el);
   const hears = session.canDownload || session.offers('demo');
-  if (hears && ['clean', 'cleanmix'].some((f) => session.features.has(f))) at.clean.append(cleanPanel(t, signal, cleanups));
-  if (session.canDownload && session.offers('pitch')) at.pitch.append(pitchPanel(t, signal, cleanups));
-  if (session.canDownload) loadStemsPanel(at.stems, t, signal, cleanups);
-  if (session.isAdmin) loadLyricsPanel(at.lyrics, t, signal, cleanups);
-  if (session.isAdmin && session.features.has('content')) loadContentPanel(at.content, t, signal);
-  if (session.features.has('comments')) at.comments.append(commentsSection({ track: t.id }, signal));
-  loadVersions(at.versions, t, signal);
-  loadArtist(at.artist, t, signal);
-  loadSimilar(at.similar, t, signal, cleanups);
-  loadCollection(at.collection, t, signal);
+  const versions = at.demo_versions ? demoVersions(t, signal, cleanups) : null;
+  fill('listen', true, (el) => el.append(listen(t, cleanups, () => versions?.show(playsDemo(t)))));
+  fill('demo_versions', versions, (el) => el.append(versions.el));
+  fill('clean', hears && ['clean', 'cleanmix'].some((f) => session.features.has(f)), (el) => el.append(cleanPanel(t, signal, cleanups)));
+  fill('pitch', session.canDownload && session.offers('pitch'), (el) => el.append(pitchPanel(t, signal, cleanups)));
+  fill('stems', session.canDownload, (el) => loadStemsPanel(el, t, signal, cleanups));
+  fill('lyrics', session.isAdmin, (el) => loadLyricsPanel(el, t, signal, cleanups));
+  fill('content', session.isAdmin && session.features.has('content'), (el) => loadContentPanel(el, t, signal));
+  fill('comments', session.features.has('comments'), (el) => el.append(commentsSection({ track: t.id }, signal)));
+  fill('versions', true, (el) => loadVersions(el, t, signal));
+  fill('artist', true, (el) => loadArtist(el, t, signal));
+  fill('similar', true, (el) => loadSimilar(el, t, signal, cleanups));
+  fill('collection', true, (el) => loadCollection(el, t, signal));
 
   return () => cleanups.forEach((fn) => fn());
 }

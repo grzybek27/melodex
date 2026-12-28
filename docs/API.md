@@ -391,7 +391,7 @@ Przy `q` odpowiedź ma dodatkowo:
 |---|---|---|
 | GET | `/api/categories` | `{"items":[Category, …]}` — tylko niepuste, w kolejności: polecane → kolekcje → gatunki → dekady |
 | GET | `/api/tracks?category=<id>` | utwory kategorii; łączy się z `q`, `sort`, `order`, `limit`, `offset`. Bez `sort`/`order` używa domyślnego sortowania kategorii, a z `q` trafności. `422` dla nieznanego id |
-| GET | `/api/tracks/{id}` | jak wcześniej + pole `"collection": {"id":"folder:…","name":"Top 100 DJs Chart","track_count":100}` lub `null` (tylko w tym endpoincie — strona produktu „Z tej kolekcji”) i `"sections"`: kolejność sekcji strony utworu ustawiona przez administratora |
+| GET | `/api/tracks/{id}` | jak wcześniej + pole `"collection": {"id":"folder:…","name":"Top 100 DJs Chart","track_count":100}` lub `null` (tylko w tym endpoincie — strona produktu „Z tej kolekcji”) i `"sections"`: widoczne sekcje strony utworu, w kolejności ustawionej przez administratora |
 
 ```json
 Category = {
@@ -551,12 +551,12 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 | GET | `/api/home` | `{sections: ["featured", …], picked: {title, href, items: [Track]} \| null, packs: [PackSummary] \| null, notice: {id, text, kind, link, label} \| null, hint}`; tylko włączone sekcje, po kolei, a dla zalogowanego w jego układzie. `hint`: pokaż zachętę do personalizacji. `no-store`, bo wynik zależy od osoby |
 | GET 🔒 | `/api/settings/home` | `{sections: [{id, on}], list_id, title, notice, notice_active, lists: [{id, name, count}]}`; `lists` to własne listy administratora i ta już wybrana |
 | PUT 🔒 | `/api/settings/home` | `{sections, list_id, title}` -> jak GET. `sections` musi mieć każdą sekcję dokładnie raz. `422`: włączona półka bez listy albo cudza lista |
-| GET, PUT 🔒 | `/api/settings/track-page` | kolejność sekcji na stronie utworu: `{sections: ["listen", …], default: […]}`; `PUT` przyjmuje `{sections}` z każdą sekcją dokładnie raz, inaczej `422` |
+| GET, PUT 🔒 | `/api/settings/track-page` | układ strony utworu: `{sections: [{id, on}], default: [{id, on}]}`; `PUT` przyjmuje `{sections}` z każdą sekcją dokładnie raz, inaczej `422`. `on: false` ukrywa sekcję wszystkim, ale nie wyłącza funkcji |
 | PUT 🔒 | `/api/settings/notice` | `{text, kind: info \| important, audience: all \| guests \| users \| limited \| group, group_id, link, label, until: "RRRR-MM-DD" \| null}` -> jak GET. `422`: pusta treść lub ponad 300 znaków, adres inny niż `http(s)://…` i `#/…`, miniona data |
 | DELETE 🔒 | `/api/settings/notice` | -> jak GET |
 
 - Sekcje: `featured`, `picked`, `packs`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
-- Sekcje strony utworu: `listen`, `demo_versions`, `clean`, `pitch`, `stems`, `lyrics`, `content`, `versions`, `artist`, `similar`, `collection`, `comments`. Zawsze przychodzą wszystkie; strona pokazuje te, do których osoba ma prawo i które mają treść. Nagłówek z okładką jest stale na górze.
+- Sekcje strony utworu: `listen`, `demo_versions`, `clean`, `pitch`, `stems`, `lyrics`, `content`, `versions`, `artist`, `similar`, `collection`, `comments`. `GET /api/tracks/{id}` podaje tylko te, których administrator nie ukrył, jednakowo dla wszystkich; strona pokazuje z nich te, do których osoba ma prawo i które mają treść. Nagłówek z okładką jest stale na górze.
 - `packs` (12 pierwszych paczek) jest włączona, ale w `GET /api/home` pojawia się dopiero, gdy sklep ma widoczną paczkę.
 - `picked` to 12 pierwszych utworów z listy, które są w bibliotece. Nazwa i autor listy nie wychodzą na zewnątrz, a `href` jest tylko przy liście publicznej.
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
@@ -1142,7 +1142,7 @@ Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words
 Nieudany krok wspólny (`error`) widzi przy każdym wyborze rodzajów ten, kto może go ponowić.
 Demo: `/demo?clean=true&kinds=vulgar&kinds=sex` i tak samo `/demo/info`; bez `kinds` chodzi o wulgaryzmy. Info ma dodatkowo `muted` i `unplaced` (dla samego fragmentu i całego utworu), `version` (zmienia się razem z wyciszeniami fragmentu, więc nadaje się do adresu), `message`, `present` jak wyżej i status `refused`, gdy nie wiadomo, co wyciszyć, albo brakuje czasów słów lub ścieżek (`409` przy pliku).
 Powstaje sam fragment, więc dowolny wybór rodzajów u gości nie zajmuje kolejki ani miejsca pełnych plików. Leży w pamięci dem i liczy się do jej limitu, a gdy w toku jest już 8 takich fragmentów, odpowiedź to `429`. Wybory różniące się dopiero poza fragmentem mają wspólny plik.
-Włączniki: `clean` (odtwarzanie bez dowolnych rodzajów, także dla gości; nie wymaga pobierania) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze.
+Włączniki: `clean` (odtwarzanie bez dowolnych rodzajów, także dla gości; nie wymaga pobierania) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze. Gość nie dostaje `clean` w `features`, gdy sekcja `clean` jest ukryta na stronie utworu: tylko tam mógłby to wyłączyć.
 
 ## Funkcje i przygotowywanie na zapas 🔒
 

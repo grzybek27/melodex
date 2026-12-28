@@ -10,6 +10,7 @@ import { session } from '../session.js';
 import { mixPanel } from '../components/mixer.js';
 import { openKaraoke } from '../components/karaoke.js';
 import { createEta, withEta } from '../eta.js';
+import { shownSections } from '../track-page.js';
 
 const INSTALL_CMD = 'bash -c "$(curl -fsSL https://raw.githubusercontent.com/grzybek27/melodex-stems/main/ct/melodex-stems.sh)"';
 const POLL_MS = 3000;
@@ -96,7 +97,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
     try { ({ lines } = await api.karaoke(t.id, signal)); } catch (e) { if (e.name !== 'AbortError') console.warn(e); return; }
     if (!alive) return;
     if (!lines.length) {
-      if (session.isAdmin) mix.el.append(h('p.muted', { testid: 'karaoke-missing', text: 'Karaoke pojawi się, gdy utwór będzie miał tekst z czasami. Rozpoznasz go niżej, w części „Tekst piosenki”.' }));
+      if (session.isAdmin) mix.el.append(h('p.muted', { testid: 'karaoke-missing', text: `Karaoke pojawi się, gdy utwór będzie miał tekst z czasami. Rozpoznasz go w części „Tekst piosenki”${shownSections(t.sections).includes('lyrics') ? '' : ', teraz ukrytej w układzie strony utworu'}.` }));
       return;
     }
     let open = null;

@@ -1,12 +1,12 @@
 // Sekcje strony utworu w domyślnej kolejności (docs/API.md, /api/settings/track-page): [nazwa, opis dla administratora].
 export const TRACK_SECTIONS = {
-  listen: ['Odsłuch', 'Wykres dźwięku, przewijanie, wybór dema i ćwiczenie'],
+  listen: ['Odsłuch', 'Wykres dźwięku, przewijanie, głośność, tempo i wybór dema. Utwór można włączyć też na górze strony'],
   demo_versions: ['Inne wersje dema', 'Demo w innej tonacji, sam podkład albo sam wokal'],
-  clean: ['Bez wybranych treści', 'Odtwarzanie z wyciszonymi słowami'],
-  pitch: ['Zmień tonację', 'Tylko z pełnym dostępem'],
+  clean: ['Bez wybranych treści', 'Odtwarzanie i pobieranie z wyciszonymi słowami'],
+  pitch: ['Zmień tonację', 'Tylko z pełnym dostępem. Tu poprawiasz też rozpoznaną tonację'],
   stems: ['Wokal i podkład', 'Tylko z pełnym dostępem'],
-  lyrics: ['Tekst piosenki', 'Widzi tylko administrator'],
-  content: ['Oznaczenie treści', 'Widzi tylko administrator'],
+  lyrics: ['Tekst piosenki', 'Widzi tylko administrator. Tu rozpoznajesz i poprawiasz tekst'],
+  content: ['Oznaczenie treści', 'Widzi tylko administrator. Tu poprawiasz pomyłki automatu'],
   versions: ['Inne wersje utworu', 'Ten sam tytuł w innych nagraniach i wykonaniach'],
   artist: ['Więcej od wykonawcy', 'Półka z utworami tego samego wykonawcy'],
   similar: ['Podobne utwory', 'Utwory o podobnym brzmieniu albo z tego samego gatunku'],
@@ -14,5 +14,5 @@ export const TRACK_SECTIONS = {
   comments: ['Komentarze', 'Gdy komentarze są włączone'],
 };
 
-/** Każda znana sekcja dokładnie raz, także gdy serwer jest starszy albo nowszy od strony. */
-export const trackOrder = (saved = []) => [...new Set([...saved.filter((id) => TRACK_SECTIONS[id]), ...Object.keys(TRACK_SECTIONS)])];
+/** Widoczne sekcje, po kolei, z pola `sections` utworu. Starszy serwer go nie podaje: wtedy wszystkie. */
+export const shownSections = (ids) => (ids || Object.keys(TRACK_SECTIONS)).filter((id) => TRACK_SECTIONS[id]);

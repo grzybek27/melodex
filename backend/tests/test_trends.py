@@ -21,6 +21,7 @@ TODAY = date.today()  # aktywność kont czyta prawdziwy zegar
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
     """Dla `trends` dzień się nie zmienia w trakcie testu; `clock(d)` przestawia dzień."""
+    monkeypatch.setitem(globals(), "TODAY", date.today())  # pełny zestaw bywa uruchomiony przed północą, a kończy się po niej
     now = [TODAY]
     monkeypatch.setattr(trends, "today", lambda: now[0])
     return lambda d: now.__setitem__(0, d)
@@ -37,11 +38,11 @@ def run(c, sql, *params):
         return conn.execute(sql, params).fetchall()
 
 
-def ago(n, today=TODAY):
-    return (today - timedelta(days=n)).isoformat()
+def ago(n, today=None):
+    return ((today or TODAY) - timedelta(days=n)).isoformat()
 
 
-def fill(c, days, plays=0, downloads=0, demos=0, track=1, new=0, active=0, today=TODAY):
+def fill(c, days, plays=0, downloads=0, demos=0, track=1, new=0, active=0, today=None):
     """Dni sprzed `days` (numery wstecz od dzisiaj) z podanym ruchem."""
     with db.closing(db.connect(c.app_settings.db_path)) as conn, db.transaction(conn):
         for n in days:

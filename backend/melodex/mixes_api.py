@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool, StrictInt
 
-from . import access, clean, content, db, edits, mixes, pitch, processing, stems, tagcopy
+from . import access, clean, content, db, edits, home, mixes, pitch, processing, stems, tagcopy
 from .clean_api import Kinds
 from .config import MIME_TYPES, Settings
 
@@ -75,6 +75,14 @@ def register(app: FastAPI) -> None:
         return {"name": found["name"], "label": found["label"], "status": found["status"], "progress": found["progress"], "url": url,
                 "error": found["message"] if found["status"] in ("error", "none", "unchecked") else None, "muted": found["muted"], "unplaced": found["unplaced"]}
 
+    def not_ready(conn, track_id: int) -> str:
+        """Czemu nie ma jeszcze miksu z wyciszeniami. Do sekcji na stronie utworu odsyła tylko wtedy, gdy administrator jej nie ukrył."""
+        shown = "clean" in home.track_sections(conn)
+        if C.running(conn, track_id):
+            return "Wersja z wyciszeniami jest jeszcze przygotowywana. " + ("Postęp widać w części „Bez wybranych treści”" if shown else "Spróbuj ponownie za kilka minut")
+        return ("Najpierw przygotuj wersję z wyciszeniami w części „Bez wybranych treści”" if shown else
+                "Ten utwór nie ma jeszcze wersji z wyciszeniami. Zwykłą pobierzesz po wyłączeniu „Odtwarzaj bez wybranych treści” w ustawieniach konta")
+
     @app.post("/api/tracks/{track_id}/mixes")
     def order(track_id: int, body: MixRequest, request: Request, conn=Depends(get_conn)):
         if (body.vocals is None) != (body.instrumental is None):
@@ -96,8 +104,7 @@ def register(app: FastAPI) -> None:
             if spec.clean:
                 if (made := clean_out(conn, r, spec))["status"] in ("none", "unchecked", "error"):
                     if C.missing(conn, r, known, spec):       # drogie kroki zleca tylko /clean
-                        raise clean.Problem("Wersja z wyciszeniami jest jeszcze przygotowywana. Postęp widać na stronie utworu" if C.running(conn, track_id)
-                                            else "Najpierw przygotuj wersję z wyciszeniami na stronie utworu")
+                        raise clean.Problem(not_ready(conn, track_id))
                     C.order(conn, r, spec)
                     made = clean_out(conn, r, spec)
                 return JSONResponse(made, status_code=200 if made["status"] == "ready" else 202)

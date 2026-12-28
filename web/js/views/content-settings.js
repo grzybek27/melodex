@@ -48,5 +48,5 @@ export function contentSettings(signal, onUnauthorized) {
   return h('section.card-panel', { testid: 'settings-content' },
     h('div.panel-head', h('div', h('h2', { text: 'Oznaczanie treści' }), h('p.muted', { text: 'Szuka w tekstach wulgaryzmów, seksu, przemocy, narkotyków, alkoholu, nienawiści i samobójstwa. Nowe i zmienione teksty sprawdza samo.' })), start),
     status,
-    h('p.note', icon('info'), h('span', { text: 'Działa na tym serwerze, teksty nigdzie nie są wysyłane. To słownik polskich i angielskich wyrażeń: dobrze widzi wulgaryzmy, a treści opisane nie wprost często przeoczy. Pomyłkę poprawisz na stronie utworu.' })));
+    h('p.note', icon('info'), h('span', { text: 'Działa na tym serwerze, teksty nigdzie nie są wysyłane. To słownik polskich i angielskich wyrażeń: dobrze widzi wulgaryzmy, a treści opisane nie wprost często przeoczy. Pomyłkę poprawisz na stronie utworu, w części „Oznaczenie treści”.' })));
 }
