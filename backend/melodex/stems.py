@@ -111,8 +111,9 @@ class StemsClient:
                 return None
             raise
 
-    def order(self, track) -> dict:
-        return self.order_file(self.key(track), Path(track["path"]), track, track["duration"])
+    def order(self, track, model: str | None = None, again: bool = False) -> dict:
+        """`again`: od nowa, także gdy wynik jest gotowy. Starszy kontener pomija oba parametry."""
+        return self.order_file(self.key(track), Path(track["path"]), track, track["duration"], model, again)
 
     @staticmethod
     def fragment_key(track, start: float, seconds: float) -> str:
@@ -120,8 +121,8 @@ class StemsClient:
         identity = f"{track['path']}|{track['mtime']}|{track['size']}|{start:.3f}|{seconds:.3f}"
         return f"{track['id']}_{10 ** 12 + zlib.crc32(identity.encode('utf-8', 'surrogateescape'))}"
 
-    def order_file(self, key: str, path: Path, track, duration: float) -> dict:
-        query = urlencode({"title": track["title"], "artist": track["artist"], "duration": duration})
+    def order_file(self, key: str, path: Path, track, duration: float, model: str | None = None, again: bool = False) -> dict:
+        query = urlencode({"title": track["title"], "artist": track["artist"], "duration": duration, **({"model": model} if model else {}), **({"again": "true"} if again else {})})
         with path.open("rb") as f:
             return self.call("POST", f"/jobs/{key}?{query}", f,
                              {"Content-Length": str(path.stat().st_size), "Content-Type": "application/octet-stream"},
