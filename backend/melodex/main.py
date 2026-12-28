@@ -7,7 +7,7 @@ import logging
 import os
 import re
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Callable, Iterator
 from urllib.parse import parse_qs, quote
@@ -25,7 +25,7 @@ from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backu
                groups_api, home, home_api, inbox_api, joining_api, keys_api, lists_api, live_lists_api, mail, mail_api, media, missing_api, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, panel,
                panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
                status_api, stems, stems_api, stems_queue_api, support_api, tagcopy, text, trends, trends_api,
-               update_api, users_api)
+               update_api, users_api, visibility, visibility_api)
 from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
 from .metadata import UNKNOWN_ARTIST
@@ -142,12 +142,14 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             app.state.digest.start()
             app.state.backup.start()
             app.state.trends.start()
+            app.state.premieres.start()
         yield
         scanner.stop()
         genres.stop()
         app.state.processing.stop()
         app.state.backup.stop()
         app.state.trends.stop()
+        app.state.premieres.stop()
         app.state.quality.stop()
         similar.stop()
         app.state.demo_variants.stop()
@@ -176,6 +178,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     app.state.mail = mail.MailService(settings.db_path)
     app.state.backup = backup.BackupService(settings)
     app.state.trends = trends.Ticker(settings.db_path)
+    app.state.premieres = visibility.Premieres(settings.db_path)
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
@@ -191,6 +194,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     stems_queue_api.register(app)
     quality_api.register(app)
     edits_api.register(app)
+    visibility_api.register(app)
     content_api.register(app)
     bpm_api.register(app)
 
@@ -238,11 +242,17 @@ def _build(settings: Settings, background: bool) -> FastAPI:
 # --- zależności ----------------------------------------------------------------
 
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
-    conn = db.connect(request.app.state.settings.db_path)
-    try:
+    with open_conn(request) as conn:
         yield conn
-    finally:
-        conn.close()
+
+
+@contextmanager
+def open_conn(request: Request) -> Iterator[sqlite3.Connection]:
+    """Połączenie tej osoby. Poza administratorem nikt nie widzi w nim ukrytych utworów, a zapis do tabeli utworów wymaga nazwy main.tracks (visibility.py)."""
+    with db.closing(db.connect(request.app.state.settings.db_path)) as conn:
+        if visibility.any_hidden(conn) and not is_admin(request, conn):
+            visibility.only_visible(conn)
+        yield conn
 
 
 def current_user(request: Request, conn: sqlite3.Connection) -> sqlite3.Row | None:
@@ -299,7 +309,7 @@ def client_info(request: Request) -> accounts.Client:
 
 def count_downloads(request: Request, conn: sqlite3.Connection, track_ids: list[int]) -> None:
     with db.transaction(conn):
-        conn.executemany("UPDATE tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
+        conn.executemany("UPDATE main.tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
         trends.count(conn, track_ids, downloads=1)
     panel.record(conn, current_user(request, conn), "download", track_ids)
 
@@ -359,12 +369,13 @@ def tracks_out(app: FastAPI, conn: sqlite3.Connection, rows: list[sqlite3.Row]) 
     """Lista `Track` z fragmentem demo; dema całej strony wyników czyta jedno zapytanie."""
     D = app.state.demo
     loaded, seconds = D.load_many(conn, [r["id"] for r in rows]), D.settings(conn)["duration"]
-    on = processing.features(conn)
+    on, hidden = processing.features(conn), visibility.of(conn, [r["id"] for r in rows])
     out = []
     for r in rows:
         plan = D.plan(loaded[r["id"]], seconds) if r["id"] in loaded else None  # brak: usunięty przez skan w tej chwili
         demo = {"start": plan.start, "duration": plan.duration, "source": plan.source} if plan and plan.start is not None else None
-        out.append({**track_out(r), "demo": demo, **({"content": content.public(r)} if on["content"] else {}), **({"bpm": bpm.public(r)} if on["bpm"] else {})})
+        out.append({**track_out(r), "demo": demo, **({"content": content.public(r)} if on["content"] else {}), **({"bpm": bpm.public(r)} if on["bpm"] else {}),
+                    **({"hidden": hidden[r["id"]]} if r["id"] in hidden else {})})     # tylko administrator: słuchacz tych wierszy nie dostaje
     return out
 
 
@@ -724,7 +735,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             raise HTTPException(404, "Brak okładki")
         version = media.cover_version(r)
         # Bez wersji w adresie (kafle, wykonawcy i listy znają tylko id): po chwili przeglądarka pyta, czy okładka się zmieniła.
-        cache = "public, max-age=86400" if v == version else "no-cache" if v else "public, max-age=300"
+        cache = "private, no-store" if visibility.of(conn, [track_id]) else "public, max-age=86400" if v == version else "no-cache" if v else "public, max-age=300"
         headers = {"Cache-Control": cache, "ETag": f'"{version}-{media.snap_size(size)}"'}
         if headers["ETag"] in request.headers.get("if-none-match", ""):
             return Response(status_code=304, headers=headers)
@@ -741,14 +752,14 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         except Exception as exc:
             log.warning("Waveform %s: %s", track_id, exc)
             raise HTTPException(500, "Nie udało się wygenerować waveformu")
-        return JSONResponse(data, headers={"Cache-Control": "public, max-age=86400"})
+        return JSONResponse(data, headers={"Cache-Control": "private, no-store" if visibility.of(conn, [track_id]) else "public, max-age=86400"})
 
     @app.post("/api/tracks/{track_id}/play", status_code=204)
     def play(track_id: int, request: Request, demo: bool = False, conn=Depends(get_conn)):
         """`demo`: konto z pełnym dostępem słucha dema (▶ na kafelku). Bez pełnego dostępu to zawsze demo."""
         only_demo = not has_full_access(request, conn)
         with db.transaction(conn):
-            if conn.execute("UPDATE tracks SET plays = plays + 1 WHERE id=?", (track_id,)).rowcount == 0:
+            if conn.execute("UPDATE main.tracks SET plays = plays + 1 WHERE id IN (SELECT id FROM tracks WHERE id = ?)", (track_id,)).rowcount == 0:
                 raise HTTPException(404, "Nie znaleziono utworu")
             trends.count(conn, [track_id], plays=1, demos=int(demo or only_demo))
         panel.record(conn, current_user(request, conn), "play", [track_id])
@@ -774,7 +785,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         return await run_in_threadpool(_zip_response, request, req.ids)
 
     def _zip_response(request: Request, raw_ids: list[int]) -> StreamingResponse:
-        with db.closing(db.connect(S.db_path)) as conn:
+        with open_conn(request) as conn:
             return _zip_build(request, conn, raw_ids)
 
     def _zip_build(request: Request, conn, raw_ids: list[int]) -> StreamingResponse:

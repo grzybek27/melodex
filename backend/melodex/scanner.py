@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import artists, db, edits, lyrics, metadata, search
+from . import artists, db, edits, lyrics, metadata, search, visibility
 from .config import AUDIO_EXTENSIONS, SKIP_DIRS, Settings
 from .text import fold, main_artist, song_key
 
@@ -327,6 +327,7 @@ class Scanner:
         if not pending:
             return
         added = updated = 0
+        fresh: list[int] = []
         now = utcnow()
         with db.transaction(conn):
             # Id nadajemy sami: SQLite dałby nowemu utworowi numer usuniętego, a z nim miejsce na cudzych listach.
@@ -346,6 +347,7 @@ class Scanner:
                 if track_id is None or conn.execute("SELECT 1 FROM tracks WHERE id = ?", (track_id,)).fetchone() is None:
                     if track_id is None:
                         track_id, next_id = next_id, next_id + 1
+                        fresh.append(track_id)
                     else:  # wrócił po usunięciu: to samo id przywraca go na listach i w ulubionych
                         conn.execute("DELETE FROM gone_tracks WHERE id = ?", (track_id,))
                     values["id"], values["added_at"] = track_id, now
@@ -360,6 +362,7 @@ class Scanner:
                 edits.overlay(conn, track_id, scanned=True)
                 if not self._store_lyrics(conn, track_id, found):  # zapis tekstu sam odświeża indeks
                     search.index_track(conn, track_id)
+            visibility.arrived(conn, fresh)
         with self.state._lock:
             self.state.added += added
             self.state.updated += updated

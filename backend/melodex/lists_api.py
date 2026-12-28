@@ -116,7 +116,7 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/me/favorites")
     def favorites(user=Depends(require_user), conn=Depends(get_conn)):
-        return JSONResponse({"items": items_out(conn, lists.favorites(conn, user["id"]))})
+        return JSONResponse({"items": items_out(conn, lists.favorites(conn, user["id"])), "unavailable": lists.unavailable(conn, "favorites", user["id"])})
 
     @app.put("/api/me/favorites/{track_id}", status_code=204)
     def add_favorite(track_id: RowId, user=Depends(require_user), conn=Depends(get_conn)):
@@ -147,7 +147,7 @@ def register(app: FastAPI) -> None:
         rows = lists.items(conn, list_id)
         # Notatki tylko tutaj, nigdy w /api/shared. Także przy wyłączonym trybie występu, żeby cofnięcie usunięcia niczego nie zgubiło.
         items = [{**i, "note": r["note"], "semitones": r["semitones"]} for i, r in zip(items_out(conn, rows), rows)]
-        return JSONResponse({**summary(conn, user, list_id), "share_token": token, "items": items},
+        return JSONResponse({**summary(conn, user, list_id), "share_token": token, "items": items, "unavailable": lists.unavailable(conn, "list_items", list_id)},
                             headers=NO_STORE)
 
     @app.patch("/api/lists/{list_id}")

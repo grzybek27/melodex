@@ -51,6 +51,7 @@ def listened(conn: sqlite3.Connection, user: sqlite3.Row, track_id: int, seconds
 
 def history(conn: sqlite3.Connection, user_id: int, kind: str | None, limit: int, offset: int) -> tuple[int, list[sqlite3.Row]]:
     where, params = ("h.user_id = ? AND h.kind = ?", [user_id, kind]) if kind else ("h.user_id = ?", [user_id])
+    where += " AND h.track_id NOT IN (SELECT track_id FROM unseen)"
     total = conn.execute(f"SELECT COUNT(*) FROM history h WHERE {where}", params).fetchone()[0]
     return total, conn.execute(
         "SELECT h.id, h.kind, h.at, h.track_id, COALESCE(t.title, g.title) AS title, COALESCE(t.artist, g.artist) AS artist FROM history h "

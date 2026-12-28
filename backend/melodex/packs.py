@@ -55,7 +55,7 @@ def summaries(conn: sqlite3.Connection, ids: list[int], covers_dir: Path) -> lis
     chosen = ", ".join(map(str, ids))
     rows = {r["id"]: r for r in conn.execute(
         "SELECT p.*, COUNT(i.id) AS all_items, COUNT(t.id) AS present, COALESCE(SUM(t.duration), 0) AS total_duration FROM packs p "
-        f"LEFT JOIN pack_items i ON i.pack_id = p.id LEFT JOIN tracks t ON t.id = i.track_id WHERE p.id IN ({chosen}) GROUP BY p.id")}
+        f"LEFT JOIN pack_items i ON i.pack_id = p.id AND i.track_id NOT IN (SELECT track_id FROM unseen) LEFT JOIN tracks t ON t.id = i.track_id WHERE p.id IN ({chosen}) GROUP BY p.id")}
     covers: dict[int, list[int]] = {}
     for r in conn.execute("SELECT pack_id, track_id FROM (SELECT i.pack_id, i.track_id, ROW_NUMBER() OVER (PARTITION BY i.pack_id ORDER BY i.position, i.id) AS n "
                           f"FROM pack_items i JOIN tracks t ON t.id = i.track_id WHERE i.pack_id IN ({chosen}) AND t.has_cover) WHERE n <= 4 ORDER BY n"):
@@ -73,7 +73,7 @@ def items(conn: sqlite3.Connection, pack_id: int) -> list[sqlite3.Row]:
     """Wszystkie pozycje; `present` mówi, czy utwór jest teraz w bibliotece."""
     return conn.execute("SELECT i.id AS item_id, i.track_id, t.id IS NOT NULL AS present, COALESCE(t.title, g.title) AS title, COALESCE(t.artist, g.artist) AS artist "
                         "FROM pack_items i LEFT JOIN tracks t ON t.id = i.track_id LEFT JOIN gone_tracks g ON g.id = i.track_id "
-                        "WHERE i.pack_id = ? ORDER BY i.position, i.id", (pack_id,)).fetchall()
+                        "WHERE i.pack_id = ? AND i.track_id NOT IN (SELECT track_id FROM unseen) ORDER BY i.position, i.id", (pack_id,)).fetchall()
 
 
 # --- zmiany ------------------------------------------------------------------------

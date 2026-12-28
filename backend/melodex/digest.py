@@ -16,7 +16,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
-from . import access, accounts, brand, db, mail, panel, prefs
+from . import access, accounts, brand, db, mail, panel, prefs, visibility
 
 log = logging.getLogger(__name__)
 monotonic = time.monotonic   # osobna nazwa, żeby testy mogły przesuwać tylko ten zegar
@@ -194,6 +194,7 @@ def _dress(conn: sqlite3.Connection, news: dict, user: sqlite3.Row, token: str) 
 
 def sample(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
     """Wiadomość na pokaz dla administratora: nowości z ostatniego tygodnia, a gdy ich nie ma, ostatnio dodane utwory."""
+    visibility.only_visible(conn)   # pokaz ma być taki, jak wiadomość u klienta
     count, since = config(conn)["count"], accounts.iso(time.time() - 7 * 86400)
     news = content(conn, user["id"], since, count)
     if fallback := not news["total"]:
@@ -243,6 +244,7 @@ class DigestService:
             return
         while not self._stop.is_set():
             with db.closing(db.connect(self.db_path)) as conn:
+                visibility.only_visible(conn)
                 job = self._claim(conn)
                 if job is None:
                     break

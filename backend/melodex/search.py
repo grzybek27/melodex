@@ -334,6 +334,11 @@ _HINTS = {
 
 # --- wykonanie --------------------------------------------------------------------
 
+def _limited(conn: sqlite3.Connection) -> bool:
+    """Czy przed tym połączeniem coś jest ukryte (visibility.py)."""
+    return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM unseen)").fetchone()[0])
+
+
 class Search:
     """Zapytanie rozłożone na wyrażenie FTS5 (co pasuje) i warunki SQL na tabeli `t`."""
 
@@ -341,6 +346,7 @@ class Search:
         self.query, self.where, self.params = query, list(where), list(params)
         self.positive: list[list[Term]] = []
         self.negative: list[Term] = []
+        self.limited = False    # indeks nie wie, które utwory są ukryte, więc słuchaczowi trafienia trzeba sprawdzić w `tracks`
         for group in query.groups:
             if all(t.words and not t.neg for t in group):
                 self.positive.append(group)
@@ -377,19 +383,21 @@ class Search:
         if skip:
             clause += f" AND {table}.rowid NOT IN ({', '.join(map(str, skip))})"
         # CROSS JOIN ustala kolejność: najpierw indeks, potem wiersz utworu.
-        join = f"{table} CROSS JOIN tracks t ON t.id = {table}.rowid" if self.where or join else table
+        join = f"{table} CROSS JOIN tracks t ON t.id = {table}.rowid" if self.where or join or self.limited else table
         return f"FROM {join} WHERE {clause}"
 
     def _count(self, conn, table: str, expr: str, skip: list[int] = []) -> int:  # noqa: B006 — tylko odczyt
         return conn.execute(f"SELECT COUNT(*) {self._from(table, skip)}", [expr, *self.params]).fetchone()[0]
 
     def total(self, conn: sqlite3.Connection) -> int:
+        self.limited = _limited(conn)
         if self.positive:
             return self._count(conn, "search_fts", self.expression())
         clause = "WHERE " + " AND ".join(self.where) if self.where else ""
         return conn.execute(f"SELECT COUNT(*) FROM tracks t {clause}", self.params).fetchone()[0]
 
     def by_relevance(self, conn, total: int, limit: int, offset: int) -> list[int]:
+        self.limited = _limited(conn)
         full = self.expression()
         # Kto szuka w tekście albo coś wyklucza, potrzebuje pełnego indeksu także do ustalania kolejności.
         needs_lyrics = self.negative or any(t.field == LYRICS for g in self.positive for t in g)

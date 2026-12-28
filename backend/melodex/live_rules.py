@@ -9,7 +9,7 @@ import os
 import sqlite3
 import time
 
-from . import categories, search
+from . import categories, search, visibility
 
 SORTS = {
     "new": "t.added_at DESC, t.id DESC",
@@ -87,8 +87,8 @@ def digest(conn: sqlite3.Connection, ids: list[int]) -> dict:
 
 
 def _library(conn: sqlite3.Connection) -> tuple:
-    """Zmienia się po dodaniu lub usunięciu utworu."""
-    return (conn.execute("PRAGMA database_list").fetchone()["file"], *conn.execute("SELECT COUNT(*), MAX(id) FROM tracks").fetchone())
+    """Zmienia się po dodaniu, usunięciu, ukryciu i pokazaniu utworu. Administrator i słuchacz mają osobne wpisy."""
+    return (conn.execute("PRAGMA database_list").fetchone()["file"], *conn.execute("SELECT COUNT(*), MAX(id) FROM tracks").fetchone(), *visibility.stamp(conn))
 
 
 def fill(conn: sqlite3.Connection, viewer: int | None, rows: list[sqlite3.Row], out: list[dict]) -> list[dict]:

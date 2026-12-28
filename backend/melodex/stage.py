@@ -55,7 +55,7 @@ def items(conn: sqlite3.Connection, user_id: int, list_id: int, *, text: bool, t
         "FROM list_items i LEFT JOIN tracks t ON t.id = i.track_id LEFT JOIN gone_tracks g ON g.id = i.track_id "
         "LEFT JOIN track_keys k ON k.track_id = t.id LEFT JOIN user_keys u ON u.track_id = i.track_id AND u.user_id = :user "
         + ("LEFT JOIN lyrics y ON y.track_id = t.id " if text else "") +
-        "WHERE i.list_id = :list ORDER BY i.position, i.id", {"version": keys.ANALYSIS_VERSION, "user": user_id, "list": list_id}).fetchall()
+        "WHERE i.list_id = :list AND i.track_id NOT IN (SELECT track_id FROM unseen) ORDER BY i.position, i.id", {"version": keys.ANALYSIS_VERSION, "user": user_id, "list": list_id}).fetchall()
     out, asked = [], 0
     for r in rows:
         key, status = keys._key_out(r["manual_tonic"], r["manual_mode"]), "ready"

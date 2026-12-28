@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 34
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -468,6 +468,16 @@ CREATE TABLE IF NOT EXISTS missing_searches (
     PRIMARY KEY (phrase, day)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_missing_searches_day ON missing_searches(day);
+
+-- v34: utwory ukryte przed słuchaczami (visibility.py). track_id bez klucza obcego: plik, który na chwilę zniknął, wraca ukryty.
+CREATE TABLE IF NOT EXISTS hidden_tracks (
+    track_id INTEGER PRIMARY KEY,
+    until    TEXT,                        -- chwila premiery (UTC); NULL = dopóki administrator sam nie pokaże
+    fresh    INTEGER NOT NULL DEFAULT 0,  -- 1 = słuchacze jeszcze go nie widzieli, więc po pokazaniu jest nowością
+    at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_hidden_tracks_until ON hidden_tracks(until) WHERE until IS NOT NULL;
+CREATE VIEW IF NOT EXISTS unseen AS SELECT track_id FROM hidden_tracks WHERE 0;  -- ukryte przed tym połączeniem; visibility.only_visible() zasłania go pełnym
 """
 
 

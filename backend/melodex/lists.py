@@ -76,7 +76,7 @@ def summaries(conn: sqlite3.Connection, viewer: int | None, ids: list[int], *, s
         "SELECT l.*, o.name AS owner_name, m.user_id IS NOT NULL AS member, COUNT(i.id) AS all_items, COUNT(t.id) AS present, "
         "COALESCE(SUM(t.duration), 0) AS total_duration FROM lists l JOIN users o ON o.id = l.owner_id "
         "LEFT JOIN list_members m ON m.list_id = l.id AND m.user_id = ? "
-        "LEFT JOIN list_items i ON i.list_id = l.id LEFT JOIN tracks t ON t.id = i.track_id "
+        "LEFT JOIN list_items i ON i.list_id = l.id AND i.track_id NOT IN (SELECT track_id FROM unseen) LEFT JOIN tracks t ON t.id = i.track_id "
         f"WHERE l.id IN ({chosen}) GROUP BY l.id ORDER BY l.updated_at DESC, l.id DESC", (viewer,)).fetchall()
     covers: dict[int, list[int]] = {}
     for r in conn.execute(
@@ -139,7 +139,13 @@ def _items(table: str, author: str, where: str, extra: str = "") -> str:
     return (f"SELECT i.id AS item_id, i.track_id, i.added_at, u.id AS author_id, u.name AS author_name, "
             f"COALESCE(t.title, g.title) AS title, COALESCE(t.artist, g.artist) AS artist{extra} FROM {table} i "
             f"LEFT JOIN users u ON u.id = {author} LEFT JOIN tracks t ON t.id = i.track_id "
-            f"LEFT JOIN gone_tracks g ON g.id = i.track_id WHERE {where}")
+            f"LEFT JOIN gone_tracks g ON g.id = i.track_id WHERE i.track_id NOT IN (SELECT track_id FROM unseen) AND {where}")
+
+
+def unavailable(conn: sqlite3.Connection, table: str, owner: int) -> int:
+    """Ile pozycji listy (list_items) albo ulubionych (favorites) jest teraz ukrytych przed oglądającym."""
+    column = {"list_items": "list_id", "favorites": "user_id"}[table]
+    return conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {column} = ? AND track_id IN (SELECT track_id FROM unseen)", (owner,)).fetchone()[0]
 
 
 def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: list[int],
@@ -164,13 +170,27 @@ def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: l
     return added
 
 
+def _with_unseen(item_ids: list[int], rows: list[sqlite3.Row]) -> list[int]:
+    """Nowa kolejność razem z pozycjami, których układający nie widzi: każda zostaje za tą, za którą stała."""
+    behind, last = {None: []}, None
+    for r in rows:
+        if r["unseen"]:
+            behind[last].append(r["id"])
+        else:
+            last = r["id"]
+            behind[last] = []
+    return [*behind[None], *(i for item in item_ids for i in (item, *behind[item]))]
+
+
 def reorder(conn: sqlite3.Connection, list_id: int, item_ids: list[int]) -> None:
     """Changed, gdy ktoś w tym czasie dodał lub usunął pozycję: inaczej jego zmiana trafiłaby w przypadkowe miejsce."""
     with db.transaction(conn):
         _manual(conn, list_id)
-        if sorted(item_ids) != [r[0] for r in conn.execute("SELECT id FROM list_items WHERE list_id = ? ORDER BY id", (list_id,))]:
+        rows = conn.execute("SELECT id, track_id IN (SELECT track_id FROM unseen) AS unseen FROM list_items WHERE list_id = ? ORDER BY position, id", (list_id,)).fetchall()
+        if sorted(item_ids) != sorted(r["id"] for r in rows if not r["unseen"]):
             raise Changed("Lista zmieniła się w międzyczasie. Odśwież ją i spróbuj ponownie.")
-        conn.executemany("UPDATE list_items SET position = ? WHERE id = ?", [(n, i) for n, i in enumerate(item_ids, 1)])
+        order = _with_unseen(item_ids, rows)
+        conn.executemany("UPDATE list_items SET position = ? WHERE id = ?", [(n, i) for n, i in enumerate(order, 1)])
         _touch(conn, list_id)
 
 
