@@ -10,6 +10,7 @@ import { onScan, refreshScan, expectScan } from '../components/scan.js';
 import { render } from '../router.js';
 import { dashboardSettings } from './dashboard.js';
 import { pitchSettings } from './pitch-settings.js';
+import { uploadSettings } from './upload-settings.js';
 import { keysSettings } from './keys-settings.js';
 import { qualitySettings } from './quality-settings.js';
 import { stemsSettings } from './stems.js';
@@ -72,6 +73,7 @@ async function adminPanel(root, signal, cat) {
   // --- Biblioteka ---
   const dirList = h('ul.dir-list', { testid: 'library-dirs' });
   const dirErr = h('p.field-error', { role: 'alert', testid: 'dirs-error' });
+  const uploadsOff = h('p.note.warn', { testid: 'library-uploads-off', hidden: true }, icon('error'), h('span', { text: 'Usuwasz folder na wgrane utwory. Po zapisaniu znikną one ze sklepu, a wgrywanie się wyłączy. Pliki zostaną na dysku.' }));
   const addBtn = h('button.btn', { type: 'button', testid: 'add-folder' }, icon('plus'), 'Dodaj folder');
   addBtn.addEventListener('click', () => folderPicker(roots, (p) => {
     if (dirs.includes(p)) { toast('Ten folder już jest na liście'); return; }
@@ -83,8 +85,10 @@ async function adminPanel(root, signal, cat) {
     dirList.replaceChildren(...(dirs.length ? dirs.map((d) => {
       const rm = h('button.icon-btn.sm', { type: 'button', 'aria-label': `Usuń folder ${d}`, title: 'Usuń z biblioteki', testid: 'remove-folder' }, icon('trash'));
       rm.addEventListener('click', () => { dirs = dirs.filter((x) => x !== d); drawDirs(); });
-      return h('li.dir-item', icon('folder'), h('code', { text: d }), rm);
+      const uploaded = d === settings.uploads_folder && h('span.muted', { testid: 'library-uploads', text: 'Tu trafiają utwory wgrane przez stronę' });
+      return h('li.dir-item', icon('folder'), h('div.dir-text', h('code', { text: d }), uploaded), rm);
     }) : [h('li.dir-empty', { text: 'Brak folderów — biblioteka będzie pusta. Dodaj co najmniej jeden folder.' })]));
+    uploadsOff.hidden = !settings.uploads_folder || dirs.includes(settings.uploads_folder);
     sync();
   }
 
@@ -145,6 +149,7 @@ async function adminPanel(root, signal, cat) {
       dirs = [...out.library_dirs];
       interval = out.scan_interval;
       drawDirs();
+      upload.reload();
       api.invalidate();
       toast('Zapisano ustawienia — trwa ponowne skanowanie', { type: 'ok' });
       expectScan();
@@ -164,12 +169,19 @@ async function adminPanel(root, signal, cat) {
   });
 
   const expired = () => { session.expire(); toast('Sesja wygasła — zaloguj się ponownie', { type: 'error' }); render(); };
+  const upload = uploadSettings(signal, expired, { pickFolder: (onPick) => folderPicker(roots, onPick, 'Wybierz folder na wgrane utwory'), foldersChanged: async () => {
+    const out = await api.settings().catch(() => settings); // nowy folder dochodzi do listy, a niezapisane zmiany zostają
+    dirs.push(...out.library_dirs.filter((d) => !settings.library_dirs.includes(d) && !dirs.includes(d)));
+    Object.assign(settings, out);
+    drawDirs();
+  } });
   const library = [
     h('section.card-panel', { testid: 'settings-library' },
       h('div.panel-head', h('div', h('h2', { text: 'Foldery biblioteki' }),
         h('p.muted', { text: health ? `W bibliotece: ${nTracks(health.tracks)}` : '' })), addBtn),
-      dirList, dirErr,
+      dirList, uploadsOff, dirErr,
       h('p.note', icon('info'), h('span', { text: 'Foldery z hosta Proxmox montuje skrypt instalacyjny (uruchom go ponownie na hoście i wybierz »Zmień folder biblioteki«). Tutaj wybierasz spośród folderów widocznych w kontenerze.' }))),
+    upload.el,
     h('section.card-panel', { testid: 'settings-scan' },
       h('div.panel-head', h('div', h('h2', { text: 'Skanowanie' }), h('p.muted', { text: 'Melodex wykrywa nowe, zmienione i usunięte pliki.' })), scanBtn),
       h('label.label', { for: 'scan-interval', text: 'Automatyczne skanowanie' }), select, intErr,
