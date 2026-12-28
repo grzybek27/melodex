@@ -62,17 +62,13 @@ def _count(page, q):
     return int(b.inner_text()) if b.is_visible() else 0
 
 
-HERO = re.compile(r'hero-|"\d+ utwor')  # napisy na gradiencie nagłówka kategorii: starsze od tej funkcji, zależą od nazwy gatunku
-
-
 def _look(page, q, name, shot, widths=False, themes=False, touch="", full=True):
     page.mouse.move(1, 1); page.wait_for_timeout(500)
     q.check(not q.unnamed(page), f"{name}: {shot}: kontrolki mają nazwy {q.unnamed(page)[:3]}")
     for theme, high in ((("dark", False), ("light", False), ("dark", True), ("light", True)) if themes else (("dark", False),)):
         page.evaluate("([t, h]) => { const d = document.documentElement.dataset; d.theme = t; if (h) d.contrast = 'high'; else delete d.contrast; }", [theme, high]); page.wait_for_timeout(350)
         got = page.evaluate(CONTRAST, high)
-        bad = [b for b in got["bad"] if not HERO.search(b)]
-        q.check(got["n"] > 3 and not bad, f"{name}: {shot}: {theme}{', duży kontrast' if high else ''}: kontrast {got['n']} tekstów {bad[:4]}")
+        q.check(got["n"] > 3 and not got["bad"], f"{name}: {shot}: {theme}{', duży kontrast' if high else ''}: kontrast {got['n']} tekstów {got['bad'][:4]}")
         page.screenshot(path=q.OUT / f"obs-{name}-{shot}{'' if theme == 'dark' and not high else f'-{theme}' + ('-kontrast' if high else '')}.png", full_page=full)
     page.evaluate("() => { const d = document.documentElement.dataset; d.theme = 'dark'; delete d.contrast; }")
     size = page.viewport_size

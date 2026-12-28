@@ -944,6 +944,12 @@ def settings_search(browser):
     for route in ("/?mock=1#/settings", "/?mock=1#/settings/nie-ma"):
         go(page, route, 700)
         check(shows("pulpit"), f"{route.split('=1')[1]} → Pulpit")
+    size = page.viewport_size
+    page.set_viewport_size({"width": 1366, "height": 650}); go(page, "/?mock=1#/settings/uzytkownicy", 700)
+    seen = page.evaluate("""() => { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight / 2;
+      return [...document.querySelectorAll('.set-cat')].filter((c) => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).length; }""")
+    check(seen == len(cards), f"niskie okno laptopa: po przewinięciu strony widać całe menu ({seen} kategorii)")
+    page.set_viewport_size(size)
 
     # Niezapisane zmiany przeżywają zmianę kategorii i „Wstecz”.
     go(page, "/?mock=1#/settings/biblioteka", 700)

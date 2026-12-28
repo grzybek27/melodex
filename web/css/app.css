@@ -856,6 +856,9 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .set-cat[aria-current] { color: var(--text); background: var(--surface-3); }
 .set-cat[aria-current] .ico { color: var(--accent-soft); }
 .set-cat .ico { width: 20px; height: 20px; }
+/* Niskie okno, na przykład laptop: menu zostaje na ekranie całe, bo ma ciaśniejsze wiersze, a gdy i to nie wystarczy, przewija się samo. Odstęp mieści obrys fokusu. */
+@media (min-width: 1001px) and (max-height: 760px) { .set-nav { max-height: calc(100dvh - var(--topbar-h) - 32px); margin: -6px; padding: 6px; overflow-y: auto; } }
+@media (min-width: 1001px) and (max-height: 760px) and (pointer: fine) { .set-cat { min-height: 34px; } }
 .set-dot { position: relative; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--warn); }
 .nav .set-dot { flex: none; }
 .set-panels { min-width: 0; }
