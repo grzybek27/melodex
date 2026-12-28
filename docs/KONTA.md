@@ -24,7 +24,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
   jednorazowe dopełnienie skrótów starej biblioteki 0,3 s, przeniesienie wszystkich plików 1,2 s. Usługa dopełnia skróty już po skanie, w tle.
 - **Sesje w bazie**, nie w samym podpisanym ciasteczku: tylko tak da się pokazać urządzenia i wylogować jedno z nich.
   W bazie leży skrót tokenu. Ciasteczko HttpOnly, SameSite=Strict.
-- **E-mail nigdy nie jest publiczny.** Inni widzą wyłącznie nazwę wyświetlaną. Adres widzi właściciel i administrator.
+- **E-mail nigdy nie jest publiczny.** Inni widzą wyłącznie nazwę wyświetlaną. Adres widzi właściciel i administrator, a pomocnik tylko za zgodą administratora.
 - E-mail porównujemy bez rozróżniania wielkości liter. Bez SMTP adres jest niepotwierdzony, więc nie wolno go traktować jako dowodu tożsamości.
 - Cudza lista prywatna daje `404`, nie `403`, żeby nie zdradzać jej istnienia.
 - Limit prób obejmuje logowanie, rejestrację i reset hasła. Rejestracja ma osobny licznik na IP, żeby nie blokowała logowania.
@@ -67,7 +67,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 
 `GET /api/users?q=&limit=&offset=` -> `{total, items: [User + blocked]}`; pełny opis panelu użytkowników: [API.md](API.md), „Zarządzanie kontami”
 
-`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`
+`User = {id, name, email, role: "user"|"admin", helper, can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`
 `ListSummary = {id, name, description, visibility, role: "owner"|"editor"|"viewer", owner: {id, name}, track_count, total_duration, cover_track_ids: [do 4], updated_at}`
 
 ### Demo i pełny dostęp
@@ -265,10 +265,10 @@ Działa, gdy serwer zgłosi `"digest"` w `features`: administrator włączył wy
 | | POST `/api/tracks/{id}/comments` | `{text}` (1–1000 znaków po obcięciu spacji) -> `Comment`; `429` powyżej 5 na minutę |
 | | GET, POST `/api/shared/{token}/comments` | to samo pod listą `public`; `404` dla innych |
 | | GET `/api/lists/{id}` | dodatkowo `share_token` listy `public` (inaczej `null`), żeby właściciel i współtwórca widzieli jej komentarze |
-| | DELETE `/api/comments/{id}` | autor swój, administrator każdy; właściciel listy także pod swoją listą. `204` |
+| | DELETE `/api/comments/{id}` | autor swój, administrator i pomocnik z działem „komentarze” każdy; właściciel listy także pod swoją listą. `204` |
 | | POST `/api/comments/{id}/report` | zgłasza raz na konto, `204`; komentarz zostaje widoczny |
-| | GET 🔒 `/api/comments/reported?limit=&offset=` | `{total, items: [Comment + reports, target: {kind: "track"\|"list", id, name, share_token?}]}` |
-| | POST 🔒 `/api/comments/{id}/dismiss` | odrzuca zgłoszenia, `204` |
+| | GET 🔑 `/api/comments/reported?limit=&offset=` | `{total, items: [Comment + reports, target: {kind: "track"\|"list", id, name, share_token?}]}` |
+| | POST 🔑 `/api/comments/{id}/dismiss` | odrzuca zgłoszenia, `204` |
 | | GET, PUT 🔒 `/api/settings/accounts` | dodatkowo `comments: true\|false`; przy `PUT` każde pole jest opcjonalne |
 | mail | GET, PUT 🔒 `/api/settings/mail` | `MailSettings`; `PUT` bez `password` zostawia zapisane tylko przy tym samym `host`, `port` i `username`, inaczej `422` |
 | | DELETE 🔒 `/api/settings/mail` | wyłącza i usuwa dane -> `MailSettings` |
@@ -280,3 +280,24 @@ Działa, gdy serwer zgłosi `"digest"` w `features`: administrator włączył wy
 - `GET /api/auth/me` → `mail: true` tylko przy włączonej poczcie. UI pokazuje wtedy „Nie pamiętam hasła”.
 - `site_url` to adres strony w wiadomościach; nigdy nie pochodzi z nagłówka `Host`. Link jak w `reset-link`, ważny 1 h.
 - Komentarze zablokowanego konta są ukryte. Usunięcie konta usuwa jego komentarze, oceny, historię, obserwowanych, tonacje i avatar.
+
+## Pomocnik
+
+Zwykłe konto, które dodatkowo załatwia sprawy klientów. Rolę nadaje i odbiera administrator (`helper` w `/api/users`), a działy włącza dla wszystkich pomocników naraz.
+Ustawienia serwera, kopie, hasła i konta pozostają tylko dla administratora: serwer wpuszcza pomocnika wyłącznie do tras z oznaczeniem 🔑.
+
+| Dział | Co wolno |
+|---|---|
+| `support` | czytać rozmowy, odpowiadać, zamykać i otwierać (usuwa tylko administrator) |
+| `requests` | zmieniać status i opis zgłoszeń utworów, łączyć je i usuwać |
+| `access` | zgadzać się na pełny dostęp i odmawiać; o własnej prośbie decyduje administrator (`409`) |
+| `comments` | odrzucać zgłoszenia komentarzy i usuwać komentarze |
+
+| Metoda i ścieżka | Opis |
+|---|---|
+| GET, PUT 🔒 `/api/settings/helpers` | `{on, support, requests, access, comments, emails}`; `PUT` przyjmuje podzbiór i zwraca całość. `emails`: czy pomocnicy widzą adresy klientów, domyślnie nie (wtedy `email: null`). `on: false` odbiera wszystko od razu, a role zostają |
+| GET `/api/auth/me` | pomocnik dostaje `desk: {areas: [dział], waiting: {dział: liczba spraw}}`. Pola nie ma, gdy to nie pomocnik albo wszystkie działy są wyłączone |
+
+- Wyłączony dział daje `403` przy następnym zapytaniu, bez wylogowania.
+- Klient widzi zawsze „Obsługa sklepu”. Administrator widzi, kto odpisał (`author`), a w dzienniku kont: kto dał dostęp, usunął komentarz albo zgłoszenie.
+- Pełne utwory, limity i to, co widać w katalogu, działają u pomocnika jak u każdego zwykłego konta.
