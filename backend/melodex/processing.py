@@ -22,12 +22,13 @@ log = logging.getLogger(__name__)
 
 TASKS = ("lyrics", "key", "demo")
 NEEDS = {"lyrics": "lyrics", "key": "pitch", "demo": "demo"}      # praca -> funkcja, która musi być włączona
-FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "mixdown", "stage", "stage_text", "clean", "cleanmix")
+FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching")
 LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
             "stage": True, "stage_text": False,
-            "clean": True, "cleanmix": True}      # clean: odtwarzanie bez wulgaryzmów, cleanmix: pobieranie bez wybranych treści
+            "clean": True, "cleanmix": True,      # clean: odtwarzanie bez wulgaryzmów, cleanmix: pobieranie bez wybranych treści
+            "matching": True}                     # „Co pasuje do tego utworu”
 ANY_ACCOUNT = {"stage"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu
-EVERYONE = {"clean"}          # z LISTENER: także bez konta, bo dotyczy też dema
+EVERYONE = {"clean", "matching"}      # z LISTENER: także bez konta. clean dotyczy też dema, a matching to tylko lista utworów
 SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(TASKS)}
 TICK = 15.0
 SAMPLES = 40                  # z tylu ostatnich utworów liczymy średni czas

@@ -498,6 +498,29 @@ Uderzenia wskazuje mała sieć [Beat This!](https://github.com/CPJKU/beat_this) 
 `sure: false` znaczy, że mniej niż 90% odstępów między uderzeniami zgadza się z wynikiem; UI pokazuje wtedy „ok. 124 BPM · niepewne”. `source`: `auto` | `manual`.
 Funkcja `bpm` wyłączona w `/api/settings/processing` znika wszystkim, także administratorowi (`404`), i nic się nie liczy; wyniki zostają.
 
+### Co pasuje do tego utworu
+
+Podpowiedzi, co zagrać następne: zgodna tonacja i podobne tempo. Dla wszystkich, także bez konta. Po wyłączeniu `matching` w `/api/settings/processing` dostaje je tylko administrator.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/matches?limit=12` | Matches, `limit` 1–50, najlepsze pierwsze; `404` nieznany utwór albo wyłączone podpowiedzi |
+
+```json
+Matches = {
+  "key": "used", "tempo": "used",     // po czym dobrano: used | unsure (wynik tego utworu jest niepewny) | unknown (jeszcze go nie ma) | off (wyłączona funkcja pitch albo bpm)
+  "items": [{…Track, "fit": {
+    "key": {"tonic": 4, "mode": "minor", "name": "e-moll (Em)"}, "relation": "near",   // same | relative (te same dźwięki, np. a-moll i C-dur) | near (sąsiednia na kole kwintowym); null, gdy nie dobrano po tonacji
+    "bpm": 64.0, "pace": "half"}}]                                                     // same | half (dwa razy wolniejszy) | double; null, gdy nie dobrano po tempie
+}
+```
+
+- Tempo różni się najwyżej o 6%, także od połowy i podwojenia.
+- Liczą się tylko pewne dane: tonacja od 0,6 albo poprawiona przez administratora i tempo z `sure: true`. Gdy na pewno znamy tylko jedną cechę utworu, dobieramy po niej samej, a bez obu `items` jest puste.
+- Kolejność jest stała: ta sama tonacja przed zgodną, to samo tempo przed połową i podwojeniem, mniejsza różnica tempa (z dokładnością do 2%), ten sam gatunek, popularność, `id`.
+- Jedna wersja każdej piosenki, bez wersji tego utworu, i najwyżej dwa utwory jednego wykonawcy.
+- Brakująca tonacja utworu liczy się w tle, jak po `GET /api/tracks/{id}/key`.
+
 ### Limit i folder plików
 
 | Metoda | Ścieżka | Opis |
@@ -556,7 +579,7 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 | DELETE 🔒 | `/api/settings/notice` | -> jak GET |
 
 - Sekcje: `featured`, `picked`, `packs`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
-- Sekcje strony utworu: `listen`, `demo_versions`, `clean`, `pitch`, `stems`, `lyrics`, `content`, `versions`, `artist`, `similar`, `collection`, `comments`. `GET /api/tracks/{id}` podaje tylko te, których administrator nie ukrył, jednakowo dla wszystkich; strona pokazuje z nich te, do których osoba ma prawo i które mają treść. Nagłówek z okładką jest stale na górze.
+- Sekcje strony utworu: `listen`, `demo_versions`, `clean`, `pitch`, `stems`, `lyrics`, `content`, `versions`, `artist`, `matching`, `similar`, `collection`, `comments`. `GET /api/tracks/{id}` podaje tylko te, których administrator nie ukrył, jednakowo dla wszystkich; strona pokazuje z nich te, do których osoba ma prawo i które mają treść. Nagłówek z okładką jest stale na górze.
 - `packs` (12 pierwszych paczek) jest włączona, ale w `GET /api/home` pojawia się dopiero, gdy sklep ma widoczną paczkę.
 - `picked` to 12 pierwszych utworów z listy, które są w bibliotece. Nazwa i autor listy nie wychodzą na zewnątrz, a `href` jest tylko przy liście publicznej.
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
@@ -1175,8 +1198,8 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true,
-               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true},
-               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean także gości
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "matching": true},
+               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean i matching także gości
                // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
@@ -1187,7 +1210,7 @@ Processing = {
           "progress": {"lyrics": {"done": 40, "failed": 1, "left": 12, "average": 268.4, "seconds": 3100}, …},   // average: sekundy na utwór, seconds: do końca
           "seconds": 3100, "finish": "2026-12-26T14:57"},   // całość (prace idą równolegle), czas serwera; null, dopóki nie wiadomo
   "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done", "done": {"lyrics": 52}, "failed": {"lyrics": 1}},   // done | stopped | time | offline; albo null
-  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4,
+  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4, "matchable": 480,   // matchable: utwory z pewną tonacją i pewnym tempem
               "estimate": {"lyrics": {"average": 268.4, "seconds": 13160}, "key": {…}, "demo": {"average": null, "seconds": null}}}   // null: jeszcze nie zmierzono
 }
 ```

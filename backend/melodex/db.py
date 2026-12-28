@@ -545,6 +545,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _add_columns(conn, "tracks", {"bpm": "REAL", "bpm_state": "INTEGER"})  # v19: tempo; stan 0 niepewne, 1 pewne, 2 od administratora
     conn.execute("CREATE TRIGGER IF NOT EXISTS tr_bpm_back AFTER INSERT ON tracks WHEN EXISTS (SELECT 1 FROM bpm_manual WHERE track_id = NEW.id) "
                  "BEGIN UPDATE tracks SET bpm = (SELECT value FROM bpm_manual WHERE track_id = NEW.id), bpm_state = 2 WHERE id = NEW.id; END")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_bpm ON tracks(bpm)")  # v33: „Co pasuje do tego utworu” (pairing.py)
     if "own_artist" not in cols:  # v23: pisownia wykonawcy sprzed scalenia (artists.py), NULL = taka sama
         conn.execute("ALTER TABLE tracks ADD COLUMN own_artist TEXT")
     _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca

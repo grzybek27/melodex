@@ -14,6 +14,7 @@ const FEATURES = [
   ['lyrics', 'Rozpoznawanie tekstu', 'Zamienia śpiew na tekst do wyszukiwania i znajdowania refrenu. Wymaga kontenera separacji.'],
   ['content', 'Oznaczanie treści', 'Rodzaj treści na kafelkach i stronie utworu, znak „E” na listach i filtry. Po wyłączeniu znikają ze strony, a teksty nadal sprawdzają się w tle.'],
   ['bpm', 'Tempo utworów (BPM)', 'Rozpoznaje w tle, ile uderzeń na minutę ma utwór: na stronie utworu, w wyszukiwarce i na liście na występ. Po wyłączeniu nic się nie liczy, a wyniki zostają.'],
+  ['matching', 'Co pasuje do tego utworu', 'Podpowiedzi na stronie utworu, co zagrać następne: zgodna tonacja i podobne tempo. Dla wszystkich, także bez konta.'],
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
   ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],
@@ -39,8 +40,8 @@ const choice = (id, items, value) => {
   return el;
 };
 
-/** Zwraca dwie karty korzystające z jednego stanu. */
-export function processingSettings(signal, onUnauthorized) {
+/** Zwraca dwie karty korzystające z jednego stanu. `open(target)` prowadzi do ustawienia o tym `target`. */
+export function processingSettings(signal, onUnauthorized, open) {
   const switches = h('div', spinner('Wczytywanie…')), prepare = h('div', spinner('Wczytywanie…'));
   const status = h('div', { testid: 'prepare-status', 'aria-live': 'polite' });
   let state = null, timer = 0;
@@ -49,7 +50,7 @@ export function processingSettings(signal, onUnauthorized) {
 
   // ---------- funkcje ----------
   function drawSwitches() {
-    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser, karaoke, pobieranie miksu, wersje bez wybranych treści i listę na występ administrator ma zawsze. Ich przełączniki decydują, czy dostaną je pozostałe konta.' }), ...FEATURES.map(([id, name, text]) => {
+    switches.replaceChildren(h('p.muted', { text: 'Pętlę, mikser, karaoke, pobieranie miksu, wersje bez wybranych treści, listę na występ i podpowiedzi, co pasuje, administrator ma zawsze. Ich przełączniki decydują, czy dostaną je pozostali.' }), ...FEATURES.flatMap(([id, name, text]) => {
       const box = h('input', { type: 'checkbox', id: `${id}-enabled`, testid: `${id}-enabled`, checked: state.features[id] });
       box.addEventListener('change', async () => {
         box.disabled = true;
@@ -60,9 +61,22 @@ export function processingSettings(signal, onUnauthorized) {
           toast(`${name}: ${box.checked ? 'włączone' : 'wyłączone'}`, { type: 'ok' });
         } catch (e) { box.checked = !box.checked; failed(e, 'Nie udało się zapisać'); } finally { box.disabled = false; box.focus(); }
       });
-      return h('label.check-row', box, h('span', h('b', { text: name }), h('span.muted', { text: text })));
+      const row = h('label.check-row', box, h('span', h('b', { text: name }), h('span.muted', { text: text })));
+      return id === 'matching' ? [row, matchable.el] : [row];
     }));
   }
+
+  /** Pod włącznikiem „Co pasuje do tego utworu”: z ilu utworów wybieramy. Tempo liczy się samo, a tonacje dopiero na żądanie. */
+  const matchable = (() => {
+    const text = h('span'), link = h('a', { href: '#/settings/dzwiek', testid: 'matching-prepare', text: 'Przygotuj całą bibliotekę', on: { click: (e) => { e.preventDefault(); open('prepare-now'); } } });
+    const el = h('p.muted.check-note', { testid: 'matching-ready' }, text, ' ', link);
+    return { el, draw({ features: f, library: lib }) {
+      text.textContent = f.pitch && f.bpm ? `Tonację i tempo znamy na pewno w ${fmtNum(lib.matchable)} z ${fmtNum(lib.total)} utworów i tylko z nich wybieramy.`
+        : f.pitch ? 'Tempo utworów jest wyłączone, więc dobieramy tylko po tonacji.'
+          : f.bpm ? 'Zmiana tonacji jest wyłączona, więc dobieramy tylko po tempie.' : 'Zmiana tonacji i tempo utworów są wyłączone, więc nie mamy po czym dobierać.';
+      link.hidden = !f.pitch || !lib.left.key;
+    } };
+  })();
 
   // ---------- stan i przebieg ----------
   let tasks = []; // pola wyboru wspólne dla przycisku i harmonogramu
@@ -128,6 +142,7 @@ export function processingSettings(signal, onUnauthorized) {
     state = s;
     if (signal.aborted) return;
     drawStatus();
+    matchable.draw(s);
     for (const t of tasks) t.box.disabled = !s.features[t.needs];
     drawNext();
   }

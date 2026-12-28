@@ -92,6 +92,7 @@ export const api = {
   categoryFacts: (category, summarize) => cached(`facts:${category}`, async () => summarize(await req(`/api/tracks?${qs({ category, limit: 500 })}`))),
   versions: (id, signal) => req(`/api/tracks/${id}/versions`, { signal }),
   similar: (id, limit, signal) => req(`/api/tracks/${id}/similar?limit=${limit}`, { signal }),
+  matches: (id, limit, signal) => req(`/api/tracks/${id}/matches?limit=${limit}`, { signal }),
   path: (id, to, count, signal) => req(`/api/tracks/${id}/path?${qs({ to, count })}`, { signal }),
   /** Zmiana tonacji: POST zleca (200 gotowe z cache / 202 w toku / 429 kolejka pełna), GET odpytuje stan. */
   pitchStart: (id, semitones) => req(`/api/tracks/${id}/pitch`, json('POST', { semitones })),
