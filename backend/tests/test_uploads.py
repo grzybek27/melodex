@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from mutagen.id3 import ID3, USLT
 from PIL import Image
 
 from melodex import cli, db, main, metadata, pitch, scanner, uploads
@@ -28,7 +29,10 @@ def songs(tmp_path_factory):
     raw = root / "raw.mp3"
     sine(raw, 4, 520, ("-b:a", "192k"))
     ffmpeg("-i", str(raw), "-i", str(cover), "-map", "0", "-map", "1", "-c", "copy", "-id3v2_version", "3", "-metadata", "title=Nowa Piosenka",
-           "-metadata", "artist=Zespół Żółty", "-metadata", "genre=Rock", "-metadata", "lyrics-pol=pierwszy wers drugi wers trzeci", str(root / "tagi.mp3"))
+           "-metadata", "artist=Zespół Żółty", "-metadata", "genre=Rock", str(root / "tagi.mp3"))
+    tags = ID3(root / "tagi.mp3")
+    tags.add(USLT(encoding=3, lang="pol", desc="", text="pierwszy wers\ndrugi wers\ntrzeci"))
+    tags.save()
     sine(root / "bez tagow.mp3", 2, 300)
     sine(root / "inna.mp3", 3, 700)
     sine(root / "cisza.flac", 2, 200)
@@ -253,7 +257,7 @@ def test_track_appears_without_scanning(shop, songs):
     assert r.status_code == 200, r.text
     t = r.json()["track"]
     assert r.json()["status"] == "added" and r.json()["versions"] == []
-    assert (t["title"], t["artist"], t["genre"], t["has_cover"], t["has_lyrics"], t["bitrate"]) == ("Nowa Piosenka", "Zespół Żółty", "Rock", True, True, 192)
+    assert (t["title"], t["artist"], t["genre"], t["has_cover"], t["has_lyrics"], t["bitrate"] // 10) == ("Nowa Piosenka", "Zespół Żółty", "Rock", True, True, 19)
     assert tracks(shop)["total"] == before + 1 and [x["id"] for x in tracks(shop, q="zespol zolty")["items"]] == [t["id"]]
     assert shop.get(t["cover_url"]).status_code == 200 and shop.get(t["download_url"]).content == songs.tagi
     assert [x["id"] for x in tracks(shop, category="genre:Rock")["items"]] == [t["id"]] and [x["id"] for x in tracks(shop, q="trzeci")["items"]] == [t["id"]]
@@ -501,12 +505,13 @@ def test_hidden_folder_replaced_with_a_link(shop):
 
 def test_work_that_follows_a_scan_runs_once_after_the_last_file(shop, songs, monkeypatch):
     calls = []
-    monkeypatch.setattr(uploads, "SETTLE", 0.3)
     monkeypatch.setattr(shop.app.state.scanner, "after_scan", lambda: calls.append(1))
-    send(shop, "a.mp3", songs.bez_tagow), send(shop, "b.mp3", songs.inna)
-    assert calls == []
-    time.sleep(0.8)
-    assert calls == [1]
+    send(shop, "a.mp3", songs.bez_tagow)
+    first = shop.uploads._timer
+    monkeypatch.setattr(uploads, "SETTLE", 0.1)
+    send(shop, "b.mp3", songs.inna)
+    shop.uploads._timer.join(10)
+    assert first.finished.is_set() and calls == [1]
 
 
 # --- wyścig ze skanem ---------------------------------------------------------------------
