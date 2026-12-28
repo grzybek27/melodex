@@ -25,9 +25,9 @@ from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backu
                groups_api, home, home_api, inbox_api, joining_api, keys_api, lists_api, live_lists_api, mail, mail_api, media, missing_api, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, panel,
                panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, stage_api, stats_api,
                status_api, stems, stems_api, stems_queue_api, support_api, tagcopy, text, trends, trends_api,
-               update_api, users_api)
+               update_api, uploads, uploads_api, users_api)
 from .artists import current as current_artist
-from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings
+from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings, may_be_library
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
 from .zipstream import stream_zip, unique_names
@@ -160,6 +160,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.mail.stop()
         app.state.notices.stop()
         app.state.digest.stop()
+        app.state.uploads.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
@@ -176,6 +177,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     app.state.mail = mail.MailService(settings.db_path)
     app.state.backup = backup.BackupService(settings)
     app.state.trends = trends.Ticker(settings.db_path)
+    app.state.uploads = uploads.UploadService(settings, scanner, pitch_service)
     _register(app)
     pitch_api.register(app)
     keys_api.register(app)
@@ -198,6 +200,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         genres.after_scan()
         app.state.processing.after_scan()
         app.state.sweep_covers()
+        app.state.uploads.after_scan()
 
     scanner.after_scan = after_scan
     accounts_api.register(app)
@@ -229,6 +232,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     notices_api.register(app)
     inbox_api.register(app)
     digest_api.register(app)
+    uploads_api.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", WebFiles(settings.web_dir, lambda: brand.read(settings)), name="web")
@@ -925,6 +929,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             "library_dirs": db.get_setting(conn, "library_dirs", []),
             "scan_interval": db.get_setting(conn, "scan_interval", S.default_scan_interval),
             "allowed_roots": [str(r) for r in S.allowed_roots],
+            "uploads_folder": uploads.active(conn),
         }
 
     @app.get("/api/settings", dependencies=[Depends(require_admin)])
@@ -941,7 +946,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             if not p.is_absolute():
                 raise HTTPException(422, f"Ścieżka musi być absolutna: {raw}")
             p = p.resolve()
-            if not is_within(p, S.allowed_roots):
+            if not may_be_library(p, S):
                 raise HTTPException(422, f"Folder poza dozwolonymi lokalizacjami: {raw}")
             if not p.is_dir():
                 raise HTTPException(422, f"Folder nie istnieje: {raw}")
@@ -949,7 +954,10 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
                 raise HTTPException(422, f"Brak uprawnień do odczytu: {raw}")
             if str(p) not in dirs:
                 dirs.append(str(p))
+        if error := app.state.uploads.overlapping(conn, dirs):
+            raise HTTPException(422, error)
         db.set_setting(conn, "library_dirs", dirs)
+        app.state.uploads.library_saved(conn)
         db.set_setting(conn, "scan_interval", body.scan_interval)
         scanner.reschedule()
         scanner.start_async()  # gdy skan już trwa, użytkownik może kliknąć „Skanuj teraz” później

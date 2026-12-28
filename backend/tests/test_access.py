@@ -91,7 +91,9 @@ ROUTES = {
               "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
               "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}",
               "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",
-              "GET /api/settings/quality/csv", "GET /api/settings/quality/check", "POST /api/settings/quality/check", "DELETE /api/settings/quality/check"],
+              "GET /api/settings/quality/csv", "GET /api/settings/quality/check", "POST /api/settings/quality/check", "DELETE /api/settings/quality/check",
+              "GET /api/settings/uploads", "PUT /api/settings/uploads", "POST /api/settings/uploads/check", "GET /api/uploads", "POST /api/uploads", "GET /api/uploads/{upload_id}",
+              "PUT /api/uploads/{upload_id}", "POST /api/uploads/{upload_id}/finish", "DELETE /api/uploads/{upload_id}", "DELETE /api/uploads/tracks/{track_id}"],
 }
 DEMO = b"ID3 to jest tylko krotkie demo" * 50
 STEM = b"cala sciezka wokalu" * 100
@@ -144,7 +146,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", request_id=999, item_id=999, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", request_id=999, item_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 

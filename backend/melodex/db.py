@@ -468,6 +468,12 @@ CREATE TABLE IF NOT EXISTS missing_searches (
     PRIMARY KEY (phrase, day)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_missing_searches_day ON missing_searches(day);
+
+-- v33: utwory wgrane przez stronę (uploads.py); tylko ich pliki administrator może z niej skasować
+CREATE TABLE IF NOT EXISTS uploads (
+    track_id INTEGER PRIMARY KEY,         -- bez klucza obcego: plik, który zniknie i wróci, zachowuje swoje id
+    at       TEXT NOT NULL
+);
 """
 
 

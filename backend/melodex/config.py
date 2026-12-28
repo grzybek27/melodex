@@ -56,6 +56,11 @@ class Settings:
     def waveform_cache(self) -> Path:
         return self.data_dir / "cache" / "waveforms"
 
+    @property
+    def uploads_dir(self) -> Path:
+        """Folder na wgrane utwory w kontenerze (uploads.py). Jedyny folder biblioteki, który może leżeć poza `allowed_roots`."""
+        return self.data_dir.resolve() / "wgrane"
+
 
 def _env_int(name: str, default: int) -> int:
     try:
@@ -87,3 +92,8 @@ def is_within(path: Path, roots: tuple[Path, ...] | list[Path]) -> bool:
     except OSError:
         return False
     return any(p == r or r in p.parents for r in roots)
+
+
+def may_be_library(path: Path, settings: Settings) -> bool:
+    """Czy z tego folderu wolno zrobić folder biblioteki."""
+    return is_within(path, settings.allowed_roots) or os.path.realpath(path) == str(settings.uploads_dir)
