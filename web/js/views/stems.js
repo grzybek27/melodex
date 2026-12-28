@@ -5,6 +5,7 @@ import { icon } from '../components/icons.js';
 import { playButton, ctaButton, keyOf, syncPlayState } from '../components/product.js';
 import { player } from '../player.js';
 import { session } from '../session.js';
+import { toast } from '../components/toast.js';
 import { mixPanel } from '../components/mixer.js';
 import { openKaraoke } from '../components/karaoke.js';
 import { createEta, withEta } from '../eta.js';
@@ -64,7 +65,13 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
       h('div.pitch-form', modelField(), go));
   };
 
+  let ready = null; // ostatnie gotowe ścieżki; zostają na stronie także podczas rozdzielania od nowa
+  const ofList = []; // sprzątanie po liście ścieżek i mikserze, zanim powstaną nowe
+  const clearList = () => { for (const f of ofList.splice(0)) f(); };
+  cleanups.push(clearList);
+
   const showError = (message) => {
+    if (ready) { toast(message, { type: 'error', timeout: 8000 }); showReady(ready); return; }
     const retry = h('button.btn.sm', { type: 'button', testid: 'stems-retry' }, icon('refresh'), 'Spróbuj ponownie');
     retry.addEventListener('click', () => order());
     out.replaceChildren(h('div.pitch-out', h('div.pitch-error', { role: 'alert', testid: 'stems-error' },
@@ -80,7 +87,11 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
     if (!box) {
       box = h('div.pitch-progress', { testid: 'stems-progress' }, h('div.pp-text'),
         h('div.progress', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'Postęp rozdzielania' }, h('i')));
-      out.replaceChildren(h('div.pitch-out', box));
+      if (j.stems?.length) {
+        if (!out.querySelector('.stems-list')) showReady(j);
+        out.querySelector('.stems-again')?.remove();
+        out.prepend(h('div.pitch-out', box, h('p.muted', { testid: 'stems-keeps', text: 'Do tego czasu działają dotychczasowe ścieżki.' })));
+      } else out.replaceChildren(h('div.pitch-out', box));
     }
     box.querySelector('.pp-text').textContent = j.status === 'queued' ? `W kolejce (pozycja ${j.queue_position || 1})`
       : pct === 0 ? 'Przygotowuję model…' : `Rozdzielam: ${withEta(`${pct}%`, left)}. Możesz zamknąć stronę, zadanie działa dalej.`;
@@ -91,10 +102,12 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
   };
 
   const showReady = (j) => {
+    ready = j;
+    clearList();
     lead.textContent = j.stems.some((s) => s.id === 'instrumental_level')
       ? 'Osobna ścieżka wokalu i dwa podkłady do wyboru: oryginalny oraz wyrównany, z podgłośnionymi miejscami, w których muzyka cichnie pod wokalem.'
       : 'Osobna ścieżka wokalu i podkład bez wokalu.';
-    const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) && ['mixer', 'karaoke'].some((f) => session.features.has(f)) ? mixPanel(t, j.mix_url, j.mix_level_url, signal, cleanups) : null;
+    const mix = j.mix_url && (window.AudioContext || window.webkitAudioContext) && ['mixer', 'karaoke'].some((f) => session.features.has(f)) ? mixPanel(t, j.mix_url, j.mix_level_url, signal, ofList) : null;
     if (mix && session.features.has('karaoke')) offerKaraoke(mix);
     out.replaceChildren(h('div.pitch-out.stems-list', mix?.el, j.stems.map((s) => {
       const variant = { ...t, _key: `${t.id}#${s.id}`, title: `${t.title} (${s.label.toLowerCase()})`, format: s.format,
@@ -110,7 +123,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
   async function offerKaraoke(mix) {
     let lines = [];
     try { ({ lines } = await api.karaoke(t.id, signal)); } catch (e) { if (e.name !== 'AbortError') console.warn(e); return; }
-    if (!alive) return;
+    if (!alive || !mix.el.isConnected) return;
     if (!lines.length) {
       if (session.isAdmin) mix.el.append(h('p.muted', { testid: 'karaoke-missing', text: `Karaoke pojawi się, gdy utwór będzie miał tekst z czasami. Rozpoznasz go w części „Tekst piosenki”${shownSections(t.sections).includes('lyrics') ? '' : ', teraz ukrytej w układzie strony utworu'}.` }));
       return;
@@ -139,7 +152,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
 
   async function order(again = false) {
     clearTimeout(timer);
-    showProgress({ status: 'processing', progress: 0 });
+    showProgress({ ...(again && ready), status: 'processing', progress: 0 });
     try { handle(await api.stemsOrder(t.id, models.length ? { model: chosen, again } : null)); } catch (e) {
       if (alive) showError(e.status === 401 ? 'Sesja administratora wygasła. Zaloguj się w Ustawieniach.' : e.message);
     }

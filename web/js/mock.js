@@ -488,16 +488,19 @@ function lyricsState(t) {
   const file = t._lyrics && { source: 'file', text: t._lyrics, lines: [], model: null, updated_at: '2026-12-24T09:30:00Z' };
   return { status, progress: status === 'processing' ? p : 0, queue_position: 0, lyrics: asrManual.get(t.id) || file || asrTexts.get(t.id) || null };
 }
+const stemKept = new Set(); // rozdzielane od nowa: dotychczasowe ścieżki działają do końca
 function stemJob(t) {
   const start = stemJobs.get(t.id);
   const p = start ? Math.min(1, (Date.now() - start) / 12000) : 0;
   const status = !start ? 'none' : t.id === 2 && p > 0.4 ? 'error' : p >= 1 ? 'ready' : 'processing';
+  if (status === 'ready') stemKept.delete(t.id);
+  const have = status === 'ready' || stemKept.has(t.id);
   const base = `/api/tracks/${t.id}/stems`;
   const flac = STEMS_WORKER.config.output === 'flac';
-  return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0, model: status === 'ready' ? choiceName(stemModels.get(t.id)) : null, model_id: stemModels.get(t.id) || 'kim',
-    mix_url: status === 'ready' ? `${base}/mix/stream` : null,
-    mix_level_url: status === 'ready' && STEMS_WORKER.config.level ? `${base}/mix_level/stream` : null,
-    stems: status !== 'ready' ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład'], ...(STEMS_WORKER.config.level ? [['instrumental_level', 'Podkład wyrównany']] : [])].map(([id, label]) => (
+  return { status, progress: p, error: status === 'error' ? 'Nie udało się rozdzielić utworu' : null, queue_position: 0, model: have ? choiceName(stemModels.get(t.id)) : null, model_id: stemModels.get(t.id) || 'kim',
+    mix_url: have ? `${base}/mix/stream` : null,
+    mix_level_url: have && STEMS_WORKER.config.level ? `${base}/mix_level/stream` : null,
+    stems: !have ? [] : [['vocals', 'Wokal'], ['instrumental', 'Podkład'], ...(STEMS_WORKER.config.level ? [['instrumental_level', 'Podkład wyrównany']] : [])].map(([id, label]) => (
       { id, label, size: flac ? 26000000 : 9600000, format: flac ? 'flac' : 'mp3', stream_url: `${base}/${id}/stream`, download_url: `${base}/${id}/download` })) };
 }
 function pitchLabel(n) {
@@ -573,7 +576,7 @@ export async function mockFetch(input, init = {}) {
     if (method === 'POST') {
       if (!isAdmin() && state.stems.access !== 'everyone') return err(401, 'Separację może zlecić tylko administrator');
       if (!STEMS_WORKER.model.ready) return err(503, 'Model separacji nie jest pobrany');
-      if (!stemJobs.has(t.id) || t.id === 2 || body?.again) { stemJobs.set(t.id, Date.now()); stemModels.set(t.id, body?.model || STEMS_WORKER.config.separation_model); }
+      if (!stemJobs.has(t.id) || t.id === 2 || body?.again) { if (stemJob(t).status === 'ready') stemKept.add(t.id); stemJobs.set(t.id, Date.now()); stemModels.set(t.id, body?.model || STEMS_WORKER.config.separation_model); }
       return json(stemJob(t), 202);
     }
     return json(stemJob(t));
