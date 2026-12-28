@@ -7,7 +7,7 @@ import { toast, toastError } from '../components/toast.js';
 const access = (s) => (s.full ? 'Teraz całych utworów słucha każdy, kto założy konto.' : 'Teraz całych utworów słuchają tylko osoby, którym na to pozwolisz.');
 /** Krok: [nazwa, po co, zdanie po zrobieniu, kategoria, `target` z settings-index.js]. */
 const STEPS = {
-  music: ['Folder z muzyką', () => 'Z niego sklep bierze utwory.', (s) => (s.tracks ? `W sklepie: ${nTracks(s.tracks)}.` : 'Trwa szukanie utworów w folderze.'), 'biblioteka', 'add-folder'],
+  music: ['Folder z muzyką', () => 'Z niego sklep bierze utwory. Możesz też wgrać pliki przez stronę.', (s) => (s.tracks ? `W sklepie: ${nTracks(s.tracks)}.` : 'Trwa szukanie utworów w folderze.'), 'biblioteka', 'add-folder'],
   brand: ['Nazwa i logo', () => 'Klienci widzą je na górze strony, przy logowaniu i w e-mailach.', () => 'Sklep ma już własny wygląd.', 'sklep', 'brand-name'],
   mail: ['Poczta', () => 'Dzięki niej klient sam odzyska zapomniane hasło, a Ty dostaniesz wiadomość, gdy coś przestanie działać.', () => 'Sklep może wysyłać wiadomości.', 'konto', 'mail-host'],
   access: ['Kto może słuchać', access, access, 'uzytkownicy', 'defaults-full'],
