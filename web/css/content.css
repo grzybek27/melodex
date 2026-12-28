@@ -24,3 +24,4 @@
 .content-sum { margin-top: var(--s-3); }
 .content-sum a.scan-stat:hover { background: var(--hover); }
 [data-testid="settings-content"] .btn { min-height: 44px; }
+.content-kinds[hidden] { display: none; }

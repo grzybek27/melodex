@@ -54,7 +54,7 @@ def register(app: FastAPI) -> None:
 
     def allowed(request: Request, conn, spec: mixes.Spec) -> None:
         on = processing.features(conn)
-        if not is_admin(request, conn) and not (on["cleanmix"] or on["clean"] and spec.clean == clean.VULGAR):
+        if not is_admin(request, conn) and not (on["cleanmix"] or on["clean"]):
             raise HTTPException(403, "Wersje z wyciszonymi słowami są wyłączone")
         if spec.semitones and not on["pitch"]:
             raise HTTPException(404, "Zmiana tonacji jest wyłączona")
@@ -69,7 +69,10 @@ def register(app: FastAPI) -> None:
     def out(request: Request, conn, track, spec: mixes.Spec) -> dict:
         full = has_full_access(request, conn)
         found = C.state(conn, track, spec, may_order=may_order(request, conn))
-        version, base = found.pop("version", None), f"/api/tracks/{track['id']}/mixes/{spec.name}"
+        found.pop("shared", None)
+        if not (processing.features(conn)["content"] or is_admin(request, conn)):     # oznaczenia treści są wyłączone
+            del found["present"]
+        version, base = found.pop("version", None), f"/api/tracks/{track['id']}/mixes/{found['name']}"
         may_download = is_admin(request, conn) or processing.features(conn)["cleanmix"]
         return {**found, "can_order": found["can_order"] and full,
                 "url": f"{base}/stream?v={version}" if version and full else None,
@@ -90,8 +93,8 @@ def register(app: FastAPI) -> None:
         allowed(request, conn, spec)
         track = load_track(conn, track_id, S)
         now = C.state(conn, track, spec, may_order=may_order(request, conn))
-        if now["status"] in ("none", "unchecked", "error"):
-            if not now["can_order"]:
+        if now["status"] in ("none", "unchecked", "error") or now.get("shared") and may_order(request, conn):   # wspólna praca trwa: dopisz, co ma z niej powstać
+            if not now["can_order"] and not now.get("shared"):
                 raise HTTPException(409 if may_order(request, conn) else 403, now["message"] or "Tę wersję może przygotować tylko administrator.")
             try:
                 C.order(conn, track, spec)

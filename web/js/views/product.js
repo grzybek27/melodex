@@ -53,10 +53,11 @@ export async function productView(root, { params, signal }) {
   const fill = (id, allowed, draw) => { if (at[id] && allowed) draw(at[id]); };
   page.append(hero(t, bpmLine(t, signal, cleanups)), ...Object.values(at));
 
+  const hears = session.canDownload || session.offers('demo');
   const versions = at.demo_versions ? demoVersions(t, signal, cleanups) : null;
   fill('listen', true, (el) => el.append(listen(t, cleanups, () => versions?.show(playsDemo(t)))));
   fill('demo_versions', versions, (el) => el.append(versions.el));
-  fill('clean', ['clean', 'cleanmix'].some((f) => session.features.has(f)), (el) => el.append(cleanPanel(t, signal, cleanups)));
+  fill('clean', hears && ['clean', 'cleanmix'].some((f) => session.features.has(f)), (el) => el.append(cleanPanel(t, signal, cleanups)));
   fill('pitch', session.canDownload && session.offers('pitch'), (el) => el.append(pitchPanel(t, signal, cleanups)));
   fill('stems', session.canDownload, (el) => loadStemsPanel(el, t, signal, cleanups));
   fill('lyrics', session.isAdmin, (el) => loadLyricsPanel(el, t, signal, cleanups));

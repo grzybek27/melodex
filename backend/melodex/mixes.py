@@ -120,7 +120,8 @@ def gain(spans: tuple[tuple[float, float], ...]) -> Iterator[bytes]:
         yield ones.tobytes()
 
 
-def command(spec: Spec, track: dict, source: Path, out: Path, rubberband: bool) -> list[str]:
+def command(spec: Spec, track: dict, source: Path, out: Path, rubberband: bool, cut: tuple[float, float] | None = None) -> list[str]:
+    """`cut` (początek, długość): bezstratny wycinek bez metadanych i okładki, zamiast całego pliku."""
     chain = []
     if spec.levels:
         v, i = (n / 100 for n in spec.levels)
@@ -130,7 +131,7 @@ def command(spec: Spec, track: dict, source: Path, out: Path, rubberband: bool) 
         chain.append(pitch.audio_filter(spec.semitones, track.get("sample_rate"), rubberband) + (":channels=together" if rubberband else ""))
     if spec.levels:
         chain.append("alimiter=limit=0.98:level=disabled")   # podkład bywa podbity pod wokalem, więc suma ścieżek mogłaby trzeszczeć
-    head = ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(source)]
+    head = ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *(["-ss", f"{cut[0]:.3f}", "-t", f"{cut[1]:.3f}"] if cut else []), "-i", str(source)]
 
     def sound(index: int) -> list[str]:
         """Filtry, a przy wyciszeniach także wejście `index` z głośnością wokalu."""
@@ -141,7 +142,7 @@ def command(spec: Spec, track: dict, source: Path, out: Path, rubberband: bool) 
                  f"[{index}:a]pan=stereo|c0=c0|c1=c0[g];[v][g]amultiply[q];[q][i]amerge=inputs=2,channelmap=map=0|1|2|3:channel_layout=quad")
         return ["-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "pipe:0", "-filter_complex", ",".join([muted, *chain]) + "[out]"]
 
-    if not spec.levels:
+    if cut or not spec.levels:
         return [*head, *sound(1), *(["-map", "[out]"] if spec.spans else []), "-map_metadata", "-1", "-c:a", "flac", "-sample_fmt", "s16", "-compression_level", "3",
                 "-progress", "pipe:1", "-f", "flac", str(out)]
     ext = extension(spec, track)
@@ -149,6 +150,18 @@ def command(spec: Spec, track: dict, source: Path, out: Path, rubberband: bool) 
     cover = ["-map", "1:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic"] if pitch._has_video(track["path"]) else []
     return [*head, "-i", track["path"], *sound(2), "-map", "[out]" if spec.spans else "0:a:0", *cover, *codec, "-map_metadata", "1",
             "-metadata", f"title={track['title']} ({spec.label})", "-progress", "pipe:1", "-f", ext, str(out)]
+
+
+def fragment(worker: stems.StemsClient, track: dict, spans: tuple[tuple[float, float], ...], start: float, seconds: float, out: Path) -> None:
+    """Sam fragment utworu z wyciszeniami `spans` (czasy całego utworu), dla dema. Plik z całymi ścieżkami istnieje tylko na czas cięcia."""
+    spec = Spec(0, (100, 100), spans=tuple((max(0.0, a - start), b - start) for a, b in spans))
+    source = out.with_suffix(".mix.part")
+    try:
+        worker.save(worker.key(track), "mix", source)
+        pitch.PitchService.run_ffmpeg(pitch.Job(out.name, track["id"], 0, out), {"duration": seconds},
+                                      command(spec, track, source, out, False, (start, seconds)), gain(spec.spans) if spec.spans else None)
+    finally:
+        source.unlink(missing_ok=True)
 
 
 def request(service: pitch.PitchService, worker: stems.StemsClient, track: dict, spec: Spec, job: dict | None) -> pitch.Job:

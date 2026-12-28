@@ -15,9 +15,12 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import zlib
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterator
 
 from . import pitch
 from .text import fold
@@ -889,6 +892,17 @@ class DemoService:
 
     # --- przygotowanie jednego dema ------------------------------------------------------
 
+    @contextmanager
+    def temp(self, track: dict) -> Iterator[Path]:
+        """Miejsce na plik pomocniczy. Końcówkę .part sprząta start usługi, a FILE_RE jej nie rozpoznaje, więc taki plik nigdy nie jest demem."""
+        if shutil.disk_usage(self.cache_dir).free < MIN_FREE:
+            raise RuntimeError("za mało miejsca na dysku")
+        path = self.cache_dir / f"{track['id']}_{uuid.uuid4().hex}.part"
+        try:
+            yield path
+        finally:
+            path.unlink(missing_ok=True)
+
     def prepare(self, track_id: int, semitones: int = 0, render: bool = True) -> Path | None:
         found = self.current(track_id)
         return self.render(*found, semitones) if found and render else None
@@ -923,7 +937,7 @@ class DemoService:
         if source is None:
             source, start = Path(track["path"]), plan.start
         else:  # ścieżki z separacji mają zawsze 44,1 kHz
-            track = {**track, "path": str(source), "sample_rate": 44100, "title": f"{track['title']} ({'wyciszone wulgaryzmy' if variant.startswith('clean') else variant})"}
+            track = {**track, "path": str(source), "sample_rate": 44100, "title": f"{track['title']} ({'wyciszone wybrane treści' if variant.startswith('clean') else variant})"}
         try:
             self._call(render_command({**track, "path": str(source)}, start, plan.duration, semitones, bool(self.rubberband), tmp), RENDER_TIMEOUT)
             if not tmp.is_file() or tmp.stat().st_size < 1000:

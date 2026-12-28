@@ -31,7 +31,7 @@ def register(app: FastAPI) -> None:
 
     def allowed(request: Request, conn, spec: mixes.Spec, play: bool = False) -> None:
         on = processing.features(conn)
-        if spec.clean and not is_admin(request, conn) and not (on["cleanmix"] or play and spec.clean == clean.VULGAR and on["clean"]):
+        if spec.clean and not is_admin(request, conn) and not (on["cleanmix"] or play and on["clean"]):
             raise HTTPException(403, "Wersje z wyciszonymi słowami są wyłączone")
         if not spec.clean and not {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}["enabled"]:
             raise HTTPException(404, "Separacja jest wyłączona")
@@ -70,10 +70,18 @@ def register(app: FastAPI) -> None:
         return {"name": spec.name, "label": spec.label, "status": job.status, "progress": round(job.progress, 3), "error": job.error, "url": url}
 
     def clean_out(conn, track: dict, spec: mixes.Spec) -> dict:
-        found = C.state(conn, track, spec, may_order=False)
-        url = f"/api/tracks/{track['id']}/mixes/{spec.name}/file" if found["status"] == "ready" else None
-        return {"name": spec.name, "label": spec.label, "status": found["status"], "progress": found["progress"], "url": url,
+        found = C.state(conn, track, spec, may_order=False, shared=False)      # postęp innego zlecenia nie zrobi tego pliku
+        url = f"/api/tracks/{track['id']}/mixes/{found['name']}/file" if found["status"] == "ready" else None
+        return {"name": found["name"], "label": found["label"], "status": found["status"], "progress": found["progress"], "url": url,
                 "error": found["message"] if found["status"] in ("error", "none", "unchecked") else None, "muted": found["muted"], "unplaced": found["unplaced"]}
+
+    def not_ready(conn, track_id: int) -> str:
+        """Czemu nie ma jeszcze miksu z wyciszeniami. Do sekcji na stronie utworu odsyła tylko wtedy, gdy administrator jej nie ukrył."""
+        shown = "clean" in home.track_sections(conn)
+        if C.running(conn, track_id):
+            return "Wersja z wyciszeniami jest jeszcze przygotowywana. " + ("Postęp widać w części „Bez wybranych treści”" if shown else "Spróbuj ponownie za kilka minut")
+        return ("Najpierw przygotuj wersję z wyciszeniami w części „Bez wybranych treści”" if shown else
+                "Ten utwór nie ma jeszcze wersji z wyciszeniami. Zwykłą pobierzesz po wyłączeniu „Odtwarzaj bez wybranych treści” w ustawieniach konta")
 
     @app.post("/api/tracks/{track_id}/mixes")
     def order(track_id: int, body: MixRequest, request: Request, conn=Depends(get_conn)):
@@ -91,13 +99,12 @@ def register(app: FastAPI) -> None:
                 spec = checked(replace(spec, clean=0))
                 allowed(request, conn, spec)
         if spec.levels:
-            access.charge(request, conn, [item(track_id, spec)], check=True)   # nie licz pliku, którego konto i tak nie pobierze
+            access.charge(request, conn, [item(track_id, clean.narrow(known, spec) if spec.clean else spec)], check=True)   # nie licz pliku, którego konto i tak nie pobierze
         try:
             if spec.clean:
                 if (made := clean_out(conn, r, spec))["status"] in ("none", "unchecked", "error"):
                     if C.missing(conn, r, known, spec):       # drogie kroki zleca tylko /clean
-                        raise clean.Problem("Najpierw przygotuj wersję z wyciszeniami w części „Bez wybranych treści”" if "clean" in home.track_sections(conn) else
-                                            "Ten utwór nie ma jeszcze wersji z wyciszeniami. Zwykłą pobierzesz po wyłączeniu „Bez wulgaryzmów” w ustawieniach konta")
+                        raise clean.Problem(not_ready(conn, track_id))
                     C.order(conn, r, spec)
                     made = clean_out(conn, r, spec)
                 return JSONResponse(made, status_code=200 if made["status"] == "ready" else 202)
@@ -145,5 +152,5 @@ def register(app: FastAPI) -> None:
             return serve_file(request, job.out_path, MIME_TYPES[ext], None)
         changes, st = edits.for_download(conn, r, S.cover_edits, spec.label), job.out_path.stat()
         copy = tagcopy.make(tagcopy.FileSource(job.out_path, f"{job.out_path.name}-{st.st_ino}-{st.st_size}"), changes) if changes else None   # wersja jak w pitch_download
-        response = serve_file(request, job.out_path, MIME_TYPES[ext], f"{download_name(r).rsplit('.', 1)[0]} ({spec.label}).{ext}", copy=copy)
+        response = serve_file(request, job.out_path, MIME_TYPES[ext], f"{download_name(r).rsplit('.', 1)[0]} ({spec.label.replace(':', '')}).{ext}", copy=copy)
         return send_download(request, conn, response, item(track_id, spec), track_id)

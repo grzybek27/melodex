@@ -18,6 +18,11 @@ export async function initApi() {
 
 export const ZIP_MAX = 200;
 
+/** Rodzaje treści do wyciszenia jako dalszy ciąg adresu; pusty bez wyboru. */
+const kindsQs = (kinds) => (kinds || []).map((k) => `&kinds=${k}`).join('');
+/** Atrapa gra syntetyczny dźwięk, a prawdziwy adres zostawia po „#”, żeby testy widziały, co poszło do odtwarzacza. */
+const played = (t, address) => (mock ? `${mock.mockStreamUrl(t)}#${address}` : address);
+
 const doFetch = (url, opts) => (mock ? mock.mockFetch(url, opts) : fetch(url, opts));
 
 /** Dla widoków z własnymi endpointami (np. lyrics-asr.js); reszta korzysta z `api`. */
@@ -130,10 +135,10 @@ export const api = {
   /** Kafle, wykonawcy i listy znają tylko id utworu, więc ich okładka nie ma wersji w adresie: podmieniamy ją w pamięci przeglądarki. */
   refreshCover: (id) => (mock ? null : Promise.allSettled([64, 150, 300, 400].map((size) => fetch(`/api/tracks/${id}/cover?size=${size}`, { cache: 'reload' })))),
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
-  demoInfo: (id, semitones = 0, variant = '', clean = false) => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant, clean: clean || null })}`),
-  orderDemo: (id, semitones = 0, clean = false) => req(`/api/tracks/${id}/demo?${qs({ semitones, clean: clean || null })}`, { headers: { Range: 'bytes=0-0' } }),
-  /** Fragment w adresie: po zmianie dema przeglądarka nie odtworzy starego z pamięci podręcznej. */
-  demoSrc: (t, semitones, info, variant = '', clean = false) => (mock ? mock.mockStreamUrl(t) : `/api/tracks/${t.id}/demo?${qs({ semitones, variant, clean: clean || null, v: `${info.start}-${info.duration}` })}`),
+  demoInfo: (id, semitones = 0, variant = '', clean = null) => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant, clean: clean ? true : null })}${kindsQs(clean)}`),
+  orderDemo: (id, semitones = 0, clean = null) => req(`/api/tracks/${id}/demo?${qs({ semitones, clean: clean ? true : null })}${kindsQs(clean)}`, { headers: { Range: 'bytes=0-0' } }),
+  /** Fragment i wersja wyciszeń w adresie: po zmianie przeglądarka nie odtworzy starego dema z pamięci podręcznej. */
+  demoSrc: (t, semitones, info, variant = '', clean = null) => played(t, `/api/tracks/${t.id}/demo?${qs({ semitones, variant, clean: clean ? true : null, v: [info.start, info.duration, info.version].filter((x) => x != null).join('-') })}${kindsQs(clean)}`),
   /** Inne wersje dema dla kont: {keys, variants, available, left, items: [{semitones, variant, status, error}]}. Zlecenie: 200 gotowe, 202 w toku. */
   demoVersions: (id, signal) => req(`/api/tracks/${id}/demo/variants`, { signal }),
   orderDemoVersion: (id, semitones, variant) => req(`/api/tracks/${id}/demo`, json('POST', { semitones, variant })),
@@ -159,7 +164,7 @@ export const api = {
   /** Mikser w innej tonacji ({semitones}) albo gotowy miks do pobrania (z `vocals` i `instrumental` 0–100, co 5): {name, label, status, progress, error, url}. */
   mixOrder: (id, d) => req(`/api/tracks/${id}/mixes`, json('POST', d)),
   /** Utwór z wyciszonymi słowami: {status, step, progress, muted, unplaced, missing, can_order, message, url, download_url}. Jedno zlecenie robi wszystkie brakujące kroki. */
-  clean: (id, { kinds = ['vulgar'], semitones = 0, mixer = false, levelled = false } = {}, signal) => req(`/api/tracks/${id}/clean?${kinds.map((k) => `kinds=${k}&`).join('')}${qs({ semitones, mixer, levelled: levelled || null })}`, { signal }),
+  clean: (id, { kinds = ['vulgar'], semitones = 0, mixer = false, levelled = false } = {}, signal) => req(`/api/tracks/${id}/clean?${qs({ semitones, mixer, levelled: levelled || null })}${kindsQs(kinds)}`, { signal }),
   orderClean: (id, d = {}) => req(`/api/tracks/${id}/clean`, json('POST', d)),
   cleanPlaces: (id, signal) => req(`/api/tracks/${id}/clean/places`, { signal }),
   saveCleanPlaces: (id, d) => req(`/api/tracks/${id}/clean/places`, json('PUT', d)),
@@ -289,7 +294,7 @@ export const api = {
   },
   trackCoverUrl: (id) => (mock ? mock.mockCoverUrl(id) : `/api/tracks/${id}/cover`),
   /** `exact`: MP3 z dokładnym spisem ramek, bo sam plik o zmiennym bitrate przeglądarka przewija z błędem do sekundy. */
-  streamSrc: (t, exact = false) => (mock ? mock.mockStreamUrl(t) : exact && t.stream_url === `/api/tracks/${t.id}/stream` ? `${t.stream_url}?seek=1` : t.stream_url),
+  streamSrc: (t, exact = false) => played(t, exact && t.stream_url === `/api/tracks/${t.id}/stream` ? `${t.stream_url}?seek=1` : t.stream_url),
 
   /** Rzuca błąd, gdy serwer nie wyda pliku, np. po wyczerpaniu limitu. Nic nie pobiera i nie zużywa limitu. */
   mayDownload: (t) => req(t.download_url, { method: 'HEAD' }),

@@ -38,7 +38,7 @@ export function cleanPlaces(t, signal, onChange) {
   /** Poprawki bez tego miejsca: ręczne znika, miejsce automatu trafia do pominiętych. */
   const without = (p) => (p.source === 'manual' ? { add: info.edits.add.filter((x) => !same(x, p)) } : { skip: [...info.edits.skip, bare(p)] });
 
-  /** Oryginał od chwili tuż przed miejscem, także przy włączonym „Bez wulgaryzmów”. */
+  /** Oryginał od chwili tuż przed miejscem, także przy włączonym odsłuchu bez wybranych treści. */
   const listen = (p) => player.playTrack(t, Math.max(0, p.start - 2), { anyway: true });
 
   function editor({ place = null, kind = 'vulgar', done = null, onClose }) {
@@ -105,5 +105,7 @@ export function cleanPlaces(t, signal, onChange) {
       ...(unplaced.length ? [h('h3', { text: `Bez czasu w nagraniu: ${unplaced.length}` }), h('p.muted', { text: 'Te treści są w tekście, ale nie wiadomo, kiedy padają. Zostaną słyszalne, dopóki nie podasz czasu.' }), h('ul.clean-list', unplaced.map(lost))] : []),
       ...(skipped.length ? [h('h3', { text: `Pominięte: ${plural(skipped.length, 'miejsce', 'miejsca', 'miejsc')}` }), h('ul.clean-list', skipped.map(back))] : []));
   }
-  return root;
+  /** Zmienił się tekst albo oznaczenie. Nie w trakcie wpisywania czasu. */
+  const refresh = () => { if (info && !body.querySelector('.clean-form')) load(); };
+  return { el: root, refresh };
 }

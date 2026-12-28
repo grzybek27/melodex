@@ -100,7 +100,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
-`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean}`; `clean`: odtwarzaj bez wulgaryzmów; `avatar_url` to gotowy adres obrazu albo `null`.
+`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `clean`: odtwarzaj bez wybranych treści, `clean_kinds`: których (`["vulgar"]`, gdy wyłączone); `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
 Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
 
@@ -765,7 +765,7 @@ Content = {"checked": true, "kinds": ["vulgar", "sex"], "source": "auto"}   // s
 ```
 
 `kinds`: `vulgar` wulgaryzmy, `sex` seks, `violence` przemoc, `drugs` narkotyki, `alcohol` alkohol, `hate` nienawiść i poniżanie, `selfharm` samobójstwo i samookaleczenie.
-Słuchacze dostają sam wynik w `Track.content`, bez cytatów, i tylko gdy `features` zawiera `"content"` (wyłącznik w `/api/settings/processing`). Po wyłączeniu znika też pole `treść:` w wyszukiwarce; sprawdzanie w tle działa dalej, a administrator widzi wyniki na stronie utworu.
+Słuchacze dostają sam wynik w `Track.content`, bez cytatów, i tylko gdy `features` zawiera `"content"` (wyłącznik w `/api/settings/processing`). Po wyłączeniu znika też pole `treść:` w wyszukiwarce i `present` z rozdziału „Bez wybranych treści”; sprawdzanie w tle działa dalej, a administrator widzi wyniki na stronie utworu.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
@@ -1030,7 +1030,7 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 | GET | `/api/tracks/{id}/karaoke` | `{"lines":[{"start":12.0,"end":15.5,"text":"…"}]}`, puste bez tekstu z czasami; `403`, gdy `karaoke` jest wyłączone |
 | GET | `/api/tracks/{id}/stems/mix_level/stream` | to samo z wyrównanym podkładem; adres jest w `mix_level_url` (`null`, gdy utwór go nie ma) |
 | POST | `/api/tracks/{id}/mixes` | Z `"levelled": true` w miksie jest wyrównany podkład, a `name` ma na końcu `w` (`409`, gdy utwór go nie ma). `{"semitones": 2}` = plik miksera w innej tonacji (FLAC, 4 kanały); `{"semitones": 0, "vocals": 30, "instrumental": 100}` = gotowy miks do pobrania (0–100, co 5; format jak przy zmianie tonacji). `200` gotowe, `202` w toku: `{"name":"0v30i100","label":"wokal 30%, podkład 100%","status":"none\|queued\|processing\|ready\|error","progress":0.4,"error":null,"url":null}`. `409` bez rozdzielonych ścieżek, `422` zła wartość, `429` pełna kolejka, `403`, gdy funkcja (`mixer`/`karaoke` albo `mixdown`) jest wyłączona, `404` przy wyłączonej separacji lub, dla innej tonacji, wyłączonej zmianie tonacji |
-| GET | `/api/tracks/{id}/mixes/{name}` | stan; `none`, gdy nikt go nie zamówił |
+| GET | `/api/tracks/{id}/mixes/{name}` | stan; `none`, gdy nikt go nie zamówił. Miks bez wybranych treści może mieć też `clean` albo `unchecked`, gdy nie ma już czego wyciszać. Każdy stan poza `queued` i `processing` kończy odpytywanie |
 | GET | `/api/tracks/{id}/mixes/{name}/file` | plik z Range; miks z głośnościami jako załącznik, liczony do pobrań. `409`, gdy nie jest gotowy |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/download` | załącznik „Wykonawca - Tytuł (podkład).flac” (lub `.mp3`), zwiększa `downloads` |
 
@@ -1129,14 +1129,14 @@ Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku 
 
 ## Bez wybranych treści
 
-Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,25 s przed i 0,15 s po), pozostałe rodzaje jako cały wers.
+Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,25 s przed i 0,05 s po), pozostałe rodzaje jako cały wers.
 Miejsca pochodzą ze słów rozpoznanych w nagraniu i z tekstu utworu ułożonego obok nich; tekst z pliku zostaje nietknięty. Wynik nigdy nie jest obietnicą, że utwór jest czysty: `unplaced` mówi, ile znalezionych treści nie dało się umiejscowić (więc je słychać), a automat mógł coś przeoczyć.
 Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words` w jego stanie). Ze starszym wystarczą czasy wersów, a bez nich odpowiedź prosi o aktualizację kontenera.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/api/tracks/{id}/clean?kinds=vulgar&kinds=sex&semitones=0&mixer=false&levelled=false` | Clean. Dla każdego, bez cytatów; adresy plików tylko z pełnym dostępem. `403`, gdy funkcja jest wyłączona |
-| POST | `/api/tracks/{id}/clean` | `{"kinds":["vulgar"],"semitones":0,"mixer":false,"levelled":false}`; `levelled`: plik miksera z wyrównanym podkładem. Jedno zlecenie robi po kolei to, czego brakuje: czasy słów, rozdzielenie, plik. Gdy rozpoznanie nic nie znajdzie, kończy się bez rozdzielania. `200` gotowe, `202` w toku, `403` bez prawa do separacji (sam brakujący plik może zlecić każdy z pełnym dostępem), `409` z powodem, `429` |
+| POST | `/api/tracks/{id}/clean` | `{"kinds":["vulgar"],"semitones":0,"mixer":false,"levelled":false}`; `levelled`: plik miksera z wyrównanym podkładem. Jedno zlecenie robi po kolei to, czego brakuje: czasy słów, rozdzielenie, plik. Gdy rozpoznanie nic nie znajdzie, kończy się bez rozdzielania. `200` gotowe, `202` w toku, `403` bez prawa do separacji (sam brakujący plik może zlecić każdy z pełnym dostępem), `409` z powodem, `429`. Czasy słów i rozdzielenie są wspólne dla utworu: gdy trwają dla innych rodzajów, każdy dostaje `202` z ich postępem |
 | GET 🔒 | `/api/tracks/{id}/clean/places` | `{"checked":true,"timed":true,"places":[Place],"skipped":[Place],"unplaced":[{"kind":"vulgar","text":"…"}],"edits":Edits}`; Place = `{start, end, kind, text, source: "word"\|"line"\|"manual"}` |
 | PUT 🔒 | `/api/tracks/{id}/clean/places` | Edits: `{"add":[{"start":12.3,"end":12.8,"kind":"vulgar"}],"skip":[…],"done":[{"kind":"vulgar","text":"…"}]}`, zawsze całość. Zostają po ponownym rozpoznaniu, a przestają obowiązywać po podmianie nagrania |
 | GET | `/api/tracks/{id}/mixes/{name}/stream` | odtwarzanie gotowej wersji z Range; nie liczy się do pobrań |
@@ -1146,15 +1146,20 @@ Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words
 {"status": "none",          // unchecked (nie wiemy, co jest w tekście) | clean (nic nie znaleziono: gra oryginał) | none | queued | processing | ready | error
  "step": null,              // w toku: words | stems | mix
  "progress": 0, "queue_position": 0,
- "found": ["vulgar"], "muted": 12, "unplaced": 1,
+ "found": ["vulgar"],        // z wybranych rodzajów
+ "present": ["vulgar", "violence"],   // wszystkie rodzaje, które są w tym utworze; bez pola, gdy oznaczenia treści są wyłączone (administrator ma je zawsze)
+ "muted": 12, "unplaced": 1,
  "missing": ["words", "stems"], "can_order": true, "message": "…",
  "name": "0v100i100c1", "label": "wyciszone: wulgaryzmy",
  "url": null, "download_url": null}   // download_url tylko przy włączonym cleanmix; pobranie liczy się do limitu
 ```
 
-`POST /api/tracks/{id}/mixes` przyjmuje też `"remove": ["vulgar"]` i łączy wyciszenia z głośnością i tonacją; `409`, gdy brakuje czasów słów lub ścieżek. Nazwa pliku ma wtedy końcówkę `c<rodzaje>`.
-Demo: `/demo?clean=true` i `/demo/info?clean=true`. Info ma dodatkowo `muted`, `unplaced`, `message` i status `refused`, gdy nie wiadomo, co wyciszyć, albo nie ma jeszcze wersji (`409` przy pliku).
-Włączniki: `clean` (odtwarzanie, także dla gości) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze. Gość nie dostaje `clean` w `features`, gdy sekcja `clean` jest ukryta na stronie utworu: tylko tam mógłby to wyłączyć.
+`POST /api/tracks/{id}/mixes` przyjmuje też `"remove": ["vulgar"]` i łączy wyciszenia z głośnością i tonacją; `409`, gdy brakuje czasów słów lub ścieżek, także w trakcie ich przygotowywania. Nazwa pliku ma wtedy końcówkę `c<rodzaje>`, a pierwsza odpowiedź mówi, ile treści nie dało się umiejscowić (`unplaced`).
+`name` i `label` wymieniają tylko rodzaje, które mają w utworze swoje miejsce: zaznaczenie pozostałych niczego nie wycisza i nie robi osobnego pliku.
+Nieudany krok wspólny (`error`) widzi przy każdym wyborze rodzajów ten, kto może go ponowić.
+Demo: `/demo?clean=true&kinds=vulgar&kinds=sex` i tak samo `/demo/info`; bez `kinds` chodzi o wulgaryzmy. Info ma dodatkowo `muted` i `unplaced` (dla samego fragmentu i całego utworu), `version` (zmienia się razem z wyciszeniami fragmentu, więc nadaje się do adresu), `message`, `present` jak wyżej i status `refused`, gdy nie wiadomo, co wyciszyć, albo brakuje czasów słów lub ścieżek (`409` przy pliku).
+Powstaje sam fragment, więc dowolny wybór rodzajów u gości nie zajmuje kolejki ani miejsca pełnych plików. Leży w pamięci dem i liczy się do jej limitu, a gdy w toku jest już 8 takich fragmentów, odpowiedź to `429`. Wybory różniące się dopiero poza fragmentem mają wspólny plik.
+Włączniki: `clean` (odtwarzanie bez dowolnych rodzajów, także dla gości; nie wymaga pobierania) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze. Gość nie dostaje `clean` w `features`, gdy sekcja `clean` jest ukryta na stronie utworu: tylko tam mógłby to wyłączyć.
 
 ## Funkcje i przygotowywanie na zapas 🔒
 

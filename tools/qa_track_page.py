@@ -140,12 +140,12 @@ def _texts(page, q, name):
 
 
 def _guest_choice(page, q, name):
-    """Gość włącza „Bez wulgaryzmów” tylko w tej sekcji, więc po jej ukryciu dawny wybór przestaje działać."""
+    """Gość włącza odsłuch bez wybranych treści tylko w tej sekcji, więc po jej ukryciu dawny wybór przestaje działać."""
     _hide(page)
     unknown = page.evaluate(CALL, ["GET", "/api/tracks?limit=1&q=tre%C5%9B%C4%87:niesprawdzona", None])["items"][0]["id"]
     playing = lambda: page.evaluate(PLAYER)["playing"]  # noqa: E731
     page.evaluate(SEND, ["POST", "/api/auth/logout", None]); page.reload(wait_until="networkidle")
-    _track(page, q, unknown); q.tid(page, "clean-switch").check()
+    _track(page, q, unknown); q.tid(page, "clean-always").check()
     q.tid(page, "product-play").click(); page.wait_for_timeout(2200)
     before = playing()
     q.mock_as(page, "admin"); _hide(page, "clean")

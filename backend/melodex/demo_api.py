@@ -4,14 +4,15 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
-from . import db, demo, demo_variants, pitch, processing
+from . import content, content_rules, db, demo, demo_variants, pitch, processing
 from .config import Settings
+from .content_api import Kind
 
 log = logging.getLogger(__name__)
 
@@ -122,34 +123,42 @@ def register(app: FastAPI) -> None:
             demo_variants.refund(conn, *entry)
         return job
 
-    def muted(request: Request, conn, track: dict, plan: demo.Plan, semitones: int, variant: str, order: bool):
-        """Wersja bez wulgaryzmów: (status, plik, opis) z CleanService.demo; None, gdy zwykła jest w porządku."""
+    def muted(request: Request, conn, track: dict, plan: demo.Plan, semitones: int, variant: str, mask: int, order: bool):
+        """Wersja bez wybranych treści (`mask`): (status, plik, opis) z CleanService.demo; None, gdy zwykła jest w porządku."""
         if not (processing.features(conn)["clean"] or is_admin(request, conn)):
-            raise HTTPException(403, "Odtwarzanie bez wulgaryzmów jest wyłączone")
+            raise HTTPException(403, "Odtwarzanie bez wybranych treści jest wyłączone")
         if variant == "instrumental":       # nie ma w nim słów
             return None
         if variant:
-            return "refused", None, {"muted": 0, "unplaced": 0, "message": "Sam wokal nie ma wersji bez wulgaryzmów."}
+            return "refused", None, {"muted": 0, "unplaced": 0, "message": "Sam wokal nie ma wersji bez wybranych treści."}
         if plan.start is None:              # najpierw trzeba wiedzieć, który to fragment
-            return None if not order else ("processing", None, {})
-        found = C.demo(conn, D, track, plan, semitones, order=order and not semitones)
+            if order and D.request(track["id"], 0).status == "error":
+                raise HTTPException(422, "Nie udało się przygotować dema tego utworu")
+            return ("processing", None, {}) if order else None
+        found = C.demo(conn, D, track, plan, semitones, mask, order=order and not semitones)
         if order and semitones and found[0] in ("none", "error"):
             user = current_user(request, conn)
-            if user and not has_full_access(request, conn):     # ten sam dzienny limit nowych tonacji co w zwykłym demie
-                try:
-                    demo_variants.charge(conn, user["id"], "keys", track["id"], semitones)
-                except demo_variants.LimitReached:
-                    raise HTTPException(429, "Dzienny limit nowych tonacji jest wykorzystany. Gotowe wersje nadal działają.")
-            found = C.demo(conn, D, track, plan, semitones, order=True)
+            entry = (user["id"], "keys", track["id"], semitones) if user and not has_full_access(request, conn) else None
+            try:                            # ten sam dzienny limit nowych tonacji co w zwykłym demie
+                paid = bool(entry) and demo_variants.charge(conn, *entry)
+            except demo_variants.LimitReached:
+                raise HTTPException(429, "Dzienny limit nowych tonacji jest wykorzystany. Gotowe wersje nadal działają.")
+            try:
+                found = C.demo(conn, D, track, plan, semitones, mask, order=True)
+            except pitch.TooBusy:
+                if paid:
+                    demo_variants.refund(conn, *entry)
+                raise
         return None if found[0] == "plain" else found
 
-    def serve_demo(request: Request, conn, track_id: int, semitones: int = 0, variant: str = "", clean: bool = False) -> Response:
+    def serve_demo(request: Request, conn, track_id: int, semitones: int = 0, variant: str = "", clean: int = 0) -> Response:
+        """`clean`: rodzaje treści do wyciszenia (bity); 0 = zwykłe demo."""
         allowed(request, conn, semitones, variant)
         track, plan = load(conn, track_id)
         if clean:
             app.state.processing.listened(conn, track_id, demo=True)    # bez tekstu nie wiadomo, co wyciszyć: rozpozna się w tle
             try:
-                found = muted(request, conn, track, plan, semitones, variant, True)
+                found = muted(request, conn, track, plan, semitones, variant, clean, True)
             except pitch.TooBusy:
                 raise HTTPException(429, "Serwer przygotowuje już inne utwory. Spróbuj za chwilę.")
             if found:
@@ -161,9 +170,7 @@ def register(app: FastAPI) -> None:
                     except FileNotFoundError:  # usunięty przez sprzątanie w tej samej chwili: następne żądanie zrobi go od nowa
                         pass
                 if status in ("refused", "error"):
-                    raise HTTPException(409, about["message"] or "Nie udało się przygotować wersji bez wulgaryzmów")
-                if plan.start is None and D.request(track_id, 0).status == "error":
-                    raise HTTPException(422, "Nie udało się przygotować dema tego utworu")
+                    raise HTTPException(409, about["message"] or "Nie udało się przygotować wersji bez wybranych treści")
                 return JSONResponse({"status": "processing"}, status_code=202, headers={"Cache-Control": "no-store"})
         if not variant and plan.source != "manual":  # refren z tekstu jest pewniejszy: brakujący tekst rozpozna się w tle, a demo poprawi samo
             app.state.processing.listened(conn, track_id, demo=True)
@@ -186,9 +193,9 @@ def register(app: FastAPI) -> None:
     app.state.serve_demo = serve_demo  # to samo oddaje /stream osobom bez pełnego dostępu (main.py)
 
     @app.api_route("/api/tracks/{track_id}/demo", methods=["GET", "HEAD"])
-    def get_demo(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), clean: bool = False, conn=Depends(get_conn)):
+    def get_demo(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), clean: bool = False, kinds: Annotated[list[Kind], Query(max_length=20)] = [], conn=Depends(get_conn)):
         check_semitones(semitones)
-        return serve_demo(request, conn, track_id, semitones, variant, clean)
+        return serve_demo(request, conn, track_id, semitones, variant, content.mask(kinds or ["vulgar"]) if clean else 0)
 
     @app.post("/api/tracks/{track_id}/demo", dependencies=[Depends(require_user)])
     def order_demo(track_id: int, body: DemoOrder, request: Request, conn=Depends(get_conn)):
@@ -235,15 +242,19 @@ def register(app: FastAPI) -> None:
                              "items": items}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/tracks/{track_id}/demo/info")
-    def demo_info(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), clean: bool = False, conn=Depends(get_conn)):
-        """`clean`: wersja bez wulgaryzmów. `refused` = nie wiadomo, co wyciszyć; `muted` = 0 znaczy, że gra zwykłe demo."""
+    def demo_info(track_id: int, request: Request, semitones: int = Query(0), variant: str = Query("", pattern=VARIANT), clean: bool = False, kinds: Annotated[list[Kind], Query(max_length=20)] = [], conn=Depends(get_conn)):
+        """`clean`: wersja bez wybranych treści (`kinds`, domyślnie wulgaryzmy). `refused` = nie wiadomo, co wyciszyć; `muted` = 0 znaczy, że gra zwykłe demo.
+        `present`: rodzaje treści w całym utworze, jak w /clean."""
         check_semitones(semitones)
         allowed(request, conn, semitones, variant)
         out = info(conn, track_id, semitones, variant)
         if clean:
+            track, plan = load(conn, track_id)
             out |= {"muted": 0, "unplaced": 0, "message": None}
-            if found := muted(request, conn, *load(conn, track_id), semitones, variant, False):
+            if found := muted(request, conn, track, plan, semitones, variant, content.mask(kinds or ["vulgar"]), False):
                 out |= {**found[2], "status": found[0]}
+            if processing.features(conn)["content"] or is_admin(request, conn):
+                out["present"] = C.analysis(conn, track).found(content_rules.ALL)
         return out
 
     def changed(conn, track_id: int) -> dict:

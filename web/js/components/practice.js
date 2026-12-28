@@ -55,7 +55,7 @@ export function practicePanel(t, { onLoop, hidden }) {
       : playing ? 'Kliknij w chwili, od której i do której ma się powtarzać' : 'Włącz utwór, żeby zaznaczyć fragment';
     onLoop(!el.hidden && from != null ? { start: from, duration: (to ?? from) - from } : null);
   }
-  const onTrack = () => { if (player.current?.id !== t.id) from = to = null; refresh(); };
+  const onTrack = () => { if (player.current && player.current.id !== t.id) from = to = null; refresh(); }; // po zatrzymaniu pętla zostaje, tak jak w odtwarzaczu
   const onBpm = (e) => { if (e.detail === t.id) refresh(); };
   player.addEventListener('track', onTrack);
   document.addEventListener('melodex:bpm', onBpm);

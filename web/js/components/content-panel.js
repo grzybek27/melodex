@@ -64,6 +64,7 @@ export async function loadContentPanel(host, t, signal) {
           document.querySelector('[data-testid="content-line"]')?.replaceWith(contentLine(t));
         }
         draw();
+        document.dispatchEvent(new CustomEvent('melodex:content', { detail: t.id })); // słucha clean-panel.js
         heading.focus({ preventScroll: true });
         toast(kinds ? 'Zapisano oznaczenie' : 'Przywrócono wynik automatu', { type: 'ok' });
       } catch (e) { save.disabled = false; if (back) back.disabled = false; if (!signal.aborted) actionFailed(e, 'Nie udało się zapisać oznaczenia'); }

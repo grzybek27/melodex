@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import subprocess
@@ -12,7 +13,7 @@ from array import array
 import pytest
 
 import test_stems
-from melodex import clean, content_rules, db, home, mixes
+from melodex import clean, content_rules, db, demo, home, mixes, stems
 from test_accounts import make_admin, make_user, me
 from test_api import library  # noqa: F401 — fixture library
 from test_mixes import LEN, SR, onset, pcm, quad  # noqa: F401 — fixture quad
@@ -39,7 +40,7 @@ def marks(a):
 def test_word_from_recognition():
     a = look("jedzie kurwa pociąg nocny", [line(1, "jedzie", "kurwa", "pociąg", "nocny")])
     assert marks(a) == [(1.5, 1.9, "vulgar", "word")] and a.checked and a.timed and a.lost == ()
-    assert a.spans(V, 100) == ((1.25, 2.05),) and a.spans(S, 100) == () and a.found(V | S) == ["vulgar"]
+    assert a.spans(V, 100) == ((1.25, 1.95),) and a.spans(S, 100) == () and a.found(V | S) == ["vulgar"]
     assert a.spans(V, 1.6) == ((1.25, 1.6),)
 
 
@@ -90,8 +91,8 @@ def test_manual_places():
 
 def test_neighbours_join_and_repeated_word_is_not_lost():
     a = look("kurwa kurwa ja kurwa", [line(1, "kurwa", "ja", "kurwa")])
-    assert a.spans(V, 60)[-1][1] == pytest.approx(2.55)
-    assert look("", [line(1, "kurwa", "kurwa", "kurwa")]).spans(V, 60) == ((0.75, 2.55),)
+    assert a.spans(V, 60)[-1][1] == pytest.approx(2.45)
+    assert look("", [line(1, "kurwa", "kurwa", "kurwa")]).spans(V, 60) == ((0.75, 2.45),)
 
 
 def test_long_text_is_quick():
@@ -263,6 +264,7 @@ def finish(c, url, **params):
         turn(c)
         j = c.get(url, params=params).json()
         if j["status"] in ("ready", "error", "clean"):
+            turn(c)                                                               # plik bywa gotowy tuż przed końcem zlecenia
             return j
         time.sleep(0.1)
     raise AssertionError(j)
@@ -286,11 +288,115 @@ def test_one_order_does_every_step(shop, tmp_path):
     r = shop.get(j["url"], headers={"Range": "bytes=0-99"})
     assert r.status_code == 206 and "content-disposition" not in r.headers
     r = shop.get(j["download_url"])
-    assert "attachment" in r.headers["content-disposition"] and "wyciszone" in r.headers["content-disposition"]
+    assert "attachment" in r.headers["content-disposition"] and "(wyciszone wulgaryzmy)" in r.headers["content-disposition"]
     assert len(pcm(r.content, tmp_path)) == 2
     assert shop.post(url, json={}).status_code == 200                       # gotowe drugi raz się nie robi
     Handler.state["jobs"].clear()                                              # kontener usunął ścieżki: plik dalej działa
     assert shop.get(url).json()["status"] == "ready" and shop.get(j["url"]).status_code == 200
+
+
+def test_other_kinds_see_the_same_progress(shop):
+    """Rozpoznanie i rozdzielenie są wspólne: inny wybór rodzajów w trakcie nie pokazuje „Przygotuj”, tylko trwającą pracę."""
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
+    write(shop, "")
+    url, both = f"{shop.base}/clean", ["vulgar", "sex"]
+    full = make_user(shop, can_download=True)
+    shop.post(url, json={})
+    assert shop.get(url, params={"kinds": both}).json()["status"] == "queued"
+    turn(shop)
+    j = full.get(url, params={"kinds": both}).json()
+    assert (j["status"], j["step"]) == ("queued", "words") and "shared" not in j
+    assert full.post(url, json={"kinds": both}).status_code == 202 and len(sql(shop, "SELECT * FROM clean_jobs")) == 1    # bez prawa do separacji tylko patrzy
+    assert shop.post(url, json={"kinds": both}).status_code == 202 and len(sql(shop, "SELECT * FROM clean_jobs")) == 2
+    r = shop.post(f"{shop.base}/mixes", json={"vocals": 50, "instrumental": 100, "remove": ["vulgar"]})
+    assert r.status_code == 409 and "jeszcze przygotowywana" in r.json()["detail"]       # cudzy postęp to nie zlecenie tego miksu
+    assert shop.get(f"{shop.base}/mixes/0v50i100c1").json()["status"] == "unchecked"
+    turn(shop, 3)
+    assert shop.get(url, params={"kinds": ["sex"]}).json()["step"] == "stems" and len(Handler.state["jobs"]) == 1 and Handler.state["asked"] == 1
+    j = shop.get(url, params={"kinds": ["drugs"]}).json()                                   # tego tu nie ma, więc nie ma na co czekać
+    assert (j["status"], j["found"], j["present"]) == ("clean", [], both)
+    Handler.state["ready"] = True
+    assert finish(shop, url)["muted"] == 1 and finish(shop, url, kinds=both)["muted"] == 2
+    j = full.get(url, params={"kinds": ["sex"]}).json()
+    assert (j["status"], j["missing"], j["can_order"]) == ("none", [], True)              # sam plik zrobi się przy odsłuchu
+
+
+def test_failed_step_is_shared_too(shop):
+    """Nieudane rozdzielenie widzi przy każdym wyborze ten, kto może je ponowić. Gdy się potem uda, stary błąd nikogo już nie zatrzymuje."""
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
+    write(shop, "")
+    url, both = f"{shop.base}/clean", {"kinds": ["vulgar", "sex"]}
+    full = make_user(shop, can_download=True)
+    shop.post(url, json={})
+    turn(shop, 4)
+    Handler.state["jobs"].clear()                                                  # kontener zgubił zlecone rozdzielenie
+    turn(shop)
+    for params in ({}, both):
+        j = shop.get(url, params=params).json()
+        assert j["status"] == "error" and "przerwane" in j["message"] and j["can_order"]
+    assert full.get(url, params=both).json()["status"] == "none"
+    Handler.state["ready"] = True
+    assert shop.post(url, json=both).status_code == 202 and finish(shop, url, **both)["status"] == "ready"
+    j = full.get(url).json()
+    assert (j["status"], j["missing"], j["can_order"]) == ("none", [], True) and sql(shop, "SELECT * FROM clean_jobs") == []
+
+
+def test_kind_without_a_place(shop):
+    """Seks jest w tekście, ale nie wiadomo gdzie: powód widać od razu, a wybór z nim nie robi drugiego pliku ani nie udaje, że coś wyciszył."""
+    write(shop, f"{TEXT}\nseks w wielkim mieście")
+    url, both = f"{shop.base}/clean", ["vulgar", "sex"]
+    shop.post(url, json={})
+    turn(shop, 4)
+    assert shop.get(url).json()["step"] == "stems"
+    j = shop.get(url, params={"kinds": ["sex"]}).json()
+    assert j["status"] == "none" and clean.NO_PLACE in j["message"] and not j["can_order"]
+    Handler.state["ready"] = True
+    one, two = finish(shop, url), finish(shop, url, kinds=both)
+    assert one["url"] == two["url"] and two["label"] == "wyciszone: wulgaryzmy" and (one["unplaced"], two["unplaced"]) == (0, 1)
+    r = shop.post(f"{shop.base}/mixes", json={"vocals": 50, "instrumental": 100, "remove": both}).json()
+    assert r["name"] == "0v50i100c1" and r["unplaced"] == 1
+
+
+def test_unknown_place_is_not_a_failure(shop):
+    """Rozpoznanie się udało, tylko nie wiadomo, gdzie jest seks: powód dotyczy tego wyboru i znika, gdy administrator poda czas."""
+    write(shop, f"{TEXT}\nseks w wielkim mieście")
+    url, sex = f"{shop.base}/clean", {"kinds": ["sex"]}
+    places = lambda *add: shop.put(f"{url}/places", json={"add": list(add), "skip": [], "done": []})  # noqa: E731
+    look = lambda **params: shop.get(url, params=params).json()  # noqa: E731
+    assert shop.post(url, json=sex).status_code == 202
+    turn(shop, 4)
+    j = look(**sex)
+    assert j["status"] == "none" and clean.NO_PLACE in j["message"] and not j["can_order"] and sql(shop, "SELECT * FROM clean_jobs") == []
+    assert places({"start": 3, "end": 3.4, "kind": "sex"}).status_code == 200
+    for j in (look(), look(**sex)):
+        assert (j["status"], j["missing"], j["can_order"]) == ("none", ["stems"], True) and clean.NO_PLACE not in j["message"]
+    places()
+    shop.post(url, json={})
+    turn(shop, 2)
+    Handler.state["jobs"].clear()
+    turn(shop)
+    assert "przerwane" in look()["message"] and look(**sex)["status"] == "none" and clean.NO_PLACE in look(**sex)["message"]
+
+
+def test_container_gone_while_recognising(shop, monkeypatch):
+    write(shop, TEXT)
+    shop.post(f"{shop.base}/clean", json={})
+
+    def step():
+        with db.closing(db.connect(shop.app_settings.db_path)) as conn:
+            shop.app.state.clean.step(conn)
+
+    def gone():
+        raise stems.Offline()
+
+    step()
+    assert shop.get(f"{shop.base}/clean").json()["step"] == "words"
+    monkeypatch.setattr(shop.app.state.stems, "status", gone)
+    step()
+    assert sql(shop, "SELECT error FROM clean_jobs")[0][0] is None                # krótka przerwa: czeka
+    monkeypatch.setattr(clean, "OFFLINE_LIMIT", -1)
+    step()
+    assert sql(shop, "SELECT error FROM clean_jobs")[0][0] == clean.GONE
 
 
 def test_nothing_found_ends_without_separation(shop):
@@ -306,13 +412,17 @@ def test_nothing_found_ends_without_separation(shop):
 def test_mix_says_what_to_do_first(shop):
     write(shop, TEXT)
 
-    def refused():
+    def refused(shown):
+        page = {"sections": [{"id": key, "on": shown or key != "clean"} for key in home.TRACK_SECTIONS]}
+        assert shop.put("/api/settings/track-page", json=page).status_code == 200
         r = shop.post(f"{shop.base}/mixes", json={"vocals": 50, "instrumental": 100, "remove": ["vulgar"]})
         assert r.status_code == 409, r.text
         return r.json()["detail"]
-    assert "Bez wybranych treści" in refused()
-    assert shop.put("/api/settings/track-page", json={"sections": [{"id": key, "on": key != "clean"} for key in home.TRACK_SECTIONS]}).status_code == 200
-    assert "Bez wybranych treści" not in refused() and "w ustawieniach konta" in refused()   # nie odsyła do ukrytej sekcji
+    assert refused(True) == "Najpierw przygotuj wersję z wyciszeniami w części „Bez wybranych treści”"
+    assert "w części" not in refused(False) and "w ustawieniach konta" in refused(False)     # nie odsyła do ukrytej sekcji
+    assert shop.post(f"{shop.base}/clean", json={"kinds": ["vulgar"]}).status_code == 202
+    assert "jeszcze przygotowywana" in refused(True) and "w części „Bez wybranych treści”" in refused(True)
+    assert "jeszcze przygotowywana" in refused(False) and "w części" not in refused(False)
 
 
 def test_old_container(shop):
@@ -349,8 +459,9 @@ def test_no_text_and_failed_recognition(shop):
     Handler.state["heard"] = []
     url = f"{shop.base}/clean"
     assert shop.post(url, json={}).status_code == 202
-    j = finish(shop, url)
-    assert j["status"] == "error" and "nie mamy tekstu" in j["message"] and j["url"] is None
+    turn(shop, 4)
+    j = shop.get(url).json()
+    assert j["status"] == "unchecked" and "nie mamy tekstu" in j["message"] and not j["can_order"] and j["url"] is None and sql(shop, "SELECT * FROM clean_jobs") == []
 
 
 def test_kinds_volume_and_places(shop):
@@ -410,13 +521,21 @@ def test_rights_and_switches(shop):
     put(cleanmix=False)
     assert {"clean"} == {"clean", "cleanmix"} & set(me(full)["features"]) == {"clean", "cleanmix"} & set(me(poor)["features"])
     assert full.get(ready["url"]).status_code == 200 and full.get(ready["download_url"]).status_code == 403 and full.get(url).json()["download_url"] is None
-    assert full.get(url, params={"kinds": ["sex"]}).status_code == 403
+    more = full.get(url, params={"kinds": ["vulgar", "sex"]}).json()            # odsłuch bez dowolnych rodzajów nie wymaga zgody na pobieranie
+    assert more["url"] == ready["url"] and more["download_url"] is None and more["label"] == "wyciszone: wulgaryzmy"    # seksu tu nie ma: ten sam plik
+    assert full.get(f"{shop.base}/mixes/0v100i100c3/stream").status_code == 200 and full.get(f"{shop.base}/mixes/0v100i100c3/file").status_code == 403
     put(clean=False)
     assert full.get(url).status_code == 403 and full.get(ready["url"]).status_code == 403 and shop.get(url).status_code == 200
     put(clean=True, cleanmix=True)
 
     assert me(full)["user"]["clean"] is False and full.patch("/api/me", json={"clean": True}).json()["clean"] is True
     assert me(full)["user"]["clean"] and full.patch("/api/me", json={"name": "Nowa"}).json()["name"] == "Nowa" and me(full)["user"]["clean"]
+    assert me(full)["user"]["clean_kinds"] == ["vulgar"]
+    u = full.patch("/api/me", json={"clean": True, "clean_kinds": ["violence", "vulgar"]}).json()
+    assert u["clean"] is True and u["clean_kinds"] == ["vulgar", "violence"] and full.patch("/api/me", json={"clean": True}).json()["clean_kinds"] == u["clean_kinds"]
+    assert full.patch("/api/me", json={"clean": False, "clean_kinds": ["sex"]}).json()["clean"] is False and me(full)["user"]["clean_kinds"] == ["vulgar"]
+    assert full.patch("/api/me", json={"clean_kinds": ["inne"]}).status_code == 422 and full.patch("/api/me", json={"clean_kinds": []}).status_code == 422
+    assert full.patch("/api/me", json={"clean_kinds": ["sex"]}).status_code == 422 and me(full)["user"]["clean"] is False      # same rodzaje nie włączają ustawienia
     assert full.patch("/api/me", json={"clean": 1}).status_code == 422 and full.patch("/api/me", json={}).status_code == 422
 
 
@@ -445,11 +564,7 @@ def test_demo(shop, tmp_path):
     Handler.state["ready"] = True
     shop.post(f"{shop.base}/clean", json={})
     finish(shop, f"{shop.base}/clean")
-    for _ in range(100):
-        r = shop.get(url, params={"clean": True})
-        if r.status_code != 202:
-            break
-        time.sleep(0.1)
+    r = ask(shop, url, clean=True)
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg", r.text
     j = shop.get(info, params={"clean": True}).json()
     assert j["status"] == "ready" and j["muted"] == 1 and j["unplaced"] == 0
@@ -461,7 +576,98 @@ def test_demo(shop, tmp_path):
     assert shop.get(info, params={"clean": True}).json()["muted"] == 0 and shop.get(url, params={"clean": True}).content != r.content
 
 
-def test_queue_is_full_and_survives_restart(shop):
+def ask(c, url, **params):
+    """Pyta, aż serwer przestanie przygotowywać demo."""
+    for _ in range(150):
+        r = c.get(url, params=params)
+        if r.status_code != 202:
+            return r
+        time.sleep(0.1)
+    raise AssertionError(r.text)
+
+
+def tone(ch, at, freq):
+    """Siła tonu w 50 ms od chwili `at`."""
+    part = ch[round(at * SR):round((at + 0.05) * SR)]
+    return 2 * abs(sum(v * complex(math.cos(2 * math.pi * freq * i / SR), math.sin(2 * math.pi * freq * i / SR)) for i, v in enumerate(part))) / len(part) / 32768
+
+
+def test_demo_is_cut_without_the_whole_song(shop, tmp_path):
+    """Gość może zaznaczyć dowolny zestaw rodzajów, więc powstaje sam fragment: nie zajmuje kolejki ani miejsca pełnych plików."""
+    Handler.state["ready"] = True
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]                 # wulgaryzm 1,5–1,9 s, seks 3,2–3,6 s
+    write(shop, "")
+    shop.post(f"{shop.base}/clean", json={"kinds": ["drugs", "sex"]})
+    finish(shop, f"{shop.base}/clean", kinds=["drugs", "sex"])
+    url, info, songs = f"{shop.base}/demo", f"{shop.base}/demo/info", shop.app.state.pitch.cache_dir
+    assert shop.put(url, json={"start": 0.5}).json()["duration"] == 2              # fragment 0,5–2,5 s
+    before, guest = sorted(songs.iterdir()), type(shop)(shop.app)
+    r = ask(guest, url, clean=True)
+    assert r.status_code == 200 and sorted(songs.iterdir()) == before, r.text
+    a, b = 1.5 - clean.BEFORE - 0.5, 1.9 + clean.AFTER - 0.5                        # wyciszenie liczone od początku fragmentu
+    ch = pcm(r.content, tmp_path)[0]
+    assert abs(len(ch) / SR - 2) < 0.1
+    for at, voice in ((a - 0.12, True), (a + 0.07, False), ((a + b) / 2, False), (b - 0.12, False), (b + 0.09, True)):
+        assert (tone(ch, at, 440) > 0.05) is voice and tone(ch, at, 1000) > 0.1, (at, tone(ch, at, 440), tone(ch, at, 1000))    # podkład gra cały czas
+    assert ask(guest, url, clean=True, kinds=["vulgar", "sex"]).content == r.content        # różnica dopiero poza fragmentem: ten sam plik
+    assert len(list(shop.app.state.demo.cache_dir.glob("*_clean-*"))) == 1 and not list(shop.app.state.demo.cache_dir.glob("*.part"))
+
+    old = guest.get(info, params={"clean": True}).json()["version"]                   # idzie do adresu, więc po poprawce przeglądarka nie weźmie starego dema
+    assert guest.get(info, params={"clean": True, "kinds": ["vulgar", "sex"]}).json()["version"] == old
+    shop.put(f"{shop.base}/clean/places", json={"add": [{"start": 2, "end": 2.2, "kind": "vulgar"}]})
+    assert guest.get(info, params={"clean": True}).json()["version"] != old and ask(guest, url, clean=True).content != r.content
+
+    seen = lambda c: c.get(info, params={"clean": True}).json().get("present")  # noqa: E731
+    assert seen(guest) == ["vulgar", "sex"] and shop.get(f"{shop.base}/clean").json()["present"] == ["vulgar", "sex"]
+    shop.put("/api/settings/processing", json={"features": {"content": False}})     # oznaczenia treści wyłączone: słuchacz ich nie widzi także tutaj
+    assert seen(guest) is None and "present" not in guest.get(f"{shop.base}/clean").json() and seen(shop) == ["vulgar", "sex"]
+
+
+def test_demo_when_the_server_is_busy(shop, monkeypatch):
+    url = f"{shop.base}/demo"
+    monkeypatch.setattr(demo, "MAX_PENDING", 0)
+    assert shop.get(url, params={"clean": True}).status_code == 429                  # utwór przed analizą, pełna kolejka
+    Handler.state["ready"] = True
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
+    write(shop, "")
+    shop.post(f"{shop.base}/clean", json={"kinds": ["sex"]})
+    finish(shop, f"{shop.base}/clean", kinds=["sex"])
+    shop.put(url, json={"start": 0.5})
+    shop.put("/api/settings/demo/variants", json={"daily_keys": 1})
+    poor = make_user(shop)
+    assert poor.get(url, params={"clean": True, "semitones": 2}).status_code == 429
+    monkeypatch.setattr(demo, "MAX_PENDING", 8)
+    assert poor.get(url, params={"clean": True, "semitones": 3}).status_code in (200, 202)    # nieprzyjęte zlecenie nie zużyło limitu
+    r = poor.get(url, params={"clean": True, "semitones": 4})
+    assert r.status_code == 429 and "Dzienny limit" in r.json()["detail"]
+
+
+def test_listening_without_other_kinds(shop):
+    """Odsłuch bez wulgaryzmów i seksu: cały utwór i demo, bez pobierania. Zbędny rodzaj w wyborze nie robi drugiego pliku."""
+    Handler.state["ready"] = True
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
+    write(shop, "")
+    shop.put("/api/settings/processing", json={"features": {"cleanmix": False}})
+    url, both = f"{shop.base}/clean", ["vulgar", "sex"]
+    full = make_user(shop, can_download=True)
+    shop.post(url, json={"kinds": [*both, "drugs"]})                              # zlecone, zanim wiadomo, co jest w nagraniu
+    j = finish(shop, url, kinds=[*both, "drugs"])
+    assert j["name"] == "0v100i100c3" and j["muted"] == 2 and sql(shop, "SELECT * FROM clean_jobs") == []
+    assert full.get(url, params={"kinds": both}).json()["url"] == j["url"] and full.get(j["url"]).status_code == 200
+
+    demo_url, info = f"{shop.base}/demo", f"{shop.base}/demo/info"
+    shop.put(demo_url, json={"start": 0, "duration": LEN})
+    guest = type(shop)(shop.app)
+    heard = {}
+    for name, kinds in (("vulgar", []), ("both", both)):
+        r = ask(guest, demo_url, clean=True, kinds=kinds)
+        assert r.status_code == 200, r.text
+        heard[name] = guest.get(info, params={"clean": True, "kinds": kinds}).json()["muted"], r.content
+    assert heard["vulgar"][0] == 1 and heard["both"][0] == 2 and heard["vulgar"][1] != heard["both"][1]
+    assert guest.get(info, params={"clean": True, "kinds": ["drugs"]}).json()["muted"] == 0 and guest.get(info, params={"clean": True, "kinds": ["inne"]}).status_code == 422
+
+
+def test_queue_is_full_and_survives_restart(shop, monkeypatch):
     write(shop, TEXT)
     url = f"{shop.base}/clean"
     shop.post(url, json={})
@@ -469,8 +675,10 @@ def test_queue_is_full_and_survives_restart(shop):
     Handler.state["jobs"].clear()
     Handler.state["full"] = True
     sql(shop, "UPDATE clean_jobs SET asked_stems = 0")
-    turn(shop, 2)
-    assert shop.get(url).json()["status"] == "queued"                             # pełna kolejka: czeka, a nie zgłasza błąd
+    with monkeypatch.context() as m:
+        m.setattr(clean, "OFFLINE_LIMIT", -1)
+        turn(shop, 2)
+    assert shop.get(url).json()["status"] == "queued"                             # pełna kolejka: czeka choćby godzinę, a nie zgłasza błąd
     Handler.state.update(full=False, ready=True)
     shop.app.state.clean = clean.CleanService(shop.app_settings.db_path, shop.app.state.stems, shop.app.state.asr, shop.app.state.pitch)
     assert finish(shop, url)["status"] == "ready"

@@ -17,7 +17,7 @@ from test_api import PASSWORD, by_title, client, library, login as old_login  # 
 
 ADMIN = {"email": "szef@example.com", "name": "Szef", "password": PASSWORD}
 OLA = {"email": "ola@example.com", "name": "Ola", "password": "haslo-oli"}
-USER_KEYS = {"id", "name", "email", "role", "can_download", "access_until", "download_limit", "avatar_url", "created_at", "clean"}
+USER_KEYS = {"id", "name", "email", "role", "can_download", "access_until", "download_limit", "avatar_url", "created_at", "clean", "clean_kinds"}
 
 
 def query(c, sql, *params):

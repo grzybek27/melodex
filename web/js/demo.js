@@ -26,8 +26,8 @@ export function playsDemo(t) {
   return preferred === t.id && (!v.n || !session.user || session.features.has('demo-keys')); // bez zgody na demo w tonacji gra cały plik
 }
 
-/** Czeka, aż serwer przygotuje demo, i zwraca {info, src}; null, gdy w międzyczasie przestało być potrzebne. `clean`: bez wulgaryzmów. */
-export async function prepareDemo(t, cancelled, clean = false) {
+/** Czeka, aż serwer przygotuje demo, i zwraca {info, src}; null, gdy w międzyczasie przestało być potrzebne. `clean`: rodzaje treści do wyciszenia albo null. */
+export async function prepareDemo(t, cancelled, clean = null) {
   const { n, variant } = versionOf(t);
   const until = Date.now() + GIVE_UP_MS;
   let ordered = false;
