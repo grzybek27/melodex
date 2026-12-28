@@ -1,4 +1,7 @@
 """Statystyki w czasie na atrapie: okresy, porównania, wykresy z myszy i klawiatury, przerwy w danych, eksport, ustawienia, błędy. Komputer i telefon."""
+import re
+from datetime import date, timedelta
+
 from playwright.sync_api import expect
 
 from qa_theme import CONTRAST
@@ -12,7 +15,7 @@ def trends(browser, q, mobile=False):
     page = ctx.new_page(); q.attach(page)
     name = "telefon" if mobile else "komputer"
     q.mock_as(page, "admin")
-    for step in (_first, _chart, _periods, _top, _export, _cleared, _options, _themes, _error):
+    for step in (_first, _chart, _periods, _month, _top, _export, _cleared, _options, _themes, _error):
         step(page, q, name)
     ctx.close()
 
@@ -81,6 +84,28 @@ def _periods(page, q, name):
     _open(page, q); expect(tid("trends-kpi-plays")).to_be_visible()
     q.check(tid("trends-period-12m").get_attribute("aria-pressed") == "true", f"{name}: wybrany okres zostaje na następny raz")
     tid("trends-period-30").click(); expect(tid("trends-kpi-plays")).to_contain_text("poprzednich 30 dni")
+
+
+def _month(page, q, name):
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    pick = tid("trends-month"); values = [v for v in pick.locator("option").evaluate_all("(all) => all.map(o => o.value)") if v]
+    q.check(3 <= len(values) <= 5 and values == sorted(values, reverse=True) and pick.input_value() == "", f"{name}: lista miesięcy z danymi, od najnowszego {values}")
+    label = pick.locator("option").nth(2).inner_text(); pick.select_option(values[1]); expect(tid("trends-status")).to_contain_text(label)
+    first, days, text = f"{values[1]}-01", tid("trends-chart-plays").locator("tbody tr").count(), tid("trends-kpi-plays").inner_text()
+    q.check(re.search("poprzedniego miesiąca|bez porównania", text) and "tych samych dni" not in text, f"{name}: zakończony miesiąc porównany z całym poprzednim ({text!r})")
+    q.check(28 <= days <= 31 and page.locator("[data-testid^=trends-period-][aria-pressed=true]").count() == 0, f"{name}: {label}: {days} dni, żaden okres na przełączniku nie jest zaznaczony")
+    q.check(name != "telefon" or not page.evaluate(SMALL), f"{name}: lista miesięcy ma co najmniej 44 px {page.evaluate(SMALL)}")
+    _look(page, q, name, "miesiac")
+    with page.expect_download() as d: tid("trends-csv-days").click()
+    with open(d.value.path(), encoding="utf-8-sig") as f: rows = f.read().splitlines()
+    q.check(d.value.suggested_filename.endswith(f"-{values[1]}.csv") and len(rows) == days + 1 and first in rows[1], f"{name}: plik {d.value.suggested_filename} ma {len(rows) - 1} dni od {first}")
+    _open(page, q); expect(tid("trends-kpi-plays")).to_be_visible()
+    q.check(tid("trends-month").input_value() == values[1], f"{name}: wybrany miesiąc zostaje na następny raz")
+    tid("trends-month").select_option(values[0]); expect(tid("trends-status")).not_to_contain_text(label)
+    text, running = tid("trends-kpi-plays").inner_text(), (date.today() + timedelta(days=1)).day > 1
+    q.check("bez porównania" in text or ("tych samych dni poprzedniego miesiąca" in text) == running, f"{name}: trwający miesiąc porównany z tymi samymi dniami poprzedniego ({text!r})")
+    tid("trends-period-30").click(); expect(tid("trends-kpi-plays")).to_contain_text("poprzednich 30 dni")
+    q.check(tid("trends-month").input_value() == "" and tid("trends-period-30").get_attribute("aria-pressed") == "true", f"{name}: powrót do 30 dni czyści listę miesięcy")
 
 
 def _top(page, q, name):

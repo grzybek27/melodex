@@ -16,11 +16,16 @@ const nDays = (n) => plural(n, 'dzień', 'dni', 'dni');
 const num = (v) => (v == null ? '–' : v.toLocaleString('pl-PL', { maximumFractionDigits: 1 }));
 const day = (iso, opts = { day: 'numeric', month: 'short' }) => new Date(`${iso}T12:00:00`).toLocaleDateString('pl-PL', opts); // data lokalna, nie UTC
 const full = (iso) => day(iso, { day: 'numeric', month: 'short', year: 'numeric' });
+const isMonth = (p) => /^\d{4}-\d{2}$/.test(p);
+const monthName = (p) => day(`${p}-01`, { month: 'long', year: 'numeric' });
+/** Z czym porównujemy, w dopełniaczu. Miesiąc, który jeszcze trwa, ma obok siebie te same dni poprzedniego. */
+const before = (r) => BEFORE[r.period] || (day(r.to, { month: 'numeric' }) === day(next(r.to), { month: 'numeric' }) ? 'tych samych dni poprzedniego miesiąca' : 'poprzedniego miesiąca');
+const next = (iso) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + 1); return d.toLocaleDateString('sv'); };
 
 /** {el, options, reload()}: karta z wykresami i karta ustawień zbierania. Dane pobiera dopiero po pokazaniu kategorii i wtedy woła `onShow`. */
 export function trendsSettings(signal, onUnauthorized, onShow) {
   let period = store.get('trends.period', '30'), top = 'plays', seq = 0, data = null;
-  if (!PERIODS.some(([p]) => p === period)) period = '30';
+  if (!PERIODS.some(([p]) => p === period) && !isMonth(period)) period = '30';
   const body = h('div', spinner('Wczytywanie…'));
   const status = h('p.sr-only', { role: 'status', testid: 'trends-status' });
   const exportButton = (kind, text) => {
@@ -31,8 +36,22 @@ export function trendsSettings(signal, onUnauthorized, onShow) {
     });
     return b;
   };
+  const show = (p) => { period = p; store.set('trends.period', p); mark(); reload(true); };
+  const spans = segmented('Okres', PERIODS, period, show, 'trends-period');
+  const month = h('select.field', { testid: 'trends-month', 'aria-label': 'Wybierz miesiąc', on: { change: () => show(month.value || '30') } }, h('option', { value: '', text: 'Wybierz miesiąc' }));
+  /** Okres jest wybrany w jednym miejscu: na przełączniku albo na liście miesięcy. */
+  function mark() {
+    PERIODS.forEach(([p], i) => spans.children[i].setAttribute('aria-pressed', String(p === period)));
+    month.value = isMonth(period) ? period : '';
+    month.classList.toggle('on', isMonth(period));
+  }
+  function fillMonths(list) {
+    if (list.length !== month.length - 1 || month.options[1]?.value !== list[0]) month.replaceChildren(month.firstChild, ...list.map((m) => h('option', { value: m, text: monthName(m) })));
+    month.hidden = !list.length;
+    mark();
+  }
   const el = h('section.stats-overview.trends', { testid: 'settings-trends' },
-    h('div.trends-head', h('h2', { text: 'Ruch w sklepie' }), segmented('Okres', PERIODS, period, (p) => { period = p; store.set('trends.period', p); reload(true); }, 'trends-period')),
+    h('div.trends-head', h('h2', { text: 'Ruch w sklepie' }), h('div.trends-pick', spans, month)),
     status, body, h('div.set-actions', exportButton('days', 'Dni (CSV)'), exportButton('tracks', 'Utwory (CSV)')));
 
   async function reload(say = false) {
@@ -41,9 +60,11 @@ export function trendsSettings(signal, onUnauthorized, onShow) {
     try {
       const r = await api.trends(period, signal);
       if (my !== seq || signal.aborted) return;
+      fillMonths(r.months);
+      if (isMonth(period) && !r.months.includes(period)) { show('30'); return; }   // tych danych już nie trzymamy
       data = r;
       draw();
-      if (say) status.textContent = `Pokazuję okres: ${PERIODS.find(([p]) => p === period)[1]}`;
+      if (say) status.textContent = `Pokazuję okres: ${isMonth(period) ? monthName(period) : PERIODS.find(([p]) => p === period)[1]}`;
     } catch (e) {
       if (my !== seq || signal.aborted || e.name === 'AbortError') return;
       if (e.status === 401) { onUnauthorized(); return; }
@@ -56,10 +77,10 @@ export function trendsSettings(signal, onUnauthorized, onShow) {
     const change = ({ value, previous }) => {
       if (value == null) return 'brak danych z tego okresu';
       if (previous == null) return 'bez porównania: za mało wcześniejszych danych';
-      if (value === previous) return `tyle samo co w czasie ${BEFORE[r.period]}`;
-      if (!previous) return `wcześniej 0 (${BEFORE[r.period]})`;
+      if (value === previous) return `tyle samo co w czasie ${before(r)}`;
+      if (!previous) return `wcześniej 0 (${before(r)})`;
       const p = Math.round((value / previous - 1) * 100);
-      return `${p > 0 ? '▲ +' : p < 0 ? '▼ −' : ''}${p ? fmtNum(Math.abs(p)) : 'mniej niż 1'}% wobec ${BEFORE[r.period]}`;
+      return `${p > 0 ? '▲ +' : p < 0 ? '▼ −' : ''}${p ? fmtNum(Math.abs(p)) : 'mniej niż 1'}% wobec ${before(r)}`;
     };
     const tile = (key, label, extra) => {
       const box = kpi(label, num(t[key].value), change(t[key]));

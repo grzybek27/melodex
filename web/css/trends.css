@@ -4,6 +4,9 @@
 .trends-head h3 { font-size: var(--fs-md); }
 .trends .charts + div > .trends-head { margin-top: var(--s-6, 32px); }
 .trends .charts { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+.trends-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.trends-pick .field { width: auto; max-width: 100%; }
+.trends-pick .field.on { border-color: var(--text); }
 .trends-notes p { margin: 0 0 var(--s-2); font-size: var(--fs-sm); }
 .trends .kpi-sub { color: var(--text-2); }
 .trends > .set-actions { margin-top: var(--s-4); }
@@ -29,6 +32,8 @@
   .trends-head .segmented { display: flex; flex: 1 1 100%; }
   .trends-head .segmented button { flex: 1 1 auto; min-height: 44px; padding-inline: var(--s-2); }
   .trends > .set-actions .btn { min-height: 44px; }
+  .trends-pick, .trends-pick .field { flex: 1 1 100%; }
+  .trends-pick .field { height: 44px; font-size: 16px; }
 }
 @media (forced-colors: active) {
   .tl-line { stroke: CanvasText; }

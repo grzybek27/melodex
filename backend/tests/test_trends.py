@@ -140,6 +140,43 @@ def test_leap_day(admin, clock):
     assert (r["from"], r["to"]) == ("2027-03-01", "2028-02-29")
 
 
+@pytest.mark.parametrize("today, period, start, end, before, before_end", [
+    ("2026-12-27", "2026-11", "2026-11-01", "2026-11-30", "2026-10-01", "2026-10-31"),   # cały miesiąc wobec całego poprzedniego
+    ("2026-12-27", "2026-12", "2026-12-01", "2026-12-27", "2026-11-01", "2026-11-27"),   # trwający wobec tych samych dni
+    ("2026-12-31", "2026-12", "2026-12-01", "2026-12-31", "2026-11-01", "2026-11-30"),   # ostatni dzień miesiąca: to już cały miesiąc
+    ("2027-03-30", "2027-03", "2027-03-01", "2027-03-30", "2027-02-01", "2027-02-28"),   # poprzedni miesiąc jest krótszy
+    ("2027-01-01", "2027-01", "2027-01-01", "2027-01-01", "2026-12-01", "2026-12-01"),   # pierwszy dzień roku
+    ("2028-05-01", "2028-02", "2028-02-01", "2028-02-29", "2028-01-01", "2028-01-31"),
+])
+def test_span_of_a_month(clock, today, period, start, end, before, before_end):
+    clock(date.fromisoformat(today))
+    assert [d.isoformat() for d in trends.span(period)] == [start, end, before, before_end]
+
+
+def test_chosen_month(admin, clock):
+    clock(date(2026, 12, 27))
+    run(admin, "DELETE FROM daily_totals")
+    t = by_title(admin, "Boten Anna")
+    fill(admin, range(0, 88), plays=1, downloads=2, active=2, track=t["id"], today=date(2026, 12, 27))   # od 1 października
+    r = report(admin, "2026-11")
+    assert (r["period"], r["from"], r["to"], r["days"], r["days_with_data"], len(r["series"])) == ("2026-11", "2026-11-01", "2026-11-30", 30, 30, 30)
+    assert r["months"] == ["2026-12", "2026-11", "2026-10"] and r["since"] == "2026-10-01"
+    assert r["totals"]["plays"] == {"value": 30, "previous": 31} and r["totals"]["active_accounts"] == {"value": 2.0, "previous": 2.0}
+    assert r["tracks"]["plays"][0]["plays"] == 30 and r["artists"]["downloads"][0]["count"] == 60   # ranking tylko z tego miesiąca
+    now = report(admin, "2026-12")
+    assert (now["to"], now["days"]) == ("2026-12-27", 27) and now["totals"]["plays"] == {"value": 27, "previous": 27}
+    assert report(admin, "2026-10")["totals"]["plays"] == {"value": 31, "previous": None}   # wrzesień: jeszcze bez danych
+    empty = report(admin, "2026-08")
+    assert [p["plays"] for p in empty["series"]] == [None] * 31 and empty["totals"]["plays"]["value"] is None and empty["tracks"]["plays"] == []
+
+
+def test_month_that_cannot_be_shown(admin, clock):
+    clock(date(2026, 12, 27))
+    for bad in ("2027-01", "2026-13", "2026-00", "2026-1", "1999-12", "0000-01", "2026-11-01", "listopad"):
+        for path in (URL, f"{URL}/csv?kind=days"):
+            assert admin.get(path, params={"period": bad}).status_code == 422, bad
+
+
 def test_no_data_is_not_zero(admin, clock):
     assert admin.put(f"{URL}/settings", json={"enabled": False}).json() == {"enabled": False, "keep_months": 24}
     clock(TODAY + timedelta(days=3))
@@ -220,6 +257,19 @@ def test_csv(admin, clock):
     assert admin.get(f"{URL}/csv", params={"kind": "konta"}).status_code == 422
     clock(date(2026, 12, 27))
     assert len(table(admin.get(f"{URL}/csv", params={"kind": "days", "period": "12m"}))) == 1 + 361
+
+
+def test_csv_of_a_month(admin, clock):
+    clock(date(2026, 12, 27))
+    run(admin, "DELETE FROM daily_totals")
+    t, u = by_title(admin, "Boten Anna"), by_title(admin, "Życie Nie Rozpieszcza")
+    fill(admin, range(27, 57), plays=2, downloads=1, track=t["id"], today=date(2026, 12, 27))   # cały listopad
+    fill(admin, range(0, 27), plays=5, track=u["id"], today=date(2026, 12, 27))                 # grudzień
+    r = admin.get(f"{URL}/csv", params={"kind": "days", "period": "2026-11"})
+    days = table(r)
+    assert "melodex-statystyki-dni-2026-11.csv" in r.headers["content-disposition"]
+    assert (len(days), days[1][:2], days[-1][:2]) == (31, ["2026-11-01", "2"], ["2026-11-30", "2"])
+    assert table(admin.get(f"{URL}/csv", params={"kind": "tracks", "period": "2026-11"}))[1:] == [[t["artist"], t["title"], "60", "0", "30"]]
 
 
 def test_migration(admin):

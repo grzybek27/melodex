@@ -914,7 +914,7 @@ Dzienne liczniki całego sklepu, bez powiązania z kontem. Dzień liczy się w s
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET 🔒 | `/api/settings/trends?period=7\|30\|90\|12m` | Trends, domyślnie `30` |
+| GET 🔒 | `/api/settings/trends?period=7\|30\|90\|12m\|RRRR-MM` | Trends, domyślnie `30`. `2026-11` to jeden miesiąc kalendarzowy; miesiąc z przyszłości: `422` |
 | GET 🔒 | `/api/settings/trends/csv?kind=days\|tracks&period=…` | plik CSV: dzień po dniu albo wszystkie utwory z okresu |
 | GET 🔒 | `/api/settings/trends/settings` | `{"enabled": true, "keep_months": 24}` |
 | PUT 🔒 | `/api/settings/trends/settings` | pominięte pola zostają; `keep_months`: 12, 24, 60 albo null (bez końca). Skrócenie od razu usuwa starsze dni |
@@ -923,6 +923,7 @@ Dzienne liczniki całego sklepu, bez powiązania z kontem. Dzień liczy się w s
 Trends = {
   "period": "30", "from": "2026-11-28", "to": "2026-12-27", "enabled": true,
   "since": "2026-10-01",                      // pierwszy dzień z danymi; null = nic jeszcze nie zebrano
+  "months": ["2026-12", "2026-11", "2026-10"],// miesiące, z których są dane, od najnowszego
   "days": 30, "days_with_data": 30,
   "cleared": null,                            // {"at", "day", "plays": bool, "downloads": bool}, gdy czyszczenie wypada w tym okresie
   "series": [{"from": "2026-11-28", "to": "2026-11-28", "days_with_data": 1, "plays": 12, "demos": 9, "downloads": 1, "new_accounts": 0, "active_accounts": 4}],
@@ -934,7 +935,8 @@ Trends = {
 
 - `null` w liczbach znaczy brak danych (zbieranie wyłączone, serwer nie działał albo statystyki wyczyszczono), a nie zero.
 - `demos` to część `plays`. `active_accounts` to liczba kont z danego dnia, a w miesiącu i w `totals` średnia dzienna.
-- `12m` to miesiące kalendarzowe razem z bieżącym, porównane z tymi samymi dniami rok wcześniej. `previous` jest null, gdy któryś z okresów
+- `12m` to miesiące kalendarzowe razem z bieżącym, porównane z tymi samymi dniami rok wcześniej. Wybrany miesiąc jest porównany z poprzednim,
+  a trwający z tymi samymi dniami poprzedniego. `previous` jest null, gdy któryś z okresów
   ma dane z mniej niż 90% dni.
 - `available: false`: utworu nie ma już w bibliotece.
 
