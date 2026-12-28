@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, content, db, demo_variants, digest, groups, helpers, home, inbox, joining, list_trash, live_lists, mail, missing, panel, prefs, processing, requests, social, sonic, support, uploads
+from . import access, accounts, auth, content, db, demo_variants, digest, groups, helpers, home, inbox, joining, list_trash, live_lists, mail, missing, panel, prefs, processing, requests, social, sonic, support, uploads, watches
 from . import first_steps, link_preview
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
@@ -109,13 +109,13 @@ def register(app: FastAPI) -> None:
         listener = [f for f in processing.LISTENER if f != "clean" or user or "clean" in home.track_sections(conn)]
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
-            **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"]), "support": support.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
+            **({"news": {"followed": panel.unseen_count(conn, user["id"]), "watched": watches.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"]), "support": support.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
             **({"inbox": bell} if (bell := inbox.badge(conn, user) if user else None) else {}),
             **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user), "access_request": joining.mine(conn, user)} if user else {}),
             **({"desk": desk} if (desk := helpers.desk(conn, user)) else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
-            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["live-lists"] if live_lists.settings(conn)["on"] else []) + ([list_trash.FEATURE] if list_trash.enabled(conn) else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
+            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["live-lists"] if live_lists.settings(conn)["on"] else []) + ([list_trash.FEATURE] if list_trash.enabled(conn) else []) + (["watches"] if watches.settings(conn)["on"] else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
             + link_preview.features(conn)
             + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in listener if (f in processing.EVERYONE or (user if f in processing.ANY_ACCOUNT else full)) and (switches[f] or is_admin(request, conn))] + versions + joining.features(conn, user) + support.features(conn, user) + missing.features(conn, is_admin(request, conn)) + uploads.features(conn, is_admin(request, conn)),
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})

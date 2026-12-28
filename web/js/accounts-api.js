@@ -88,6 +88,18 @@ export const accounts = {
   setFollowing: (artist, on) => req(`/api/me/following?${new URLSearchParams({ artist })}`, { method: on ? 'PUT' : 'DELETE' }),
   newFromFollowed: ({ limit = 12, offset = 0 } = {}, signal) => req(`/api/me/following/new?${new URLSearchParams({ limit, offset })}`, { signal }),
   followingSeen: () => req('/api/me/following/seen', { method: 'POST' }),
+
+  // ---------- obserwowane gatunki i wyszukiwania ----------
+  watches: (signal) => req('/api/me/watches', { signal }),
+  /** d: {q, category} albo to, co zwróciło removeWatch(), gdy ktoś cofa rezygnację. */
+  addWatch: (d) => req('/api/me/watches', json('POST', d)),
+  removeWatch: (id) => req(`/api/me/watches/${id}`, { method: 'DELETE' }),
+  /** after: od kiedy; bez niego jeszcze nieobejrzane. */
+  newInWatch: (id, { after, limit = 50, offset = 0 } = {}, signal) => req(`/api/me/watches/${encodeURIComponent(id)}/new?${new URLSearchParams({ limit, offset, ...(after && { after }) })}`, { signal }),
+  /** d: {id, until}; bez id wszystkie. */
+  watchesSeen: (d) => req('/api/me/watches/seen', json('POST', d)),
+  watchSettings: (signal) => req('/api/settings/watches', { signal }),
+  saveWatchSettings: (d) => req('/api/settings/watches', json('PUT', d)),
   recommended: (limit, signal) => req(`/api/me/recommended?limit=${limit}`, { signal }),
   // ---------- powiadomienia ----------
   inbox: (signal) => req('/api/me/inbox', { signal }),

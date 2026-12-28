@@ -35,6 +35,7 @@ import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
 import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
 import { noSimilar } from './panel-mock.js';
+import { initWatches } from './watches-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix } from './clean-mock.js';
 import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
@@ -171,6 +172,7 @@ const ALBUMS = { 'Radio Hello': ['Kwadrat', 1], 'My Life Is A Party': ['KWADRAT'
 for (const t of TRACKS) if (t.artist === 'ItaloBrothers') [t.album, t.track_no] = ALBUMS[t.title] || [null, null];
 
 initEdits(TRACKS);
+initWatches((p) => listTracks(p, (x) => x));
 
 // ---------- mutable state ----------
 const FS = {

@@ -4,7 +4,7 @@ Dwa źródła wpisów:
 - add(): wpis o zdarzeniu, wołany w transakcji miejsca, w którym coś się stało (np. decyzja o prośbie o dostęp);
 - post(): wiadomość od obsługi, która nie może przepaść: przy wyłączonym dzwonku czeka ukryta;
 - sync(): nowości obserwowanych, odpowiedzi na zgłoszenia i termin dostępu wynikają z tego, co już jest w bazie. Przeczytane pod dzwonkiem gaśnie
-  w „Mojej muzyce” i odwrotnie, bo stan „nowe” jest jeden: follows.seen i request_votes.news. Nic nie działa w tle.
+  w „Mojej muzyce” i odwrotnie, bo stan „nowe” jest jeden: follows.seen, watches.seen i request_votes.news. Nic nie działa w tle.
 """
 from __future__ import annotations
 
@@ -13,16 +13,16 @@ import sqlite3
 import time
 from datetime import timedelta
 
-from . import access, db, panel, requests
+from . import access, db, panel, requests, watches
 from .accounts import iso, utcnow
 
 SETTING = "inbox"
-KINDS = ("followed", "request", "access", "access_reply", "support_reply", "broadcast")
-FEATURE = {"support_reply": "support", "broadcast": "broadcasts"}   # rodzaj -> ustawienie {on} funkcji, bez której go nie ma
-LIVE = ("followed", "request")
+KINDS = ("followed", "watched", "request", "access", "access_reply", "support_reply", "broadcast")
+FEATURE = {"watched": watches.SETTING, "support_reply": "support", "broadcast": "broadcasts"}   # rodzaj -> ustawienie {on} funkcji, bez której go nie ma
+LIVE = ("followed", "watched", "request")
 KEEP_DAYS = 60
 MAX_ENTRIES = 100
-MAX_LIVE = 50          # tylu wykonawców i tyle zgłoszeń naraz; więcej jest na własnych stronach
+MAX_LIVE = 50          # tylu wykonawców, tyle obserwowań i tyle zgłoszeń naraz; więcej jest na własnych stronach
 SOON_DAYS, ENDED_DAYS = 7, 14
 
 
@@ -127,7 +127,7 @@ def _tidy(conn: sqlite3.Connection, user_id: int) -> None:
     conn.execute("DELETE FROM inbox WHERE user_id = ? AND at < ?", (user_id, oldest()))
     # Nieprzeczytane nowości zostają: sync() zaraz by je odtworzył. Ślad po usuniętym wpisie pilnuje, żeby nie wrócił.
     conn.execute("UPDATE inbox SET gone = 1, data = '{}' WHERE id IN (SELECT id FROM inbox WHERE user_id = ? AND NOT gone ORDER BY at DESC, id DESC LIMIT -1 OFFSET ?) "
-                 "AND (read OR kind NOT IN ('followed', 'request'))", (user_id, MAX_ENTRIES))
+                 "AND (read OR kind NOT IN ('followed', 'watched', 'request'))", (user_id, MAX_ENTRIES))
 
 
 def sync(conn: sqlite3.Connection, user: sqlite3.Row) -> list[str]:
@@ -139,11 +139,16 @@ def sync(conn: sqlite3.Connection, user: sqlite3.Row) -> list[str]:
     if "followed" in kinds:
         for r in panel.unseen_artists(conn, user_id, since, MAX_LIVE):
             want[f"followed:{r['artist']}"] = ("followed", _json({"artist": r["artist"], "count": r["n"]}), r["newest"])
+    if "watched" in kinds:
+        for w in watches.unseen(conn, user_id):
+            if w["newest"] >= since:  # `after`: od kiedy to nowe; po przeczytaniu wpisu `seen` już tego nie powie
+                want[f"watched:{w['id']}"] = ("watched", _json({"id": w["id"], "q": w["q"], "category": w["category"] or None, "category_name": w["category_name"] or None,
+                                                                "count": w["fresh"], "after": w["seen"]}), w["newest"])
     if "request" in kinds:
         for r in requests.news(conn, user_id, since, MAX_LIVE):
             want[f"request:{r['id']}"] = ("request", _json({k: r[k] for k in ("id", "title", "artist", "status", "reply")}), r["updated_at"])
     ends = _ends(user) if "access" in kinds else None
-    have = {r["key"]: r for r in conn.execute("SELECT id, kind, key, data, read, gone FROM inbox WHERE user_id = ? AND kind IN ('followed', 'request', 'access') "
+    have = {r["key"]: r for r in conn.execute("SELECT id, kind, key, data, read, gone FROM inbox WHERE user_id = ? AND kind IN ('followed', 'watched', 'request', 'access') "
                                               "AND key IS NOT NULL", (user_id,)) if r["kind"] in kinds}
     same = lambda key, data: key in have and not have[key]["read"] and not have[key]["gone"] and have[key]["data"] == data  # noqa: E731
     put = [(user_id, kind, key, data, at) for key, (kind, data, at) in want.items() if not same(key, data)]
@@ -153,6 +158,9 @@ def sync(conn: sqlite3.Connection, user: sqlite3.Row) -> list[str]:
     if asked:  # zgłoszenie usunięte przez administratora albo wycofany głos
         mine = {f"request:{r['request_id']}" for r in conn.execute("SELECT request_id FROM request_votes WHERE user_id = ?", (user_id,))}
         stale += [r["id"] for r in asked if r["key"] not in mine]
+    if watching := [r for r in have.values() if r["kind"] == "watched"]:  # rezygnacja z obserwowania zabiera wpis
+        mine = {f"watched:{i}" for i in watches.ids(conn, user_id)}
+        stale += [r["id"] for r in watching if r["key"] not in mine]
     new_end = ends is not None and ends[2] and ends[0] not in have
     if put or seen or stale or new_end:
         with db.transaction(conn):
@@ -209,6 +217,9 @@ def mark_read(conn: sqlite3.Connection, user_id: int, entry_id: int | None = Non
         if entry_id is None:
             if "followed" in kinds:
                 panel.mark_seen(conn, user_id)
+            if "watched" in kinds:  # każde do chwili ze swojego wpisu
+                for row in conn.execute("SELECT * FROM inbox WHERE user_id = ? AND kind = 'watched'", (user_id,)).fetchall():
+                    _settle(conn, row)
             if "request" in kinds:
                 requests.mark_seen(conn, user_id)
             if "support_reply" in kinds:
@@ -225,6 +236,8 @@ def _settle(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     name = (row["key"] or "").partition(":")[2]
     if row["kind"] == "followed":  # do chwili z wpisu, więc utwór dodany przed sekundą dalej jest nowy
         conn.execute("UPDATE follows SET seen = MAX(seen, ?) WHERE user_id = ? AND artist = ?", (row["at"], row["user_id"], name))
+    elif row["kind"] == "watched":
+        watches.mark_seen(conn, row["user_id"], int(name), row["at"])
     elif row["kind"] == "request":
         conn.execute("UPDATE request_votes SET news = 0 WHERE user_id = ? AND request_id = ?", (row["user_id"], int(name)))
     elif row["kind"] == "support_reply":

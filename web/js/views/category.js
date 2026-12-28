@@ -7,6 +7,7 @@ import { productGrid, kindLabel, categoryIcon } from '../components/product.js';
 import { applyGradient } from '../components/cover.js';
 import { selectButton } from '../components/select.js';
 import { saveLiveButton } from '../components/live-list.js';
+import { watchButton, watchKind } from '../components/watch.js';
 import { listHref } from '../components/lists.js';
 import { sortControl } from '../components/sort-control.js';
 import { quickFilters, readFilters, filterQuery, filterFacts } from '../components/quick-filters.js';
@@ -66,7 +67,8 @@ export async function categoryView(root, { params, query, signal }) {
   });
 
   const bar = quickFilters(facts);
-  const actions = h('div.toolbar-actions', selectButton((max) => api.allTracks(filter, max)), saveLiveButton(() => ({ q: filter.q, category: id, sort: filter.sort, name }), (l) => navigate(listHref(l))), session.canDownload ? zip : null);
+  const watch = cat && watchKind(cat.id) ? watchButton(() => ({ q: filter.q, category: cat.id, category_name: name })) : null;
+  const actions = h('div.toolbar-actions', watch, selectButton((max) => api.allTracks(filter, max)), saveLiveButton(() => ({ q: filter.q, category: id, sort: filter.sort, name }), (l) => navigate(listHref(l))), session.canDownload ? zip : null);
   const body = h('div');
   root.append(hero, h('div.toolbar', sort.el, actions), bar.el, body);
 
@@ -78,6 +80,7 @@ export async function categoryView(root, { params, query, signal }) {
     count.textContent = now.q && all != null ? `${nTracks(res.total)} z ${fmtNum(all)}` : nTracks(res.total);
     zipLabel.textContent = res.total > ZIP_MAX ? `Pobierz pierwsze ${ZIP_MAX} (ZIP)` : 'Pobierz wszystkie (ZIP)';
     actions.hidden = !res.items.length;
+    watch?.paint(); // z innymi filtrami to inne obserwowanie
     bar.paint(filters);
     stopPaging?.();
     const grid = productGrid(res.items);

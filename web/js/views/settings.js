@@ -39,6 +39,7 @@ import { packsSettings } from './packs-settings.js';
 import { pagesSettings } from './pages-settings.js';
 import { liveSettings } from './live-settings.js';
 import { listTrashSettings } from './list-trash-settings.js';
+import { watchSettings } from './watch-settings.js';
 import { homeSettings } from './home-settings.js';
 import { linkPreviewSettings } from './link-preview-settings.js';
 import { trackPageSettings } from './track-page-settings.js';
@@ -205,7 +206,7 @@ async function adminPanel(root, signal, cat) {
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
     wiadomosci: messagesSettings(signal, expired, (target) => shell.reveal(target)),
     uzytkownicy: usersSettings(signal, expired),
-    sklep: [brandSettings(signal, expired), ...homeSettings(signal, expired), linkPreviewSettings(signal, expired, (target) => shell.reveal(target)), trackPageSettings(signal, expired), personalSettings(signal, expired), packsSettings(signal, expired), pagesSettings(signal, expired), liveSettings(signal, expired), listTrashSettings(signal, expired)],
+    sklep: [brandSettings(signal, expired), ...homeSettings(signal, expired), linkPreviewSettings(signal, expired, (target) => shell.reveal(target)), trackPageSettings(signal, expired), personalSettings(signal, expired), packsSettings(signal, expired), pagesSettings(signal, expired), liveSettings(signal, expired), listTrashSettings(signal, expired), watchSettings(signal, expired)],
     system: [serverStatus(signal, expired, (target) => shell.reveal(target)), ...(session.features.has('mail') ? [noticesSettings(signal, expired, (target) => shell.reveal(target))] : []), updateSettings(signal, expired), backupSettings(signal, expired)],
     konto: [
       ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji

@@ -497,6 +497,21 @@ CREATE TABLE IF NOT EXISTS deleted_list_comments (   -- osobno, żeby usunięcie
 );
 CREATE INDEX IF NOT EXISTS ix_deleted_list_comments_trash ON deleted_list_comments(trash_id);
 CREATE INDEX IF NOT EXISTS ix_deleted_list_comments_user ON deleted_list_comments(user_id);
+
+-- v33: obserwowane gatunki, dekady, kolekcje i wyszukiwania (watches.py)
+CREATE TABLE IF NOT EXISTS watches (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    q             TEXT NOT NULL,          -- '' = cała kategoria
+    category      TEXT NOT NULL,          -- '' = cały katalog; nie NULL, bo UNIQUE nie widziałoby powtórzeń
+    category_name TEXT NOT NULL,          -- nazwa z chwili zapisu: kolekcji, która zniknęła, nie da się już nazwać
+    since         TEXT NOT NULL,
+    seen          TEXT NOT NULL,          -- utwory dodane później są dla tej osoby nowe
+    state         TEXT NOT NULL DEFAULT '',  -- stan biblioteki, dla którego policzono dwie następne kolumny
+    fresh         INTEGER NOT NULL DEFAULT 0,
+    newest        TEXT,
+    UNIQUE (user_id, q, category)
+);
 """
 
 
