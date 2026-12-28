@@ -105,10 +105,10 @@ export function cleanPanel(t, signal, cleanups) {
     offer(!costly || !s.can_order ? '' : s.status === 'error' ? 'Spróbuj ponownie' : 'Przygotuj', order);
     can = !costly && (!on || s.step === 'mix');
     drawPlay();
-    drawSave(can && !on && s.status !== 'clean', on && wanted);
+    drawSave(can && !on && s.status !== 'clean' && (s.status !== 'ready' || !!s.download_url), on && wanted);
     clearTimeout(timer);
     if (on) { timer = setTimeout(load, POLL_MS); return; }
-    if (wanted && s.status === 'ready') download(s);
+    if (wanted && s.status === 'ready' && s.download_url) download(s);
     wanted = false;
   }
   /** Kto słucha demo, tego dotyczy tylko fragment. */
@@ -160,19 +160,19 @@ export function cleanPanel(t, signal, cleanups) {
 
   function settle() { clearTimeout(later); later = 0; }
   function onKinds() {
-    const heard = mine();
+    const heard = mine(), elsewhere = always?.checked && !here() && player.without.length > 0; // utwór włączony z półki na tej stronie
     own = true;
     wanted = false;
     pick();
     if (always?.checked) rememberClean(true, choice.kinds);
     settle();
-    if (heard && kinds.get().length) later = setTimeout(() => { later = 0; player.switchClean(t.id); drawPlay(); }, SWITCH_MS);
+    if ((heard || elsewhere) && kinds.get().length) later = setTimeout(() => { later = 0; player.switchClean(elsewhere ? undefined : t.id); drawPlay(); }, SWITCH_MS);
     refresh();
   }
   box.addEventListener('change', () => { pick(); settle(); player.switchClean(t.id); drawPlay(); });
   always?.addEventListener('change', () => {
     rememberClean(always.checked, choice.kinds);
-    if (always.checked) box.checked = true;
+    if (always.checked) own = box.checked = true;
     pick();
     settle();
     player.switchClean(); // także utwór włączony na innej stronie
@@ -200,9 +200,21 @@ export function cleanPanel(t, signal, cleanups) {
     drawPlay();
     if (full && player.current?.id === t.id && state?.status === 'none') load(); // odsłuch zlecił brakujący plik
   };
+  /** Administrator zmienił miejsca, tekst albo oznaczenie, więc poprzedni plik już nie istnieje. */
+  function moved() { player.expire(t.id); refresh(); }
+  const places = session.isAdmin ? cleanPlaces(t, signal, moved) : null;
+  const onContent = (e) => { if (e.detail === t.id) { moved(); places?.refresh(); } };
   const subs = [['demo', onDemo], ['state', drawPlay], ['track', onTrack]];
   subs.forEach(([ev, fn]) => player.addEventListener(ev, fn));
-  cleanups.push(() => { alive = false; clearTimeout(timer); settle(); subs.forEach(([ev, fn]) => player.removeEventListener(ev, fn)); dropClean(choice); });
+  document.addEventListener('melodex:content', onContent);
+  cleanups.push(() => {
+    alive = false;
+    clearTimeout(timer);
+    settle();
+    subs.forEach(([ev, fn]) => player.removeEventListener(ev, fn));
+    document.removeEventListener('melodex:content', onContent);
+    dropClean(choice);
+  });
 
   const panel = h('section.card-panel.clean-panel', { testid: 'clean-panel' }, h('h2', { text: 'Bez wybranych treści' }),
     h('p.muted', { text: `Na czas niechcianych słów cichnie sam wokal, a muzyka gra dalej. Wulgaryzmy znikają jako pojedyncze słowa, pozostałe treści całymi wersami.${listens && saves ? ' Słuchasz bez pobierania, a plik zapisujesz tylko wtedy, gdy chcesz.' : ''}` }),
@@ -210,7 +222,7 @@ export function cleanPanel(t, signal, cleanups) {
     listens ? h('label.check-row', box, h('span', h('b', { text: 'Graj ten utwór w tej wersji' }),
       h('span.muted', 'Dotyczy odtwarzacza na tej stronie.', session.user ? [' Dla wszystkich utworów włączysz to w ', h('a', { href: '#/me/konto', text: 'ustawieniach konta' }), '.'] : null))) : null,
     listens && always ? h('label.check-row', always, h('span', h('b', { text: 'Tak samo dla wszystkich utworów' }), h('span.muted', { text: 'Zapamiętamy wybór w tej przeglądarce.' }))) : null);
-  if (session.isAdmin) panel.append(cleanPlaces(t, signal, () => { player.expire(t.id); refresh(); }));
+  if (places) panel.append(places.el);
   pick();
   if (here() && player.outdated) player.switchClean(t.id); // gra oryginał włączony gdzie indziej, a przełącznik mówi co innego
   refresh();

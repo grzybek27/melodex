@@ -105,5 +105,7 @@ export function cleanPlaces(t, signal, onChange) {
       ...(unplaced.length ? [h('h3', { text: `Bez czasu w nagraniu: ${unplaced.length}` }), h('p.muted', { text: 'Te treści są w tekście, ale nie wiadomo, kiedy padają. Zostaną słyszalne, dopóki nie podasz czasu.' }), h('ul.clean-list', unplaced.map(lost))] : []),
       ...(skipped.length ? [h('h3', { text: `Pominięte: ${plural(skipped.length, 'miejsce', 'miejsca', 'miejsc')}` }), h('ul.clean-list', skipped.map(back))] : []));
   }
-  return root;
+  /** Zmienił się tekst albo oznaczenie. Nie w trakcie wpisywania czasu. */
+  const refresh = () => { if (info && !body.querySelector('.clean-form')) load(); };
+  return { el: root, refresh };
 }

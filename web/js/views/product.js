@@ -54,7 +54,8 @@ export async function productView(root, { params, signal }) {
   const versions = demoVersions(t, signal, cleanups);
   at.listen.append(listen(t, cleanups, () => versions?.show(playsDemo(t))));
   if (versions) at.demo_versions.append(versions.el);
-  if (['clean', 'cleanmix'].some((f) => session.features.has(f))) at.clean.append(cleanPanel(t, signal, cleanups));
+  const hears = session.canDownload || session.offers('demo');
+  if (hears && ['clean', 'cleanmix'].some((f) => session.features.has(f))) at.clean.append(cleanPanel(t, signal, cleanups));
   if (session.canDownload && session.offers('pitch')) at.pitch.append(pitchPanel(t, signal, cleanups));
   if (session.canDownload) loadStemsPanel(at.stems, t, signal, cleanups);
   if (session.isAdmin) loadLyricsPanel(at.lyrics, t, signal, cleanups);

@@ -106,10 +106,12 @@ class Player extends EventTarget {
         if (!ready) return;
         src = ready.src;
         if (this.demo) this.emit('demo', { id: t.id, info: ready.info });
+        if (gone()) return; // panel dowiedział się o nowym rodzaju i zaczął już inną wersję
       } catch (e) {
         if (my !== this._seq) return;
+        const from = this._startAt; // w czasie czekania ktoś mógł przewinąć
         this.stop();
-        if (e instanceof Refused) { this.emit('refused', { message: e.message, track: t, again: () => this.playTrack(t, at, { anyway: true, same }) }); return; }
+        if (e instanceof Refused) { this.emit('refused', { message: e.message, track: t, again: () => this.playTrack(t, from, { anyway: true, same }) }); return; }
         this.emit('error', { message: `${t.artist} – ${t.title}: ${e.message}`, track: t });
         return;
       }
@@ -170,10 +172,12 @@ class Player extends EventTarget {
   }
 
   async _start() {
+    const my = this._seq;
     this._ensureGraph();
     this._wire(!!this.current.mix);
     this._watch();
     try { await this.ctx?.resume(); } catch { /* */ }
+    if (my !== this._seq) return; // w tej chwili ktoś wstrzymał przygotowywanie albo włączył co innego
     try { await this.audio.play(); } catch (e) {
       if (e.name === 'NotAllowedError') this.emit('error', { message: 'Przeglądarka zablokowała odtwarzanie — kliknij ▶ jeszcze raz.' });
     }
@@ -183,6 +187,7 @@ class Player extends EventTarget {
     if (!this.preparing) { this.audio.pause(); return; }
     if (!this._startAt) { this.stop(); return; }
     // Wersja przygotowywana w środku utworu: ▶ zacznie ją od tej samej chwili.
+    this.audio.pause(); // resume() w czasie przygotowywania ustawia pusty element jako grający
     this._seq++;
     this.preparing = false;
     this._muted = null;

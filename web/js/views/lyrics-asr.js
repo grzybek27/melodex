@@ -54,6 +54,8 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   };
 
   const stopPolling = () => { clearTimeout(timer); seq++; };
+  /** Inny tekst albo inne czasy słów to inne wyciszane miejsca; słucha clean-panel.js. */
+  const announce = () => { if (alive) document.dispatchEvent(new CustomEvent('melodex:content', { detail: t.id })); };
   async function order() {
     stopPolling();
     try { show(await req(`${trackUrl(t.id)}${model ? `?model=${encodeURIComponent(model)}` : ''}`, { method: 'POST' })); } catch (e) { if (alive) toastError(e, 'Nie udało się zlecić rozpoznania'); }
@@ -71,7 +73,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   async function remove(manual) {
     if (!window.confirm(manual ? 'Usunąć ręczne poprawki? Wróci tekst rozpoznany automatycznie.' : 'Usunąć rozpoznany tekst? Utwór przestanie być znajdowany po słowach.')) return;
     stopPolling();
-    try { await req(trackUrl(t.id), { method: 'DELETE' }); show(await fetchState()); } catch (e) { if (alive && e.name !== 'AbortError') toastError(e, 'Nie udało się usunąć tekstu'); }
+    try { await req(trackUrl(t.id), { method: 'DELETE' }); announce(); show(await fetchState()); } catch (e) { if (alive && e.name !== 'AbortError') toastError(e, 'Nie udało się usunąć tekstu'); }
   }
   async function poll(fails) {
     const mine = seq;
@@ -145,6 +147,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
       try {
         const saved = await req(trackUrl(t.id), send('PUT', { lines }));
         show(saved);
+        announce();
         if (alive) toast('Zapisano poprawiony tekst', { type: 'ok' });
       } catch (e) { if (alive) err.textContent = e.message; }
     };
@@ -167,9 +170,12 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
     return h('div.set-field.asr-model', h('label.label', { for: 'lyrics-model', text: 'Model rozpoznawania' }), select, hint);
   };
 
+  let waited = false;
   function show(j) {
     if (!alive) return;
     const l = j.lyrics, busy = isBusy(j);
+    if (waited && !busy) announce(); // rozpoznanie właśnie się skończyło
+    waited = busy;
     const kids = [], open = out.querySelector('details')?.open || !!out.querySelector('.asr-edit');
     rows = [];
     if (l) {

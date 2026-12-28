@@ -26,7 +26,7 @@ from .text import fold
 log = logging.getLogger(__name__)
 
 VULGAR = rules.BITS["vulgar"]
-BEFORE, AFTER = 0.25, 0.15   # zapas wokół słowa: rozpoznanie podaje czasy zwykle o 0,1 s za późno (tools/content/CZASY.md)
+BEFORE, AFTER = 0.25, 0.05   # zapas wokół słowa: rozpoznanie podaje czasy zwykle o 0,1 s za późno (tools/content/CZASY.md)
 JOIN = 0.3                   # krótszej przerwy między wyciszeniami nie warto odsłaniać
 WORD_GAP = 6.0               # w takiej najwyżej przerwie szukamy słowa, którego rozpoznanie nie usłyszało
 SHORT_GAP = 0.25             # w krótszej przerwie żadne słowo się nie mieści
@@ -207,6 +207,7 @@ REASON = {"no_text": "nie mamy tekstu tego utworu", "language": "umiemy sprawdza
 OLD_STEMS = "Kontener separacji nie podaje czasów słów. Zaktualizuj go w Ustawieniach, w kategorii System."
 NO_PLACE = "W tekście są takie treści, ale nie wiadomo, w którym miejscu nagrania."
 OFFLINE = "Kontener separacji jest niedostępny."
+GONE = "Kontener separacji był zbyt długo niedostępny."
 NO_LEVEL = "Ten utwór nie ma wyrównanego podkładu. Wybierz oryginalny albo rozdziel go ponownie."
 
 
@@ -332,18 +333,17 @@ class CleanService:
         out["status"] = "none" if a.checked else "unchecked"
         if not a.checked:
             out["message"] = unknown(a)
-        only_file = False
         try:
             out["missing"] = self.missing(conn, track, a, spec)
-            only_file = not out["missing"]
-            out["can_order"] = may_order or only_file
+            out["can_order"] = may_order or not out["missing"]
             if a.checked:
                 out["message"] = "Wersja z wyciszonymi słowami nie jest jeszcze przygotowana." + ("" if out["can_order"] else " Może ją przygotować administrator.")
         except (Problem, stems.Offline, stems.WorkerError) as exc:
             why = str(exc) if isinstance(exc, Problem) else OFFLINE
             out["message"] = f"{out['message']} {why}" if out["message"] and out["message"] != why else why
-        errors = [orders.get(name), *(orders.values() if may_order else ())]       # drogie kroki są wspólne: cudze niepowodzenie widzi ten, kto może ponowić
-        failed = None if only_file else next(filter(None, errors), None)          # nie ma znaczenia, gdy ktoś te kroki potem dokończył
+        # Niepowodzenie ma znaczenie, dopóki tego kroku brakuje. Drogie kroki są wspólne, więc cudze widzi ten, kto może je ponowić.
+        errors = [orders.get(name), *(orders.values() if may_order else ())] if out["missing"] else ()
+        failed = next(filter(None, errors), None)
         if file or failed:
             return {**out, "status": "error", "message": file.error if file else failed}
         return out
@@ -409,11 +409,14 @@ class CleanService:
                 if done:
                     self._finished(conn, *key)
                     self._steps.pop(key, None)
-            except (stems.Offline, stems.WorkerError) as exc:
-                if isinstance(exc, stems.WorkerError) and exc.status not in (429, 503, 507):
+            except stems.WorkerError as exc:
+                if exc.status == 429:                   # pełna kolejka: czeka, aż się zwolni
+                    self._offline.pop(key, None)
+                elif exc.status not in (503, 507) or self._too_long(key):
                     self._fail(conn, key, exc.detail)
-                elif time.monotonic() - self._offline.setdefault(key, time.monotonic()) > OFFLINE_LIMIT:
-                    self._fail(conn, key, OFFLINE)
+            except stems.Offline:
+                if self._too_long(key):
+                    self._fail(conn, key, GONE)
             except pitch.TooBusy:
                 pass
             except Problem as exc:
@@ -422,6 +425,10 @@ class CleanService:
                 log.warning("Wersja z wyciszeniami %s/%s nieudana: %s", *key, exc)
                 self._fail(conn, key, "Nie udało się przygotować tej wersji.")
         return bool(rows)
+
+    def _too_long(self, key: tuple[int, str]) -> bool:
+        """Czy kontener nie działa już od OFFLINE_LIMIT."""
+        return time.monotonic() - self._offline.setdefault(key, time.monotonic()) > OFFLINE_LIMIT
 
     def _fail(self, conn: sqlite3.Connection, key: tuple[int, str], message: str) -> None:
         conn.execute("UPDATE clean_jobs SET error = ? WHERE track_id = ? AND name = ?", (message, *key))
@@ -459,10 +466,8 @@ class CleanService:
                 return show("words", waiting)
             if not spans:
                 raise Problem(why)
-        if a.checked and not a.found(spec.clean):
-            return True             # nie ma czego wyciszać: gra oryginał
         if not spans:
-            raise Problem(NO_PLACE if a.checked else unknown(a))
+            return True             # nie ma czego wyciszać albo nie wiadomo gdzie; powód podaje na bieżąco state()
         job = self.worker.job(track)
         if job is None or job["status"] == "error":
             if row["asked_stems"]:
@@ -483,7 +488,7 @@ class CleanService:
     # --- demo -----------------------------------------------------------------------------------
 
     def demo(self, conn: sqlite3.Connection, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, mask: int = VULGAR, *, order: bool) -> tuple[str, Path | None, dict]:
-        """Fragment demo bez wybranych treści. (status, plik, {muted, unplaced, message}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć.
+        """Fragment demo bez wybranych treści. (status, plik, {muted, unplaced, message, version}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć.
         Dema słucha się bez konta, a rodzajów można zaznaczyć dowolnie dużo, więc powstaje sam fragment, nigdy plik całego utworu."""
         a = self.analysis(conn, track)
         spans, lost = a.spans(mask, track["duration"]), a.unplaced(mask)
@@ -494,7 +499,8 @@ class CleanService:
         if not spans:
             return "refused", None, {**info, "message": NO_PLACE if a.checked else unknown(a)}
         spec = replace(narrow(a, mixes.Spec(0, (100, 100), mask)), spans=spans)
-        variant = f"clean-{mixes.version(replace(spec, spans=inside))}"     # wybory różniące się dopiero poza fragmentem mają wspólny plik
+        info["version"] = mixes.version(replace(spec, spans=inside))        # wybory różniące się dopiero poza fragmentem mają wspólny plik
+        variant = f"clean-{info['version']}"
         if path := demos.ready(track, plan, semitones, variant):
             return "ready", path, info
         name = demos.path_for(track, plan, semitones, variant).name
@@ -526,7 +532,7 @@ class CleanService:
         with self._lock:
             if self._cuts.get(name) == "processing":
                 return
-            if sum(s == "processing" for s in self._cuts.values()) >= demo.MAX_PENDING:
+            if list(self._cuts.values()).count("processing") >= demo.MAX_PENDING:
                 raise pitch.TooBusy()
             self._cuts[name] = "processing"
         threading.Thread(target=work, name="melodex-clean-demo", daemon=True).start()

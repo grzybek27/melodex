@@ -7,12 +7,21 @@ MODULE = "await import(performance.getEntriesByType('resource').find(e => e.name
 PLAYER = f"""async () => {{ const {{ player: p }} = {MODULE % 'player'};
     return {{ t: p.time, playing: p.playing, preparing: p.preparing, key: p.current?._key || String(p.current?.id ?? ''), demo: p.demo, src: p.audio.currentSrc, plays: window.qaPlays }} }}"""
 # Gra od podanej sekundy; syntetyczny dźwięk ma tylko kilkadziesiąt sekund i w dłuższym teście się kończy.
-SEEK = f"async (sec) => {{ const {{ player: p }} = {MODULE % 'player'}; if (!p.playing) await p.toggle(); p.seek(sec); }}"
+SEEK = f"async (sec) => {{ const {{ player: p }} = {MODULE % 'player'}; if (!p.active) await p.toggle(); p.seek(sec); }}"
+SEEK_ONLY = f"const {{ player: p }} = {MODULE % 'player'}; p.seek(sec);"
+START = f"async (t) => {{ const {{ player: p }} = {MODULE % 'player'}; p.playTrack(t); }}"
+LOGOUT = f"async () => {{ const {{ session }} = {MODULE % 'session'}; await session.logout(); }}"
 SESSION = f"async () => {{ const {{ session }} = {MODULE % 'session'}; await session.load(); }}"
 # Zamienia odpowiedź serwera: `code` dostaje poprzednią funkcję (old) i licznik wywołań (n).
 FAKE = f"async ([name, code]) => {{ const {{ api }} = {MODULE % 'api'}; window.qaReal ??= {{}}; const old = window.qaReal[name] ??= api[name]; let n = 0; const run = eval(code); api[name] = (...a) => run(old, ++n, ...a); }}"
 REAL = f"async (name) => {{ const {{ api }} = {MODULE % 'api'}; api[name] = window.qaReal[name]; }}"
 SLOW = "async (old, n, ...a) => { await new Promise((r) => { setTimeout(r, 900); }); return old(...a); }"
+# Strona otwiera się bez połączenia, a o nowym rodzaju w utworze serwer mówi dopiero przy odsłuchu (window.qaOnline).
+LATE = "async (old, n, ...a) => { if (!window.qaOnline) throw Object.assign(new Error('Brak połączenia'), { status: 0 }); return { ...await old(...a), present: ['vulgar', 'drugs'] }; }"
+# Ktoś przewija (także z tekstu albo z klawiatury), gdy wersja się przygotowuje, a potem wstrzymuje.
+HURRY = f"async (sec) => {{ const {{ player: p }} = {MODULE % 'player'}; p.seek(sec); p.resume(); p.pause(); }}"
+FAILS = "async (old, n, ...a) => { await new Promise((r) => { setTimeout(r, 1500); }); return { ...await old(...a), status: 'error', url: null, message: 'Nie udało się przygotować pliku.' }; }"
+NO_URL = "async (old, n, ...a) => ({ ...await old(...a), url: null, download_url: null })"
 BUSY = "(old, n, ...a) => { if (n === 1) throw Object.assign(new Error('Serwer przetwarza już inne utwory. Spróbuj za chwilę.'), { status: 429 }); return old(...a); }"
 BROKEN = "(old, n, ...a) => { if (n === 2 || n === 3) throw Object.assign(new Error('Błąd serwera (502)'), { status: 502 }); return old(...a); }"
 
@@ -93,7 +102,15 @@ def czysty(browser, q, mobile=False):
     tid("clean-kind-sex").uncheck(); always.uncheck()
     go(f"/t/{quiet['id']}"); check(not switch.is_checked(), "wybór dla wszystkich utworów da się wyłączyć")
     expect(tid("clean-kind-drugs")).to_be_checked(); check(True, "demo dopisuje gościowi to, co dopiero się znalazło w utworze")
-    real("demoInfo")
+    late = lambda online: page.evaluate("v => { window.qaOnline = v }", online)  # noqa: E731
+    go("/"); late(False); fake("demoInfo", LATE); go(f"/t/{quiet['id']}"); late(True); tid("clean-play").click(); page.wait_for_timeout(1800)
+    s = state(); check(tid("clean-kind-drugs").is_checked() and s["playing"] and "kinds=drugs&kinds=vulgar" in s["src"], f"rodzaj znaleziony w chwili startu: gra od razu właściwe demo ({s['src'][-60:]})")
+    other = call("GET", "/api/tracks?limit=3&q=tre%C5%9B%C4%87:czysta")["items"][2]
+    go("/"); late(False); go(f"/t/{other['id']}"); always.check(); late(True); tid("clean-play").click(); page.wait_for_timeout(1500)
+    s = state(); check(s["playing"] and not tid("clean-kind-drugs").is_checked(), f"wybór zapamiętany dla wszystkich utworów nie zmienia się sam ({s['src'][-60:]})")
+    page.evaluate(START, quiet); page.wait_for_timeout(1500); tid("clean-kind-drugs").check(); page.wait_for_timeout(1800)
+    s = state(); check(s["key"] == str(quiet["id"]) and s["playing"] and "kinds=drugs" in s["src"], f"nowy rodzaj dla wszystkich obejmuje też inny utwór, który właśnie gra ({s['src'][-60:]})")
+    tid("clean-kind-drugs").uncheck(); always.uncheck(); real("demoInfo")
 
     # administrator: jedno przygotowanie robi wszystko
     q.mock_as(page, "admin")
@@ -113,6 +130,7 @@ def czysty(browser, q, mobile=False):
     check(tid("clean-make").is_visible(), "po odmowie zajętego serwera można spróbować jeszcze raz")
     fake("clean", BROKEN); tid("clean-make").click()
     expect(status).to_contain_text("czasy słów"); expect(status).to_contain_text("Rozdzielam", timeout=20000)
+    tid("clean-kind-violence").uncheck(); page.wait_for_timeout(900); check("Rozdzielam" in status.inner_text() and not tid("clean-make").is_visible(), "inny wybór widzi ten sam postęp"); tid("clean-kind-violence").check()
     look("postęp", "2-postep", tid("clean-panel"))
     expect(status).to_contain_text("Wyciszono", timeout=30000)
     text = status.inner_text(); real("clean"); real("orderClean")
@@ -138,7 +156,7 @@ def czysty(browser, q, mobile=False):
     check(state()["playing"] and state()["t"] >= at - 0.2, "wznowienie od tej samej chwili")
     switch.uncheck(); page.wait_for_timeout(600)
     check(state()["playing"] and not muted() and label() == "Posłuchaj", "oryginał gra, a panel dalej proponuje wersję bez treści")
-    tid("clean-play").click(); expect(tid("clean-play")).to_have_text("Wstrzymaj")
+    tid("clean-play").click(); expect(tid("clean-play")).to_have_text("Wstrzymaj"); page.wait_for_timeout(900)
     check(switch.is_checked() and muted(), "„Posłuchaj” włącza przełącznik")
     seek(5); tid("clean-kind-violence").uncheck(); page.wait_for_timeout(1000)
     s = state(); check(s["preparing"] and s["t"] >= 5, "nowa wersja przygotowuje się w trakcie słuchania")
@@ -148,7 +166,13 @@ def czysty(browser, q, mobile=False):
     s = state(); check(s["playing"] and "c1/stream" in s["src"] and 5 <= s["t"] < 12, f"rodzaj odznaczony w trakcie grania: nowa wersja od tej samej chwili ({s['t']:.1f})")
     seek(5); fake("clean", SLOW); tid("clean-kind-violence").check(); page.wait_for_timeout(1000); waits = state()["preparing"]; switch.uncheck(); page.wait_for_timeout(700)
     s = state(); check(waits and s["playing"] and not muted() and s["t"] >= 5, f"dwie zmiany pod rząd nie cofają utworu ({s['t']:.1f})")
-    real("clean"); tid("clean-kind-violence").uncheck(); switch.check(); page.wait_for_timeout(1500)
+    switch.check(); page.wait_for_timeout(300); page.evaluate(HURRY, 7); page.wait_for_timeout(300)
+    s = state(); check(not s["playing"] and not s["preparing"] and s["t"] == 7 and label() == "Posłuchaj", f"przewinięcie i pauza w trakcie przygotowywania: cisza i ta chwila ({s['t']:.1f})")
+    switch.uncheck(); real("clean"); tid("clean-play").click(); page.wait_for_timeout(1200); s = state(); check(s["playing"] and muted() and 7 <= s["t"] < 10, f"jedno kliknięcie wznawia od wybranej chwili ({s['t']:.1f})")
+    switch.uncheck(); page.wait_for_timeout(600); tid("loop-start").click(); page.wait_for_timeout(1300); tid("loop-end").click(); fake("clean", FAILS); switch.check(); page.wait_for_timeout(300); page.evaluate("async (sec) => { " + SEEK_ONLY + " }", 12)
+    expect(toast()).to_contain_text("Nie udało się przygotować pliku"); check(tid("loop-off").is_visible(), "pętla została, więc nadal da się ją wyłączyć"); tid("loop-off").click()
+    toast().get_by_role("button", name="Odtwórz mimo to").click(); page.wait_for_timeout(700); s = state(); check(s["playing"] and 12 <= s["t"] < 14, f"„Odtwórz mimo to” zaczyna tam, gdzie ktoś przewinął ({s['t']:.1f})")
+    real("clean"); switch.uncheck(); tid("clean-kind-violence").uncheck(); switch.check(); page.wait_for_timeout(1500); seek(5)
     check(not files, "odsłuch niczego nie pobiera")
     src = state()["src"]; tid("clean-kind-vulgar").uncheck(); page.wait_for_timeout(1200)
     check(state()["playing"] and state()["src"] == src and muted(), "gdy nic nie jest zaznaczone, gra dalej ta sama wersja")
@@ -231,6 +255,12 @@ def czysty(browser, q, mobile=False):
     check(not mobile or not small, f"cele dotyku ≥ 44 px {small[:4]}")
     look("lista miejsc", "5-miejsca", tid("clean-places-box"))
     page.keyboard.press("Escape")
+    seek(5); old, text = state()["src"], status.inner_text(); tid("content-violence").uncheck(); tid("content-save").click(); expect(toast()).to_contain_text("Zapisano oznaczenie"); page.wait_for_timeout(3000)
+    s = state(); check(s["playing"] and "c9/" in s["src"] and s["src"] != old and "Wyciszono 4" in status.inner_text() and tid("clean-place").count() == 4, f"zmienione oznaczenie od razu zmienia panel, listę i to, co gra ({text!r} → {status.inner_text()!r}, {s['src'][-45:]})")
+    tid("content-auto").click(); expect(status).to_contain_text("Wyciszono 5"); page.wait_for_timeout(900)
+    switch.uncheck(); page.wait_for_timeout(500); fake("clean", NO_URL); switch.check(); expect(toast()).to_contain_text("nie jest jeszcze przygotowana")
+    check(not state()["playing"], "gotowa wersja bez adresu (dostęp właśnie się skończył) nie zamienia się po cichu w oryginał")
+    tid("clean-kind-drugs").uncheck(); page.wait_for_timeout(700); check(tid("clean-download").is_disabled(), "bez adresu nie ma czego pobierać"); real("clean")
 
     # ustawienie konta
     go("/me/konto")
@@ -266,4 +296,7 @@ def czysty(browser, q, mobile=False):
     listener(clean=True, cleanmix=False); only("drugs")
     expect(status).to_contain_text("Możesz słuchać od razu")
     check(tid("clean-play").is_enabled() and tid("clean-download").count() == 0, "sam odsłuch: panel nie proponuje pobierania")
+    listener(clean=True, demo=False); check(tid("clean-panel").count() == 1, "pełny dostęp działa także bez dem")
+    page.evaluate(LOGOUT); go("/"); page.evaluate(SESSION); go(f"/t/{rude['id']}")
+    check(tid("product-title").is_visible() and tid("clean-panel").count() == 0, "gość bez dem nie dostaje panelu, w którym nic by nie usłyszał")
     ctx.close()

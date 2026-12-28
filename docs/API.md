@@ -1112,7 +1112,7 @@ Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku 
 
 ## Bez wybranych treści
 
-Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,25 s przed i 0,15 s po), pozostałe rodzaje jako cały wers.
+Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,25 s przed i 0,05 s po), pozostałe rodzaje jako cały wers.
 Miejsca pochodzą ze słów rozpoznanych w nagraniu i z tekstu utworu ułożonego obok nich; tekst z pliku zostaje nietknięty. Wynik nigdy nie jest obietnicą, że utwór jest czysty: `unplaced` mówi, ile znalezionych treści nie dało się umiejscowić (więc je słychać), a automat mógł coś przeoczyć.
 Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words` w jego stanie). Ze starszym wystarczą czasy wersów, a bez nich odpowiedź prosi o aktualizację kontenera.
 
@@ -1140,8 +1140,8 @@ Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words
 `POST /api/tracks/{id}/mixes` przyjmuje też `"remove": ["vulgar"]` i łączy wyciszenia z głośnością i tonacją; `409`, gdy brakuje czasów słów lub ścieżek, także w trakcie ich przygotowywania. Nazwa pliku ma wtedy końcówkę `c<rodzaje>`, a pierwsza odpowiedź mówi, ile treści nie dało się umiejscowić (`unplaced`).
 `name` i `label` wymieniają tylko rodzaje, które mają w utworze swoje miejsce: zaznaczenie pozostałych niczego nie wycisza i nie robi osobnego pliku.
 Nieudany krok wspólny (`error`) widzi przy każdym wyborze rodzajów ten, kto może go ponowić.
-Demo: `/demo?clean=true&kinds=vulgar&kinds=sex` i tak samo `/demo/info`; bez `kinds` chodzi o wulgaryzmy. Info ma dodatkowo `muted` i `unplaced` (dla samego fragmentu i całego utworu), `message`, `present` jak wyżej i status `refused`, gdy nie wiadomo, co wyciszyć, albo brakuje czasów słów lub ścieżek (`409` przy pliku).
-Powstaje sam fragment, a nie plik całego utworu, więc dowolny wybór rodzajów u gości nie zajmuje kolejki ani miejsca. Wybory różniące się dopiero poza fragmentem mają wspólny plik.
+Demo: `/demo?clean=true&kinds=vulgar&kinds=sex` i tak samo `/demo/info`; bez `kinds` chodzi o wulgaryzmy. Info ma dodatkowo `muted` i `unplaced` (dla samego fragmentu i całego utworu), `version` (zmienia się razem z wyciszeniami fragmentu, więc nadaje się do adresu), `message`, `present` jak wyżej i status `refused`, gdy nie wiadomo, co wyciszyć, albo brakuje czasów słów lub ścieżek (`409` przy pliku).
+Powstaje sam fragment, więc dowolny wybór rodzajów u gości nie zajmuje kolejki ani miejsca pełnych plików. Leży w pamięci dem i liczy się do jej limitu, a gdy w toku jest już 8 takich fragmentów, odpowiedź to `429`. Wybory różniące się dopiero poza fragmentem mają wspólny plik.
 Włączniki: `clean` (odtwarzanie bez dowolnych rodzajów, także dla gości; nie wymaga pobierania) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze.
 
 ## Funkcje i przygotowywanie na zapas 🔒

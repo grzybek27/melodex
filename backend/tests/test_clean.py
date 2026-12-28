@@ -40,7 +40,7 @@ def marks(a):
 def test_word_from_recognition():
     a = look("jedzie kurwa pociąg nocny", [line(1, "jedzie", "kurwa", "pociąg", "nocny")])
     assert marks(a) == [(1.5, 1.9, "vulgar", "word")] and a.checked and a.timed and a.lost == ()
-    assert a.spans(V, 100) == ((1.25, 2.05),) and a.spans(S, 100) == () and a.found(V | S) == ["vulgar"]
+    assert a.spans(V, 100) == ((1.25, 1.95),) and a.spans(S, 100) == () and a.found(V | S) == ["vulgar"]
     assert a.spans(V, 1.6) == ((1.25, 1.6),)
 
 
@@ -91,8 +91,8 @@ def test_manual_places():
 
 def test_neighbours_join_and_repeated_word_is_not_lost():
     a = look("kurwa kurwa ja kurwa", [line(1, "kurwa", "ja", "kurwa")])
-    assert a.spans(V, 60)[-1][1] == pytest.approx(2.55)
-    assert look("", [line(1, "kurwa", "kurwa", "kurwa")]).spans(V, 60) == ((0.75, 2.55),)
+    assert a.spans(V, 60)[-1][1] == pytest.approx(2.45)
+    assert look("", [line(1, "kurwa", "kurwa", "kurwa")]).spans(V, 60) == ((0.75, 2.45),)
 
 
 def test_long_text_is_quick():
@@ -264,6 +264,7 @@ def finish(c, url, **params):
         turn(c)
         j = c.get(url, params=params).json()
         if j["status"] in ("ready", "error", "clean"):
+            turn(c)                                                               # plik bywa gotowy tuż przed końcem zlecenia
             return j
         time.sleep(0.1)
     raise AssertionError(j)
@@ -336,7 +337,6 @@ def test_failed_step_is_shared_too(shop):
     assert full.get(url, params=both).json()["status"] == "none"
     Handler.state["ready"] = True
     assert shop.post(url, json=both).status_code == 202 and finish(shop, url, **both)["status"] == "ready"
-    turn(shop)                                                                       # plik bywa gotowy tuż przed końcem zlecenia
     j = full.get(url).json()
     assert (j["status"], j["missing"], j["can_order"]) == ("none", [], True) and sql(shop, "SELECT * FROM clean_jobs") == []
 
@@ -357,6 +357,27 @@ def test_kind_without_a_place(shop):
     assert r["name"] == "0v50i100c1" and r["unplaced"] == 1
 
 
+def test_unknown_place_is_not_a_failure(shop):
+    """Rozpoznanie się udało, tylko nie wiadomo, gdzie jest seks: powód dotyczy tego wyboru i znika, gdy administrator poda czas."""
+    write(shop, f"{TEXT}\nseks w wielkim mieście")
+    url, sex = f"{shop.base}/clean", {"kinds": ["sex"]}
+    places = lambda *add: shop.put(f"{url}/places", json={"add": list(add), "skip": [], "done": []})  # noqa: E731
+    look = lambda **params: shop.get(url, params=params).json()  # noqa: E731
+    assert shop.post(url, json=sex).status_code == 202
+    turn(shop, 4)
+    j = look(**sex)
+    assert j["status"] == "none" and clean.NO_PLACE in j["message"] and not j["can_order"] and sql(shop, "SELECT * FROM clean_jobs") == []
+    assert places({"start": 3, "end": 3.4, "kind": "sex"}).status_code == 200
+    for j in (look(), look(**sex)):
+        assert (j["status"], j["missing"], j["can_order"]) == ("none", ["stems"], True) and clean.NO_PLACE not in j["message"]
+    places()
+    shop.post(url, json={})
+    turn(shop, 2)
+    Handler.state["jobs"].clear()
+    turn(shop)
+    assert "przerwane" in look()["message"] and look(**sex)["status"] == "none" and clean.NO_PLACE in look(**sex)["message"]
+
+
 def test_container_gone_while_recognising(shop, monkeypatch):
     write(shop, TEXT)
     shop.post(f"{shop.base}/clean", json={})
@@ -375,7 +396,7 @@ def test_container_gone_while_recognising(shop, monkeypatch):
     assert sql(shop, "SELECT error FROM clean_jobs")[0][0] is None                # krótka przerwa: czeka
     monkeypatch.setattr(clean, "OFFLINE_LIMIT", -1)
     step()
-    assert sql(shop, "SELECT error FROM clean_jobs")[0][0] == clean.OFFLINE
+    assert sql(shop, "SELECT error FROM clean_jobs")[0][0] == clean.GONE
 
 
 def test_nothing_found_ends_without_separation(shop):
@@ -422,8 +443,9 @@ def test_no_text_and_failed_recognition(shop):
     Handler.state["heard"] = []
     url = f"{shop.base}/clean"
     assert shop.post(url, json={}).status_code == 202
-    j = finish(shop, url)
-    assert j["status"] == "error" and "nie mamy tekstu" in j["message"] and j["url"] is None
+    turn(shop, 4)
+    j = shop.get(url).json()
+    assert j["status"] == "unchecked" and "nie mamy tekstu" in j["message"] and not j["can_order"] and j["url"] is None and sql(shop, "SELECT * FROM clean_jobs") == []
 
 
 def test_kinds_volume_and_places(shop):
@@ -574,6 +596,11 @@ def test_demo_is_cut_without_the_whole_song(shop, tmp_path):
     assert ask(guest, url, clean=True, kinds=["vulgar", "sex"]).content == r.content        # różnica dopiero poza fragmentem: ten sam plik
     assert len(list(shop.app.state.demo.cache_dir.glob("*_clean-*"))) == 1 and not list(shop.app.state.demo.cache_dir.glob("*.part"))
 
+    old = guest.get(info, params={"clean": True}).json()["version"]                   # idzie do adresu, więc po poprawce przeglądarka nie weźmie starego dema
+    assert guest.get(info, params={"clean": True, "kinds": ["vulgar", "sex"]}).json()["version"] == old
+    shop.put(f"{shop.base}/clean/places", json={"add": [{"start": 2, "end": 2.2, "kind": "vulgar"}]})
+    assert guest.get(info, params={"clean": True}).json()["version"] != old and ask(guest, url, clean=True).content != r.content
+
     seen = lambda c: c.get(info, params={"clean": True}).json().get("present")  # noqa: E731
     assert seen(guest) == ["vulgar", "sex"] and shop.get(f"{shop.base}/clean").json()["present"] == ["vulgar", "sex"]
     shop.put("/api/settings/processing", json={"features": {"content": False}})     # oznaczenia treści wyłączone: słuchacz ich nie widzi także tutaj
@@ -624,7 +651,7 @@ def test_listening_without_other_kinds(shop):
     assert guest.get(info, params={"clean": True, "kinds": ["drugs"]}).json()["muted"] == 0 and guest.get(info, params={"clean": True, "kinds": ["inne"]}).status_code == 422
 
 
-def test_queue_is_full_and_survives_restart(shop):
+def test_queue_is_full_and_survives_restart(shop, monkeypatch):
     write(shop, TEXT)
     url = f"{shop.base}/clean"
     shop.post(url, json={})
@@ -632,8 +659,10 @@ def test_queue_is_full_and_survives_restart(shop):
     Handler.state["jobs"].clear()
     Handler.state["full"] = True
     sql(shop, "UPDATE clean_jobs SET asked_stems = 0")
-    turn(shop, 2)
-    assert shop.get(url).json()["status"] == "queued"                             # pełna kolejka: czeka, a nie zgłasza błąd
+    with monkeypatch.context() as m:
+        m.setattr(clean, "OFFLINE_LIMIT", -1)
+        turn(shop, 2)
+    assert shop.get(url).json()["status"] == "queued"                             # pełna kolejka: czeka choćby godzinę, a nie zgłasza błąd
     Handler.state.update(full=False, ready=True)
     shop.app.state.clean = clean.CleanService(shop.app_settings.db_path, shop.app.state.stems, shop.app.state.asr, shop.app.state.pitch)
     assert finish(shop, url)["status"] == "ready"

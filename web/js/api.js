@@ -137,8 +137,8 @@ export const api = {
   /** Demo z refrenem. Info niczego nie zleca; zlecenie to GET pliku (202, gdy dopiero powstaje, inaczej pierwszy bajt). */
   demoInfo: (id, semitones = 0, variant = '', clean = null) => req(`/api/tracks/${id}/demo/info?${qs({ semitones, variant, clean: clean ? true : null })}${kindsQs(clean)}`),
   orderDemo: (id, semitones = 0, clean = null) => req(`/api/tracks/${id}/demo?${qs({ semitones, clean: clean ? true : null })}${kindsQs(clean)}`, { headers: { Range: 'bytes=0-0' } }),
-  /** Fragment w adresie: po zmianie dema przeglądarka nie odtworzy starego z pamięci podręcznej. */
-  demoSrc: (t, semitones, info, variant = '', clean = null) => played(t, `/api/tracks/${t.id}/demo?${qs({ semitones, variant, clean: clean ? true : null, v: `${info.start}-${info.duration}` })}${kindsQs(clean)}`),
+  /** Fragment i wersja wyciszeń w adresie: po zmianie przeglądarka nie odtworzy starego dema z pamięci podręcznej. */
+  demoSrc: (t, semitones, info, variant = '', clean = null) => played(t, `/api/tracks/${t.id}/demo?${qs({ semitones, variant, clean: clean ? true : null, v: [info.start, info.duration, info.version].filter((x) => x != null).join('-') })}${kindsQs(clean)}`),
   /** Inne wersje dema dla kont: {keys, variants, available, left, items: [{semitones, variant, status, error}]}. Zlecenie: 200 gotowe, 202 w toku. */
   demoVersions: (id, signal) => req(`/api/tracks/${id}/demo/variants`, { signal }),
   orderDemoVersion: (id, semitones, variant) => req(`/api/tracks/${id}/demo`, json('POST', { semitones, variant })),
