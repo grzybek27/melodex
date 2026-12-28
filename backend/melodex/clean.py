@@ -14,7 +14,6 @@ import sqlite3
 import threading
 import time
 from collections import Counter
-from contextlib import suppress
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from functools import lru_cache
@@ -41,7 +40,10 @@ POLL, IDLE = 3.0, 60.0
 OFFLINE_LIMIT = 30 * 60
 STEM_TRIES = 3               # tyle razy wysyłamy utwór do rozdzielenia, gdy kontener go gubi
 MIX_TRIES, MIX_PAUSE = 3, 60.0   # tyle razy i nie częściej robimy sam plik, zanim uznamy, że się nie da
-REDO = "clean_redo"          # ustawienie: utwory rozdzielane od nowa (id: kiedy powstały dotychczasowe ścieżki), których pliki z wyciszeniami trzeba potem zrobić jeszcze raz
+REFUSAL_PAUSE = 20.0         # tyle nie wysyłamy następnych utworów, gdy kontener odmówił przyjęcia
+SPARE = 99                   # w asked_stems: wersja robiona przy okazji. Nikt o nią nie prosił, więc drogich kroków nie zaczyna
+WAITING = {"status": "queued", "progress": 0.0, "queue_position": 0}
+REDO = "clean_redo"          # ustawienie: utwory w trakcie rozdzielania (id: czy miały już ścieżki i kiedy one powstały), których pliki z wyciszeniami trzeba potem zrobić jeszcze raz
 
 
 class Place(NamedTuple):
@@ -84,6 +86,10 @@ class Analysis:
 
 def _same(a: float, b: float, c: float, d: float) -> bool:
     return min(b, d) - max(a, c) >= SAME * max(0.01, b - a, d - c)    # względem dłuższego, żeby słowo nie zniknęło w szerokim zgadywaniu
+
+
+def _end(start: float, end: float) -> float:
+    return end if end - start >= NO_LENGTH else round(start + GUESS, 3)
 
 
 def _key(word: str) -> str:
@@ -146,7 +152,8 @@ def _decided(text: str) -> tuple[list[rules.Hit], set[str]]:
 @lru_cache(maxsize=64)
 def analyse(text: str, language: str | None, lines_json: str | None, words_json: str | None, manual: int | None, edits_json: str | None) -> Analysis:
     """`manual`: rodzaje ustalone przez administratora (bity) albo None. Wynik zależy tylko od argumentów, więc zostaje w pamięci."""
-    heard = [line for line in json.loads(words_json or "[]") if line]
+    # Końce poprawiamy przy każdym słowie: źle zmierzone bywa zwłaszcza ostatnie w wersie, a ono też ma zniknąć.
+    heard = [[(a, _end(a, b), word) for a, b, word in line] for line in json.loads(words_json or "[]") if line]
     heard_lines = [" ".join(w[2] for w in line) for line in heard]
     lines = text.split("\n") if text else []
     timed_lines = json.loads(lines_json or "[]")
@@ -159,7 +166,6 @@ def analyse(text: str, language: str | None, lines_json: str | None, words_json:
     places: list[Place] = []
 
     def add(start: float, end: float, kind: str, quote: str, source: str) -> None:
-        end = start + GUESS if end - start < NO_LENGTH else end
         if not any(p.kind == kind and _same(p.start, p.end, start, end) for p in places):
             places.append(Place(start, end, kind, quote, source))
 
@@ -179,7 +185,7 @@ def analyse(text: str, language: str | None, lines_json: str | None, words_json:
             add(mine[0][0], mine[-1][1], h.kind, " ".join(w[2] for w in mine), "word")
 
     lost: dict[tuple, tuple[str, str]] = {}
-    aligned = _Aligned(lines, [tuple(w) for line in heard for w in line]) if any(h.kind in kinds for h in hits) else None
+    aligned = _Aligned(lines, [w for line in heard for w in line]) if any(h.kind in kinds for h in hits) else None
     for h in hits:
         if h.kind not in kinds:
             continue
@@ -192,7 +198,7 @@ def analyse(text: str, language: str | None, lines_json: str | None, words_json:
         else:
             lost[(h.kind, h.line, h.start) if word else (h.kind, h.line)] = (h.kind, line.strip())
 
-    skip = [tuple(x) for x in own["skip"]]
+    skip = [(a, _end(a, b), k) for a, b, k in own["skip"]]
     skipped = [p for p in places if any(k == p.kind and _same(a, b, p.start, p.end) for a, b, k in skip)]
     places = [p for p in places if p not in skipped] + [Place(a, b, k, "", "manual") for a, b, k in own["add"]]
     done = {tuple(x) for x in own["done"]}
@@ -241,7 +247,8 @@ class CleanService:
         self._offline: dict[tuple[int, str], float] = {}
         self._tries: dict[tuple[int, str], tuple[int, float]] = {}      # ile razy robiliśmy sam plik i od kiedy wolno znowu
         self._status: dict | None = None                   # stan kontenera, czytany najwyżej raz na obieg pętli
-        self.on_redo = lambda track: None                  # utwór ma nowe ścieżki: demo_api.py usuwa wtedy dema zrobione z poprzednich
+        self._refused: tuple[float, stems.WorkerError | None] = (0.0, None)    # ostatnia odmowa kontenera i do kiedy obowiązuje następne utwory
+        self.on_redo = lambda track_id: True               # utwór ma nowe ścieżki: usuwa dema z poprzednich; False, gdy któreś jeszcze powstaje
         lyrics.on_cancel = lambda conn, track_id: self.drop(conn, lambda i: i == track_id, "words")
         files.precious = mixes.MUTED
         self._cuts: dict[str, str] = {}                    # wycinane fragmenty demo: processing | error
@@ -351,8 +358,8 @@ class CleanService:
             return {**out, "status": "queued", **self._steps.get((track["id"], name), {})}
         if a.checked and not out["found"]:
             return {**out, "status": "clean"}
-        # Są czasy słów, a miejsca nie ma: trwające zlecenie tego nie zmieni, więc od razu widać powód.
-        if shared and not (a.timed and not spec.spans) and (step := self.running(conn, track["id"])):
+        # Są czasy słów, a miejsca nie ma: trwające zlecenie tego nie zmieni, więc od razu widać powód. Tonacja z gotowego pliku też na nie nie czeka.
+        if shared and not (a.timed and not spec.spans) and not self._base(track, spec) and (step := self.running(conn, track["id"])):
             return {**out, "status": "queued", **step, "shared": True}
         out["status"] = "none" if a.checked else "unchecked"
         if not a.checked:
@@ -365,8 +372,11 @@ class CleanService:
         out["can_order"] = may_order or not out["missing"]
         if a.checked:
             out["message"] = "Wersja z wyciszonymi słowami nie jest jeszcze przygotowana." + ("" if out["can_order"] else " Może ją przygotować administrator.")
-        # Niepowodzenie ma znaczenie, dopóki brakuje tego, co się nie udało. Drogie kroki są wspólne, więc cudze widzi ten, kto może je ponowić.
-        errors = [orders.get(name), *(orders.values() if may_order else ())] if out["missing"] else [file and file.error]
+        # Niepowodzenie ma znaczenie, dopóki brakuje tego, co się nie udało. Drogie kroki są wspólne, a ich błąd widzi tylko ten, kto może je ponowić.
+        if not out["missing"]:
+            errors = [file and file.error]
+        else:
+            errors = [orders.get(name), *orders.values()] if may_order else []
         failed = next(filter(None, errors), None)
         return {**out, "status": "error", "message": failed} if failed else out
 
@@ -379,9 +389,9 @@ class CleanService:
         return None
 
     @staticmethod
-    def _finished(conn: sqlite3.Connection, track_id: int, name: str) -> None:
-        """Usuwa zlecenie, a z nim nieudane próby innych wyborów: drogie kroki są wspólne i właśnie się udały."""
-        conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND (name = ? OR error IS NOT NULL)", (track_id, name))
+    def _finished(conn: sqlite3.Connection, track_id: int, name: str, whole: bool = True) -> None:
+        """Usuwa zlecenie, a przy `whole` także nieudane próby innych wyborów: drogie kroki są wspólne i właśnie się udały."""
+        conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND (name = ? OR ? AND error IS NOT NULL)", (track_id, name, whole))
 
     def order(self, conn: sqlite3.Connection, track, spec: mixes.Spec) -> None:
         """Robi brakujące kroki po kolei; gdy brakuje tylko miksu, zleca go od razu. Wyjątki: Problem, Offline, TooBusy."""
@@ -390,7 +400,7 @@ class CleanService:
             return
         if not self.missing(conn, track, a, spec):
             self._mix(conn, track, spec)
-            self._finished(conn, track["id"], spec.name)
+            self._finished(conn, track["id"], spec.name, whole=not self._base(track, self.spec(conn, track, spec)))     # tonacja z gotowego pliku nie potrzebowała drogich kroków
             return
         self._forget((track["id"], spec.name))
         conn.execute("INSERT INTO clean_jobs(track_id, name) VALUES(?, ?) ON CONFLICT DO UPDATE SET error = NULL, asked_words = 0, asked_stems = 0 "
@@ -404,9 +414,12 @@ class CleanService:
     def _default(self, conn: sqlite3.Connection, track) -> None:
         """O same wulgaryzmy proszą słuchacze bez własnych ustawień i goście. Kontener kiedyś usunie ścieżki, więc ta wersja powstaje, póki są."""
         spec = mixes.Spec(0, (100, 100), VULGAR)
-        if self.spec(conn, track, spec).spans:
-            with suppress(pitch.TooBusy):
-                self._mix(conn, track, spec)
+        whole, key = self.spec(conn, track, spec), (track["id"], spec.name)
+        file = mixes.status(self.files, track, whole, None) if whole.spans else None
+        if whole.spans and not (file and file.status == "ready"):
+            self._steps[key] = {"step": "mix", **WAITING}
+            conn.execute("INSERT INTO clean_jobs(track_id, name, asked_stems) VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET error = NULL, asked_words = 0, asked_stems = excluded.asked_stems "
+                         "WHERE error IS NOT NULL", (*key, SPARE))
 
     def drop(self, conn: sqlite3.Connection, which: Callable[[int], bool], *steps: str) -> None:
         """Administrator usuwa z kolejki te kroki (words | stems) podanych utworów, więc zlecenia, które na nie czekają, nie mogą wysłać ich od nowa."""
@@ -417,8 +430,19 @@ class CleanService:
     def redo(self, conn: sqlite3.Connection, track_id: int, job: dict) -> None:
         """Ktoś zlecił rozdzielenie (`job`). Gotowe pliki z wyciszeniami powstały z poprzednich ścieżek: grają do końca pracy, a potem trzeba je zrobić od nowa."""
         with db.transaction(conn):
-            db.set_setting(conn, REDO, {**db.get_setting(conn, REDO, {}), str(track_id): job.get("created")})
+            db.set_setting(conn, REDO, {**db.get_setting(conn, REDO, {}), str(track_id): [stems.usable(job), job.get("created")]})
+        self.resume(conn, track_id)
+
+    def resume(self, conn: sqlite3.Connection, track_id: int) -> None:
+        """Ktoś ponowił nieudaną pracę w kolejce albo zlecił rozdzielenie w panelu ścieżek, więc nieudane zlecenia idą dalej. Usunięte z kolejki nie wracają."""
+        conn.execute("UPDATE clean_jobs SET error = NULL, asked_words = 0, asked_stems = IIF(asked_stems = ?, asked_stems, 0) WHERE track_id = ? AND error IS NOT NULL AND error != ?",
+                     (SPARE, track_id, REMOVED))
         self._wake.set()
+
+    @staticmethod
+    def forgive(conn: sqlite3.Connection, track_id: int) -> None:
+        """Nowe rozpoznanie tekstu: dawne niepowodzenia przestają się liczyć. Zlecenia same nie wracają, bo po rozpoznaniu ruszyłoby długie rozdzielanie, o które nikt teraz nie prosił."""
+        conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND error IS NOT NULL", (track_id,))
 
     # --- pętla --------------------------------------------------------------------------------
 
@@ -443,9 +467,12 @@ class CleanService:
     def step(self, conn: sqlite3.Connection) -> bool:
         """Jeden obieg po wszystkich zleceniach; True, gdy jest na co czekać."""
         redone = self._redone(conn)
-        rows, self._status = conn.execute("SELECT * FROM clean_jobs WHERE error IS NULL").fetchall(), None
-        for row in rows:
-            key = (row["track_id"], row["name"])
+        keys, self._status = [tuple(r) for r in conn.execute("SELECT track_id, name FROM clean_jobs WHERE error IS NULL")], None
+        for key in keys:
+            # Obieg bywa długi, bo wysyła całe pliki, a administrator może w tym czasie usunąć zlecenie albo złożyć je od nowa.
+            row = conn.execute("SELECT * FROM clean_jobs WHERE track_id = ? AND name = ? AND error IS NULL", key).fetchone()
+            if row is None:
+                continue
             try:
                 done = self._advance(conn, row)
                 self._offline.pop(key, None)
@@ -464,8 +491,8 @@ class CleanService:
                     self._fail(conn, key, GONE)
                 else:
                     self._hold(key, OFFLINE)
-            except pitch.TooBusy:
-                pass
+            except pitch.TooBusy:       # pełna kolejka plików: rozdzielanie jest skończone, brakuje tylko pliku
+                self._steps[key] = {"step": "mix", **WAITING}
             except Problem as exc:
                 self._fail(conn, key, str(exc))
             except OSError as exc:
@@ -474,29 +501,34 @@ class CleanService:
             except Exception as exc:
                 log.warning("Wersja z wyciszeniami %s/%s nieudana: %s", *key, exc)
                 self._fail(conn, key, "Nie udało się przygotować tej wersji.")
-        return bool(rows) or redone
+        return bool(keys) or redone
 
     def _redone(self, conn: sqlite3.Connection) -> bool:
         """Usuwa pliki z wyciszeniami utworów, które mają już nowe ścieżki. True, gdy na któreś jeszcze czekamy."""
         waiting = False
-        for track_id, before in db.get_setting(conn, REDO, {}).items():
+        for track_id, made in db.get_setting(conn, REDO, {}).items():
+            had, before = made if isinstance(made, list) else (made is not None, made)      # wpis sprzed aktualizacji to sama data poprzednich ścieżek
             track = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
             try:
                 job = self.worker.job(track) if track else None
             except (stems.Offline, stems.WorkerError):
                 waiting = True
                 continue
-            if job and job["status"] in ("queued", "processing"):
+            # Bez ścieżek nie byłoby z czego zrobić plików, a po nieudanym rozdzielaniu kontener oddaje poprzednie, z tą samą datą.
+            fresh = stems.usable(job) and (job.get("created") is None or job["created"] != before)
+            # Dema sprzed pierwszego rozdzielenia powstały z samych fragmentów, więc zostają.
+            if job and job["status"] in ("queued", "processing") or fresh and (self._making(track) or had and not self.on_redo(track["id"])):
                 waiting = True
                 continue
             with db.transaction(conn):
-                db.set_setting(conn, REDO, {i: made for i, made in db.get_setting(conn, REDO, {}).items() if i != track_id})
-            # Bez ścieżek nie byłoby z czego zrobić plików, a po nieudanym rozdzielaniu kontener oddaje poprzednie, z tą samą datą.
-            if stems.usable(job) and (job.get("created") is None or job["created"] != before):
-                self.on_redo(track)
-                if self.files.discard(track, mixes.MUTED):
-                    self._default(conn, track)
+                db.set_setting(conn, REDO, {i: x for i, x in db.get_setting(conn, REDO, {}).items() if i != track_id})
+            if fresh and self.files.discard(track, mixes.MUTED):
+                self._default(conn, track)
         return waiting
+
+    def _making(self, track) -> bool:
+        """Czy powstaje właśnie plik albo demo z wyciszeniami. Zaczęte przed końcem rozdzielania ma w sobie poprzednie ścieżki, więc trzeba je usunąć dopiero, gdy będzie gotowe."""
+        return self.files.making(track, mixes.MUTED) or any(state == "processing" and name.startswith(f"{track['id']}_") for name, state in list(self._cuts.items()))
 
     def _too_long(self, key: tuple[int, str]) -> bool:
         """Czy kontener nie działa już od OFFLINE_LIMIT."""
@@ -504,7 +536,7 @@ class CleanService:
 
     def _hold(self, key: tuple[int, str], why: str) -> None:
         """Zlecenie czeka na coś innego niż kolej: postęp zostaje, a obok widać powód."""
-        step = self._steps.get(key) or {"step": "words", "status": "queued", "progress": 0.0, "queue_position": 0}
+        step = self._steps.get(key) or {"step": "words", **WAITING}
         self._steps[key] = {**step, "message": f"{why.rstrip('.')}. Próbuję dalej."}
 
     def _forget(self, key: tuple[int, str]) -> None:
@@ -514,6 +546,18 @@ class CleanService:
     def _fail(self, conn: sqlite3.Connection, key: tuple[int, str], message: str) -> None:
         conn.execute("UPDATE clean_jobs SET error = ? WHERE track_id = ? AND name = ? AND error IS NULL", (message, *key))
         self._forget(key)
+
+    def _send(self, track) -> None:
+        """Wysyła utwór do rozdzielenia. Pełna kolejka albo brak miejsca zatrzyma też następne, więc przez chwilę nie wysyłamy całych plików na próżno."""
+        until, refusal = self._refused
+        if refusal and time.monotonic() < until:
+            raise stems.WorkerError(refusal.status, refusal.detail)
+        try:
+            self.worker.order(track)
+        except stems.WorkerError as exc:
+            if exc.status in (429, 503, 507):
+                self._refused = time.monotonic() + REFUSAL_PAUSE, exc
+            raise
 
     def _worker_status(self) -> dict:
         if self._status is None:
@@ -536,9 +580,8 @@ class CleanService:
         def asked(column: str, times: int) -> None:
             conn.execute(f"UPDATE clean_jobs SET {column} = ? WHERE track_id = ? AND name = ?", (times, *key))
 
-        waiting = {"status": "queued", "progress": 0.0, "queue_position": 0}
-        spans = a.spans(spec.clean)
-        if not a.timed and (not a.checked or a.found(spec.clean)):
+        spans, spare = a.spans(spec.clean), row["asked_stems"] == SPARE
+        if not a.timed and not spare and (not a.checked or a.found(spec.clean)):
             self._worker_status()       # wyłączony kontener: Offline i OFFLINE_LIMIT, a nie od razu błąd ani czekanie bez końca
             sent = row["asked_words"] and self._marked(conn, "asr_jobs", "state", track) is not None    # plik podmieniony w trakcie: poprzednie rozpoznanie go nie dotyczy
             why = None if sent else self._words_problem(conn, track)
@@ -554,37 +597,43 @@ class CleanService:
             if why is None:
                 self.lyrics.order_words(conn, track)
                 asked("asked_words", 1)
-                return show("words", waiting)
+                return show("words", WAITING)
             if not spans:
                 raise Problem(why)
         if not spans:
             return True             # nie ma czego wyciszać albo nie wiadomo gdzie; powód podaje na bieżąco state()
-        job, tries = self.worker.job(track), row["asked_stems"]
-        if job is None or job["status"] == "error":
-            # Błąd to wynik pracy, a brak zadania znaczy tylko, że kontener się zrestartował i zgubił kolejkę.
-            if job and tries or tries >= STEM_TRIES:
-                raise Problem((job or {}).get("error") or "Rozdzielanie zostało przerwane.")
-            show("stems", waiting)  # zanim kontener przyjmie utwór, bo kolejka bywa pełna
-            if conn.execute("SELECT 1 FROM clean_jobs WHERE track_id = ? AND name = ? AND error IS NULL", key).fetchone():      # przed chwilą mogło zniknąć z kolejki
-                self.worker.order(edits.in_file(conn, track))
-                asked("asked_stems", tries + 1)
-            return False
-        if not stems.usable(job):
-            if not tries:
-                asked("asked_stems", 1)
-            return show("stems", job)
-        self._backing(job, spec)
-        last, (tries, again) = mixes.status(self.files, track, self.spec(conn, track, spec), None), self._tries.get(key, (0, 0.0))
-        if last and last.status == "error":     # brak miejsca czy przerwa w pracy kontenera mija po chwili, a reszta powtarzałaby się bez końca
-            if tries >= MIX_TRIES:
-                raise Problem(last.error)
-            if time.monotonic() < again:
-                self._steps[key] = {"step": "mix", **waiting}
-                self._hold(key, last.error)
+        file = mixes.status(self.files, track, self.spec(conn, track, spec), None)
+        if file is None or file.status == "error":      # gotowy i powstający plik nie potrzebuje już ścieżek
+            job, tries = self.worker.job(track), row["asked_stems"]
+            if job is None or job["status"] == "error":
+                if spare:
+                    conn.execute("DELETE FROM clean_jobs WHERE track_id = ? AND name = ? AND asked_stems = ?", (*key, SPARE))
+                    self._forget(key)
+                    return False
+                if job is None and self._steps.get(key, {}).get("step") == "mix":
+                    raise Problem("Ścieżki tego utworu usunięto, zanim powstał plik.")
+                # Błąd to wynik pracy, a brak zadania znaczy tylko, że kontener się zrestartował i zgubił kolejkę.
+                if job and tries or tries >= STEM_TRIES:
+                    raise Problem((job or {}).get("error") or "Rozdzielanie zostało przerwane.")
+                show("stems", WAITING)  # zanim kontener przyjmie utwór, bo kolejka bywa pełna
+                if conn.execute("SELECT 1 FROM clean_jobs WHERE track_id = ? AND name = ? AND error IS NULL", key).fetchone():      # przed chwilą mogło zniknąć z kolejki
+                    self._send(edits.in_file(conn, track))
+                    asked("asked_stems", tries + 1)
                 return False
-            last = None
-        file = self._mix(conn, track, spec)
-        if last is None:
+            if not stems.usable(job):
+                if not tries:
+                    asked("asked_stems", 1)
+                return show("stems", job)
+            self._backing(job, spec)
+            tries, again = self._tries.get(key, (0, 0.0))
+            if file:        # brak miejsca czy przerwa w pracy kontenera mija po chwili, a reszta powtarzałaby się bez końca
+                if tries >= MIX_TRIES:
+                    raise Problem(file.error)
+                if time.monotonic() < again:
+                    self._steps[key] = {"step": "mix", **WAITING}
+                    self._hold(key, file.error)
+                    return False
+            file = self._mix(conn, track, spec)
             self._tries[key] = tries + 1, time.monotonic() + MIX_PAUSE
         self._steps[key] = {"step": "mix", "status": "processing" if file.status == "processing" else "queued", "progress": round(file.progress, 3), "queue_position": 0}
         if file.status != "ready":

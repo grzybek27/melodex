@@ -682,7 +682,7 @@ export async function mockFetch(input, init = {}) {
   if ((m = /^\/api\/tracks\/(\d+)\/clean(\/places)?$/.exec(path))) {
     const a = m[2] && needAuth(); if (a) return a;
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
-    return t ? cleanFetch({ t, places: !!m[2], method, body, params: u.searchParams, offered, marks: isAdmin() || switches.content, admin: isAdmin(), full: canDownload(), stemJobs, everyone: state.stems.access === 'everyone', json, err }) : err(404, 'Nie znaleziono utworu');
+    return t ? cleanFetch({ t, places: !!m[2], method, body, params: u.searchParams, offered, marks: isAdmin() || switches.content, admin: isAdmin(), full: canDownload(), stemJobs, stemKept, everyone: state.stems.access === 'everyone', json, err }) : err(404, 'Nie znaleziono utworu');
   }
   if (/^\/api\/(settings|tracks\/\d+)\/bpm$/.test(path)) {
     return switches.bpm || path.startsWith('/api/settings') ? bpmFetch({ path, method, body, tracks: visibleTracks(), admin: isAdmin(), json, err }) : err(404, 'Tempo utworów jest wyłączone');
@@ -786,7 +786,7 @@ export async function mockFetch(input, init = {}) {
     const now = demos.get(t.id) || {};
     const status = !now.readyAt ? 'none' : now.readyAt > Date.now() ? 'processing' : 'ready';
     const range = now.manual || (status === 'none' ? { start: null, duration: null } : { start: Math.round(t.duration * 0.35), duration: 30 });
-    return json({ status, ...range, source: now.manual ? 'manual' : range.start == null ? null : 'audio', confidence: now.manual ? 1 : 0.7, ...(u.searchParams.get('clean') === 'true' ? cleanDemo(t, stemJobs, u.searchParams.getAll('kinds'), isAdmin() || switches.content, range) : {}) });
+    return json({ status, ...range, source: now.manual ? 'manual' : range.start == null ? null : 'audio', confidence: now.manual ? 1 : 0.7, ...(u.searchParams.get('clean') === 'true' ? cleanDemo(t, { stemJobs, stemKept }, u.searchParams.getAll('kinds'), isAdmin() || switches.content, range) : {}) });
   }
   if ((m = /^\/api\/tracks\/(\d+)\/key$/.exec(path))) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));

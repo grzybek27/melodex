@@ -15,7 +15,7 @@ from dataclasses import replace
 import pytest
 
 import test_stems
-from melodex import clean, content_rules, db, demo, home, mixes, stems
+from melodex import clean, content_rules, db, demo, demo_variants, home, mixes, pitch, stems
 from test_accounts import make_admin, make_user, me
 from test_api import library  # noqa: F401 — fixture library
 from test_mixes import LEN, SR, onset, pcm, quad  # noqa: F401 — fixture quad
@@ -52,6 +52,15 @@ def test_word_without_a_length():
     a = look("", words)
     assert marks(a) == [(1, 1.3, "vulgar", "word")] and a.spans(V) == ((0.75, 1.35),)
     assert look("", words, own={"skip": [[1, 1.3, "vulgar"]]}).places == ()
+
+
+def test_last_word_of_a_line_without_a_length():
+    """Źle zmierzony koniec ma najczęściej ostatnie słowo wersu, a to właśnie ono bywa powodem wyciszenia."""
+    words = [[[5, 5.4, "chcę"], [5.5, 5.9, "twojego"], [6, 6, "seksu"]]]
+    for text in ("", "chcę twojego seksu"):
+        a = look(text, words)
+        assert marks(a) == [(5, 6.3, "sex", "line")] and a.spans(S) == ((4.75, 6.35),) and a.length == 6.3
+    assert look("", [[[12.3, 12.34, "kurwa"]]], own={"skip": [[12.3, 12.34, "vulgar"]]}).places == ()      # pominięte, zanim poprawialiśmy końce słów
 
 
 def test_other_kinds_mute_the_whole_line():
@@ -203,12 +212,15 @@ HEARD = [line(1.0, "jedzie", "kurwa", "pociąg", "nocny")]
 
 
 class Worker(Handler):
-    """Atrapa separacji z rozpoznawaniem tekstu. Odmowy jak w prawdziwym kontenerze: `mix_refused` i `lyrics_refused` = (kod, powód), a `job` i `lyrics_job` zmieniają stan zadania."""
+    """Atrapa separacji z rozpoznawaniem tekstu. Odmowy jak w prawdziwym kontenerze: `mix_refused`, `stems_refused` i `lyrics_refused` = (kod, powód), a `job` i `lyrics_job` zmieniają stan zadania.
+    `gate`: plik miksera czeka, aż test na to pozwoli."""
 
     def do_GET(self):
         st, m = self.state, re.fullmatch(r"/lyrics/([^/?]+)", self.path)
         if re.fullmatch(r"/jobs/[^/]+/mix\w*", self.path):
             st["mixes"] = st.get("mixes", 0) + 1
+            if gate := st.get("gate"):
+                gate.wait(30)
             if refused := st.get("mix_refused"):
                 return self.reply(refused[0], {"detail": refused[1]})
         if self.path == "/status":
@@ -228,6 +240,9 @@ class Worker(Handler):
     def do_POST(self):
         if not self.path.startswith("/lyrics/"):
             self.state["sent"] = self.state.get("sent", 0) + 1
+            if refused := self.state.get("stems_refused"):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                return self.reply(refused[0], {"detail": refused[1]})
             return super().do_POST()
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if refused := self.state.get("lyrics_refused"):
@@ -264,6 +279,11 @@ def shop(env, quad, monkeypatch):  # noqa: F811
 def sql(c, query, *args):
     with db.closing(db.connect(c.app_settings.db_path)) as conn:
         return conn.execute(query, args).fetchall()
+
+
+def orders(c):
+    """Zlecenia, które ktoś złożył. Bez wersji robionej przy okazji."""
+    return sql(c, "SELECT * FROM clean_jobs WHERE asked_stems != ?", clean.SPARE)
 
 
 def write(c, text, source="file"):
@@ -355,13 +375,15 @@ def test_failed_step_is_shared_too(shop):
     for params in ({}, both):
         j = shop.get(url, params=params).json()
         assert j["status"] == "error" and j["message"] == "Zabrakło pamięci" and j["can_order"]
-    assert full.get(url, params={"kinds": ["sex"]}).json()["status"] == "none"
+    for params in ({}, {"kinds": ["sex"]}):                                             # kto nie może ponowić, ten nie czyta o kolejce i pamięci serwera
+        j = full.get(url, params=params).json()
+        assert j["status"] == "none" and "administrator" in j["message"] and not j["can_order"]
     del Handler.state["job"]
     Handler.state["jobs"].clear()
     Handler.state["ready"] = True
     assert shop.post(url, json=both).status_code == 202 and finish(shop, url, **both)["status"] == "ready"
     j = full.get(url, params={"kinds": ["sex"]}).json()
-    assert (j["status"], j["missing"], j["can_order"]) == ("none", [], True) and sql(shop, "SELECT * FROM clean_jobs") == []
+    assert (j["status"], j["missing"], j["can_order"]) == ("none", [], True) and orders(shop) == []
 
 
 def test_kind_without_a_place(shop):
@@ -676,7 +698,7 @@ def test_listening_without_other_kinds(shop):
     full = make_user(shop, can_download=True)
     shop.post(url, json={"kinds": [*both, "drugs"]})                              # zlecone, zanim wiadomo, co jest w nagraniu
     j = finish(shop, url, kinds=[*both, "drugs"])
-    assert j["name"] == "0v100i100c3" and j["muted"] == 2 and sql(shop, "SELECT * FROM clean_jobs") == []
+    assert j["name"] == "0v100i100c3" and j["muted"] == 2 and orders(shop) == []
     assert full.get(url, params={"kinds": both}).json()["url"] == j["url"] and full.get(j["url"]).status_code == 200
 
     demo_url, info = f"{shop.base}/demo", f"{shop.base}/demo/info"
@@ -712,6 +734,7 @@ def test_queue_is_full_and_survives_restart(shop, monkeypatch):
 
 LOW = 507, "Za mało miejsca na dysku kontenera separacji"
 OFFLINE_NOW = -1        # w miejsce OFFLINE_LIMIT: pół godziny właśnie minęło
+FILES = {s: {"name": f"{s}.mp3", "ext": "mp3", "size": 5} for s in stems.STEMS}     # dotychczasowe ścieżki, które kontener oddaje w trakcie rozdzielania od nowa
 
 
 def until(c, url, ok, **params):
@@ -721,6 +744,31 @@ def until(c, url, ok, **params):
             return j
         time.sleep(0.05)
     raise AssertionError(j)
+
+
+def redone(c) -> dict:
+    """Utwory, których pliki z wyciszeniami trzeba będzie zrobić od nowa."""
+    return json.loads((sql(c, "SELECT value FROM settings WHERE key = ?", clean.REDO) or [["{}"]])[0][0])
+
+
+def test_full_queue_gets_one_file_at_a_time(shop):
+    """Każda próba to przesłanie całego utworu, więc po odmowie czekają wszystkie zlecenia, a nie każde wysyła swój plik co 3 sekundy."""
+    write(shop, TEXT)
+    url, wanted = f"{shop.base}/clean", ({}, {"mixer": True}, {"semitones": 2})
+    Handler.state["full"] = True
+    for body in wanted:
+        assert shop.post(url, json=body).status_code == 202
+    turn(shop, 8)
+    look = lambda: {(j["status"], j["step"], j["message"]) for j in (shop.get(url, params=body).json() for body in wanted)}  # noqa: E731
+    assert Handler.state["sent"] == 1 and look() == {("queued", "stems", None)}
+    Handler.state.update(full=False, stems_refused=LOW)
+    shop.app.state.clean._refused = 0.0, None                                              # minęło 20 sekund
+    turn(shop, 4)
+    assert Handler.state["sent"] == 2 and look() == {("queued", "stems", f"{LOW[1]}. Próbuję dalej.")}      # powód widać przy każdym
+    del Handler.state["stems_refused"]
+    Handler.state["ready"] = True
+    shop.app.state.clean._refused = 0.0, None
+    assert [finish(shop, url, **body)["status"] for body in wanted] == ["ready"] * 3 and Handler.state["sent"] == 3
 
 
 def test_refused_file_says_why_and_waits(shop):
@@ -771,6 +819,109 @@ def test_refused_recognition(shop, monkeypatch):
     del Handler.state["lyrics_refused"]
     Handler.state["ready"] = True
     assert shop.post(url, json={}).status_code == 202 and finish(shop, url)["status"] == "ready"
+
+
+def test_removed_stems_are_not_made_again(shop):
+    """Administrator usunął ścieżki, gdy zlecenie czekało już tylko na plik. Rozdzielanie nie wraca do kolejki, a plik gotowy przed chwilą zostaje."""
+    write(shop, TEXT)
+    url, mixer = f"{shop.base}/clean", {"mixer": True}
+    Handler.state.update(ready=True, mix_refused=LOW)
+    shop.post(url, json={})
+    until(shop, url, lambda j: j["message"])
+    assert shop.delete(f"{shop.base}/stems").status_code == 204 and Handler.state["jobs"] == {}
+    turn(shop, 2)
+    j = shop.get(url).json()
+    assert j["status"] == "error" and "usunięto" in j["message"] and j["can_order"] and Handler.state["sent"] == 1
+    del Handler.state["mix_refused"]
+    assert shop.post(url, json=mixer).status_code == 202
+    look = lambda: shop.get(url, params=mixer).json()  # noqa: E731
+    until(shop, url, lambda j: j["step"] == "mix", **mixer)
+    while look()["status"] != "ready":                                               # bez obiegu pętli
+        time.sleep(0.05)
+    Handler.state["jobs"].clear()
+    turn(shop)
+    assert look()["status"] == "ready" and Handler.state["sent"] == 2 and orders(shop) == []
+
+
+@pytest.mark.parametrize("gone", (False, True))
+def test_version_for_listeners_comes_by_itself(shop, monkeypatch, gone):
+    """Po każdym zleceniu powstaje też wersja bez samych wulgaryzmów. Przy pełnej kolejce plików czeka na miejsce, a gdy ścieżki zdążą zniknąć, po prostu jej nie ma."""
+    Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
+    write(shop, "")
+    Handler.state["ready"] = True
+    url, both = f"{shop.base}/clean", {"kinds": ["vulgar", "sex"]}
+    look = lambda **params: [shop.get(url, params=params).json()[k] for k in ("status", "step", "message")]  # noqa: E731
+    shop.post(url, json=both)
+    with monkeypatch.context() as m:
+        m.setattr(pitch, "MAX_PENDING", 0)
+        turn(shop, 6)
+        assert look(**both) == ["queued", "mix", None]                               # rozdzielanie skończone, brakuje tylko pliku
+    turn(shop)
+    while look(**both)[0] != "ready":                                                # bez obiegu pętli, więc wersja dla słuchaczy jeszcze nie ruszyła
+        time.sleep(0.05)
+    with monkeypatch.context() as m:
+        m.setattr(pitch, "MAX_PENDING", 0)
+        turn(shop, 2)
+        assert look() == ["queued", "mix", None]
+    if gone:
+        Handler.state["jobs"].clear()
+        turn(shop)
+        j = shop.get(url).json()
+        assert (j["status"], j["missing"]) == ("none", ["stems"])
+    else:
+        assert finish(shop, url)["status"] == "ready"
+    assert sql(shop, "SELECT * FROM clean_jobs") == [] and Handler.state["sent"] == 1
+
+
+def test_order_goes_on_after_a_retry_elsewhere(shop):
+    """Rozdzielanie zlecone w panelu ścieżek rusza też nieudane zlecenie, a nowe rozpoznanie tekstu tylko zdejmuje stary błąd. Usunięte z kolejki nie wraca."""
+    url, panel = f"{shop.base}/clean", f"{shop.base}/stems"
+    look = lambda: [shop.get(url).json()[k] for k in ("status", "step", "message")]  # noqa: E731
+    assert shop.post(url, json={}).status_code == 202
+    Handler.state["lyrics_job"] = {"status": "error", "error": "Zabrakło pamięci"}
+    turn(shop, 4)
+    assert look() == ["error", None, "Nie udało się rozpoznać czasów słów."]
+    del Handler.state["lyrics_job"]
+    assert shop.post(f"{shop.base}/lyrics").status_code == 202 and look()[0] == "unchecked" and sql(shop, "SELECT * FROM clean_jobs") == []
+    turn(shop, 4)
+    assert look()[0] == "none" and "sent" not in Handler.state                         # czasy słów już są, ale o rozdzielanie nikt teraz nie prosił
+    assert shop.post(url, json={}).status_code == 202
+    turn(shop)
+    assert look() == ["queued", "stems", None]
+    Handler.state["job"] = {"status": "error", "error": "Zabrakło pamięci"}
+    turn(shop)
+    assert look() == ["error", None, "Zabrakło pamięci"]
+    Handler.state["job"] = {"status": "processing", "progress": 0.4}
+    assert shop.post(panel).status_code == 202 and look()[0] == "queued"
+    turn(shop)
+    assert look() == ["processing", "stems", None] and Handler.state["sent"] == 2      # raz zlecenie, raz panel
+    assert shop.delete(panel).status_code == 204 and look() == ["error", None, clean.REMOVED]
+    assert shop.post(panel).status_code == 202
+    turn(shop, 2)
+    assert look() == ["error", None, clean.REMOVED]
+    del Handler.state["job"]
+    Handler.state["ready"] = True
+    turn(shop)
+    j = shop.get(url).json()
+    assert (j["status"], j["missing"], j["can_order"]) == ("none", [], True)          # ścieżki są, więc plik zrobi się przy odsłuchu
+
+
+def test_order_removed_during_the_round(shop, monkeypatch):
+    """Obieg bywa długi, bo wysyła całe pliki. Zlecenie usunięte, zanim przyszła na nie kolej, nie może już niczego zacząć."""
+    write(shop, TEXT)
+    C, seen = shop.app.state.clean, []
+    for body in ({}, {"mixer": True}):
+        shop.post(f"{shop.base}/clean", json=body)
+
+    def advance(conn, row):
+        seen.append(row["name"])
+        C.drop(conn, lambda track_id: True, "words", "stems")
+        return False
+
+    monkeypatch.setattr(C, "_advance", advance)
+    with db.closing(db.connect(shop.app_settings.db_path)) as conn:
+        C.step(conn)
+    assert len(seen) == 1 and {r[0] for r in sql(shop, "SELECT error FROM clean_jobs")} == {clean.REMOVED}
 
 
 def test_paused_queue(shop):
@@ -834,18 +985,18 @@ def test_unreadable_track(shop, monkeypatch):
 def test_stems_stay_usable_while_separated_again(shop):
     """Podczas ponownego rozdzielania kontener dalej oddaje poprzednie ścieżki."""
     assert shop.post(f"{shop.base}/stems").status_code == 202
-    Handler.state["job"] = {"status": "processing", "progress": 0.4, "files": {s: {"name": s, "ext": "mp3", "size": 5} for s in stems.STEMS}}
+    Handler.state["job"] = {"status": "processing", "progress": 0.4, "files": FILES}
     write(shop, TEXT)
     url = f"{shop.base}/clean"
     assert shop.post(url, json={}).status_code == 202 and finish(shop, url)["status"] == "ready" and Handler.state["sent"] == 1
     assert shop.post(f"{shop.base}/mixes", json={"vocals": 50, "instrumental": 100}).status_code in (200, 202)
 
 
-def test_new_separation_refreshes_the_file(shop):
+def test_new_separation_refreshes_the_file(shop, monkeypatch):
     """Po „Rozdziel od nowa” gotowa wersja gra do końca pracy, a potem powstaje z nowych ścieżek, razem z demem."""
     write(shop, TEXT)
-    Handler.state.update(ready=True, job={"created": 100.5})
-    url, demos, waiting = f"{shop.base}/clean", shop.app.state.demo.cache_dir, lambda: json.loads((sql(shop, "SELECT value FROM settings WHERE key = ?", clean.REDO) or [["{}"]])[0][0])
+    Handler.state.update(ready=True, job={"created": 100.5, "files": FILES})
+    url, demos, waiting = f"{shop.base}/clean", shop.app.state.demo.cache_dir, lambda: redone(shop)
     shop.post(url, json={})
     old = finish(shop, url)
     shop.put(f"{shop.base}/demo", json={"start": 0, "duration": LEN})
@@ -853,15 +1004,107 @@ def test_new_separation_refreshes_the_file(shop):
     Handler.state.update(ready=False, mixes=0)
     assert shop.post(f"{shop.base}/stems", json={"again": True}).status_code == 202
     turn(shop, 2)
-    assert waiting() == {str(shop.track["id"]): 100.5} and shop.get(old["url"]).status_code == 200 and Handler.state["mixes"] == 0
+    assert waiting() == {str(shop.track["id"]): [True, 100.5]} and shop.get(old["url"]).status_code == 200 and Handler.state["mixes"] == 0
     Handler.state["ready"] = True                                                    # nie udało się: kontener oddaje poprzednie ścieżki
     turn(shop, 2)
     assert waiting() == {} and Handler.state["mixes"] == 0 and list(demos.glob("*_clean-*"))
     shop.post(f"{shop.base}/stems", json={"again": True})
-    Handler.state["job"] = {"created": 200.5}
+    Handler.state["job"]["created"] = 200.5
+    with monkeypatch.context() as m:
+        m.setattr(pitch, "MAX_PENDING", 0)                                           # słuchacze zajęli całą kolejkę plików: nowa wersja czeka na miejsce, zamiast przepaść
+        turn(shop, 3)
+        j = shop.get(url).json()
+        assert waiting() == {} and not list(demos.glob("*_clean-*")) and shop.get(old["url"]).status_code == 409 and (j["status"], j["step"]) == ("queued", "mix")
+    assert finish(shop, url)["status"] == "ready" and Handler.state["mixes"] == 1 and sql(shop, "SELECT * FROM clean_jobs") == []
+
+
+def test_redo_from_the_previous_version(shop):
+    """Aktualizacja w trakcie rozdzielania: wpis zapisany przez poprzednią wersję to sama data dawnych ścieżek, bez nich nic."""
+    write(shop, TEXT)
+    Handler.state.update(ready=True, job={"created": 200.5, "files": FILES})
+    url, me = f"{shop.base}/clean", str(shop.track["id"])
+    shop.post(url, json={})
+    finish(shop, url)
+    for before in (100.5, None):
+        sql(shop, "INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)", clean.REDO, json.dumps({me: before}))
+        made = Handler.state["mixes"]
+        turn(shop)
+        assert redone(shop) == {} and finish(shop, url)["status"] == "ready" and Handler.state["mixes"] == made + 1
+
+
+def test_file_made_during_the_swap_is_made_again(shop):
+    """Plik i demo zaczęte tuż przed końcem ponownego rozdzielania mają w sobie poprzednie ścieżki, więc nie mogą zostać."""
+    write(shop, TEXT)
+    Handler.state.update(ready=True, job={"created": 100.5, "files": FILES})
+    url, C, V, me = f"{shop.base}/clean", shop.app.state.clean, shop.app.state.demo_variants, shop.track["id"]
+    shop.post(url, json={})
+    finish(shop, url)
+    Handler.state["ready"] = False
+    assert shop.post(f"{shop.base}/stems", json={"again": True}).status_code == 202
+    gate = Handler.state["gate"] = threading.Event()
+    assert shop.post(url, json={"mixer": True}).status_code == 202
+    until(shop, url, lambda j: j["status"] == "processing", mixer=True)
+    Handler.state["ready"], Handler.state["job"]["created"] = True, 200.5
+    turn(shop, 2)
+    assert redone(shop)                                                              # nowe ścieżki już są, ale plik z poprzednich dopiero powstaje
+    gate.set()
+    with db.closing(db.connect(shop.app_settings.db_path)) as conn:
+        track = conn.execute("SELECT * FROM tracks WHERE id = ?", (me,)).fetchone()
+    while shop.app.state.pitch.making(track, mixes.MUTED):                           # pętla stoi, więc plik z poprzednich ścieżek jest gotowy i nikt go jeszcze nie usunął
+        time.sleep(0.05)
+    assert shop.get(url, params={"mixer": True}).json()["status"] == "ready"
+    for busy in (C._cuts, {f"{me}_1_2_3_+0_clean-0a1b2c3d.mp3": "processing"}), (V._jobs, {(me, 0, "vocals"): demo_variants.Job(me, 0, "vocals", status="processing")}):
+        kept = dict(busy[0])
+        busy[0].update(busy[1])
+        turn(shop, 2)
+        assert redone(shop)
+        busy[0].clear()
+        busy[0].update(kept)
     turn(shop)
-    assert waiting() == {} and not list(demos.glob("*_clean-*"))
-    assert finish(shop, url)["status"] == "ready" and Handler.state["mixes"] == 1
+    assert redone(shop) == {} and shop.get(url, params={"mixer": True}).json()["status"] == "none"
+    assert finish(shop, url)["status"] == "ready"
+
+
+def test_ordered_demos_survive_the_separation(shop):
+    """Słuchacz zamówił podkład dema, a on powstał z samego fragmentu. Pierwsze rozdzielenie całego utworu go nie rusza, a następne robi go od nowa."""
+    shop.put(f"{shop.base}/demo", json={"start": 0, "duration": LEN})
+    D = shop.app.state.demo
+    file = D.path_for(*D.current(shop.track["id"]), 0, "instrumental")
+    file.write_bytes(b"z fragmentu")
+    assert shop.post(f"{shop.base}/stems").status_code == 202 and redone(shop) == {str(shop.track["id"]): [False, None]}
+    Handler.state.update(ready=True, job={"created": 100.5, "files": FILES})
+    turn(shop)
+    assert redone(shop) == {} and file.read_bytes() == b"z fragmentu"
+    shop.post(f"{shop.base}/stems", json={"again": True})
+    Handler.state["job"]["created"] = 200.5
+    turn(shop)
+    for _ in range(100):
+        if file.exists():
+            break
+        time.sleep(0.1)
+    assert redone(shop) == {} and file.stat().st_size > 1000
+
+
+def test_other_key_does_not_wait_for_other_work(shop):
+    """Inna tonacja powstaje z gotowego pliku, więc nie czeka na cudze rozdzielanie ani nie ukrywa, że się nie udało."""
+    write(shop, TEXT)
+    Handler.state["ready"] = True
+    url, mixer, higher = f"{shop.base}/clean", {"mixer": True}, {"semitones": 2}
+    shop.post(url, json={})
+    finish(shop, url)
+    Handler.state["jobs"].clear()
+    Handler.state["ready"] = False
+    full = make_user(shop, can_download=True)
+    assert shop.post(url, json=mixer).status_code == 202
+    turn(shop)
+    assert full.get(url, params=mixer).json()["step"] == "stems"
+    j = full.get(url, params=higher).json()
+    assert (j["status"], j["missing"], j["can_order"]) == ("none", [], True)
+    Handler.state["job"] = {"status": "error", "error": "Zabrakło pamięci"}
+    turn(shop, 2)
+    assert full.post(url, json=higher).status_code == 202
+    j = shop.get(url, params=mixer).json()
+    assert (j["status"], j["message"]) == ("error", "Zabrakło pamięci")
 
 
 def test_other_key_without_stems(shop, tmp_path, monkeypatch):

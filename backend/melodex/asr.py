@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from . import db, lyrics, stems
-from .scanner import utcnow
+from .scanner import unmounted, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -348,6 +348,10 @@ class AsrService:
                 self.client.call("POST", f"{self._url(r)}?{query}", f, timeout=120,
                                  headers={"Content-Length": str(path.stat().st_size), "Content-Type": "application/octet-stream"})
         except OSError as exc:
+            if unmounted(conn, r["path"]):      # wróci razem z folderem, a do tego czasu nie psujemy listy całej biblioteki
+                self._full = self._full or bool(r["manual"] or r["demand"])
+                self._refused = 503, "Folder z muzyką jest niedostępny"
+                return False
             log.warning("Rozpoznawanie tekstu: nie można odczytać %s: %s", path, exc)
             self._finish(conn, r, "error", {"reason": "unreadable", "text": None})
             return True

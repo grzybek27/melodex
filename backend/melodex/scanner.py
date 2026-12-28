@@ -81,6 +81,18 @@ def fingerprint(path: Path, size: int) -> str:
     return f"{size}-{digest.hexdigest()}"
 
 
+def unmounted(conn, path: str) -> bool:
+    """Czy folder biblioteki z tym plikiem zniknął w całości, np. odłączony udział sieciowy: nie ma go albo jest pusty."""
+    for d in db.get_setting(conn, "library_dirs", []):
+        if _inside(path, [Path(d)]):
+            try:
+                with os.scandir(d) as entries:
+                    return next(entries, None) is None
+            except OSError:
+                return True
+    return False
+
+
 def _inside(path: str, folders: list[Path]) -> bool:
     return path.startswith(tuple(str(f).rstrip(os.sep) + os.sep for f in folders))
 

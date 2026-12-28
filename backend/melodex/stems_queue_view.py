@@ -62,9 +62,14 @@ def is_fragment(key: str) -> bool:
 
 
 def forget_orders(service: clean.CleanService, conn, kind: str, key: str) -> None:
-    """Usunięte z kolejki rozdzielanie nie wróci do niej ze zlecenia wersji bez wybranych treści. Rozpoznawanie pilnuje tego w AsrService.cancel."""
-    if kind == "stems" and not is_fragment(key):
-        service.drop(conn, lambda track_id: track_id == id_of(key), "stems")
+    """Usunięte z kolejki rozdzielanie nie wróci do niej ze zlecenia wersji bez wybranych treści. Rozpoznawanie pilnuje tego w AsrService.cancel.
+    Usunięcie starego błędu z listy nie dotyczy zlecenia, które właśnie czeka na nową próbę."""
+    track = conn.execute("SELECT * FROM tracks WHERE id = ?", (id_of(key),)).fetchone() if kind == "stems" else None
+    if track is None or service.worker.key(track) != key:       # fragment dema albo plik zmieniony od zlecenia
+        return
+    job = service.worker.job_by_key(key)
+    if job and job["status"] in ("queued", "processing"):
+        service.drop(conn, lambda track_id: track_id == track["id"], "stems")
 
 
 def work(kind: str, key: str, model: str | None) -> str:
@@ -339,6 +344,7 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
                 return False
             drop("lyrics", ref.key)     # błąd, którego Melodex jeszcze nie odebrał
             A.order(conn, r["id"], row["model"])
+            C.resume(conn, r["id"])
             return True
         if is_fragment(ref.key):
             return app.state.demo_variants.retry(r["id"])       # ponawia usługa, która czeka na wynik

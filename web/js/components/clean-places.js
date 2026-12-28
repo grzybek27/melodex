@@ -39,7 +39,7 @@ export function cleanPlaces(t, signal, onChange) {
   const without = (p) => (p.source === 'manual' ? { add: info.edits.add.filter((x) => !same(x, p)) } : { skip: [...info.edits.skip, bare(p)] });
 
   /** Oryginał od chwili tuż przed miejscem, także przy włączonym odsłuchu bez wybranych treści. */
-  const listen = (p) => player.playTrack(t, Math.max(0, p.start - 2), { anyway: true });
+  const listen = (p) => player.playTrack(t, Math.max(0, p.start - 2), { anyway: true, whole: true });
 
   function editor({ place = null, kind = 'vulgar', done = null, onClose }) {
     const time = (id, label, v) => field(id, label, { value: v == null ? '' : stamp(v), autocomplete: 'off', maxlength: 10 });

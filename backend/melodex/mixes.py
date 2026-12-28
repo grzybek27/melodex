@@ -172,7 +172,7 @@ def request(service: pitch.PitchService, worker: stems.StemsClient, track: dict,
     key = worker.key(track)
 
     def render(pending: pitch.Job, tmp: Path) -> None:
-        source = tmp.with_name(tmp.name.removesuffix(".part") + ".move")   # po przerwaniu sprząta go PitchService
+        source = tmp.with_name(tmp.name.removesuffix(".part") + ".mix")    # po przerwaniu sprząta go PitchService
         try:
             mixed = False
             try:

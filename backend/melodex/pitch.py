@@ -26,7 +26,7 @@ RENDER_TIMEOUT = 30 * 60      # minimum; długie pliki dostają 0,5 × czas trwa
 CACHE_DIRNAME = "melodex-tonacje"   # własny podfolder w miejscu wybranym w ustawieniach; skaner go pomija
 # Sprzątamy i przenosimy wyłącznie pliki o naszych nazwach: wybrany folder może należeć do użytkownika.
 FILE_RE = re.compile(r"\d+_-?\d+_[+-]\d{1,2}(_[a-z0-9-]+)?\.(mp3|flac)")   # z końcówką: miksy (mixes.py)
-TEMP_RE = re.compile(FILE_RE.pattern + r"\.(part|move)")
+TEMP_RE = re.compile(FILE_RE.pattern + r"\.(part|move|mix)")     # mix: źródło z kontenera separacji (mixes.py)
 
 
 def _has_rubberband() -> bool:
@@ -255,6 +255,11 @@ class PitchService:
             old, self.cache_dir = self.cache_dir, new
             self._jobs.clear()  # zostały tylko nieudane zadania ze ścieżkami w starym folderze
         self.adopt(old)
+
+    def making(self, track: dict, name: re.Pattern) -> bool:
+        """Czy powstaje właśnie plik tego utworu, którego nazwa pasuje do `name`."""
+        with self._lock:
+            return any(j.track_id == track["id"] and j.status in ("queued", "processing") and name.search(j.out_path.name) for j in self._jobs.values())
 
     def discard(self, track: dict, name: re.Pattern) -> bool:
         """Usuwa gotowe pliki tego utworu, których nazwa pasuje do `name`. Następny odsłuch zrobi je od nowa. True, gdy jakieś były."""

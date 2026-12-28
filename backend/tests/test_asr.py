@@ -303,6 +303,26 @@ def test_reason_of_waiting(env):
     assert s.refusal(2) is None and s.refusal(3) is None
 
 
+def test_missing_music_folder_is_not_a_failure(env, tmp_path):
+    """Odłączony udział z muzyką: przebieg biblioteki czeka, aż wróci, zamiast oznaczyć wszystko jako nieudane. Brak samego pliku to dalej błąd."""
+    conn, w, s = env
+    folder = tmp_path / "muzyka"
+    db.set_setting(conn, "library_dirs", [str(folder)])
+    conn.execute("UPDATE tracks SET path = replace(path, ?, ?)", (str(tmp_path), str(folder)))
+    library(s)
+    s.order(conn, 1)
+    for made in (False, True):                           # folderu nie ma, a potem jest pusty, jak punkt montowania bez dysku
+        if made:
+            folder.mkdir()
+        for _ in range(3):
+            assert s.step(conn)
+        assert w.posts == [] and {r[0] for r in conn.execute("SELECT state FROM asr_jobs")} == {"waiting"}
+        assert (s.refusal(1).status, s.refusal(1).detail) == (503, "Folder z muzyką jest niedostępny")
+    (folder / "3.mp3").write_bytes(b"xxx")
+    s.step(conn)
+    assert s.state(conn, track(conn, 1))["status"] == "error" and [p[0][:10] for p in w.posts] == ["/lyrics/3_"]
+
+
 def test_order_moves_a_library_track_forward(env):
     """Utwór wysłany na zapas, o który ktoś teraz prosi, trafia do kontenera drugi raz, już nie w tle. Kontener tylko zmienia mu miejsce."""
     conn, w, s = env

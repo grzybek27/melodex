@@ -52,8 +52,8 @@ def register(app: FastAPI) -> None:
     default_mb = int(os.environ.get("MELODEX_DEMO_CACHE_MB", "1024"))
     D = app.state.demo = demo.DemoService(S.data_dir / "cache" / "demo", lambda: db.connect(S.db_path), saved.get("limit_mb", default_mb))
     C = app.state.clean
-    C.on_redo = lambda track: D.discard_variants(track["id"])
     V = app.state.demo_variants = demo_variants.StemDemos(D, app.state.stems)
+    C.on_redo = V.discard
 
     def check_semitones(n: int) -> None:
         if not pitch.MIN_SEMITONES <= n <= pitch.MAX_SEMITONES:

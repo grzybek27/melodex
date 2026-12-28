@@ -47,6 +47,10 @@ class Worker:
             return {"version": "t", "config": {"threads": 2}, "system": {"cpus": 4, "memory": {"total": 8, "available": 6}, "disk": {"total": 9, "free": 5}},
                     "jobs": {"active": "1_1", "queued": 3}}
         if m := re.fullmatch(r"/jobs/(\w+)", path):
+            if method == "GET":
+                return self.find("stems", m[1])
+            if method == "DELETE":
+                return self.jobs.remove(self.find("stems", m[1]))
             if self.full:
                 raise stems.WorkerError(429, "Kolejka jest pełna")
             self.jobs = [j for j in self.jobs if (j["kind"], j["key"]) != ("stems", m[1])]
@@ -180,6 +184,13 @@ def test_removed_work_does_not_come_back(q):
         return {r[0] for r in conn.execute("SELECT track_id FROM clean_jobs WHERE error = ?", (clean.REMOVED,))}
 
     orders(a="stems", b="stems", d="words")
+    w.add("stems", keys[a], "error", error="x")            # krzyżyk przy starym błędzie usuwa tylko wpis z listy „Nieudane”, a zlecenie czeka już na następną próbę
+    c.delete(f"{URL}/stems/{keys[a]}")
+    w.add("stems", keys[a], "error", error="x")
+    assert c.post(BATCH, json={"action": "remove", "failed": True}).json()["done"] == 1
+    w.add("stems", f"{a}_1")                               # zadanie sprzed podmiany pliku
+    c.delete(f"{URL}/stems/{a}_1")
+    assert ended() == set() and w.jobs == []
     w.add("stems", keys[a]); w.add("stems", keys[b])
     c.delete(f"{URL}/stems/{b}_{10 ** 12 + 5}")            # fragment dema
     c.delete(f"{URL}/lyrics/{keys[b]}")
@@ -342,7 +353,7 @@ def test_failed_reasons_retry_and_dismiss(q):
     r = c.post(BATCH, json={"action": "retry", "failed": True}).json()
     assert (r["done"], r["skipped"]) == (2, 1) and "nikt nie czeka" in r["message"]     # wersji dema nikt już nie zamawia
     assert [x[1] for x in waiting(c)] == [keys[a], keys[d]]
-    assert db.get_setting(conn, clean.REDO) == {str(a): None}                          # wersje z wyciszeniami powstaną z nowych ścieżek
+    assert db.get_setting(conn, clean.REDO) == {str(a): [False, None]}                 # wersje z wyciszeniami powstaną z nowych ścieżek
     assert c.post(BATCH, json={"action": "remove", "failed": True}).json()["done"] == 1 and c.get(VIEW).json()["failed"] == {"total": 0, "items": []}
     conn.execute("UPDATE asr_jobs SET state='error'")
     assert c.post(BATCH, json={"action": "remove", "items": refs(("lyrics", keys[d]))}).json()["done"] == 1

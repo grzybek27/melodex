@@ -110,6 +110,7 @@ export function cleanPanel(t, signal, cleanups) {
     if (on) { timer = setTimeout(load, POLL_MS); return; }
     if (wanted && s.status === 'ready' && s.download_url) download(s);
     wanted = false;
+    if (['none', 'error'].includes(s.status) && player.preparing && here()) timer = setTimeout(load, POLL_MS); // ▶ właśnie zleca ten plik
   }
   /** Kto słucha demo, tego dotyczy tylko fragment. */
   function showDemo(i) {
@@ -188,8 +189,8 @@ export function cleanPanel(t, signal, cleanups) {
     player.playTrack(next, same ? player.position : 0, { anyway: false, same });
   });
   make.addEventListener('click', () => press?.());
+  // Zawsze przez serwer: po rozdzieleniu od nowa gotowego pliku mogło już nie być, a ta strona o tym nie wie.
   save.addEventListener('click', () => {
-    if (state?.status === 'ready') { download(state); return; }
     wanted = true;
     drawSave(false, true);
     order();

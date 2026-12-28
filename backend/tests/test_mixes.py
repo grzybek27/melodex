@@ -74,7 +74,7 @@ def test_names():
     for bad in ("", "+2", "02", "2v5", "x", "2v1000i1", "-0", "1\n", "w", "2wv0i5", "2ww"):
         assert mixes.parse(bad) is None
     assert mixes.Spec(2, (0, 100)).label == "bez wokalu, +2 półtony" and mixes.Spec(0, (100, 0)).label == "sam wokal"
-    assert pitch.FILE_RE.fullmatch("5_-7_+0_v30i100-0a1b2c3d.mp3") and pitch.TEMP_RE.fullmatch("5_7_+2_mix-0a1b2c3d.flac.move")
+    assert pitch.FILE_RE.fullmatch("5_-7_+0_v30i100-0a1b2c3d.mp3") and all(pitch.TEMP_RE.fullmatch(f"5_7_+2_mix-0a1b2c3d.flac.{x}") for x in ("part", "move", "mix"))
     assert not pitch.FILE_RE.fullmatch("5_7_+2_Moje nagranie.mp3")
 
 

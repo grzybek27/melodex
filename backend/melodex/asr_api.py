@@ -77,6 +77,7 @@ def register(app: FastAPI) -> None:
         if not models.get(model, {}).get("ready"):
             raise HTTPException(503, "Kontener separacji jest niedostępny albo wymaga aktualizacji")
         service.order(conn, track_id, model)
+        app.state.clean.forgive(conn, track_id)
         return JSONResponse(out(conn, track), status_code=202)
 
     @app.put("/api/tracks/{track_id}/lyrics", dependencies=admin)
