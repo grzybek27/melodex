@@ -11,7 +11,8 @@ import { slotName } from './me-notify.js';
 
 const ROWS = [
   ['on', 'Pokaż dzwonek zalogowanym', 'Ikona na górze strony, obok konta. Każdy sam wybiera, o czym chce wiedzieć.'],
-  ['followed', 'Nowe utwory obserwowanych', 'Gdy w sklepie przybędzie coś od obserwowanego wykonawcy.'],
+  ['followed', 'Nowe utwory obserwowanych wykonawców', 'Gdy w sklepie przybędzie coś od obserwowanego wykonawcy.'],
+  ['watched', 'Nowe w obserwowanych gatunkach i wyszukiwaniach', 'Gdy w sklepie przybędzie coś, co pasuje do obserwowanego gatunku, kolekcji albo wyszukiwania.'],
   ['request', 'Odpowiedzi na zgłoszenia', 'Gdy zmienisz stan zgłoszonego utworu albo odpiszesz.'],
   ['access', 'Koniec pełnego dostępu', 'Tydzień przed końcem i po nim.'],
   ['access_reply', 'Odpowiedź na prośbę o dostęp', 'Gdy ją przyjmiesz albo odrzucisz.'],

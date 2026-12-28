@@ -155,7 +155,7 @@ export function setupScreen() {
           await done('Administrator jest już ustawiony. Zaloguj się.', 'info'); // np. druga karta była szybsza
           return;
         }
-        await done('Konto administratora gotowe. Wybierz teraz foldery z muzyką.', 'ok');
+        await done('Konto administratora gotowe. Zostało kilka rzeczy do ustawienia.', 'ok');
       },
     });
   });

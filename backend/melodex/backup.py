@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import accounts, db, processing
-from .config import VERSION, Settings, is_within
+from .config import VERSION, Settings, may_be_library
 
 log = logging.getLogger(__name__)
 
@@ -357,7 +357,7 @@ def _prepare(path: Path, model: sqlite3.Connection, settings: Settings, mark: st
         if not isinstance(dirs, list) or not all(isinstance(d, str) for d in dirs):
             raise ValueError("foldery")
         # Nie usuwamy ich po cichu: skan skasowałby wtedy z bazy wszystkie utwory z tych folderów.
-        if outside := [d for d in dirs if not is_within(Path(d), settings.allowed_roots)]:
+        if outside := [d for d in dirs if not may_be_library(Path(d), settings)]:
             raise BackupError(f"Kopia korzysta z folderu z muzyką, do którego ten serwer nie ma dostępu: {outside[0][:200]}. Zamontuj go pod tą samą ścieżką.")
         with db.transaction(conn):
             conn.execute("DELETE FROM sessions")

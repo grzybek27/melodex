@@ -29,6 +29,7 @@ class Access(BaseModel):
 class UserUpdate(Access):
     """Pola pominięte zostają bez zmian; innych pól konta ta droga nie zmienia."""
     role: Role = "user"
+    helper: StrictBool = False
     blocked: StrictBool = False
 
 
@@ -37,6 +38,7 @@ class NewUser(Access):
     email: str = Field("", max_length=1000)
     name: str = Field("", max_length=1000)
     role: Role = "user"
+    helper: StrictBool = False
 
 
 class BulkUpdate(Access):
@@ -97,7 +99,7 @@ def register(app: FastAPI) -> None:
         return result
 
     @app.get("/api/users", dependencies=[Depends(require_admin)])
-    def list_users(q: str = Query("", max_length=200), role: Role | None = None, access: Literal["full", "demo"] | None = None,
+    def list_users(q: str = Query("", max_length=200), role: Literal["user", "helper", "admin"] | None = None, access: Literal["full", "demo"] | None = None,
                    blocked: bool | None = None, activity: Literal["active", "inactive", "never"] | None = None,
                    group: Annotated[int | None, Query(ge=0, le=2**53)] = None,
                    sort: Literal["oldest", "newest", "name", "active"] = "oldest",
@@ -112,7 +114,9 @@ def register(app: FastAPI) -> None:
         email, name = accounts.normalize_email(body.email), accounts.clean(body.name) or ""
         if error := accounts.profile_error(email, name):
             raise HTTPException(422, error)
-        grant = {k: v for k, v in columns(body).items() if k != "role"}
+        grant = {k: v for k, v in columns(body).items() if k not in ("role", "helper")}
+        if body.role == "admin" and body.helper:
+            raise HTTPException(422, users.NO_HELPER)
         if body.role == "user":
             if body.group_id:
                 grant = groups.join(conn, body.group_id)
@@ -126,7 +130,7 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, users.NO_GROUP)
         elif body.access_until or body.download_limit:
             raise HTTPException(422, users.ALWAYS_FULL if body.access_until else users.NO_LIMIT)
-        made = users.create(conn, email, name, body.role, grant, actor)
+        made = users.create(conn, email, name, body.role, {**grant, "helper": body.helper}, actor)
         if made is None:
             raise HTTPException(409, "Ten adres ma już konto")
         user, token, expires_at = made

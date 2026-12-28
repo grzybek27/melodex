@@ -39,10 +39,10 @@ export function commentsSection(target, signal) {
         title: 'Usunąć komentarz?', text: 'Nie da się tego cofnąć.', label: 'Usuń',
         run: async () => { await accounts.deleteComment(c.id); items = items.filter((x) => x.id !== c.id); total--; draw(); },
       })) : null,
-      !session.user || c.author.id === session.user.id ? null : c.reported ? h('span.muted', { text: 'Zgłoszony administratorowi' })
+      !session.user || c.author.id === session.user.id ? null : c.reported ? h('span.muted', { text: 'Zgłoszony obsłudze sklepu' })
         : link('Zgłoś', 'comment-report', async (e) => {
           e.target.disabled = true;
-          try { await accounts.reportComment(c.id); c.reported = true; draw(); toast('Zgłoszono. Administrator to sprawdzi.', { type: 'ok' }); } catch (x) { e.target.disabled = false; actionFailed(x, 'Nie udało się zgłosić'); }
+          try { await accounts.reportComment(c.id); c.reported = true; draw(); toast('Zgłoszono. Obsługa sklepu to sprawdzi.', { type: 'ok' }); } catch (x) { e.target.disabled = false; actionFailed(x, 'Nie udało się zgłosić'); }
         }),
     ]);
   }

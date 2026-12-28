@@ -13,23 +13,25 @@ import { session } from '../session.js';
 import { setTitle } from '../brand.js';
 import { favorites } from './me-favorites.js';
 import { forYou } from './me-foryou.js';
+import { watched } from './me-watch.js';
 import { history } from './me-history.js';
 import { requests } from './me-requests.js';
 import { account } from './me-account.js';
 import { personal } from './me-prefs.js';
 import { notify } from './me-notify.js';
 import { messages } from './me-messages.js';
+import { trash } from './me-trash.js';
 
-/** Zakładka -> rodzaj nowości z session.news. */
-const NEWS = { 'dla-ciebie': 'followed', zgloszenia: 'requests', wiadomosci: 'support' };
+/** Zakładka -> rodzaje nowości z session.news. */
+const NEWS = { 'dla-ciebie': ['followed', 'watched'], zgloszenia: ['requests'], wiadomosci: ['support'] };
 function tabNews(id) {
-  const n = session.news[NEWS[id]];
+  const n = (NEWS[id] || []).reduce((sum, kind) => sum + session.news[kind], 0);
   return n ? h('b.news-badge', { testid: `news-${id}`, title: `Nowe: ${n}`, 'aria-label': `, nowe: ${n}`, text: n > 99 ? '99+' : String(n) }) : null;
 }
 
 /** [adres, nazwa, ikona, widok, wymagane funkcje serwera (wystarczy jedna), zakładka nadrzędna] */
 const TABS = [
-  ['dla-ciebie', 'Dla Ciebie', 'star', forYou, ['recommend', 'follow']],
+  ['dla-ciebie', 'Dla Ciebie', 'star', (body, signal, ctx) => (ctx.id ? watched : forYou)(body, signal, ctx), ['recommend', 'follow', 'watches']],
   ['ulubione', 'Ulubione', 'heart', favorites],
   ['listy', 'Listy', 'queue', lists],
   ['historia', 'Historia', 'clock', history, ['history']],
@@ -38,6 +40,7 @@ const TABS = [
   ['konto', 'Konto', 'user', account],
   ['personalizacja', null, null, personal, ['prefs'], 'konto'], // podstrona zakładki, bez własnej w pasku
   ['powiadomienia', null, null, notify, ['inbox', 'digest'], 'konto'],
+  ['kosz', null, null, trash, null, 'listy'], // także po wyłączeniu kosza: to, co już w nim jest, można przywrócić
 ];
 
 export function guest(root) {
@@ -100,15 +103,16 @@ function listGrid(all) {
   return [h('div.list-tools', h('div.list-tools-row', filter, sort), count), grid];
 }
 
-async function lists(body) {
-  await session.refreshLibrary();
+async function lists(body, signal) {
+  const [deleted] = await Promise.all([accounts.deletedLists(signal).then((t) => t.items.length, () => 0), session.refreshLibrary()]); // błąd kosza nie psuje zakładki
   const add = h('button.btn.primary', { type: 'button', testid: 'new-list' }, icon('plus'), 'Nowa lista');
   add.addEventListener('click', () => listDialog({ onSaved: (l) => navigate(listHref(l)) }));
   const can = (f) => session.features.has(f);
   const imp = can('list-import') && h('button.btn', { type: 'button', testid: 'import-list', on: { click: () => importDialog((l) => navigate(listHref(l))) } }, icon('folderOpen'), 'Importuj z pliku');
   const way = can('similar') && h('a.btn.ghost', { href: '#/path', testid: 'path-link', text: 'Droga do…' });
   const others = can('list-share') && h('a.btn.ghost', { href: '#/lists', testid: 'public-lists', text: 'Publiczne listy' });
-  body.append(h('div.actions', add, imp || null, others || null, way || null), ...(session.lists.length ? listGrid(session.lists)
+  const bin = deleted > 0 && h('a.btn.ghost', { href: '#/me/kosz', testid: 'trash-link' }, icon('trash'), `Usunięte listy (${deleted})`);
+  body.append(h('div.actions', add, imp || null, others || null, way || null, bin || null), ...(session.lists.length ? listGrid(session.lists)
     : [emptyState('queue', 'Nie masz jeszcze list', 'Utwórz pierwszą albo użyj przycisku „Dodaj do listy” przy dowolnym utworze.')]));
 }
 

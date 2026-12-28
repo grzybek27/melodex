@@ -24,12 +24,12 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
   jednorazowe dopełnienie skrótów starej biblioteki 0,3 s, przeniesienie wszystkich plików 1,2 s. Usługa dopełnia skróty już po skanie, w tle.
 - **Sesje w bazie**, nie w samym podpisanym ciasteczku: tylko tak da się pokazać urządzenia i wylogować jedno z nich.
   W bazie leży skrót tokenu. Ciasteczko HttpOnly, SameSite=Strict.
-- **E-mail nigdy nie jest publiczny.** Inni widzą wyłącznie nazwę wyświetlaną. Adres widzi właściciel i administrator.
+- **E-mail nigdy nie jest publiczny.** Inni widzą wyłącznie nazwę wyświetlaną. Adres widzi właściciel i administrator, a pomocnik tylko za zgodą administratora.
 - E-mail porównujemy bez rozróżniania wielkości liter. Bez SMTP adres jest niepotwierdzony, więc nie wolno go traktować jako dowodu tożsamości.
 - Cudza lista prywatna daje `404`, nie `403`, żeby nie zdradzać jej istnienia.
 - Limit prób obejmuje logowanie, rejestrację i reset hasła. Rejestracja ma osobny licznik na IP, żeby nie blokowała logowania.
 - `409` przy rejestracji zdradza, że adres ma już konto. Bez SMTP nie da się tego uniknąć: to świadomy kompromis.
-- Usunięcie konta kasuje jego listy i ulubione. Utwory dodane przez nie do cudzych list zostają, z `added_by: null`.
+- Usunięcie konta kasuje jego listy, także te w koszu, i ulubione. Utwory dodane przez nie do cudzych list zostają, z `added_by: null`.
 - Zawsze musi zostać co najmniej jeden aktywny administrator (`409` przy próbie usunięcia, blokady lub odebrania roli ostatniemu).
 - Błędy jak dotąd: `{"detail": "opis po polsku"}`; 401 = brak sesji, 403 = brak uprawnień, 422 = błędne dane.
 
@@ -57,7 +57,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 | GET | `/api/me/favorites` | `{"items": [...]}`: ten sam kształt pozycji co w liście, najnowsze pierwsze |
 | PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem |
 | GET, POST | `/api/lists` | moje listy i te, które współtworzę; `{name, description}` |
-| GET, PATCH, DELETE | `/api/lists/{id}` | `{...ListSummary, items: [{item_id, track, title, artist, added_by, added_at}]}` |
+| GET, PATCH, DELETE | `/api/lists/{id}` | `{...ListSummary, items: [{item_id, track, title, artist, added_by, added_at}]}`; DELETE przenosi listę do kosza, patrz „Kosz na usunięte listy” |
 | POST | `/api/lists/{id}/items` | `{track_ids: [...]}` (do 500) -> `{added, skipped}`; duplikaty są pomijane |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [...]}` |
 | GET 🔒 | `/api/users` | konta dla administratora, z wyszukiwaniem i stronami |
@@ -67,7 +67,7 @@ Status: backend etapów 1 i 2 gotowy (dokładny opis endpointów w `API.md`), et
 
 `GET /api/users?q=&limit=&offset=` -> `{total, items: [User + blocked]}`; pełny opis panelu użytkowników: [API.md](API.md), „Zarządzanie kontami”
 
-`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`
+`User = {id, name, email, role: "user"|"admin", helper, can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`
 `ListSummary = {id, name, description, visibility, role: "owner"|"editor"|"viewer", owner: {id, name}, track_count, total_duration, cover_track_ids: [do 4], updated_at}`
 
 ### Demo i pełny dostęp
@@ -134,6 +134,42 @@ Lista z warunkami w `lists.rule` (JSON, schemat 25) i bez wierszy w `list_items`
 - Kategoria, która zniknęła, zostaje w warunkach: lista jest pusta i wypełni się, gdy kategoria wróci.
 - Administrator ma włącznik i limit na konto. Wyłączenie blokuje tworzenie i zmianę warunków; istniejące listy, linki i półka na stronie głównej działają dalej.
 
+### Kosz na usunięte listy (`list_trash`)
+
+Usuniętą listę właściciel może przywrócić przez 30 dni. Endpointy: [API.md](API.md), „Kosz na usunięte listy”.
+
+- Usunięcie kasuje wiersz z `lists`, więc lista od razu znika wszędzie: z linku, ze spisu publicznego, u współtwórców, ze strony głównej i z limitu.
+  W tej samej transakcji jej pełna migawka trafia do `deleted_lists`, a komentarze do `deleted_list_comments` (schemat 33). Tabela, która dostanie klucz do listy, musi wejść też do migawki; pilnuje tego test.
+- Wraca wszystko: kolejność, notatki, tonacje, warunki, współtwórcy, komentarze ze zgłoszeniami, link, zaproszenie i półka „Wybrane przez sklep”, jeśli administrator nie wskazał w tym czasie innej listy.
+  Lista odzyskuje dawne `id`, a gdy jest już zajęte, dostaje nowe. Konta usunięte w tym czasie są pomijane, a utwory, których już nie ma, są niedostępne jak na każdej liście.
+- Przywrócenie pilnuje limitów: 200 list na konto, limitu list z warunkami i 200 list współtworzonych. Lista, która się nie mieści, zostaje w koszu, a odpowiedź mówi, co zrobić.
+  Współtwórca z kompletem list nie blokuje powrotu: listę można przywrócić bez niego.
+- Po 30 dniach lista znika na stałe: przy okazji porządków w statystykach i przy każdym otwarciu kosza.
+- Kosz jednego konta mieści 200 list i 20 MB. Ponad to najstarsze znikają przed terminem; strona uprzedza o tym, gdy kosz jest prawie pełny.
+- Kosz widzi tylko właściciel. Administrator ma sam włącznik, bez nazw i zawartości. Usunięcie konta kasuje jego kosz, a z cudzych koszy jego komentarze. Kopia zapasowa obejmuje kosz.
+- Wyłączenie niczego nie kasuje: następne usunięcia są od razu na stałe, a listy z kosza można przywrócić do ich terminu.
+  Gdy strona obiecała powrót (`promised=true`), a administrator wyłączył kosz chwilę wcześniej, serwer niczego nie usuwa i odpowiada `409`.
+
+### Obserwowanie gatunków i wyszukiwań (`watches`)
+
+Klient zapisuje gatunek, dekadę, kolekcję albo wyszukiwanie i dostaje znać pod dzwonkiem, gdy pojawi się coś nowego. Szuka ta sama wyszukiwarka co w katalogu. Wszystko poniżej wymaga sesji; `409`: administrator wyłączył funkcję.
+
+| Metoda i ścieżka | Opis |
+|---|---|
+| GET `/api/me/watches` | `{items: [Watch], until}`, najpierw te, w których jest coś nowego, `no-store`. `until`: data najnowszego utworu w sklepie, do odesłania przy oznaczaniu wszystkich |
+| POST `/api/me/watches` | `{q, category}` -> `201` Watch, a `200`, gdy to samo jest już obserwowane. `422`: limit na konto, niezrozumiałe albo puste warunki, kategoria inna niż gatunek, dekada i kolekcja |
+| DELETE `/api/me/watches/{id}` | -> `{q, category, category_name, since, seen}`; to samo wysłane w `POST` cofa rezygnację, razem z tym, co było nowe. `404` także dla cudzego |
+| GET `/api/me/watches/{id}/new?after=&limit=&offset=` | `{watch, total, items: [Track]}`: pasujące utwory dodane po `after` (bez niego: jeszcze nieobejrzane), najnowsze pierwsze, `no-store` |
+| POST `/api/me/watches/seen` | `{id?, until?}` -> `204`; bez `id` wszystkie. `until`: data najnowszego obejrzanego utworu, dodane po niej dalej są nowe |
+
+`Watch = {id, q, category, category_name, gone, total, new, since, seen}`; `q` i `category` jak w `Rule` ([API.md](API.md)), `total`: ile pasuje razem, `new`: ile jeszcze nieobejrzanych, `gone`: kategorii nie ma teraz w sklepie.
+
+- Nowy jest utwór dodany później niż najnowszy, który ta osoba już widziała. To, co było w sklepie w chwili zapisu, nie jest nowe, a to, co trwający skan dopisze chwilę później, już tak.
+- Kategoria, która zniknęła, zostaje pod zapamiętaną nazwą i działa dalej, gdy wróci.
+- „Nowości” i innych list układanych przez sklep nie da się obserwować, bo zmieniają się same. Wielkość liter i polskie znaki nie robią z wyszukiwania drugiego obserwowania.
+- Nic nie działa w tle. Wynik zostaje w tabeli `watches` razem ze stanem tego, co doszło, więc serwer szuka ponownie dopiero, gdy coś przybyło albo zniknęło. Póki jest coś nieobejrzanego, sprawdza też co 15 minut, bo gatunek z Navidrome, tempo i tekst utwór dostaje dopiero po dodaniu.
+- Administrator ma włącznik i limit na konto, ale nie widzi, kto co obserwuje. Wyłączenie chowa przyciski i powiadomienia, a zapisane obserwowania czekają; po włączeniu każde ma najwyżej jedno powiadomienie z łączną liczbą nowych.
+
 ### Gatunki z Navidrome (`navidrome`)
 
 Domyślnie gatunki pochodzą z tagów plików. Po połączeniu gatunek z Navidrome ma pierwszeństwo, a utwór bez dopasowania, bez gatunku w Navidrome
@@ -188,7 +224,7 @@ Wszystko pod `/api/me` wymaga sesji (`401` dla gościa) i dotyczy wyłącznie w�
 | recommend | GET `/api/me/recommended?limit=` | `{items: [{track, reason: {kind: "artist"\|"chosen"\|"genre"\|"popular", name}}]}`; liczone lokalnie z ulubionych, list, ocen, obserwowanych i historii. Bez utworów już ulubionych i niedawno słuchanych; najwyżej 3 jednego wykonawcy. Bez danych: `popular` |
 | track-key | PUT, DELETE `/api/me/keys/{track_id}` | `{semitones}` (−12…12, bez 0; 0 działa jak DELETE), `204` |
 
-- `GET /api/me/library` zwraca dodatkowo `following: [artist]`, `keys: {"<track_id>": semitones}`, `ratings: {"<track_id>": 1–5}` (tylko dla włączonych funkcji).
+- `GET /api/me/library` zwraca dodatkowo `following: [artist]`, `keys: {"<track_id>": semitones}`, `ratings: {"<track_id>": 1–5}`, `watches: [{id, q, category}]` (tylko dla włączonych funkcji).
 - `HistoryItem = {id, kind, at, track: Track|null, title, artist}`; `track: null`, gdy plik zniknął.
 - `MyStats = {plays, downloads, seconds, days: [{date: "2026-12-26", plays, seconds}], artists: [{name, plays}], tracks: [{track, plays}]}`: do 10 wykonawców i utworów;
   `days` bez luk dla `30`, a dla `365` i `0` pogrupowane po miesiącach (`date` = pierwszy dzień miesiąca). Dni liczone w strefie serwera.
@@ -223,11 +259,12 @@ Dzwonek obok konta, gdy serwer zgłosi `"inbox"` w `features`. Które rodzaje is
 | GET `/api/me/inbox` | `{unread, kinds: [rodzaj], items: [{id, kind, at, read, data}]}`, najnowsze pierwsze, `no-store`; `kinds` = rodzaje, które ta osoba dostaje |
 | POST `/api/me/inbox/read` | `{id}` albo `{}` = wszystkie -> jak GET |
 | DELETE `/api/me/inbox/{id}`, DELETE `/api/me/inbox` | usuwa jedno albo wszystkie, `204`; to samo powiadomienie już nie wróci |
-| GET, PUT `/api/me/inbox/settings` | `{followed, request, access, access_reply, support_reply, broadcast}`: czego chce; tylko rodzaje, na które pozwala administrator. `PUT` przyjmuje podzbiór |
+| GET, PUT `/api/me/inbox/settings` | `{followed, watched, request, access, access_reply, support_reply, broadcast}`: czego chce; tylko rodzaje, na które pozwala administrator. `PUT` przyjmuje podzbiór |
 
 | `kind` | Kiedy | `data` |
 |---|---|---|
 | `followed` | nowe utwory obserwowanego wykonawcy; jeden wpis na wykonawcę | `{artist, count}` |
+| `watched` | nowe utwory w obserwowanym gatunku, dekadzie, kolekcji albo wyszukiwaniu; jeden wpis na obserwowanie | `{id, q, category, category_name, count, after}`; `after`: do `GET /api/me/watches/{id}/new` |
 | `request` | odpowiedź na zgłoszenie utworu; jeden wpis na zgłoszenie | `{id, title, artist, status, reply}` |
 | `access` | 7 dni przed końcem pełnego dostępu i po nim (do 14 dni) | `{until: "RRRR-MM-DD", ended}` |
 | `access_reply` | decyzja o prośbie o dostęp | `{ok, until?, text?}`; `until`: ostatni dzień dostępu, `text`: dopisek administratora |
@@ -235,8 +272,8 @@ Dzwonek obok konta, gdy serwer zgłosi `"inbox"` w `features`. Które rodzaje is
 | `broadcast` | wiadomość administratora do klientów | `{title, text, link?}` |
 
 - `GET /api/auth/me` ma dla zalogowanego `inbox: {unread, kinds}`; pola nie ma, gdy dzwonek jest wyłączony.
-- Stan „nowe” jest jeden. Przeczytanie wpisu `followed`, `request` albo `support_reply` zmniejsza też `news`, a obejrzenie „Dla Ciebie”, „Zgłoszeń” lub rozmowy oznacza wpisy pod dzwonkiem. Licznik przy „Moja muzyka” pokazuje tylko to, czego nie liczy dzwonek.
-- `followed`, `request` i `access` powstają przy odczycie z tego, co jest w bazie. Inny rodzaj dodaje `inbox.add(conn, user_id, kind, data, key=None)` w transakcji miejsca, w którym coś się stało: `key` pilnuje, żeby to samo nie przyszło dwa razy, a wynik `False` znaczy, że wpisu nie dodano (wyłączony rodzaj albo powtórka). Wiadomości od obsługi zapisuje `inbox.post(conn, user_ids, kind, data, key)` niezależnie od włączników, więc pokażą się po włączeniu, a `inbox.withdraw(conn, key)` je zabiera.
+- Stan „nowe” jest jeden. Przeczytanie wpisu `followed`, `watched`, `request` albo `support_reply` zmniejsza też `news`, a obejrzenie „Dla Ciebie”, nowych z obserwowania, „Zgłoszeń” lub rozmowy oznacza wpisy pod dzwonkiem. Licznik przy „Moja muzyka” pokazuje tylko to, czego nie liczy dzwonek.
+- `followed`, `watched`, `request` i `access` powstają przy odczycie z tego, co jest w bazie. Inny rodzaj dodaje `inbox.add(conn, user_id, kind, data, key=None)` w transakcji miejsca, w którym coś się stało: `key` pilnuje, żeby to samo nie przyszło dwa razy, a wynik `False` znaczy, że wpisu nie dodano (wyłączony rodzaj albo powtórka). Wiadomości od obsługi zapisuje `inbox.post(conn, user_ids, kind, data, key)` niezależnie od włączników, więc pokażą się po włączeniu, a `inbox.withdraw(conn, key)` je zabiera.
 - Wpisy znikają po 60 dniach; na koncie jest ich najwyżej 100, nie licząc nieprzeczytanych nowości.
 
 ### E-mail z nowościami
@@ -265,10 +302,10 @@ Działa, gdy serwer zgłosi `"digest"` w `features`: administrator włączył wy
 | | POST `/api/tracks/{id}/comments` | `{text}` (1–1000 znaków po obcięciu spacji) -> `Comment`; `429` powyżej 5 na minutę |
 | | GET, POST `/api/shared/{token}/comments` | to samo pod listą `public`; `404` dla innych |
 | | GET `/api/lists/{id}` | dodatkowo `share_token` listy `public` (inaczej `null`), żeby właściciel i współtwórca widzieli jej komentarze |
-| | DELETE `/api/comments/{id}` | autor swój, administrator każdy; właściciel listy także pod swoją listą. `204` |
+| | DELETE `/api/comments/{id}` | autor swój, administrator i pomocnik z działem „komentarze” każdy; właściciel listy także pod swoją listą. `204` |
 | | POST `/api/comments/{id}/report` | zgłasza raz na konto, `204`; komentarz zostaje widoczny |
-| | GET 🔒 `/api/comments/reported?limit=&offset=` | `{total, items: [Comment + reports, target: {kind: "track"\|"list", id, name, share_token?}]}` |
-| | POST 🔒 `/api/comments/{id}/dismiss` | odrzuca zgłoszenia, `204` |
+| | GET 🔑 `/api/comments/reported?limit=&offset=` | `{total, items: [Comment + reports, target: {kind: "track"\|"list", id, name, share_token?}]}` |
+| | POST 🔑 `/api/comments/{id}/dismiss` | odrzuca zgłoszenia, `204` |
 | | GET, PUT 🔒 `/api/settings/accounts` | dodatkowo `comments: true\|false`; przy `PUT` każde pole jest opcjonalne |
 | mail | GET, PUT 🔒 `/api/settings/mail` | `MailSettings`; `PUT` bez `password` zostawia zapisane tylko przy tym samym `host`, `port` i `username`, inaczej `422` |
 | | DELETE 🔒 `/api/settings/mail` | wyłącza i usuwa dane -> `MailSettings` |
@@ -279,4 +316,25 @@ Działa, gdy serwer zgłosi `"digest"` w `features`: administrator włączył wy
 - `MailSettings = {enabled, host, port, security: "starttls"|"tls"|"none", username, has_password, from_address, site_url}`; hasło jest tylko do zapisu.
 - `GET /api/auth/me` → `mail: true` tylko przy włączonej poczcie. UI pokazuje wtedy „Nie pamiętam hasła”.
 - `site_url` to adres strony w wiadomościach; nigdy nie pochodzi z nagłówka `Host`. Link jak w `reset-link`, ważny 1 h.
-- Komentarze zablokowanego konta są ukryte. Usunięcie konta usuwa jego komentarze, oceny, historię, obserwowanych, tonacje i avatar.
+- Komentarze zablokowanego konta są ukryte. Usunięcie konta usuwa jego komentarze, oceny, historię, wszystko, co obserwuje, tonacje i avatar.
+
+## Pomocnik
+
+Zwykłe konto, które dodatkowo załatwia sprawy klientów. Rolę nadaje i odbiera administrator (`helper` w `/api/users`), a działy włącza dla wszystkich pomocników naraz.
+Ustawienia serwera, kopie, hasła i konta pozostają tylko dla administratora: serwer wpuszcza pomocnika wyłącznie do tras z oznaczeniem 🔑.
+
+| Dział | Co wolno |
+|---|---|
+| `support` | czytać rozmowy, odpowiadać, zamykać i otwierać (usuwa tylko administrator) |
+| `requests` | zmieniać status i opis zgłoszeń utworów, łączyć je i usuwać |
+| `access` | zgadzać się na pełny dostęp i odmawiać; o własnej prośbie decyduje administrator (`409`) |
+| `comments` | odrzucać zgłoszenia komentarzy i usuwać komentarze |
+
+| Metoda i ścieżka | Opis |
+|---|---|
+| GET, PUT 🔒 `/api/settings/helpers` | `{on, support, requests, access, comments, emails}`; `PUT` przyjmuje podzbiór i zwraca całość. `emails`: czy pomocnicy widzą adresy klientów, domyślnie nie (wtedy `email: null`). `on: false` odbiera wszystko od razu, a role zostają |
+| GET `/api/auth/me` | pomocnik dostaje `desk: {areas: [dział], waiting: {dział: liczba spraw}}`. Pola nie ma, gdy to nie pomocnik albo wszystkie działy są wyłączone |
+
+- Wyłączony dział daje `403` przy następnym zapytaniu, bez wylogowania.
+- Klient widzi zawsze „Obsługa sklepu”. Administrator widzi, kto odpisał (`author`), a w dzienniku kont: kto dał dostęp, usunął komentarz albo zgłoszenie.
+- Pełne utwory, limity i to, co widać w katalogu, działają u pomocnika jak u każdego zwykłego konta.

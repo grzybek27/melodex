@@ -91,7 +91,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `inbox` (KONTA.md, „Powiadomienia”), `quota` i `group` (nazwa grupy, jeśli administrator pozwolił ją pokazać, inaczej `null`). `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `inbox` (KONTA.md, „Powiadomienia”), `quota` i `group` (nazwa grupy, jeśli administrator pozwolił ją pokazać, inaczej `null`). `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "watched": 1, "requests": 1}`: nowe utwory obserwowanych wykonawców oraz gatunków i wyszukiwań, nieobejrzane odpowiedzi na zgłoszenia, administrator `server_alert` (patrz „Stan serwera”), a pomocnik `desk` (KONTA.md, „Pomocnik”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -100,9 +100,9 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
-`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `clean`: odtwarzaj bez wybranych treści, `clean_kinds`: których (`["vulgar"]`, gdy wyłączone); `avatar_url` to gotowy adres obrazu albo `null`.
+`User = {id, name, email, role: "user"|"admin", helper, can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `helper`: pomocnik, zawsze `false` u administratora; `clean`: odtwarzaj bez wybranych treści, `clean_kinds`: których (`["vulgar"]`, gdy wyłączone); `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
-Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
+Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator, a pomocnik wtedy, gdy administrator na to pozwoli.
 
 ### Zarządzanie kontami 🔒
 
@@ -111,16 +111,16 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/users?q=&role=&access=&blocked=&activity=&group=&sort=oldest&limit=50&offset=0` | `{"total": 2, "items": [AdminUser]}`. `q`: nazwa i e-mail, bez polskich znaków; `role`: `user`, `admin`; `access`: `full` (także każdy administrator), `demo`; `blocked`: `true`, `false`; `activity`: `active` (ostatnie 30 dni), `inactive` (dawniej), `never`; `group`: numer grupy, `0` = bez grupy; `sort`: `oldest`, `newest`, `name`, `active`; `limit` do 1000 |
+| GET | `/api/users?q=&role=&access=&blocked=&activity=&group=&sort=oldest&limit=50&offset=0` | `{"total": 2, "items": [AdminUser]}`. `q`: nazwa i e-mail, bez polskich znaków; `role`: `user` (bez pomocników), `helper`, `admin`; `access`: `full` (także każdy administrator), `demo`; `blocked`: `true`, `false`; `activity`: `active` (ostatnie 30 dni), `inactive` (dawniej), `never`; `group`: numer grupy, `0` = bez grupy; `sort`: `oldest`, `newest`, `name`, `active`; `limit` do 1000 |
 | GET | `/api/users/summary` | `{total, new, active, full, blocked}`; `new` i `active` z ostatnich 30 dni, `full` jak filtr `access=full` |
-| POST | `/api/users` | `{email, name, role?, group_id?}` albo `{…, can_download?, access_until?, download_limit?}` -> `201` `{"user": AdminUser, "link": ResetLink}`. Działa też przy wyłączonej rejestracji. Hasła nie przyjmuje ani nie zwraca (`422`): ustawia je właściciel konta linkiem. Pominięty dostęp i limit bierze z `new_access`. `409` zajęty adres |
+| POST | `/api/users` | `{email, name, role?, helper?, group_id?}` albo `{…, can_download?, access_until?, download_limit?}` -> `201` `{"user": AdminUser, "link": ResetLink}`. Działa też przy wyłączonej rejestracji. Hasła nie przyjmuje ani nie zwraca (`422`): ustawia je właściciel konta linkiem. Pominięty dostęp i limit bierze z `new_access`. `409` zajęty adres |
 | GET | `/api/users/{id}` | AdminUser + `quota`, `counts: {favorites, lists, comments, requests}` i `sessions` jak w `GET /api/me/sessions`. Tylko liczby: treści list i historii słuchania administrator nie dostaje |
-| PATCH | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download, access_until, download_limit}` albo `group_id` zamiast dostępu i limitu -> AdminUser. Działa od razu, blokada kończy sesje. `access_until` tylko razem z `can_download: true`; samo `can_download: true` znaczy dostęp bez końca. `422`: dzień, który już minął. `409`: termin albo limit dla administratora, własna rola lub blokada albo nie zostałby żaden aktywny administrator |
+| PATCH | `/api/users/{id}` | dowolny podzbiór `{role, helper, blocked, can_download, access_until, download_limit}` albo `group_id` zamiast dostępu i limitu -> AdminUser. Nadanie roli administratora odbiera rolę pomocnika; `409`: `helper` dla administratora. Działa od razu, blokada kończy sesje. `access_until` tylko razem z `can_download: true`; samo `can_download: true` znaczy dostęp bez końca. `422`: dzień, który już minął. `409`: termin albo limit dla administratora, własna rola lub blokada albo nie zostałby żaden aktywny administrator |
 | DELETE | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej (własne konto usuwa się przez `DELETE /api/me`) |
 | DELETE | `/api/users/{id}/sessions` | wylogowuje ze wszystkich urządzeń, `204`; na własnym koncie poza bieżącym |
 | POST | `/api/users/{id}/reset-link` | `ResetLink = {token, path: "#/reset/<token>", expires_at}`; ważny 24 h, nowy unieważnia poprzedni |
 | POST | `/api/users/bulk` | `{ids: [1–500], can_download, access_until?}`, `{ids, download_limit}`, `{ids, group_id}` albo `{ids, blocked}` -> `{changed, unchanged, failed: [{id, name, reason}]}`. Odmowa (własne konto, zabranie dostępu administratorowi, nieistniejące konto) nie zatrzymuje pozostałych. Rola i usuwanie tylko pojedynczo |
-| GET | `/api/users/log?limit=20&offset=0` | `{total, items: [{id, at, actor, action, target, detail}]}`, najnowsze pierwsze. `actor` i `target` to nazwy z chwili zmiany. `action`: `created`, `role_admin`, `role_user`, `access_on`, `access_off`, `limit_on`, `limit_off`, `group_on`, `group_off`, `group_created`, `group_changed`, `group_deleted` (w `target` nazwa grupy), `blocked`, `unblocked`, `reset_link`, `sessions_ended`, `deleted`. `detail`: dopisek dla człowieka, np. `do 31.12.2026` albo `10 na dzień`, zwykle `null` |
+| GET | `/api/users/log?limit=20&offset=0` | `{total, items: [{id, at, actor, action, target, detail}]}`, najnowsze pierwsze. `actor` i `target` to nazwy z chwili zmiany. `action`: `created`, `role_admin`, `role_user`, `helper_on`, `helper_off`, `access_on`, `access_off`, `limit_on`, `limit_off`, `group_on`, `group_off`, `group_created`, `group_changed`, `group_deleted` (w `target` nazwa grupy), `blocked`, `unblocked`, `reset_link`, `sessions_ended`, `deleted`, `request_deleted` (usunięte zgłoszenie utworu, w `target` „Wykonawca – Tytuł”), `comment_deleted` (cudzy komentarz usunięty przez obsługę; w `target` autor, w `detail` początek treści). `detail`: dopisek dla człowieka, np. `do 31.12.2026` albo `10 na dzień`, zwykle `null` |
 
 - Aktywny administrator to taki, który nie jest zablokowany i choć raz się zalogował.
 - Dziennik trzyma 1000 ostatnich wpisów, bez adresów e-mail, IP, haseł i linków. Zmiana, która już obowiązywała, nie dodaje wpisu.
@@ -153,8 +153,8 @@ Administrator włącza osobno prośby i kody. Zwykłe konto widzi wtedy w `featu
 | DELETE | `/api/me/access-request` | wycofuje czekającą prośbę, `204` |
 | POST | `/api/me/code` | `{code, check}` -> `{access_until, download_limit, group}`. `check: true` tylko mówi, co daje kod. `404`: nie ma takiego kodu; `409`: kod nie działa, jest już użyty albo dałby mniej niż obecny dostęp (wtedy zostaje do wykorzystania); `429`: za dużo złych kodów |
 | GET, PUT 🔒 | `/api/settings/joining` | `{requests, codes, waiting}`; PUT przyjmuje podzbiór `{requests, codes}` |
-| GET 🔒 | `/api/settings/joining/requests` | `{total, items: [{user: {id, name, email, created_at, access_until}, note, created_at}]}`, najstarsze pierwsze |
-| POST 🔒 | `/api/settings/joining/requests/{user_id}` | `{decision: "grant"\|"decline", answer?}` i przy zgodzie `group_id` albo `can_download, access_until?, download_limit?` -> jak GET. `404`: prośba już nie czeka |
+| GET 🔑 | `/api/settings/joining/requests` | `{total, groups: [Group], items: [{user: {id, name, email, created_at, access_until}, note, created_at}]}`, najstarsze pierwsze. `groups`: grupy z pełnym dostępem, do których można przypisać osobę, bez `note`, `members` i `visible` |
+| POST 🔑 | `/api/settings/joining/requests/{user_id}` | `{decision: "grant"\|"decline", answer?}` i przy zgodzie `group_id` albo `can_download, access_until?, download_limit?` -> jak GET. `404`: prośba już nie czeka, `409`: własna prośba |
 | GET 🔒 | `/api/settings/joining/codes?limit&offset` | `{total, items: [Code]}`, najnowsze pierwsze |
 | POST 🔒 | `/api/settings/joining/codes` | `{note?, count?: 1–200, code?, group_id? \| days?, download_limit?, max_uses?, valid_until?}` -> `201` `{items: [Code]}`. `max_uses`: domyślnie 1, `null` = bez ograniczeń; `days: null` = bez końca |
 | PATCH, DELETE 🔒 | `/api/settings/joining/codes/{id}` | `{active}` albo usunięcie, `204`. Przyznany już dostęp zostaje |
@@ -174,12 +174,12 @@ Rozmowy klientów z obsługą. Zwykłe konto widzi `support` w `features` i licz
 | GET | `/api/me/support/{id}` | Thread + `messages: [{id, staff, text, at}]`, najstarsze pierwsze |
 | POST | `/api/me/support/{id}` | `{text}` dopisuje -> jak GET. Zamknięta rozmowa otwiera się ponownie |
 | POST | `/api/me/support/{id}/seen` | odpowiedź przeczytana, `204`; gasi też wpis pod dzwonkiem |
-| GET, PUT 🔒 | `/api/settings/support` | `{on, bell, mail, waiting}`; PUT przyjmuje `{on}`. `bell`: czy dzwonek pokazuje odpowiedzi, `waiting`: ile otwartych rozmów czeka na odpowiedź (bez zablokowanych kont) |
-| GET 🔒 | `/api/settings/support/threads?state=open\|closed&limit&offset` | `{total, waiting, items: [Thread]}`, czekające na odpowiedź pierwsze |
-| GET, PATCH, DELETE 🔒 | `/api/settings/support/threads/{id}` | cała rozmowa; `{closed}` -> jak GET; usunięcie także u klienta, `204` |
-| POST 🔒 | `/api/settings/support/threads/{id}` | `{text, close?}` -> jak GET. Odpowiedź trafia do rozmowy, pod dzwonek i, gdy działa poczta, na e-mail |
+| GET 🔑, PUT 🔒 | `/api/settings/support` | `{on, bell, mail, waiting}`; PUT przyjmuje `{on}`. `bell`: czy dzwonek pokazuje odpowiedzi, `waiting`: ile otwartych rozmów czeka na odpowiedź (bez zablokowanych kont) |
+| GET 🔑 | `/api/settings/support/threads?state=open\|closed&limit&offset` | `{total, waiting, items: [Thread]}`, czekające na odpowiedź pierwsze |
+| GET, PATCH 🔑, DELETE 🔒 | `/api/settings/support/threads/{id}` | cała rozmowa; `{closed}` -> jak GET; usunięcie także u klienta, `204` |
+| POST 🔑 | `/api/settings/support/threads/{id}` | `{text, close?}` -> jak GET. Odpowiedź trafia do rozmowy, pod dzwonek i, gdy działa poczta, na e-mail |
 
-`Thread = {id, subject, track: {id|null, name}|null, closed, waiting, created_at, updated_at, last: {staff, text}}`, u klienta także `news`, u administratora `user: {id, name, email, blocked}`.
+`Thread = {id, subject, track: {id|null, name}|null, closed, waiting, created_at, updated_at, last: {staff, text}}`, u klienta także `news`, u obsługi `user: {id, name, email, blocked}`, a przy odpowiedziach `author`: kto odpisał. Klient tego nie dostaje, widzi „Obsługa sklepu”.
 Po wyłączeniu nikt nie pisze ani nie odpowiada, a rozmowy zostają. Wyłączony dzwonek niczego nie zatrzymuje: odpowiedź jest w rozmowie, a pod dzwonkiem pojawi się po jego włączeniu.
 
 Wiadomość administratora do klientów, tylko pod dzwonek:
@@ -200,13 +200,13 @@ Wiadomość administratora do klientów, tylko pod dzwonek:
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary], "following": [wykonawca], "keys": {"<id>": półtony}, "ratings": {"<id>": 1–5}}`; bez utworów, których plik zniknął |
+| GET | `/api/me/library` | `{"favorites": [id], "lists": [ListSummary], "following": [wykonawca], "keys": {"<id>": półtony}, "ratings": {"<id>": 1–5}, "watches": [{"id", "q", "category"}]}`; bez utworów, których plik zniknął |
 | GET | `/api/me/favorites` | `{"items": [ListItem]}`, najnowsze pierwsze |
 | PUT, DELETE | `/api/me/favorites/{track_id}` | `204`, powtórzenie nie jest błędem; `404` nieznany utwór (tylko PUT) |
 | GET | `/api/lists` | `{"items": [ListSummary]}`, własne i współtworzone (`role: "editor"`), ostatnio zmienione pierwsze |
 | POST | `/api/lists` | `{name, description}` -> `201` ListSummary. Nazwa 1–80 znaków, opis do 300, najwyżej 200 list na konto |
 | GET | `/api/lists/{id}` | ListSummary + `"items": [ListItem]` i `share_token` (tylko dla `public`, inaczej `null`); cudza lista daje `404`, także administratorowi |
-| PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `204`. Tylko właściciel, współtwórca dostaje `403` |
+| PATCH, DELETE | `/api/lists/{id}` | PATCH: podzbiór `{name, description}` -> ListSummary; DELETE: `{"trash_id": 7}`, patrz „Kosz na usunięte listy”. Tylko właściciel, współtwórca dostaje `403` |
 | POST | `/api/lists/{id}/items` | `{track_ids: [1–500], stage?: [{track_id, note, semitones}]}` -> `{added, skipped}`; pomijane są duplikaty i nieznane utwory. `stage` nadaje notatki i tonacje tylko nowym pozycjom (cofnięcie usunięcia, kopia, import). Lista mieści 5000 pozycji (`422`) |
 | DELETE | `/api/lists/{id}/items` | `{item_ids: [1–500]}` -> `204` |
 | GET | `/api/lists/{id}/stage` | Stage: wszystko na występ w jednej odpowiedzi. Właściciel i współtwórca, obcy `404`; `403`, gdy `stage` jest wyłączone. `?text=false` pomija teksty (dopytywanie o tonacje) |
@@ -247,6 +247,24 @@ Rule = {"q": "remix rok:2010-2020", "category": "genre:Dance", "sort": "new", "l
 - ListSummary takiej listy ma dodatkowo `"live": true`, a u właściciela także `rule` z polem `category_name` (`null`, gdy kategorii już nie ma). W ListItem `item_id` jest równe id utworu, `added_by` to `null`, a `added_at` to data dodania do katalogu.
 - `POST` i `DELETE` pozycji, zmiana kolejności i nowe zaproszenie dają `409`. Po wyłączeniu funkcji `409` dają też tworzenie, zmiana warunków i podgląd.
 
+#### Kosz na usunięte listy
+
+Usunięte listy trafiają do kosza, gdy serwer zgłosi `"list_trash"` w `features`. Każdy widzi tylko swój kosz, także po wyłączeniu funkcji. Opis zachowania: [KONTA.md](KONTA.md).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| DELETE | `/api/lists/{id}?promised=true` | `{"trash_id": 7}`; `null`: kosz jest wyłączony i lista zniknęła na stałe. `promised` (domyślnie `false`): pytanie obiecało, że listę da się przywrócić; gdy to już nieprawda, `409` i lista zostaje |
+| GET | `/api/me/deleted-lists` | `{on, days: 30, nearly_full, items: [{id, name, track_count, deleted_at, days_left, shared, live}]}`, ostatnio usunięte pierwsze. `nearly_full`: następne usunięte listy mogą wypchnąć najstarsze przed terminem |
+| POST | `/api/me/deleted-lists/{id}/restore` | `{"without_full": false}`, treść opcjonalna -> ListSummary. `404`: listy nie ma już w koszu; `422`: konto ma komplet list; `409`: ktoś ze współtwórców ma ich komplet, a `without_full: true` przywraca listę bez niego. Po odmowie lista zostaje w koszu |
+| DELETE | `/api/me/deleted-lists/{id}`, `/api/me/deleted-lists` | usuwa na stałe jedną listę albo wszystkie, `204`; powtórzenie nie jest błędem |
+| GET, PUT 🔒 | `/api/settings/list-trash` | `{"on": true}`; wyłączenie niczego nie usuwa z kosza |
+
+#### Obserwowanie gatunków i wyszukiwań
+
+Działa, gdy serwer zgłosi `"watches"` w `features`. Endpointy klienta (`/api/me/watches`) i zachowanie: [KONTA.md](KONTA.md).
+
+`GET /api/settings/watches` 🔒, `PUT /api/settings/watches` 🔒: `{"on": true, "limit": 20}`, włącznik i liczba obserwowań na konto (1–50). `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje, a mniejszy limit nie rusza już zapisanych. Nie widać, kto co obserwuje.
+
 ### Panel użytkownika, oceny, komentarze i poczta
 
 Pełna lista endpointów jest w [KONTA.md](KONTA.md), sekcje „Etap 3” i „Etap 4”. Uzupełnienia:
@@ -273,15 +291,15 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 | PUT, DELETE | `/api/requests/{id}/vote` | dołączenie do zgłoszenia i wycofanie głosu, `204` |
 | GET | `/api/me/requests` | `{"items": [Request + "note", "voted_at", "news"]}`; `news`: nowy status, utwór albo odpowiedź, których ta osoba jeszcze nie widziała |
 | POST | `/api/me/requests/seen` | `204`, wszystkie odpowiedzi obejrzane |
-| GET 🔒 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. `voters`: do 50 osób `{name, note, at}` |
-| GET 🔒 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
-| PATCH 🔒 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply, spotify}` (pusty `spotify` usuwa link) -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
-| POST 🔒 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
-| DELETE 🔒 | `/api/requests/{id}` | `204` |
+| GET 🔑 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. `voters`: do 50 osób `{name, note, at}` |
+| GET 🔑 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
+| PATCH 🔑 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply, spotify}` (pusty `spotify` usuwa link) -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
+| POST 🔑 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
+| DELETE 🔑 | `/api/requests/{id}` | `204` |
 
 `Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, spotify: Spotify|null, reply, created_at, updated_at}`.
 `Spotify = {url, title, state: "ok"|"unknown"|"missing", same: true|false|null}`: `title` podało Spotify, `same` mówi, czy pasuje do tytułu zgłoszenia. `unknown`: Spotify nie odpowiedziało, link sprawdzi się ponownie przy otwarciu listy przez administratora. Zgłoszenie trzyma pierwszy działający link. Wyłącznik: `request_links` w `/api/settings/accounts`, w `features` jako `request-links`.
-Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko administrator. Głosy zablokowanych kont się nie liczą.
+Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko obsługa. Głosy zablokowanych kont się nie liczą.
 
 ### Udostępnianie list
 
@@ -302,7 +320,7 @@ Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazw
 
 ### Administracja i ustawienia (wymagają zalogowania administratora)
 
-Endpointy 🔒 zwracają `401` bez sesji i `403` zwykłemu kontu. Poniższe logowanie samym hasłem działa tylko do założenia konta administratora
+Endpointy 🔒 zwracają `401` bez sesji i `403` zwykłemu kontu. 🔑 wpuszcza też pomocnika, któremu administrator włączył ten dział (KONTA.md, „Pomocnik”). Poniższe logowanie samym hasłem działa tylko do założenia konta administratora
 (`/api/auth/setup`); potem `setup`, `login` i `password` zwracają `409`, a `me` i `logout` dotyczą sesji konta.
 
 Hasło administratora ustawia się na stronie przy pierwszym wejściu (`/api/admin/setup`) albo podaje instalatorowi
@@ -316,13 +334,53 @@ przeglądarka wysyła je sama — UI nie musi przechowywać tokenu.
 | PUT 🔒 | `/api/admin/password` | body `{"current_password":"…","new_password":"…"}` -> `204` + nowe ciasteczko, pozostałe sesje są wylogowane; `403` przy złym obecnym haśle; `422` przy złej długości; `429` wspólnie z logowaniem |
 | POST | `/api/admin/login` | body `{"password":"…"}` -> `204` + ciasteczko; `401` przy złym haśle lub gdy hasła jeszcze nie ustawiono; `429` po 5 błędach/min |
 | POST | `/api/admin/logout` | `204` |
-| GET 🔒 | `/api/settings` | `{"library_dirs":["/music"],"scan_interval":60,"allowed_roots":["/music","/mnt","/media"]}` |
+| GET 🔒 | `/api/settings` | `{"library_dirs":["/music"],"scan_interval":60,"allowed_roots":["/music","/mnt","/media"],"uploads_folder":null}`; `uploads_folder`: folder na wgrane utwory, gdy wgrywanie jest włączone |
 | PUT 🔒 | `/api/settings` | body `{"library_dirs":[…],"scan_interval":60}` -> nowe ustawienia + automatyczny rescan; `422` gdy folder nie istnieje / poza `allowed_roots` (`detail` mówi który) |
 | GET 🔒 | `/api/fs?path=/music` | przeglądarka folderów: `{"path":"/music","parent":null,"dirs":[{"name":"Rock","path":"/music/Rock"}]}`; `path` musi leżeć w `allowed_roots`; bez `path` -> lista `allowed_roots` jako `dirs` |
 | POST 🔒 | `/api/scan` | (j.w. — skanowanie teraz wymaga admina) |
 
 `library_dirs` to ścieżki **wewnątrz kontenera**. Foldery z hosta Proxmox trafiają tam jako punkty montowania
 (`/music`, `/mnt/…`) — dodaje je instalator / skrypt hosta, nie UI. UI powinno to wyjaśnić krótką notką.
+
+### Wgrywanie utworów 🔒
+
+Administrator dodaje pliki z przeglądarki. Trafiają do jednego, osobnego folderu: `<dane>/wgrane` albo dowolnego z `allowed_roots`, w którym Melodex może zapisywać.
+Tylko w nim Melodex zapisuje i kasuje pliki; **folderów z muzyką nie zmienia**. Domyślnie wyłączone, dopóki administrator nie wybierze folderu.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/uploads` | UploadSettings |
+| PUT 🔒 | `/api/settings/uploads` | `{"on": true, "folder": "/mnt/dysk/wgrane"}` → UploadSettings; bez `folder` obowiązuje ostatnio wybrany. `422` z powodem, gdy folder się nie nadaje. `{"on": false}` niczego nie usuwa |
+| POST 🔒 | `/api/settings/uploads/check` | `{"folder": "/mnt/dysk/wgrane"}` → `{"folder", "room_bytes", "has_audio"}`: sprawdza folder przed zapisaniem; `422` z powodem |
+| POST 🔒 | `/api/uploads` | `{"name": "Zespół - Utwór.mp3", "size": 9400000}` → `201 {"id": "…", "received": 0}`. `409` wyłączone, folder niedostępny albo brak miejsca (wtedy także `"space": true`), `422` nieobsługiwany format, plik pusty lub za duży |
+| PUT 🔒 | `/api/uploads/{id}?offset=0` | surowa treść kolejnej części → `{"received": 8388608}`. `409 {"detail", "received"}`, gdy część nie zaczyna się tam, gdzie kończy się to, co już dotarło; `413` część powyżej 16 MB, `422` więcej bajtów, niż zapowiedziano |
+| GET 🔒 | `/api/uploads/{id}` | `{"id", "name", "size", "received"}`: od `received` wznawia się przesyłanie, także po restarcie usługi; `404`, gdy już go nie ma |
+| POST 🔒 | `/api/uploads/{id}/finish` | po ostatniej części → `{"status": "added", "track": Track, "file": "Zespół - Utwór (2).mp3", "versions": [Track]}`; powtórzone daje ten sam wynik. `409 {"detail", "received"}` brakuje części, `422` tego nie da się odtworzyć, `503` spróbuj ponownie |
+| DELETE 🔒 | `/api/uploads/{id}` | przerywa i usuwa to, co dotarło; `204` |
+| GET 🔒 | `/api/uploads?limit=10&offset=0` | `{"total": 3, "items": [{"track": Track, "file": "Zespół - Utwór.mp3", "at": "…"}]}` od ostatnio wgranych; `limit` 1–100. Puste, gdy wgrywanie jest wyłączone |
+| DELETE 🔒 | `/api/uploads/tracks/{track_id}` | kasuje plik z dysku i utwór z katalogu, `204`. `404`, gdy pliku nie wgrano przez stronę, `409`, gdy leży poza obecnym folderem na wgrane utwory |
+
+```json
+UploadSettings = {
+  "on": true,
+  "folder": "/mnt/dysk/wgrane",                      // ostatnio wybrany, także po wyłączeniu; null = jeszcze żaden
+  "problem": null,                                   // zdanie, gdy z folderu nie da się teraz korzystać, np. dysk jest odłączony
+  "room_bytes": 512000000000,                        // ile nowych plików się zmieści, bez zapasu i trwających przesyłań; null, gdy wyłączone albo jest problem
+  "own_folder": "/opt/melodex/data/wgrane", "own_room_bytes": 5200000000,   // folder w kontenerze, działa bez przygotowań na hoście
+  "reserve_bytes": 1073741824, "max_bytes": 2147483648, "part_bytes": 8388608,   // zapas wolnego miejsca, limit jednego pliku, zalecana część
+  "formats": [".aac", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"]
+}
+```
+
+- **Folder.** Wybrany jest dopisywany do `library_dirs`, więc dalej to zwykły folder biblioteki. Odrzucany jest folder, który (po rozwiązaniu dowiązań) jest folderem z muzyką,
+  zawiera go albo w nim leży, folder tonacji i innych danych Melodexa oraz folder bez prawa zapisu. Sprawdzane ponownie przed każdym zapisem i kasowaniem.
+  Zmiana folderu nie przenosi plików: dawny zostaje w bibliotece. Usunięcie folderu z biblioteki wyłącza wgrywanie.
+- **Części.** Wysyłaj po `part_bytes`, a gdy pośrednik odpowie `413`, mniejsze. Niedokończone pliki leżą w podfolderze `.melodex-wgrywanie`, którego skaner nie czyta, i znikają po dobie bez nowej części.
+- **Sprawdzenie.** Ostatni krok czyta plik jak skaner i dekoduje jego początek. Ten sam plik (skrót jak przy przenoszeniu plików) nie jest dodawany drugi raz: `status` to wtedy `duplicate`,
+  a `track` to utwór, który już jest. `versions` to inne nagrania o tym samym tytule i wykonawcy; nie przeszkadzają w dodaniu.
+- **Nazwa** traci ścieżkę, znaki sterujące i niedozwolone oraz kropkę na początku, a zajęta dostaje „ (2)”. Niczego nie nadpisujemy.
+- Utwór jest w katalogu od razu, bez skanowania. Prace po skanie (Navidrome, przygotowywanie na zapas) ruszają 20 s po ostatnim pliku.
+- `uploads` w `features` z `/api/auth/me` dostaje tylko administrator. Kopia zapasowa zawiera ustawienie i opisy, ale nie pliki.
 
 ### `GET /api/tracks` — parametry
 
@@ -498,6 +556,29 @@ Uderzenia wskazuje mała sieć [Beat This!](https://github.com/CPJKU/beat_this) 
 `sure: false` znaczy, że mniej niż 90% odstępów między uderzeniami zgadza się z wynikiem; UI pokazuje wtedy „ok. 124 BPM · niepewne”. `source`: `auto` | `manual`.
 Funkcja `bpm` wyłączona w `/api/settings/processing` znika wszystkim, także administratorowi (`404`), i nic się nie liczy; wyniki zostają.
 
+### Co pasuje do tego utworu
+
+Podpowiedzi, co zagrać następne: zgodna tonacja i podobne tempo. Dla wszystkich, także bez konta. Po wyłączeniu `matching` w `/api/settings/processing` dostaje je tylko administrator.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/matches?limit=12` | Matches, `limit` 1–50, najlepsze pierwsze; `404` nieznany utwór albo wyłączone podpowiedzi |
+
+```json
+Matches = {
+  "key": "used", "tempo": "used",     // po czym dobrano: used | unsure (wynik tego utworu jest niepewny) | unknown (nie ma wyniku) | off (wyłączona funkcja pitch albo bpm)
+  "items": [{…Track, "fit": {
+    "key": {"tonic": 4, "mode": "minor", "name": "e-moll (Em)"}, "relation": "near",   // same | relative (te same dźwięki, np. a-moll i C-dur) | near (sąsiednia na kole kwintowym); null, gdy nie dobrano po tonacji
+    "bpm": 64.0, "pace": "half"}}]                                                     // same | half (dwa razy wolniejszy) | double; null, gdy nie dobrano po tempie
+}
+```
+
+- Tempo różni się najwyżej o 6%, także od połowy i podwojenia.
+- Liczą się tylko pewne dane: tonacja od 0,6 albo poprawiona przez administratora i tempo z `sure: true`. Gdy na pewno znamy tylko jedną cechę utworu, dobieramy po niej samej, a bez obu `items` jest puste.
+- Kolejność jest stała: ta sama tonacja przed zgodną, to samo tempo przed połową i podwojeniem, mniejsza różnica tempa (z dokładnością do 2%), ten sam gatunek, popularność, `id`.
+- Jedna wersja każdej piosenki, bez wersji tego utworu, i najwyżej dwa utwory jednego wykonawcy.
+- Brakująca tonacja utworu liczy się w tle, jak po `GET /api/tracks/{id}/key`.
+
 ### Limit i folder plików
 
 | Metoda | Ścieżka | Opis |
@@ -556,15 +637,32 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 | DELETE 🔒 | `/api/settings/notice` | -> jak GET |
 
 - Sekcje: `featured`, `picked`, `packs`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
-- Sekcje strony utworu: `listen`, `demo_versions`, `clean`, `pitch`, `stems`, `lyrics`, `content`, `versions`, `artist`, `similar`, `collection`, `comments`. `GET /api/tracks/{id}` podaje tylko te, których administrator nie ukrył, jednakowo dla wszystkich; strona pokazuje z nich te, do których osoba ma prawo i które mają treść. Nagłówek z okładką jest stale na górze.
+- Sekcje strony utworu: `listen`, `demo_versions`, `clean`, `pitch`, `stems`, `lyrics`, `content`, `versions`, `artist`, `matching`, `similar`, `collection`, `comments`. `GET /api/tracks/{id}` podaje tylko te, których administrator nie ukrył, jednakowo dla wszystkich; strona pokazuje z nich te, do których osoba ma prawo i które mają treść. Nagłówek z okładką jest stale na górze.
 - `packs` (12 pierwszych paczek) jest włączona, ale w `GET /api/home` pojawia się dopiero, gdy sklep ma widoczną paczkę.
 - `picked` to 12 pierwszych utworów z listy, które są w bibliotece. Nazwa i autor listy nie wychodzą na zewnątrz, a `href` jest tylko przy liście publicznej.
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
 - `id` ogłoszenia zależy od treści, więc zamknięte przez kogoś wraca dopiero po zmianie. Tekst jest zwykły, UI wstawia go jako tekst.
 
+### Podgląd linku do utworu
+
+Adres utworu to `/#/t/{id}`, a tego, co stoi po `#`, komunikatory nie wysyłają do serwera. Przycisk „Udostępnij” na stronie utworu daje więc `/u/{id}`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET, HEAD | `/u/{id}` | strona HTML z opisem utworu dla komunikatora, która od razu przenosi człowieka do `../#/t/{id}`: `og:title` („Wykonawca – Tytuł”), `og:description`, `og:site_name`, `og:url`, `og:image` z wymiarami, `twitter:card`, `noindex`. Gdy utworu nie ma albo funkcja jest wyłączona, `303` pod ten sam adres, bez żadnych danych |
+| GET, PUT 🔒 | `/api/settings/link-preview` | `{enabled, site, reachable, example: {id, shop, title, text, image, side} \| null}`; `PUT` przyjmuje `{enabled}`. `example`: jak wyjdzie link do najnowszego utworu z okładką, `image` to ścieżka w sklepie, a `side` bok obrazka w pikselach |
+
+- Domyślnie włączony, w `/api/auth/me` jako `link_preview`. Po wyłączeniu „Udostępnij” daje `/#/t/{id}`, a wysłane wcześniej `/u/{id}` dalej otwierają utwór.
+- Widać tylko to, co gość widzi w katalogu (połączenie z `get_conn`). Opis zachęca do fragmentu, bo gość słyszy najwyżej demo, a przy wyłączonym demie tylko do zajrzenia do katalogu.
+- `og:image` to okładka 600 × 600, zawsze poniżej 400 kB (WhatsApp pomija obrazki ponad 600 kB). Zamiast okładki, której nie ma albo jest mniejsza niż 200 px, jest logo sklepu, a bez niego znak Melodexa, 512 × 512.
+- Roboty komunikatorów (`User-Agent` z `facebookexternalhit`, `WhatsApp/`, `TelegramBot` i podobne) dostają tę samą stronę bez przenoszenia, bo inaczej część z nich czytałaby opis strony głównej.
+- Pełny adres to „Adres tej strony” z ustawień poczty albo `Host` i protokół z żądania (także z `X-Forwarded-Proto`); pierwszeństwo ma ten, który może działać poza domową siecią. Przy dziwnym nagłówku `Host` strona nie ma `og:url` ani `og:image`.
+- `reachable: false`: adres z domowej sieci (`192.168.…`, `.local`, sama nazwa), więc komunikator go nie otworzy.
+- Odpowiedzi mają `no-store`, `nosniff` i CSP bez skryptów, a dane utworu są zakodowane w HTML.
+
 ### Powiadomienia klientów
 
-`GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, request, access, access_reply, support_reply, broadcast}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.
+`GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, watched, request, access, access_reply, support_reply, broadcast}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.
 
 E-mail z nowościami, domyślnie wyłączony (po stronie klienta: KONTA.md):
 
@@ -653,15 +751,32 @@ Karta w Ustawienia → Użytkownicy: komu pełny dostęp niedługo minie, komu n
   "library": {"tracks": 621, "scan": {"running": false, "processed": 621, "total": 621, "last_scan": "…"}},
   "processing": {"run": {"scanning": false, "done": 40, "left": 60, "seconds": 3600, "finish": "2026-12-27T05:10"}, "next": null, "last_failed": 0, "lyrics_failed": 0},
   "queue": {"state": "online", "paused": false, "waiting": 3, "failed": 0, "now": [{"kind": "stems", "title": "…", "artist": "…", "progress": 0.4}]},
+  "first_steps": {"on": false, "steps": [ … ]},     // jak w „Pierwszych krokach” niżej
   "server": {"ok": false, "problems": 2}            // tylko gdy działa moduł „Stan serwera”
 }
 ```
 
 - `kind`: `folders` (niedostępne foldery), `scan_errors` (nieodczytane pliki), `scan`, `update`, `update_stems`, `queue` (nieudane zadania), `processing` (błędy ostatniego
   przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `access` (prośby o dostęp),
-  `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `comments`, `mail` (poczta wyłączona).
+  `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `comments`, `mail` (poczta wyłączona; nie ma jej, dopóki widać pierwsze kroki).
 - `queue` bez zainstalowanego kontenera to `{"state": "not_installed"}`. Na odpowiedź kontenera czeka się razem najwyżej 2 s, potem źródło jest niedostępne.
 - `run` jest `null`, gdy nic nie trwa; `done` i `left` to suma prac, `finish` to czas serwera, a `seconds` i `finish` są `null`, dopóki nie wiadomo.
+
+### Pierwsze kroki
+
+`GET /api/settings/first-steps` 🔒: krótka lista rzeczy do ustawienia w nowym sklepie. Włącza ją założenie pierwszego konta administratora (`setup: "new"`); w sklepie, który działał wcześniej, jest wyłączona.
+
+```json
+{
+  "on": true,            // lista jest włączona i zostało na niej coś do zrobienia
+  "steps": [{"id": "music", "state": "done"}, {"id": "brand", "state": "todo"}, {"id": "mail", "state": "skipped"}, {"id": "access", "state": "todo"}],
+  "tracks": 621, "full": false   // full: nowe konto od razu słucha całych utworów
+}
+```
+
+- Stan wynika z ustawień sklepu: `music` (są utwory albo trwa skan), `brand` (własna nazwa albo logo), `mail` (poczta włączona), `access` (administrator zapisał `new_access` w `/api/settings/accounts` albo wysłał `access: true`).
+- `PUT /api/settings/first-steps` 🔒 przyjmuje dowolne z `{on, skipped: ["mail"], access}` i zwraca całość. `skipped` to pełna lista pominiętych kroków, `access: true` znaczy „zostaje tak, jak jest”. Włączenie wyłączonej listy przywraca pominięte kroki, chyba że żądanie podaje własne `skipped`.
+- Gdy każdy krok jest zrobiony albo pominięty, lista wyłącza się sama i nie wraca, nawet jeśli potem coś się zmieni. Włączona wtedy ręcznie, też od razu się wyłączy.
 
 ### Aktualizacje
 
@@ -678,7 +793,7 @@ Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpi
 ### Kopia zapasowa
 
 Baza w jednym pliku ZIP: `manifest.json` (wersja aplikacji i schematu, data, suma SHA-256) i `melodex.db` ze zdjęciami profilowymi
-oraz okładki utworów i paczek przesłane przez administratora (`covers/*.jpg`). Bez muzyki, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
+oraz okładki utworów i paczek przesłane przez administratora (`covers/*.jpg`). Bez muzyki, także wgranej przez stronę, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
 od kopii bazy, które robi `update` (`<dane>/backups/*.db`).
 
 | Metoda | Ścieżka | Opis |
@@ -1180,8 +1295,8 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true,
-               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true},
-               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean także gości
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "matching": true},
+               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean i matching także gości
                // (administrator ma je zawsze); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
@@ -1192,7 +1307,7 @@ Processing = {
           "progress": {"lyrics": {"done": 40, "failed": 1, "left": 12, "average": 268.4, "seconds": 3100}, …},   // average: sekundy na utwór, seconds: do końca
           "seconds": 3100, "finish": "2026-12-26T14:57"},   // całość (prace idą równolegle), czas serwera; null, dopóki nie wiadomo
   "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done", "done": {"lyrics": 52}, "failed": {"lyrics": 1}},   // done | stopped | time | offline; albo null
-  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4,
+  "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22}, "lyrics_seconds": 9400, "lyrics_pace": 1.4, "matchable": 480,   // matchable: utwory z pewną tonacją i pewnym tempem
               "estimate": {"lyrics": {"average": 268.4, "seconds": 13160}, "key": {…}, "demo": {"average": null, "seconds": null}}}   // null: jeszcze nie zmierzono
 }
 ```

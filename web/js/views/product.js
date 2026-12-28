@@ -31,6 +31,7 @@ import { bpmLine } from '../components/bpm.js';
 import { contentLine } from '../components/content-mark.js';
 import { loadContentPanel } from '../components/content-panel.js';
 import { cleanPanel } from '../components/clean-panel.js';
+import { matchingSection } from '../components/matching.js';
 import { shownSections } from '../track-page.js';
 
 export async function productView(root, { params, signal }) {
@@ -65,6 +66,7 @@ export async function productView(root, { params, signal }) {
   fill('comments', session.features.has('comments'), (el) => el.append(commentsSection({ track: t.id }, signal)));
   fill('versions', true, (el) => loadVersions(el, t, signal));
   fill('artist', true, (el) => loadArtist(el, t, signal));
+  fill('matching', session.features.has('matching'), (el) => matchingSection(el, t, signal));
   fill('similar', true, (el) => loadSimilar(el, t, signal, cleanups));
   fill('collection', true, (el) => loadCollection(el, t, signal));
 

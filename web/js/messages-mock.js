@@ -1,5 +1,6 @@
 // Atrapa rozmów z obsługą i wiadomości do klientów (docs/API.md, „Wiadomości”). Niczego nie wysyła.
 import { mockState } from './accounts-mock.js';
+import { emailFor, staff } from './helpers-mock.js';
 import { inboxPost, inboxSeen, inboxWithdraw, rings } from './inbox-mock.js';
 
 export const MESSAGES_PATHS = /^\/api\/(me|settings)\/(support|broadcasts)(\/|$)/;
@@ -12,7 +13,8 @@ export function messagesFetch({ path, method, body, url, json, err, empty, getTr
   const sup = db.support ||= { on: true, threads: [] }, cast = db.broadcasts ||= { on: true, sent: [] };
   const done = (r) => { save(); return r; };
   const admin = path.startsWith('/api/settings/');
-  if (admin && me.role !== 'admin') return err(403, 'Tylko administrator');
+  const forHelper = path.startsWith('/api/settings/support') && !(method === 'PUT' || method === 'DELETE');
+  if (admin && !(forHelper ? staff(db, me, 'support') : me.role === 'admin')) return err(403, 'Tylko administrator');
   const page = (all, size) => { const off = +url.searchParams.get('offset') || 0; return all.slice(off, off + (+url.searchParams.get('limit') || size)); };
   const userOf = (t) => db.users.find((u) => u.id === t.user);
 
@@ -48,11 +50,12 @@ export function messagesFetch({ path, method, body, url, json, err, empty, getTr
   const waiting = () => (sup.on ? sup.threads.filter(waits).length : 0);
   const out = ({ user, news, messages, ...t }) => { // eslint-disable-line no-unused-vars
     const last = messages[messages.length - 1], u = userOf({ user });
-    return { ...t, last: { staff: last.staff, text: last.text.slice(0, 160) }, ...(admin ? { user: { id: u.id, name: u.name, email: u.email, blocked: !!u.blocked } } : { news }) };
+    return { ...t, last: { staff: last.staff, text: last.text.slice(0, 160), ...(admin && { author: author(last) }) }, ...(admin ? { user: { id: u.id, name: u.name, email: emailFor(db, me, u.email), blocked: !!u.blocked } } : { news }) };
   };
-  const whole = (t) => ({ ...out(t), messages: t.messages });
+  const author = (x) => (x.staff && x.author && x.author.id !== me.id ? x.author.name : null);
+  const whole = (t) => ({ ...out(t), messages: t.messages.map(({ author: who, ...x }) => (admin ? { ...x, author: author({ ...x, author: who }) } : x)) });
   const newest = (a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id;
-  const say = (t, staff, text) => { t.messages.push({ id: db.nextId++, staff, text: text.trim(), at: now() }); t.updated_at = now(); t.waiting = !staff; };
+  const say = (t, staff, text) => { t.messages.push({ id: db.nextId++, staff, text: text.trim(), at: now(), ...(staff && { author: { id: me.id, name: me.name } }) }); t.updated_at = now(); t.waiting = !staff; };
   sup.threads = sup.threads.filter(userOf);
   if (path === '/api/settings/support') {
     if (method === 'PUT') sup.on = body.on;

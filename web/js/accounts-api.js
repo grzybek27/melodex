@@ -24,7 +24,8 @@ export const accounts = {
   createList: (d) => req('/api/lists', json('POST', d)),
   list: (id, signal) => req(`/api/lists/${encodeURIComponent(id)}`, { signal }),
   updateList: (id, d) => req(`/api/lists/${id}`, json('PATCH', d)),
-  deleteList: (id) => req(`/api/lists/${id}`, { method: 'DELETE' }),
+  /** Zwraca {trash_id}: null = zniknęła na stałe. `promised`: obiecano powrót z kosza; gdy administrator go wyłączył, 409 i lista zostaje. */
+  deleteList: (id, promised = false) => req(`/api/lists/${id}${promised ? '?promised=true' : ''}`, { method: 'DELETE' }),
   /** stage: [{track_id, note, semitones}] dla nowych pozycji. */
   addToList: (id, trackIds, stage = []) => req(`/api/lists/${id}/items`, json('POST', { track_ids: trackIds, ...(stage.length ? { stage } : {}) })),
   /** Komplet danych na występ; text: false pomija teksty piosenek. */
@@ -40,6 +41,14 @@ export const accounts = {
   freezeList: (id) => req(`/api/live-lists/${id}/freeze`, { method: 'POST' }),
   liveSettings: (signal) => req('/api/settings/live-lists', { signal }),
   saveLiveSettings: (d) => req('/api/settings/live-lists', json('PUT', d)),
+  // Kosz na usunięte listy: {on, days, nearly_full, items}.
+  deletedLists: (signal) => req('/api/me/deleted-lists', { signal }),
+  /** 422 = na koncie nie ma miejsca, 409 = ktoś ze współtwórców ma już komplet list; `withoutFull` przywraca bez niego. */
+  restoreList: (id, withoutFull = false) => req(`/api/me/deleted-lists/${id}/restore`, json('POST', { without_full: withoutFull })),
+  purgeList: (id) => req(`/api/me/deleted-lists/${id}`, { method: 'DELETE' }),
+  emptyTrash: () => req('/api/me/deleted-lists', { method: 'DELETE' }),
+  listTrash: (signal) => req('/api/settings/list-trash', { signal }),
+  saveListTrash: (on) => req('/api/settings/list-trash', json('PUT', { on })),
   matchTracks: (entries) => req('/api/lists/match', json('POST', { entries })),
 
   // Udostępnianie: wszystkie zmiany zwracają ListShare {visibility, share_token, invite_token, members}.
@@ -79,6 +88,18 @@ export const accounts = {
   setFollowing: (artist, on) => req(`/api/me/following?${new URLSearchParams({ artist })}`, { method: on ? 'PUT' : 'DELETE' }),
   newFromFollowed: ({ limit = 12, offset = 0 } = {}, signal) => req(`/api/me/following/new?${new URLSearchParams({ limit, offset })}`, { signal }),
   followingSeen: () => req('/api/me/following/seen', { method: 'POST' }),
+
+  // ---------- obserwowane gatunki i wyszukiwania ----------
+  watches: (signal) => req('/api/me/watches', { signal }),
+  /** d: {q, category} albo to, co zwróciło removeWatch(), gdy ktoś cofa rezygnację. */
+  addWatch: (d) => req('/api/me/watches', json('POST', d)),
+  removeWatch: (id) => req(`/api/me/watches/${id}`, { method: 'DELETE' }),
+  /** after: od kiedy; bez niego jeszcze nieobejrzane. */
+  newInWatch: (id, { after, limit = 50, offset = 0 } = {}, signal) => req(`/api/me/watches/${encodeURIComponent(id)}/new?${new URLSearchParams({ limit, offset, ...(after && { after }) })}`, { signal }),
+  /** d: {id, until}; bez id wszystkie. */
+  watchesSeen: (d) => req('/api/me/watches/seen', json('POST', d)),
+  watchSettings: (signal) => req('/api/settings/watches', { signal }),
+  saveWatchSettings: (d) => req('/api/settings/watches', json('PUT', d)),
   recommended: (limit, signal) => req(`/api/me/recommended?limit=${limit}`, { signal }),
   // ---------- powiadomienia ----------
   inbox: (signal) => req('/api/me/inbox', { signal }),
@@ -189,6 +210,8 @@ export const accounts = {
   sendBroadcast: (d) => req('/api/settings/broadcasts/sent', json('POST', d)),
   withdrawBroadcast: (id) => req(`/api/settings/broadcasts/sent/${id}`, { method: 'DELETE' }),
 
+  helpers: (signal) => req('/api/settings/helpers', { signal }),
+  saveHelpers: (d) => req('/api/settings/helpers', json('PUT', d)),
   groups: (signal) => req('/api/settings/groups', { signal }),
   /** Bez id tworzy nową. Zwraca wszystkie grupy. */
   saveGroup: (id, d) => req(`/api/settings/groups${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),

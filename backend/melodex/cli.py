@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from . import accounts, auth, db, navidrome
-from .config import is_within, load_settings
+from .config import load_settings, may_be_library
 from .scanner import Scanner
 
 
@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
             dirs = []
             for d in args.dirs:
                 p = Path(d).resolve()
-                if not is_within(p, s.allowed_roots) or not p.is_dir():
+                if not may_be_library(p, s) or not p.is_dir():
                     print(f"Nieprawidłowy folder: {d}", file=sys.stderr)
                     return 2
                 dirs.append(str(p))

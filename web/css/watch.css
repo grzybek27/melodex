@@ -1,0 +1,31 @@
+/* Obserwowane gatunki, wyszukiwania i wykonawcy */
+.follow-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--s-5) var(--s-6); align-items: start; }
+.follow-group { min-width: 0; }
+.follow-group > .btn { margin-top: var(--s-3); }
+.follow-group > p { margin: var(--s-2) 0 0; }
+.follow-group > p a, .watch-head p a { color: var(--accent-2-soft); font-weight: 600; }
+.follow-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 36px; }
+.follow-head h3 { margin: 0; font-size: var(--fs-md); font-weight: 700; }
+.follow-who > .cover.ph { border-radius: var(--radius); }
+.follow-who .wrap { white-space: normal; }
+.follow-who .t-title.wrap { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; } /* wyszukiwanie z kilkoma warunkami */
+.watch-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin: var(--s-2) 0 var(--s-4); }
+.watch-head > div { flex: 1 1 0; min-width: 0; }
+.watch-head > .btn { flex: none; }
+.watch-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: 750; overflow-wrap: anywhere; }
+.watch-head p { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); flex: 1 0 100%; margin: 0; }
+.watch-kind { color: var(--text-2); font-size: 13px; font-weight: 600; }
+@media (max-width: 767px) {
+  .follow-group .btn, .watch-head > .btn { min-height: 44px; }
+  .watch-head p a { margin: -12px 0; padding: 12px 0; }
+  .toolbar-actions > .watch-btn, .watch-btn + .select-start { flex: 1 1 auto; width: auto; } /* w jednym rzędzie, żeby utwory nie uciekły w dół */
+}
+@media (max-width: 480px) {
+  /* Sam znaczek zostawia miejsce na nazwę; pełny opis ma czytnik ekranu. */
+  .follow-row > .btn { width: 44px; padding: 0; justify-content: center; }
+  .follow-row > .btn > span:not(.ico) { display: none; }
+  /* Wyniki wyszukiwania: przycisk obok nagłówka, pozostałe w rzędzie pod nim. */
+  .head-actions:has(> .watch-btn) { display: contents; }
+  .section-head:has(.watch-btn) > h2 { flex: 1 0 calc(100% - 152px); }
+  .head-actions > .watch-btn ~ .btn { flex: 1 1 auto; }
+}

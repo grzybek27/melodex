@@ -47,7 +47,7 @@ async function compose(body, signal, trackId) {
     },
     onError,
   });
-  body.append(back(), h('section.card-panel', h('h2', { text: 'Napisz do obsługi' }), h('p.muted', { text: `Wiadomość przeczyta administrator sklepu. Odpowiedź przyjdzie tutaj${session.mail ? ' i na Twój e-mail' : ''}.` }), form));
+  body.append(back(), h('section.card-panel', h('h2', { text: 'Napisz do obsługi' }), h('p.muted', { text: `Wiadomość przeczyta obsługa sklepu. Odpowiedź przyjdzie tutaj${session.mail ? ' i na Twój e-mail' : ''}.` }), form));
 }
 const onError = (e) => { if (e.status === 401) { actionFailed(e); render(); } return null; };
 

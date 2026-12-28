@@ -8,7 +8,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, content, db, demo_variants, digest, groups, home, inbox, joining, live_lists, mail, missing, panel, prefs, processing, requests, social, sonic, support
+from . import (access, accounts, auth, content, db, demo_variants, digest, first_steps, groups, helpers, home, inbox, joining, link_preview, list_trash, live_lists, mail, missing,
+               panel, prefs, processing, requests, social, sonic, support, uploads, watches)
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -65,7 +66,7 @@ def user_out(u: sqlite3.Row) -> dict:
     return {"id": u["id"], "name": u["name"], "email": u["email"], "role": u["role"],
             "can_download": access.full(u), "access_until": None if u["role"] == "admin" else u["access_until"],
             "download_limit": access.limit_of(u), "avatar_url": accounts.avatar_url(u["id"], u["avatar"]),
-            "created_at": u["created_at"], "clean": bool(u["clean"]), "clean_kinds": content.names(u["clean"]) or ["vulgar"]}
+            "helper": helpers.is_helper(u), "created_at": u["created_at"], "clean": bool(u["clean"]), "clean_kinds": content.names(u["clean"]) or ["vulgar"]}
 
 
 def register(app: FastAPI) -> None:
@@ -108,13 +109,15 @@ def register(app: FastAPI) -> None:
         listener = [f for f in processing.LISTENER if f != "clean" or user or "clean" in home.track_sections(conn)]
         return JSONResponse({
             "user": user_out(user) if user else None, "setup": setup,
-            **({"news": {"followed": panel.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"]), "support": support.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
+            **({"news": {"followed": panel.unseen_count(conn, user["id"]), "watched": watches.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"]), "support": support.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
             **({"inbox": bell} if (bell := inbox.badge(conn, user) if user else None) else {}),
             **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user), "access_request": joining.mine(conn, user)} if user else {}),
+            **({"desk": desk} if (desk := helpers.desk(conn, user)) else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
-            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["live-lists"] if live_lists.settings(conn)["on"] else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
-            + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in listener if (f in processing.EVERYONE or (user if f in processing.ANY_ACCOUNT else full)) and (switches[f] or is_admin(request, conn))] + versions + joining.features(conn, user) + support.features(conn, user) + missing.features(conn, is_admin(request, conn)),
+            "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["live-lists"] if live_lists.settings(conn)["on"] else []) + ([list_trash.FEATURE] if list_trash.enabled(conn) else []) + (["watches"] if watches.settings(conn)["on"] else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
+            + link_preview.features(conn)
+            + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in listener if (f in processing.EVERYONE or (user if f in processing.ANY_ACCOUNT else full)) and (switches[f] or is_admin(request, conn))] + versions + joining.features(conn, user) + support.features(conn, user) + missing.features(conn, is_admin(request, conn)) + uploads.features(conn, is_admin(request, conn)),
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")
@@ -132,6 +135,8 @@ def register(app: FastAPI) -> None:
         user_id = accounts.create_admin(conn, email, name, hashed, claimed=state == "claim")
         if user_id is None:  # ktoś zdążył w trakcie liczenia skrótu
             raise taken
+        if state == "new":
+            first_steps.start(conn)
         return signed_in(request, conn, accounts.get(conn, user_id), 201)
 
     @app.post("/api/auth/register")
@@ -206,4 +211,6 @@ def register(app: FastAPI) -> None:
             if (group_id := body.new_access.group_id) and groups.get(conn, group_id) is None:
                 raise HTTPException(422, groups.GONE)
             db.set_setting(conn, "accounts", {**account_settings(conn), **body.model_dump(exclude_unset=True)})
+            if "new_access" in body.model_fields_set:
+                first_steps.access_chosen(conn)
         return account_settings(conn)

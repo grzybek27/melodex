@@ -55,7 +55,7 @@ def test_request_is_granted(admin, ola):
     items = admin.get(f"{J}/requests").json()
     assert items["total"] == 1 and items["items"][0]["note"] == "Gram na weselach i festynach" and items["items"][0]["user"]["email"] == ola.user["email"]
     assert {"kind": "access", "count": 1} in admin.get("/api/settings/dashboard").json()["todo"]
-    assert decide(admin, ola, can_download=True, access_until="2099-01-01", download_limit=limit(5)).json() == {"total": 0, "items": []}
+    assert decide(admin, ola, can_download=True, access_until="2099-01-01", download_limit=limit(5)).json() == {"total": 0, "groups": [], "items": []}
     assert rules(admin, ola) == (True, "2099-01-01", limit(5), None) and me(ola)["access_request"] is None
     assert ask(ola).status_code == 409 and decide(admin, ola, can_download=True).status_code == 404
 

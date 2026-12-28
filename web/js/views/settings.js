@@ -10,6 +10,7 @@ import { onScan, refreshScan, expectScan } from '../components/scan.js';
 import { render } from '../router.js';
 import { dashboardSettings } from './dashboard.js';
 import { pitchSettings } from './pitch-settings.js';
+import { uploadSettings } from './upload-settings.js';
 import { keysSettings } from './keys-settings.js';
 import { qualitySettings } from './quality-settings.js';
 import { stemsCards } from './stems-control.js';
@@ -37,7 +38,10 @@ import { personalSettings } from './personal-settings.js';
 import { packsSettings } from './packs-settings.js';
 import { pagesSettings } from './pages-settings.js';
 import { liveSettings } from './live-settings.js';
+import { listTrashSettings } from './list-trash-settings.js';
+import { watchSettings } from './watch-settings.js';
 import { homeSettings } from './home-settings.js';
+import { linkPreviewSettings } from './link-preview-settings.js';
 import { trackPageSettings } from './track-page-settings.js';
 import { serverStatus } from './server-status.js';
 import { noticesSettings } from './notices-settings.js';
@@ -55,7 +59,7 @@ export async function settingsView(root, { signal, params }) {
   if (session.setup === 'claim') { root.append(claimCard(render)); return; }
   if (!session.isAdmin) {
     root.append(emptyState('lock', 'Tylko dla administratora', session.user ? 'Twoje konto nie ma dostępu do ustawień.' : 'Zaloguj się kontem administratora.',
-      session.user ? null : h('a.btn.primary', { href: loginHref(), testid: 'settings-login', text: 'Zaloguj się' })));
+      session.desk ? h('a.btn.primary', { href: '#/obsluga', testid: 'settings-desk', text: 'Przejdź do obsługi' }) : session.user ? null : h('a.btn.primary', { href: loginHref(), testid: 'settings-login', text: 'Zaloguj się' })));
     return;
   }
   return adminPanel(root, signal, params.cat);
@@ -72,6 +76,7 @@ async function adminPanel(root, signal, cat) {
   // --- Biblioteka ---
   const dirList = h('ul.dir-list', { testid: 'library-dirs' });
   const dirErr = h('p.field-error', { role: 'alert', testid: 'dirs-error' });
+  const uploadsOff = h('p.note.warn', { testid: 'library-uploads-off', hidden: true }, icon('error'), h('span', { text: 'Usuwasz folder na wgrane utwory. Po zapisaniu znikną one ze sklepu, a wgrywanie się wyłączy. Pliki zostaną na dysku.' }));
   const addBtn = h('button.btn', { type: 'button', testid: 'add-folder' }, icon('plus'), 'Dodaj folder');
   addBtn.addEventListener('click', () => folderPicker(roots, (p) => {
     if (dirs.includes(p)) { toast('Ten folder już jest na liście'); return; }
@@ -83,8 +88,10 @@ async function adminPanel(root, signal, cat) {
     dirList.replaceChildren(...(dirs.length ? dirs.map((d) => {
       const rm = h('button.icon-btn.sm', { type: 'button', 'aria-label': `Usuń folder ${d}`, title: 'Usuń z biblioteki', testid: 'remove-folder' }, icon('trash'));
       rm.addEventListener('click', () => { dirs = dirs.filter((x) => x !== d); drawDirs(); });
-      return h('li.dir-item', icon('folder'), h('code', { text: d }), rm);
+      const uploaded = d === settings.uploads_folder && h('span.muted', { testid: 'library-uploads', text: 'Tu trafiają utwory wgrane przez stronę' });
+      return h('li.dir-item', icon('folder'), h('div.dir-text', h('code', { text: d }), uploaded), rm);
     }) : [h('li.dir-empty', { text: 'Brak folderów — biblioteka będzie pusta. Dodaj co najmniej jeden folder.' })]));
+    uploadsOff.hidden = !settings.uploads_folder || dirs.includes(settings.uploads_folder);
     sync();
   }
 
@@ -145,6 +152,7 @@ async function adminPanel(root, signal, cat) {
       dirs = [...out.library_dirs];
       interval = out.scan_interval;
       drawDirs();
+      upload.reload();
       api.invalidate();
       toast('Zapisano ustawienia — trwa ponowne skanowanie', { type: 'ok' });
       expectScan();
@@ -164,12 +172,19 @@ async function adminPanel(root, signal, cat) {
   });
 
   const expired = () => { session.expire(); toast('Sesja wygasła — zaloguj się ponownie', { type: 'error' }); render(); };
+  const upload = uploadSettings(signal, expired, { pickFolder: (onPick) => folderPicker(roots, onPick, 'Wybierz folder na wgrane utwory'), foldersChanged: async () => {
+    const out = await api.settings().catch(() => settings); // nowy folder dochodzi do listy, a niezapisane zmiany zostają
+    dirs.push(...out.library_dirs.filter((d) => !settings.library_dirs.includes(d) && !dirs.includes(d)));
+    Object.assign(settings, out);
+    drawDirs();
+  } });
   const library = [
     h('section.card-panel', { testid: 'settings-library' },
       h('div.panel-head', h('div', h('h2', { text: 'Foldery biblioteki' }),
         h('p.muted', { text: health ? `W bibliotece: ${nTracks(health.tracks)}` : '' })), addBtn),
-      dirList, dirErr,
+      dirList, uploadsOff, dirErr,
       h('p.note', icon('info'), h('span', { text: 'Foldery z hosta Proxmox montuje skrypt instalacyjny (uruchom go ponownie na hoście i wybierz »Zmień folder biblioteki«). Tutaj wybierasz spośród folderów widocznych w kontenerze.' }))),
+    upload.el,
     h('section.card-panel', { testid: 'settings-scan' },
       h('div.panel-head', h('div', h('h2', { text: 'Skanowanie' }), h('p.muted', { text: 'Melodex wykrywa nowe, zmienione i usunięte pliki.' })), scanBtn),
       h('label.label', { for: 'scan-interval', text: 'Automatyczne skanowanie' }), select, intErr,
@@ -183,7 +198,7 @@ async function adminPanel(root, signal, cat) {
   const shell = settingsShell({
     pulpit: [dashboardSettings(signal, expired, (target) => shell.reveal(target))],
     biblioteka: library,
-    dzwiek: [...processingSettings(signal, expired), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), lyricsSettings(signal, expired), ...(session.features.has('content') ? [contentSettings(signal, expired)] : []), ...(session.features.has('bpm') ? [bpmSettings(signal, expired)] : [])],
+    dzwiek: [...processingSettings(signal, expired, (target) => shell.reveal(target)), demoSettings(signal, expired), demoVersionsSettings(signal, expired), pitchSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na pliki tonacji')), lyricsSettings(signal, expired), ...(session.features.has('content') ? [contentSettings(signal, expired)] : []), ...(session.features.has('bpm') ? [bpmSettings(signal, expired)] : [])],
     separacja: stemsCards(signal, expired),
     kolejka: queueSettings(signal, expired),
     tonacje: [keysSettings(signal, expired)],
@@ -191,7 +206,8 @@ async function adminPanel(root, signal, cat) {
     zgloszenia: session.features.has('ratings') ? requestsSettings(signal, expired) : [], // jak komentarze: karta zostaje po wyłączeniu
     wiadomosci: messagesSettings(signal, expired, (target) => shell.reveal(target)),
     uzytkownicy: usersSettings(signal, expired),
-    sklep: [brandSettings(signal, expired), ...homeSettings(signal, expired), trackPageSettings(signal, expired), personalSettings(signal, expired), packsSettings(signal, expired), pagesSettings(signal, expired), liveSettings(signal, expired)],
+    sklep: [brandSettings(signal, expired), ...homeSettings(signal, expired), linkPreviewSettings(signal, expired, (target) => shell.reveal(target)), trackPageSettings(signal, expired), packsSettings(signal, expired), pagesSettings(signal, expired)],
+    klienci: [personalSettings(signal, expired), liveSettings(signal, expired), listTrashSettings(signal, expired), watchSettings(signal, expired)],
     system: [serverStatus(signal, expired, (target) => shell.reveal(target)), ...(session.features.has('mail') ? [noticesSettings(signal, expired, (target) => shell.reveal(target))] : []), updateSettings(signal, expired), backupSettings(signal, expired)],
     konto: [
       ...(session.features.has('ratings') ? [commentsSettings(signal, expired)] : []), // razem z ocenami, bo wyłączone komentarze znikają z listy funkcji

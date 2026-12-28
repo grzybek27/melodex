@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import db, processing
+from . import db, pairing, processing
 from .config import Settings
 
 Task = Literal["lyrics", "key", "demo"]
@@ -29,6 +29,7 @@ class Features(BaseModel):
     stage_text: bool | None = None
     clean: bool | None = None
     cleanmix: bool | None = None
+    matching: bool | None = None
 
 
 class Schedule(BaseModel):
@@ -79,7 +80,7 @@ def register(app: FastAPI) -> None:
             "run": P.current(conn, online),
             "last": db.get_setting(conn, "processing_last"),
             "library": {"total": total, "lyrics_ready": online, "left": missing, "estimate": P.estimate(conn, missing),
-                        "lyrics_seconds": lyrics["left_seconds"], "lyrics_pace": lyrics["pace"]},
+                        "lyrics_seconds": lyrics["left_seconds"], "lyrics_pace": lyrics["pace"], "matchable": pairing.ready(conn)},
         }
 
     @app.get("/api/settings/processing", dependencies=admin)

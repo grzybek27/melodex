@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -468,6 +468,50 @@ CREATE TABLE IF NOT EXISTS missing_searches (
     PRIMARY KEY (phrase, day)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_missing_searches_day ON missing_searches(day);
+
+-- v33: utwory wgrane przez stronę (uploads.py); tylko ich pliki administrator może z niej skasować
+CREATE TABLE IF NOT EXISTS uploads (
+    track_id INTEGER PRIMARY KEY,         -- bez klucza obcego: plik, który zniknie i wróci, zachowuje swoje id
+    at       TEXT NOT NULL
+);
+
+-- v33: kosz na usunięte listy (list_trash.py). Usuniętej listy nie ma w `lists`, a `data` trzyma wszystko, z czego da się ją odtworzyć.
+CREATE TABLE IF NOT EXISTS deleted_lists (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    track_count INTEGER NOT NULL,
+    shared      INTEGER NOT NULL,         -- miała współtwórców
+    live        INTEGER NOT NULL,         -- sama się uzupełniała
+    size        INTEGER NOT NULL,         -- bajty migawki razem z komentarzami, do limitu konta
+    deleted_at  TEXT NOT NULL,
+    data        TEXT NOT NULL             -- JSON: wiersze z lists, list_items i list_members
+);
+CREATE INDEX IF NOT EXISTS ix_deleted_lists_owner ON deleted_lists(owner_id);
+CREATE INDEX IF NOT EXISTS ix_deleted_lists_at ON deleted_lists(deleted_at);
+CREATE TABLE IF NOT EXISTS deleted_list_comments (   -- osobno, żeby usunięcie konta zabrało jego komentarze także z cudzego kosza
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    trash_id INTEGER NOT NULL REFERENCES deleted_lists(id) ON DELETE CASCADE,
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    data     TEXT NOT NULL                -- JSON: wiersz z comments i kto go zgłosił
+);
+CREATE INDEX IF NOT EXISTS ix_deleted_list_comments_trash ON deleted_list_comments(trash_id);
+CREATE INDEX IF NOT EXISTS ix_deleted_list_comments_user ON deleted_list_comments(user_id);
+
+-- v33: obserwowane gatunki, dekady, kolekcje i wyszukiwania (watches.py)
+CREATE TABLE IF NOT EXISTS watches (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    q             TEXT NOT NULL,          -- '' = cała kategoria
+    category      TEXT NOT NULL,          -- '' = cały katalog; nie NULL, bo UNIQUE nie widziałoby powtórzeń
+    category_name TEXT NOT NULL,          -- nazwa z chwili zapisu: kolekcji, która zniknęła, nie da się już nazwać
+    since         TEXT NOT NULL,
+    seen          TEXT NOT NULL,          -- utwory dodane później są dla tej osoby nowe
+    state         TEXT NOT NULL DEFAULT '',  -- stan biblioteki, dla którego policzono dwie następne kolumny
+    fresh         INTEGER NOT NULL DEFAULT 0,
+    newest        TEXT,
+    UNIQUE (user_id, q, category)
+);
 """
 
 
@@ -545,6 +589,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _add_columns(conn, "tracks", {"bpm": "REAL", "bpm_state": "INTEGER"})  # v19: tempo; stan 0 niepewne, 1 pewne, 2 od administratora
     conn.execute("CREATE TRIGGER IF NOT EXISTS tr_bpm_back AFTER INSERT ON tracks WHEN EXISTS (SELECT 1 FROM bpm_manual WHERE track_id = NEW.id) "
                  "BEGIN UPDATE tracks SET bpm = (SELECT value FROM bpm_manual WHERE track_id = NEW.id), bpm_state = 2 WHERE id = NEW.id; END")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_bpm ON tracks(bpm)")  # v33: „Co pasuje do tego utworu” (pairing.py)
     if "own_artist" not in cols:  # v23: pisownia wykonawcy sprzed scalenia (artists.py), NULL = taka sama
         conn.execute("ALTER TABLE tracks ADD COLUMN own_artist TEXT")
     _add_columns(conn, "users", {"access_until": "TEXT",      # v16: ostatni dzień pełnego dostępu (RRRR-MM-DD), NULL = bez końca
@@ -558,6 +603,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _add_columns(conn, "requests", {"spotify_id": "TEXT",     # v30: link do utworu w Spotify (spotify.py)
                                     "spotify_title": "TEXT",  # tytuł, który podało Spotify
                                     "spotify_state": "TEXT"})  # ok | unknown (nie odpowiedziało) | missing (nie ma takiego utworu)
+    _add_columns(conn, "users", {"helper": "INTEGER NOT NULL DEFAULT 0"})          # v33: pomocnik (helpers.py); rola zostaje 'user'
+    _add_columns(conn, "support_messages", {"author_id": "INTEGER", "author": "TEXT"})  # v33: kto z obsługi napisał; NULL = klient albo wpis sprzed v33
     conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
 
 

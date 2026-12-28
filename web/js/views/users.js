@@ -13,6 +13,7 @@ import { accessName, accessNotes, daysField, limitField, limitName, untilField, 
 import { bindForm } from '../components/form.js';
 import { createDialog, manageDialog, roleName } from './user-dialog.js';
 import { groupField, groupsCard } from './groups.js';
+import { helpersCard } from './helpers-settings.js';
 import { joiningSettings } from './joining-settings.js';
 import { endingCard } from './ending.js';
 
@@ -25,14 +26,19 @@ export function usersSettings(signal, onExpired) {
   const summary = summaryCard(signal, failed), log = logCard(signal, failed);
   const defaults = defaultsCard(signal, failed);
   const ending = endingCard(signal, failed, () => Promise.all([list.load(), summary.load(), log.load(), groups.load()]));
-  const list = listCard(signal, failed, onExpired, () => Promise.all([summary.load(), log.load(), groups.load(), ending.load()]));
+  const list = listCard(signal, failed, onExpired, () => Promise.all([summary.load(), log.load(), groups.load(), ending.load(), helpers.load()]));
+  const helpers = helpersCard(signal, failed, {
+    onManage: (u, back) => manageDialog(u, { onChange: list.refresh, onExpired, onClose: () => back().focus() }),
+    onNew: () => createDialog({ onChange: list.refresh, onExpired, helper: true }),
+    onChange: () => Promise.all([list.load(), log.load()]),
+  });
   const groups = groupsCard(signal, failed, {
     onGroups: (items) => { defaults.setGroups(items); list.setGroups(items); },
     onChange: () => Promise.all([list.load(), summary.load(), log.load(), ending.load()]),
     onShow: list.showGroup,
   });
   const [asks, codes] = joiningSettings(signal, onExpired, () => Promise.all([list.load(), summary.load(), log.load(), groups.load(), ending.load()]));
-  return [asks, ending.el, summary.el, defaults.el, groups.el, codes, list.el, log.el];
+  return [asks, ending.el, summary.el, defaults.el, groups.el, helpers.el, codes, list.el, log.el];
 }
 
 // ---------- liczby i rejestracja ----------
@@ -102,7 +108,7 @@ function listCard(signal, failed, onExpired, refreshOthers) {
   const search = h('input.field', { type: 'search', id: 'users-search', testid: 'users-search', placeholder: 'Nazwa lub e-mail', autocomplete: 'off', maxlength: 200 });
   const choice = (testid, label, options) => h('select.field', { testid, 'aria-label': label }, options.map(([value, text]) => h('option', { value, text })));
   const filters = {
-    role: choice('users-role', 'Rola', [['', 'Każda rola'], ['user', 'Użytkownicy'], ['admin', 'Administratorzy']]),
+    role: choice('users-role', 'Rola', [['', 'Każda rola'], ['user', 'Użytkownicy'], ['helper', 'Pomocnicy'], ['admin', 'Administratorzy']]),
     access: choice('users-access', 'Dostęp do utworów', [['', 'Każdy dostęp'], ['full', 'Pełne utwory'], ['demo', 'Tylko demo']]),
     blocked: choice('users-blocked', 'Blokada', [['', 'Z blokadą i bez'], ['false', 'Niezablokowane'], ['true', 'Zablokowane']]),
     activity: choice('users-activity', 'Aktywność', [['', 'Każda aktywność'], ['active', 'Aktywne w ostatnich 30 dniach'], ['inactive', 'Nieaktywne ponad 30 dni'], ['never', 'Nikt się nie zalogował']]),
@@ -185,7 +191,7 @@ function listCard(signal, failed, onExpired, refreshOthers) {
     return h('tr', { role: 'row', testid: 'user-row', dataset: { id: u.id }, class: u.blocked ? 'blocked' : '' },
       h('td.u-check', { role: 'cell' }, h('label.u-pick', check)),
       h('td.u-who', { role: 'cell' }, h('div', avatar(u), h('div.t-text', h('span.t-title', { text: u.name, title: u.name }), h('div.t-sub', { text: u.email, title: u.email })))),
-      cell('Rola', u.role === 'admin' ? h('span.badge', { text: roleName(u) }) : roleName(u)),
+      cell('Rola', u.role === 'admin' || u.helper ? h('span.badge', { text: roleName(u) }) : roleName(u)),
       cell('Dostęp', accessName(u), u.group ? h('span.access-more', { testid: 'user-row-group', text: `grupa: ${u.group.name}` }) : null, accessNotes(u).map((text) => h('span.access-more', { text })), u.blocked ? h('span.badge.warn', { text: 'Zablokowane' }) : null),
       cell('Ostatnio aktywne', u.last_active ? h('span', { text: fmtAgo(u.last_active), title: fmtDate(u.last_active, true) }) : 'nigdy'),
       cell('Utworzone', h('span', { text: fmtDate(u.created_at), title: fmtDate(u.created_at, true) })),
@@ -283,7 +289,7 @@ function listCard(signal, failed, onExpired, refreshOthers) {
     h('label.label', { for: 'users-search', text: 'Szukaj konta' }), search,
     h('div.users-filters', { role: 'group', 'aria-label': 'Filtry i kolejność' }, Object.values(filters), sort, clear),
     result, count, allRow, state, h('div.users-box', table), bar, pager);
-  return { el, load, setGroups, showGroup };
+  return { el, load, refresh, setGroups, showGroup };
 }
 
 // ---------- plik CSV ----------
@@ -296,8 +302,8 @@ function usersCsv(items) {
 
 // ---------- dziennik ----------
 const ACTIONS = {
-  created: 'Utworzono konto', request_declined: 'Odmówiono pełnego dostępu', codes_created: 'Utworzono kody', code_used: 'Użyto kodu', group_on: 'Przypisano do grupy', group_off: 'Wypisano z grupy', group_created: 'Utworzono grupę', group_changed: 'Zmieniono grupę', group_deleted: 'Usunięto grupę', role_admin: 'Nadano rolę administratora', role_user: 'Odebrano rolę administratora', access_on: 'Dano pełny dostęp', access_off: 'Zabrano pełny dostęp', limit_on: 'Ustawiono limit pobrań', limit_off: 'Zdjęto limit pobrań',
-  blocked: 'Zablokowano konto', unblocked: 'Odblokowano konto', reset_link: 'Utworzono link do nowego hasła', sessions_ended: 'Wylogowano z urządzeń', deleted: 'Usunięto konto',
+  created: 'Utworzono konto', request_declined: 'Odmówiono pełnego dostępu', codes_created: 'Utworzono kody', code_used: 'Użyto kodu', group_on: 'Przypisano do grupy', group_off: 'Wypisano z grupy', group_created: 'Utworzono grupę', group_changed: 'Zmieniono grupę', group_deleted: 'Usunięto grupę', role_admin: 'Nadano rolę administratora', role_user: 'Odebrano rolę administratora', helper_on: 'Nadano rolę pomocnika', helper_off: 'Odebrano rolę pomocnika', access_on: 'Dano pełny dostęp', access_off: 'Zabrano pełny dostęp', limit_on: 'Ustawiono limit pobrań', limit_off: 'Zdjęto limit pobrań',
+  blocked: 'Zablokowano konto', unblocked: 'Odblokowano konto', reset_link: 'Utworzono link do nowego hasła', sessions_ended: 'Wylogowano z urządzeń', deleted: 'Usunięto konto', comment_deleted: 'Usunięto komentarz', request_deleted: 'Usunięto zgłoszenie utworu',
 };
 function logCard(signal, failed) {
   const list = h('ul.users-log', { testid: 'users-log' }), empty = h('p.muted', { text: 'Nie ma jeszcze żadnych zmian.', hidden: true });
@@ -317,6 +323,6 @@ function logCard(signal, failed) {
   }
   more.addEventListener('click', () => load(true));
   load();
-  return { load: () => load(), el: h('section.card-panel', { testid: 'settings-users-log' }, h('h2', { text: 'Zmiany na kontach' }),
-    h('p.muted', { text: 'Co administratorzy zrobili z kontami. Zostaje 1000 ostatnich wpisów.' }), empty, list, more) };
+  return { load: () => load(), el: h('section.card-panel', { testid: 'settings-users-log' }, h('h2', { text: 'Dziennik zmian' }),
+    h('p.muted', { text: 'Co zrobili administratorzy i pomocnicy: zmiany na kontach, odmowy oraz usunięte komentarze i zgłoszenia utworów. Zostaje 1000 ostatnich wpisów.' }), empty, list, more) };
 }

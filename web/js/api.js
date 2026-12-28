@@ -92,6 +92,7 @@ export const api = {
   categoryFacts: (category, summarize) => cached(`facts:${category}`, async () => summarize(await req(`/api/tracks?${qs({ category, limit: 500 })}`))),
   versions: (id, signal) => req(`/api/tracks/${id}/versions`, { signal }),
   similar: (id, limit, signal) => req(`/api/tracks/${id}/similar?limit=${limit}`, { signal }),
+  matches: (id, limit, signal) => req(`/api/tracks/${id}/matches?limit=${limit}`, { signal }),
   path: (id, to, count, signal) => req(`/api/tracks/${id}/path?${qs({ to, count })}`, { signal }),
   /** Zmiana tonacji: POST zleca (200 gotowe z cache / 202 w toku / 429 kolejka pełna), GET odpytuje stan. */
   pitchStart: (id, semitones) => req(`/api/tracks/${id}/pitch`, json('POST', { semitones })),
@@ -278,6 +279,9 @@ export const api = {
   savePage: (id, d) => req(`/api/settings/pages${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),
   deletePage: (id) => req(`/api/settings/pages/${id}`, { method: 'DELETE' }),
   dashboard: (signal) => req('/api/settings/dashboard', { signal }),
+  saveFirstSteps: (d) => req('/api/settings/first-steps', json('PUT', d)),
+  linkPreview: (signal) => req('/api/settings/link-preview', { signal }),
+  saveLinkPreview: (enabled) => req('/api/settings/link-preview', json('PUT', { enabled })),
   serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),

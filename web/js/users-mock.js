@@ -1,5 +1,6 @@
 // Atrapa panelu użytkowników (docs/API.md, „Zarządzanie kontami”). Woła ją accounts-mock.js.
 import { fold } from './util.js';
+import { isHelper } from './helpers-mock.js';
 
 const DAY = 86400e3;
 const ago = (days) => new Date(Date.now() - days * DAY).toISOString();
@@ -25,7 +26,7 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   const get = (k) => url.searchParams.get(k) || '';
   const groupOf = (x) => (db.groups ||= []).find((g) => g.id === x.group_id) || null;
   const out = (x) => { const g = groupOf(x); return { ...pubUser(x), blocked: x.blocked, last_active: x.last_active || null, group: g && { id: g.id, name: g.name } }; };
-  const full = fullAccess;
+  const full = fullAccess, roleOf = (x) => (isHelper(x) ? 'helper' : x.role);
   const recent = (iso) => !!iso && Date.now() - Date.parse(iso) < 30 * DAY;
   const log = (action, target, detail = null) => { (db.log ||= []).unshift({ id: db.nextId++, at: ago(0), actor: u.name, action, target: target.name, detail }); };
   const link = (x) => {
@@ -38,10 +39,11 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   const refuse = (x, d) => {
     if (d.access_until && d.access_until < new Date().toLocaleDateString('sv-SE')) return 'Ten dzień już minął';
     if (x.role === 'admin' && d.download_limit) return 'Administrator nie ma limitu pobrań';
+    if (d.helper && (d.role || x.role) === 'admin') return 'Administrator może wszystko, co pomocnik';
     if (d.group_id && x.role === 'admin') return 'Administrator nie należy do grup, bo zawsze ma pełny dostęp';
     if (d.group_id && !db.groups.some((g) => g.id === d.group_id)) return 'Tej grupy już nie ma. Odśwież stronę.';
     if (groupOf(x) && !('group_id' in d) && ('can_download' in d || 'download_limit' in d)) return 'Dostęp tego konta ustala grupa. Zmień grupę albo najpierw wypisz z niej konto.';
-    const risky = ('blocked' in d && d.blocked !== x.blocked) || ('role' in d && d.role !== x.role);
+    const risky = ('blocked' in d && d.blocked !== x.blocked) || ('role' in d && d.role !== x.role) || ('helper' in d && d.helper !== isHelper(x));
     return risky && x === u ? OWN : (d.blocked || d.role === 'user') && lastAdmin(x) ? LAST_ADMIN : null;
   };
   const apply = (x, d) => {
@@ -50,7 +52,8 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     for (const k of keys) { x[k] = d[k]; log(names[k], x); }
     if (d.blocked) db.devices[x.id] = [];
     let changed = keys.length > 0;
-    if (d.role === 'admin') x.group_id = null;
+    if (d.role === 'admin') Object.assign(x, { group_id: null, helper: false });
+    if ('helper' in d && d.helper !== isHelper(x)) { x.helper = d.helper; log(d.helper ? 'helper_on' : 'helper_off', x); changed = true; }
     if (d.group_id) {
       const before = JSON.stringify(x);
       joinGroup(x, groupOf(d));
@@ -96,7 +99,7 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   if (at('GET', '/api/users')) {
     const words = fold(get('q')).split(/\s+/).filter(Boolean);
     const activity = { active: (x) => recent(x.last_active), inactive: (x) => !!x.last_active && !recent(x.last_active), never: (x) => !x.last_active }[get('activity')];
-    const found = db.users.filter((x) => words.every((w) => fold(`${x.name} ${x.email}`).includes(w)) && (!get('role') || x.role === get('role'))
+    const found = db.users.filter((x) => words.every((w) => fold(`${x.name} ${x.email}`).includes(w)) && (!get('role') || roleOf(x) === get('role'))
       && (!get('access') || full(x) === (get('access') === 'full')) && (!get('blocked') || x.blocked === (get('blocked') === 'true')) && (!activity || activity(x)) && (!get('group') || (x.group_id || 0) === +get('group')));
     const by = { newest: (a, b) => b.created_at.localeCompare(a.created_at), name: (a, b) => fold(a.name).localeCompare(fold(b.name)), active: (a, b) => (b.last_active || '').localeCompare(a.last_active || '') }[get('sort')];
     if (by) found.sort(by);
@@ -116,11 +119,11 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(422, 'Nieprawidłowy adres e-mail');
     if (!name || name.length > 40) return err(422, 'Nazwa musi mieć od 1 do 40 znaków');
     if (db.users.some((x) => x.email === email)) return err(409, 'Ten adres ma już konto');
-    const x = { id: db.nextId++, email, name, role: body.role || 'user', can_download: !!body.can_download, access_until: body.access_until || null, download_limit: body.download_limit || null, password: null, blocked: false, created_at: ago(0), last_active: null };
+    const x = { id: db.nextId++, email, name, role: body.role || 'user', helper: !!body.helper, can_download: !!body.can_download, access_until: body.access_until || null, download_limit: body.download_limit || null, password: null, blocked: false, created_at: ago(0), last_active: null };
     const g = groupOf('group_id' in body || 'can_download' in body ? body : db.newAccess || {});
     if (g && x.role === 'user') joinGroup(x, g);
     db.users.push(x);
-    log('created', x);
+    log('created', x, x.helper ? 'jako pomocnik' : null);
     return done(json({ user: out(x), link: link(x) }, 201));
   }
   if (at('POST', '/api/users/bulk')) {

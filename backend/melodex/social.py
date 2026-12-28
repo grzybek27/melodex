@@ -67,6 +67,12 @@ def add(conn: sqlite3.Connection, column: str, target: int, user_id: int, text: 
                             (user_id, target, text, accounts.utcnow())).lastrowid
 
 
+def excerpt(text: str, limit: int = 80) -> str:
+    """Początek komentarza w jednym wierszu, do dziennika zmian."""
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
 def delete(conn: sqlite3.Connection, comment_id: int) -> None:
     conn.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
 

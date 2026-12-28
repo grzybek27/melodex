@@ -63,6 +63,7 @@ def _assign(page, q, name):
     tid("group-edit").first.click(); expect(tid("group-warning")).to_contain_text("2 konta")
     tid("group-limit").fill("8"); tid("group-save").click()
     expect(ola).to_contain_text("8 na dzień")
+    expect(tid("users-log-row").first).to_contain_text("Zmieniono grupę")  # dziennik odświeża się osobno
     log = tid("users-log-row").all_inner_texts()
     q.check("Zmieniono grupę" in log[0] and any("Przypisano do grupy" in x and "Ola" in x for x in log), f"{name}: dziennik: {log[:2]}")
     tid("users-clear").click(); expect(rows).to_have_count(3)
