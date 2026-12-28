@@ -96,8 +96,13 @@ def _track(page, q, name):
     tid("stems-again-box").locator("summary").click()
     q.check("model Mel-Band RoFormer Duality" in tid("stems-used-model").inner_text(), f"{name}: widać, czym rozdzielono utwór")
     _look(page, q, name, "5-od-nowa", "[data-testid=stems-panel]")
-    tid("stems-model").select_option("kim"); tid("stems-again").click(); expect(tid("stems-progress")).to_be_visible()
-    q.check(True, f"{name}: rozdzielanie od nowa z postępem")
+    tid("stems-model").select_option("kim"); tid("stems-again").click(); expect(tid("stems-progress")).to_be_visible(); expect(tid("stems-keeps")).to_be_visible()
+    page.wait_for_timeout(3500)  # także po odświeżeniu stanu
+    q.check(tid("stem-play-vocals").count() == 1 and tid("stem-download-instrumental").is_visible() and tid("stems-again").count() == 0 and tid("mixer").count() <= 1, f"{name}: rozdzielanie od nowa z postępem, stare ścieżki działają")
+    _look(page, q, name, "5b-w-trakcie", "[data-testid=stems-panel]")
+    page.evaluate("location.hash = '#/t/6'"); page.evaluate("location.hash = '#/t/5'")
+    expect(tid("stems-progress")).to_be_visible(); q.check(tid("stem-play-vocals").count() == 1, f"{name}: to samo po powrocie na stronę")
+    expect(tid("stems-again")).to_have_count(1, timeout=20000); q.check(tid("stems-progress").count() == 0 and tid("stem-play-vocals").count() == 1, f"{name}: po zakończeniu nowe ścieżki")
 
 
 def _old(page, q, name):
