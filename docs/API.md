@@ -1024,7 +1024,7 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/api/stems` | `{"available":true,"can_order":false,"max_minutes":15}`. `available=false` → UI nie pokazuje sekcji |
-| POST | `/api/tracks/{id}/stems` | zleca separację. `200` gotowe z cache, `202` przyjęte/w toku, `401` tylko dla administratora, `422` za długi, `429` kolejka pełna, `503` kontener niedostępny lub model niepobrany, `507` brak miejsca |
+| POST | `/api/tracks/{id}/stems` | zleca separację. Administrator może dodać `{"model":"duality","again":true}`: inny model niż w ustawieniach i rozdzielenie gotowego utworu od nowa (dotychczasowe ścieżki zostają do końca pracy). `200` gotowe z cache, `202` przyjęte/w toku, `401` tylko dla administratora, `422` za długi, `429` kolejka pełna, `503` kontener niedostępny lub model niepobrany, `507` brak miejsca |
 | GET | `/api/tracks/{id}/stems` | StemsJob (`status:"none"`, gdy nikt jeszcze nie zlecił); `404` funkcja wyłączona, `503` |
 | DELETE 🔒 | `/api/tracks/{id}/stems` | przerywa zadanie lub usuwa gotowy wynik, `204` |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
@@ -1041,6 +1041,7 @@ StemsJob = {
   "status": "processing",      // none | queued | processing | ready | error
   "progress": 0.42, "error": null,
   "queue_position": 0,         // 1 = następny w kolejce; 0 = w trakcie / gotowe
+  "model": null, "model_id": null,   // czym rozdzielono gotowy utwór
   "mix_url": null,             // plik miksera, gdy gotowe i kontener separacji go obsługuje
   "stems": [                   // puste, dopóki status != ready
     {"id":"vocals","label":"Wokal","size":26000000,"format":"flac","stream_url":"…","download_url":"…"},
@@ -1057,6 +1058,12 @@ Separacja trwa **minuty**, nie sekundy (na 4 rdzeniach ok. 3,5 × długość utw
 | GET 🔒 | `/api/settings/stems` | StemsSettings |
 | PUT 🔒 | `/api/settings/stems` | dowolny podzbiór: `{"enabled":true,"access":"admin","max_minutes":15,"worker":{"threads":0,"output":"flac","cache_mb":8192,"max_queue":4}}` → StemsSettings. `422`, `503` (tylko gdy wysłano `worker`) |
 | DELETE 🔒 | `/api/settings/stems/cache` | usuwa wszystkie gotowe ścieżki, `{"removed":3}` |
+| POST 🔒 | `/api/settings/stems/models/{id}` | pobiera model do kontenera, `202` `{"models":[Model]}`; postęp jest w StemsSettings. `409` podstawowy, nieznany albo stary kontener, `507` brak miejsca |
+| DELETE 🔒 | `/api/settings/stems/models/{id}` | przerywa pobieranie albo usuwa model; `409`, gdy jest podstawowy, wybrany albo potrzebny zadaniom w kolejce |
+| GET 🔒 | `/api/settings/stems/results?q=&limit=25&offset=0` | gotowe ścieżki od ostatnio używanych → StemsResults; bez działającego kontenera też `200`, z innym `state` |
+| POST 🔒 | `/api/settings/stems/results/batch` | `{"action":"remove"\|"again","keys":["17_123456"],"model":null}` → `{"done":1,"skipped":0,"message":null}`; najwyżej 200 naraz. `again` rozdziela od nowa, `model` bez wartości = z ustawień |
+| GET 🔒 | `/api/settings/stems/service/log` | `{"text":"…"}`: ostatnie wpisy od startu usługi |
+| POST 🔒 | `/api/settings/stems/service/restart` | uruchamia usługę ponownie, `202`; zlecone rozdzielenia przepadają, teksty Melodex zleci sam |
 | GET 🔒 | `/api/settings/stems/queue` | StemsQueue; bez działającego kontenera też `200`, z innym `state` i pustą listą |
 | PUT 🔒 | `/api/settings/stems/queue` | `{"paused":true}` → StemsQueue; `503` kontener nie odpowiada, `409` wymaga aktualizacji (tak samo poniżej). Bieżący utwór zostaje dokończony; wstrzymanie przetrwa restart |
 | POST 🔒 | `/api/settings/stems/queue/{kind}/{key}/first` | zadanie staje się następne → StemsQueue; `409` już nie czeka albo kolejka kontenera pełna |
@@ -1091,6 +1098,16 @@ StemsQueue = {
     "status":"processing","progress":0.4,     // queued | processing | error
     "error":null,"background":false,"duration":212.4}]   // background: przygotowywanie na zapas, ustępuje pozostałym
 }
+```
+```json
+// w StemsSettings.worker (starszy kontener nie ma `models`)
+"config": {…, "separation_model": "kim"},     // kim | duality; zmiana przez PUT, 409 gdy model niepobrany
+"models": [{"id":"duality","kind":"stems","name":"…","author":"…","license":"Apache-2.0","source_url":"…","size":913043907,   // kind: stems | lyrics
+            "ready":false,"required":false,"download":{"active":true,"progress":0.4,"error":null}}]    // download null: nic się nie dzieje
+// GET /api/stems podaje administratorowi dodatkowo "models":[{"id","name"}] (pobrane modele separacji) i "model" z ustawień
+StemsResults = {"state":"online","total":30,"matched":30,"size":1440000000,"offset":0,
+  "items":[{"key":"17_123456","track_id":17,"title":"…","artist":"…","cover_url":null,"part":false,"current":true,   // current false: fragment dema, zmieniony plik albo utwór usunięty
+            "duration":212,"size":48000000,"model":"Mel-Band RoFormer","model_id":"kim","level":true,"created":"…Z","used":"…Z"}]}
 ```
 ```json
 QueueView = {

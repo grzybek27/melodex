@@ -124,7 +124,7 @@ def first(c):
 def test_without_container(env):
     c, sock = env
     t = first(c)["id"]
-    assert c.get("/api/stems").json() == {"available": False, "can_order": False, "max_minutes": 15}
+    assert c.get("/api/stems").json() == {"available": False, "can_order": False, "max_minutes": 15, "model": None, "models": []}
     assert c.get(f"/api/tracks/{t}/stems").status_code == 503
     login(c)
     assert c.get("/api/settings/stems").json()["state"] == "not_installed"
@@ -136,7 +136,7 @@ def test_without_container(env):
 
 def test_order_requires_admin_by_default(client):
     t = first(client)["id"]
-    assert client.get("/api/stems").json() == {"available": True, "can_order": False, "max_minutes": 15}
+    assert client.get("/api/stems").json() == {"available": True, "can_order": False, "max_minutes": 15, "model": None, "models": []}
     assert client.post(f"/api/tracks/{t}/stems").status_code == 401
     assert Handler.state["jobs"] == {}
     login(client)
