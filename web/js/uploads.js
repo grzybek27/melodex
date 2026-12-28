@@ -132,16 +132,16 @@ class Uploads extends EventTarget {
     return { other, known };
   }
 
-  /** Zdejmuje plik z listy, a niedokończony także z serwera. */
-  drop(item) {
-    if (this.#current?.item === item) this.#current.ctrl.abort();
-    this.items = this.items.filter((i) => i !== item);
-    if (item.id) call('DELETE', `${BASE}/${item.id}`).catch(() => {}); // gdy się nie uda, serwer sprzątnie go po dobie
+  /** Zdejmuje pliki z listy, a niedokończone także z serwera. */
+  drop(items) {
+    if (items.includes(this.#current?.item)) this.#current.ctrl.abort();
+    this.items = this.items.filter((i) => !items.includes(i));
+    for (const i of items) if (i.id) call('DELETE', `${BASE}/${i.id}`).catch(() => {}); // gdy się nie uda, serwer sprzątnie go po dobie
     this.#changed();
   }
 
   /** Przerywa wszystko, co nie dotarło. Plik, który serwer już sprawdza, dokończy się sam. */
-  dropAll() { this.items.filter((i) => ['waiting', 'sending'].includes(i.status)).forEach((i) => this.drop(i)); }
+  dropAll() { this.drop(this.items.filter((i) => ['waiting', 'sending'].includes(i.status))); }
 
   retry(items) {
     this.#open();
@@ -151,9 +151,6 @@ class Uploads extends EventTarget {
   }
 
   resume() { this.#work(); }
-
-  /** Zostają pliki w drodze i nieudane. */
-  clear() { this.items = this.items.filter((i) => isOpen(i) || i.status === 'failed'); this.#changed(); }
 
   /** Utwory usunięte ze sklepu znikają też z tej listy. */
   forget(trackIds) {
