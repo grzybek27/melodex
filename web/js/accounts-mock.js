@@ -11,6 +11,7 @@ import { joiningFetch, joiningFeatures, myRequest } from './joining-mock.js';
 import { endingFetch } from './ending-mock.js';
 import { missingFetch, missingFeatures } from './missing-mock.js';
 import { usersFetch, manyUsers, fullAccess } from './users-mock.js';
+import { deskOf, helpersFetch, isHelper } from './helpers-mock.js';
 import { noticesFetch } from './notices-mock.js';
 import { versionRights } from './demo-mock.js';
 import { prefsLook, prefsOptions } from './prefs-mock.js';
@@ -81,12 +82,12 @@ const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text',
 export const offered = (f) => isAdmin() || ((f === 'clean' || (f === 'stage' ? signedIn() : canDownload())) && switches[f]);
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? missingFeatures(db, isAdmin()) : [])]);
 
-const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar'] });
+const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, helper: isHelper(u), can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar'] });
 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
 export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks, keyOf, textOf, find, categoryName }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/joining|settings\/ending|settings\/missing|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/helpers|settings\/joining|settings\/ending|settings\/missing|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
@@ -109,7 +110,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null, access_request: myRequest(db, me(), fullAccess) } : {}), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks), prefs: prefsLook(), ...inboxBadge(allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null, access_request: myRequest(db, me(), fullAccess) } : {}), ...(me() && STAGE === 4 ? { news: newsOf(db, me(), allTracks), prefs: prefsLook(), ...inboxBadge(allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), ...(deskOf(db, me(), fullAccess) ? { desk: deskOf(db, me(), fullAccess) } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {
@@ -287,6 +288,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
 
   // ---------- administrator ----------
   if (u.role !== 'admin') return err(403, 'Tylko administrator');
+  if (path === '/api/settings/helpers') return helpersFetch({ method, body, db, done, json });
   if (path === '/api/settings/accounts') {
     if (method === 'PUT') {
       if ('registration' in body) db.registration = !!body.registration;

@@ -89,7 +89,6 @@ ROUTES = {
               f"GET {T}/edits", f"PATCH {T}/edits", f"DELETE {T}/edits", f"GET {T}/edits/cover", f"PUT {T}/cover", f"DELETE {T}/cover", "GET /api/settings/edits",
               f"GET {T}/content", f"PUT {T}/content", f"GET {T}/clean/places", f"PUT {T}/clean/places", "GET /api/settings/content", "POST /api/settings/content/check",
               "POST /api/edits/preview", "PUT /api/edits/cover", "POST /api/edits", "POST /api/edits/undo",
-
               "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",
               "GET /api/settings/quality/csv", "GET /api/settings/quality/check", "POST /api/settings/quality/check", "DELETE /api/settings/quality/check"],
     "staff:support": ["GET /api/settings/support", "GET /api/settings/support/threads", "GET /api/settings/support/threads/{thread_id}", "POST /api/settings/support/threads/{thread_id}", "PATCH /api/settings/support/threads/{thread_id}"],

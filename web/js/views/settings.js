@@ -55,7 +55,7 @@ export async function settingsView(root, { signal, params }) {
   if (session.setup === 'claim') { root.append(claimCard(render)); return; }
   if (!session.isAdmin) {
     root.append(emptyState('lock', 'Tylko dla administratora', session.user ? 'Twoje konto nie ma dostępu do ustawień.' : 'Zaloguj się kontem administratora.',
-      session.user ? null : h('a.btn.primary', { href: loginHref(), testid: 'settings-login', text: 'Zaloguj się' })));
+      session.desk ? h('a.btn.primary', { href: '#/obsluga', testid: 'settings-desk', text: 'Przejdź do obsługi' }) : session.user ? null : h('a.btn.primary', { href: loginHref(), testid: 'settings-login', text: 'Zaloguj się' })));
     return;
   }
   return adminPanel(root, signal, params.cat);

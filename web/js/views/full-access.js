@@ -54,7 +54,7 @@ function requestCard(redraw) {
   const send = h('button.btn.primary', { type: 'submit', testid: 'request-send' }, icon('check'), 'Wyślij prośbę');
   const form = h('form', { testid: 'request-form', novalidate: true }, note.el, send);
   bindForm(form, send, { send: async () => { await accounts.askAccess(note.value); await refresh(); toast('Wysłano prośbę', { type: 'ok' }); }, onError: (e) => { if (e.status === 401) actionFailed(e); return null; } });
-  return card(declined || h('p.muted', { text: 'Z pełnym dostępem słuchasz całych utworów i możesz je pobierać. Decyduje administrator sklepu.' }), form);
+  return card(declined || h('p.muted', { text: 'Z pełnym dostępem słuchasz całych utworów i możesz je pobierać. Decyduje obsługa sklepu.' }), form);
 }
 
 // ---------- kod ----------

@@ -11,7 +11,7 @@ from test_lists import ids, ola  # noqa: F401 — fixtures
 from test_requests import ask as wish
 from test_social import say, settings, smtp, text_of  # noqa: F401 — fixtures
 from test_support import ALL, MY, ask, reply
-from test_users import execute, log, names, url
+from test_users import execute, names, url
 
 SET, JOIN = "/api/settings/helpers", "/api/settings/joining/requests"
 KASIA = {"email": "kasia@example.com", "name": "Kasia", "password": "haslo-kasi"}
@@ -28,7 +28,7 @@ def change(c, x, **changes):
 
 
 def entries(c):
-    return [(e["actor"], e["action"], e["target"], e["detail"]) for e in log(c)["items"]]
+    return [(e["actor"], e["action"], e["target"], e["detail"]) for e in c.get("/api/users/log").json()["items"]]
 
 
 def test_settings(admin):
@@ -93,7 +93,7 @@ def test_desk_counts_what_waits(admin, ola, kasia, ids):
 def test_answers_are_signed_for_staff_only(admin, ola, kasia):
     thread = ask(ola)
     assert reply(admin, thread, "Sprawdzam").status_code == reply(kasia, thread, "Gotowe").status_code == 200
-    author = lambda c: [m["author"] for m in c.get(f"{ALL}/{thread}").json()["messages"]]  # noqa: E731
+    author = lambda c: [m.get("author") for m in c.get(f"{ALL}/{thread}").json()["messages"]]  # noqa: E731
     assert author(admin) == [None, None, "Kasia"] and author(kasia) == [None, "Szef", None]
     assert admin.get(ALL).json()["items"][0]["last"]["author"] == "Kasia" and kasia.get(ALL).json()["items"][0]["last"]["author"] is None
     for r in (ola.get(MY), ola.get(f"{MY}/{thread}"), ola.get("/api/me/inbox")):

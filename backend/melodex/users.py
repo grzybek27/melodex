@@ -189,8 +189,9 @@ def create(conn: sqlite3.Connection, email: str, name: str, role: str, grant: di
             user_id = accounts.insert(conn, email, name, hashed, role)
             accounts.set_columns(conn, user_id, grant)
             user = accounts.get(conn, user_id)
-            detail = ["jako pomocnik"] * bool(grant.get("helper")) + [f"z pełnym dostępem {until}"] * bool(until := _until(grant))
-            _log(conn, actor, "created", user, " ".join(detail) or None)
+            until = _until(grant)
+            detail = ["jako pomocnik" if grant.get("helper") else "", f"z pełnym dostępem {until}" if until else ""]
+            _log(conn, actor, "created", user, " ".join(filter(None, detail)) or None)
             return user, *accounts.make_reset(conn, user_id)
     except sqlite3.IntegrityError:
         return None

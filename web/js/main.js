@@ -16,6 +16,7 @@ import { productView } from './views/product.js';
 import { artistsView, artistView, fold } from './views/artists.js';
 import { genresView } from './views/genres.js';
 import { settingsView } from './views/settings.js';
+import { deskView } from './views/desk.js';
 import { setupScreen, loginView, registerView, forgotView, resetView } from './views/auth.js';
 import { meView } from './views/me.js';
 import { pathView } from './views/path.js';
@@ -62,6 +63,8 @@ async function boot() {
   route('/genres', genresView, 'genres');
   route('/settings', settingsView, 'settings');
   route('/settings/:cat', settingsView, 'settings');
+  route('/obsluga', deskView, 'desk');
+  route('/obsluga/:cat', deskView, 'desk');
   route('/stats', redirect(() => '#/settings/statystyki'), 'settings');
   route('/library', redirect(() => '#/'), 'browse');
   route('/search', redirect(({ query }) => (query.get('q') ? `#/?q=${encodeURIComponent(query.get('q'))}` : '#/')), 'browse');
@@ -98,6 +101,7 @@ async function boot() {
   initAccess();
   initNews();
   initAlert();
+  initDesk();
   initNotice();
   initFooter();
   initPrefs();
@@ -105,7 +109,7 @@ async function boot() {
 }
 
 // ---------- Nawigacja ----------
-const NAV = { browse: 'browse', category: 'browse', product: 'browse', packs: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', me: 'me', list: 'me', login: 'me' };
+const NAV = { browse: 'browse', category: 'browse', product: 'browse', packs: 'browse', artist: 'artists', artists: 'artists', genres: 'genres', settings: 'settings', desk: 'desk', me: 'me', list: 'me', login: 'me' };
 
 function initNav() {
   const main = $('main');
@@ -194,6 +198,23 @@ function initAlert() {
   document.querySelector('#nav a[data-route="settings"]').append(mark);
   const draw = () => { mark.hidden = !session.alert; };
   session.addEventListener('alert', draw);
+  draw();
+}
+
+// ---------- „Obsługa” zamiast „Ustawień” (tylko pomocnik) ----------
+function initDesk() {
+  const settings = document.querySelector('#nav a[data-route="settings"]');
+  const badge = h('span.news-badge', { testid: 'nav-desk-count', hidden: true });
+  const desk = h('a', { href: '#/obsluga', testid: 'nav-desk', dataset: { route: 'desk' }, hidden: true }, icon('message'), h('span', { text: 'Obsługa' }), badge);
+  settings.after(desk);
+  const draw = () => {
+    const n = Object.values(session.desk?.waiting || {}).reduce((a, b) => a + b, 0);
+    settings.hidden = !!session.desk;
+    desk.hidden = !session.desk;
+    badge.hidden = !n;
+    badge.replaceChildren(h('span', { 'aria-hidden': 'true', text: n > 99 ? '99+' : String(n) }), h('span.sr-only', { text: `, ${n === 1 ? 'czeka 1 sprawa' : `czeka: ${plural(n, 'sprawa', 'sprawy', 'spraw')}`}` }));
+  };
+  session.addEventListener('desk', draw);
   draw();
 }
 

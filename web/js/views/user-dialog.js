@@ -12,7 +12,7 @@ import { groupField } from './groups.js';
 import { toast } from '../components/toast.js';
 import { session } from '../session.js';
 
-export const roleName = (u) => (u.role === 'admin' ? 'Administrator' : 'Użytkownik');
+export const roleName = (u) => (u.role === 'admin' ? 'Administrator' : u.helper ? 'Pomocnik' : 'Użytkownik');
 const COUNTS = [['favorites', 'Ulubione'], ['lists', 'Listy'], ['comments', 'Komentarze'], ['requests', 'Zgłoszenia']];
 const passwordLink = (link) => copyField(link.path, { label: 'Link do ustawienia hasła', testid: 'reset', hint: `Przekaż go tylko tej osobie. Działa raz, do ${fmtDate(link.expires_at, true)}.` });
 
@@ -25,7 +25,7 @@ export function manageDialog(u, { onChange, onClose, onExpired }) {
   const m = openModal({ title: u.name, testid: 'user-dialog', wide: true, body: [err, box], onClose });
   const failed = (e) => { if (e.status === 401) { m.close(); onExpired(); } else err.textContent = e.message; };
   let pressed = null; // wyłączony przycisk gubi fokus, więc po odświeżeniu okna trzeba go oddać
-  const load = async () => { const [d, g] = await Promise.all([accounts.user(u.id), accounts.groups()]); draw(d, g.items); };
+  const load = async () => { const [d, g, s] = await Promise.all([accounts.user(u.id), accounts.groups(), accounts.helpers()]); draw(d, g.items, s.on); };
 
   const act = (label, testid, run, cls = '') => {
     const b = h(`button.btn${cls}`, { type: 'button', testid, text: label });
@@ -67,7 +67,7 @@ export function manageDialog(u, { onChange, onClose, onExpired }) {
     return h('div.access-form', pick.el, h('div.actions-inline', btn));
   }
 
-  function draw(d, groups) {
+  function draw(d, groups, helpersOn) {
     const admin = d.role === 'admin';
     box.replaceChildren(
       h('div.user-head', avatar(d, 'big'), h('div', h('div.user-mail', { text: d.email }),
@@ -76,7 +76,9 @@ export function manageDialog(u, { onChange, onClose, onExpired }) {
       h('dl.user-counts', { testid: 'user-counts' }, COUNTS.map(([key, label]) => h('div', h('dt', { text: label }), h('dd', { text: fmtNum(d.counts[key]) })))),
       h('p.muted', { text: 'To tylko liczby. Treści prywatnych list i historii słuchania administrator nie widzi.' }),
       group('Dostęp', self ? h('p.muted', { testid: 'user-self', text: 'To Twoje konto. Rolę, blokadę i usunięcie może zmienić tylko inny administrator.' }) : [
-        line('Rola', 'Administrator zarządza biblioteką, ustawieniami i kontami.', admin ? act('Odbierz rolę administratora', 'user-role', change({ role: 'user' }, 'odebrano rolę administratora'))
+        admin ? null : line('Pomocnik', `Odpowiada klientom na wiadomości, zgłoszenia, prośby o dostęp i komentarze. Nie wchodzi do ustawień.${helpersOn ? '' : ' Pomocnicy są teraz wyłączeni.'}`,
+          d.helper ? act('Odbierz rolę pomocnika', 'user-helper', change({ helper: false }, 'odebrano rolę pomocnika')) : act('Nadaj rolę pomocnika', 'user-helper', change({ helper: true }, 'nadano rolę pomocnika'))),
+        line('Administrator', 'Zarządza biblioteką, ustawieniami i kontami.', admin ? act('Odbierz rolę administratora', 'user-role', change({ role: 'user' }, 'odebrano rolę administratora'))
           : act('Nadaj rolę administratora', 'user-role', change({ role: 'admin' }, 'nadano rolę administratora'))),
         admin ? null : groupForm(d, groups),
         admin ? null : d.group ? [line('Utwory', `${d.can_download ? 'Słucha całych utworów i może je pobierać' : 'Słucha tylko fragmentów demo'}${d.access_until ? (d.can_download ? ` do ${dayName(d.access_until)}` : `, pełny dostęp skończył się po ${dayName(d.access_until)}`) : ''}. Tak ustala grupa „${d.group.name}”.`),
@@ -107,10 +109,11 @@ export function manageDialog(u, { onChange, onClose, onExpired }) {
 }
 
 /** Nowe konto bez hasła: po utworzeniu okno pokazuje link, którym właściciel ustawi je sobie sam. */
-export function createDialog({ onChange, onExpired }) {
+export function createDialog({ onChange, onExpired, helper = false }) {
   const mail = emailField('new-email', { autocomplete: 'off', autofocus: true });
   const name = nameField('new-name', { autocomplete: 'off', hint: 'Podpis przy listach i komentarzach. Właściciel konta może go zmienić.' });
-  const role = h('select.field', { id: 'new-role', testid: 'new-role' }, h('option', { value: 'user', text: 'Użytkownik' }), h('option', { value: 'admin', text: 'Administrator' }));
+  const role = h('select.field', { id: 'new-role', testid: 'new-role' }, h('option', { value: 'user', text: 'Użytkownik' }), h('option', { value: 'helper', text: 'Pomocnik' }), h('option', { value: 'admin', text: 'Administrator' }));
+  role.value = helper ? 'helper' : 'user';
   const full = h('input', { type: 'checkbox', testid: 'new-access' });
   const fullRow = h('label.check-row', full, h('span', h('b', { text: 'Pełny dostęp do utworów' }), h('span.muted', { text: 'Całe utwory i pobieranie zamiast fragmentów demo.' })));
   const until = untilField('new-until'), limit = limitField('new-limit');
@@ -138,7 +141,7 @@ export function createDialog({ onChange, onExpired }) {
     check: () => [validEmail(mail), required(name, 'Wpisz nazwę.'), ...(more.hidden ? [] : [...until.check(), ...limit.check()])],
     send: async () => {
       const access = role.value === 'admin' ? {} : group.read() ? { group_id: group.read() } : full.checked ? { can_download: true, access_until: until.read(), download_limit: limit.read() } : { can_download: false, download_limit: null };
-      const r = await accounts.createUser({ email: mail.value.trim(), name: name.value.trim(), role: role.value, ...access });
+      const r = await accounts.createUser({ email: mail.value.trim(), name: name.value.trim(), role: role.value === 'admin' ? 'admin' : 'user', helper: role.value === 'helper', ...access });
       const link = passwordLink(r.link);
       box.replaceChildren(h('div.new-done', { testid: 'new-done' }, h('p', { role: 'status' }, 'Konto ', h('b', { text: r.user.name }), ' jest gotowe. Przekaż tej osobie link do ustawienia hasła. Gdy wygaśnie, nowy utworzysz w „Zarządzaj”.'),
         link, h('button.btn', { type: 'button', testid: 'new-close', text: 'Gotowe', on: { click: () => m.close() } })));

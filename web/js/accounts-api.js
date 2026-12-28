@@ -189,6 +189,8 @@ export const accounts = {
   sendBroadcast: (d) => req('/api/settings/broadcasts/sent', json('POST', d)),
   withdrawBroadcast: (id) => req(`/api/settings/broadcasts/sent/${id}`, { method: 'DELETE' }),
 
+  helpers: (signal) => req('/api/settings/helpers', { signal }),
+  saveHelpers: (d) => req('/api/settings/helpers', json('PUT', d)),
   groups: (signal) => req('/api/settings/groups', { signal }),
   /** Bez id tworzy nową. Zwraca wszystkie grupy. */
   saveGroup: (id, d) => req(`/api/settings/groups${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),

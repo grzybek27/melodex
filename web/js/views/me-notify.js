@@ -10,9 +10,9 @@ import { session } from '../session.js';
 
 const KINDS = {
   followed: ['Nowe utwory obserwowanych', 'Gdy w sklepie przybędzie coś od wykonawcy, którego obserwujesz.'],
-  request: ['Odpowiedzi na zgłoszenia', 'Gdy brakujący utwór zostanie dodany albo administrator odpisze.'],
+  request: ['Odpowiedzi na zgłoszenia', 'Gdy brakujący utwór zostanie dodany albo obsługa sklepu odpisze.'],
   access: ['Koniec pełnego dostępu', 'Tydzień wcześniej i gdy się skończy.'],
-  access_reply: ['Odpowiedź na prośbę o dostęp', 'Gdy administrator ją rozpatrzy.'],
+  access_reply: ['Odpowiedź na prośbę o dostęp', 'Gdy obsługa sklepu ją rozpatrzy.'],
   support_reply: ['Odpowiedzi od obsługi', 'Gdy obsługa sklepu odpisze na Twoją wiadomość.'],
   broadcast: ['Wiadomości od sklepu', 'Informacje, które sklep wysyła do klientów.'],
 };

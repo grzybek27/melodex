@@ -1,6 +1,8 @@
 // Kto jest zalogowany, jego ulubione i listy. Jedno źródło stanu dla serduszek, menu list i panelu; zmiany ogłasza zdarzenie „change”.
 import { accounts } from './accounts-api.js';
 
+const areas = (desk) => (desk?.areas || []).join();
+
 class Session extends EventTarget {
   user = null;
   /** null | 'new' (świeża instalacja) | 'claim' (jest hasło administratora, ale nie ma jeszcze konta) */
@@ -26,6 +28,8 @@ class Session extends EventTarget {
   inbox = null;
   /** Wielkość kafli i strona startowa (prefs.js); {} dla gościa. */
   prefs = {};
+  /** Pomocnik: {areas, waiting: {dział: ile spraw czeka}}; null dla pozostałych i gdy administrator wyłączył wszystkie działy. */
+  desk = null;
   /** Poważny problem z serwerem; wie o nim tylko administrator. */
   alert = false;
   favorites = new Set();
@@ -52,6 +56,7 @@ class Session extends EventTarget {
     this.prefs = me.prefs || {};
     this.#setNews(me.news);
     this.setInbox(me.inbox);
+    this.#setDesk(me.desk);
     this.setAlert(me.server_alert);
     if (this.user) await this.refreshLibrary();
     else this.#clear();
@@ -63,15 +68,17 @@ class Session extends EventTarget {
     this.registration = me.registration;
     this.quota = me.quota || null;
     this.accessRequest = me.access_request || null;
+    const moved = areas(me.desk) !== areas(this.desk);
     if (me.user && me.user.id === this.user?.id) {
       const answered = (me.news?.requests || 0) > this.news.requests;
       this.#setNews(me.news);
       this.setInbox(me.inbox);
+      this.#setDesk(me.desk);
       this.setAlert(me.server_alert);
       if (JSON.stringify(me.prefs || {}) !== JSON.stringify(this.prefs)) this.setPrefs(me.prefs || {}); // zmienione na innym urządzeniu
       if (answered) this.dispatchEvent(new Event('answered'));
     }
-    if (me.user?.id === this.user?.id && me.user?.role === this.user?.role && me.setup === this.setup && (me.access === 'full') === this.canDownload) return false;
+    if (me.user?.id === this.user?.id && me.user?.role === this.user?.role && me.setup === this.setup && (me.access === 'full') === this.canDownload && !moved) return false;
     await this.load();
     return true;
   }
@@ -100,6 +107,7 @@ class Session extends EventTarget {
     if (me.user?.id !== this.user?.id) return;
     this.#setNews(me.news);
     this.setInbox(me.inbox);
+    this.#setDesk(me.desk);
   }
 
   setInbox(inbox) {
@@ -107,6 +115,12 @@ class Session extends EventTarget {
     if (JSON.stringify(next) === JSON.stringify(this.inbox)) return;
     this.inbox = next;
     this.dispatchEvent(new Event('news'));
+  }
+
+  #setDesk(desk) {
+    if (JSON.stringify(desk || null) === JSON.stringify(this.desk)) return;
+    this.desk = desk || null;
+    this.dispatchEvent(new Event('desk'));
   }
 
   #setNews(news) {
@@ -165,6 +179,7 @@ class Session extends EventTarget {
   #clear() {
     this.#setNews(null);
     this.setInbox(null);
+    this.#setDesk(null);
     this.setAlert(false);
     this.favorites = new Set();
     this.lists = [];

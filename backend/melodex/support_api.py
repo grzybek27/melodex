@@ -99,15 +99,15 @@ def register(app: FastAPI) -> None:
 
     # --- obsługa: administrator i pomocnicy z tym działem; ustawienia i kasowanie tylko administrator ---
 
-    def staff_out(conn, t: sqlite3.Row, viewer: sqlite3.Row | None) -> dict:
+    def staff_out(t: sqlite3.Row, viewer: sqlite3.Row | None, emails: bool) -> dict:
         out = thread_out(t)
         if out["last"]["staff"]:
             out["last"]["author"] = support.signed(t["last_author_id"], t["last_author"], viewer)
-        return {**out, "user": {"id": t["user_id"], "name": t["name"], "email": t["email"] if helpers.sees_emails(conn, viewer) else None, "blocked": bool(t["blocked"])}}
+        return {**out, "user": {"id": t["user_id"], "name": t["name"], "email": t["email"] if emails else None, "blocked": bool(t["blocked"])}}
 
     def staff_whole(conn, thread_id: int, viewer: sqlite3.Row | None) -> dict:
         thread = allowed(support.get, conn, thread_id)
-        return {**staff_out(conn, thread, viewer), "messages": [
+        return {**staff_out(thread, viewer, helpers.sees_emails(conn, viewer)), "messages": [
             {**message_out(m), **({"author": support.signed(m["author_id"], m["author"], viewer)} if m["staff"] else {})} for m in support.messages(conn, thread_id)]}
 
     def settings_out(conn) -> dict:
@@ -126,7 +126,8 @@ def register(app: FastAPI) -> None:
     def threads(request: Request, state: Literal["open", "closed"] = "open", limit: Annotated[int, Query(ge=1, le=100)] = 20, offset: Annotated[int, Query(ge=0, le=2**53)] = 0, conn=Depends(get_conn)):
         total, rows = support.page(conn, state == "closed", limit, offset)
         viewer = current_user(request, conn)
-        return private({"total": total, "waiting": support.waiting(conn), "items": [staff_out(conn, t, viewer) for t in rows]})
+        emails = helpers.sees_emails(conn, viewer)
+        return private({"total": total, "waiting": support.waiting(conn), "items": [staff_out(t, viewer, emails) for t in rows]})
 
     @app.get("/api/settings/support/threads/{thread_id}", dependencies=staff_only)
     def thread(request: Request, thread_id: RowId, conn=Depends(get_conn)):
