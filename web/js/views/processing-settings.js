@@ -123,8 +123,8 @@ export function processingSettings(signal, onUnauthorized, open) {
     return late ? `Całość wymaga jeszcze ${duration(run.seconds)}, więc nie wszystko zdąży przed ${run.until.slice(11, 16)}. Reszta poczeka na następny raz.`
       : `Przewidywany koniec: ${serverTime(run.finish)} (za ${duration(run.seconds).replace('minuta', 'minutę')}).`;
   }
-  /** „teksty 120, dema 80” z ostatniego przebiegu. */
-  const summary = (last) => TASKS.map(([id, name]) => [name.split(' ')[0].toLowerCase(), last.done?.[id]]).filter(([, n]) => n).map(([n, c]) => `${n} ${fmtNum(c)}`).join(', ');
+  /** „teksty piosenek 120, tonacje 80” z ostatniego przebiegu. */
+  const summary = (last) => TASKS.map(([id, name]) => [name.toLowerCase(), last.done?.[id]]).filter(([, n]) => n).map(([n, c]) => `${n} ${fmtNum(c)}`).join(', ');
 
   function drawStatus() {
     clearTimeout(timer);
@@ -142,6 +142,7 @@ export function processingSettings(signal, onUnauthorized, open) {
       stop.disabled = true;
       try { await api.stopProcessing(); await refresh(); } catch (e) { stop.disabled = false; failed(e, 'Nie udało się zatrzymać'); }
     });
+    const focused = status.contains(document.activeElement) && document.activeElement.dataset.testid; // karta rysuje się od nowa co kilka sekund
     status.replaceChildren(
       run ? h('div', h('div.scan-text', { text: run.scanning ? 'Najpierw szukam nowych plików…' : `Przygotowuję ${run.scope === 'new' ? 'nowe utwory' : 'całą bibliotekę'}${run.until ? ` do ${run.until.slice(11, 16)}` : ''}. Możesz zamknąć stronę.` }),
         h('p.finish', { testid: 'prepare-finish', hidden: !finishText(run), text: finishText(run) }))
@@ -151,6 +152,7 @@ export function processingSettings(signal, onUnauthorized, open) {
       'clean' in left && lib.lyrics_ready && !lib.clean_ready ? h('p.note.warn', { testid: 'prepare-clean-offline' }, icon('info'), h('span', { text: 'Kontener separacji wymaga aktualizacji, żeby robić wersje bez wulgaryzmów.' })) : '',
       run ? '' : h('p.muted', { testid: 'prepare-time', text: 'Czas liczony z ostatnich utworów na tym serwerze, przy pracy bez przerwy. Teksty, tonacje i dema powstają równolegle, a wersje bez wulgaryzmów po jednej.' }),
       h('div.set-actions', run ? stop : start));
+    if (focused) status.querySelector(`[data-testid="${focused}"]`)?.focus({ preventScroll: true });
     if (run) timer = setTimeout(refresh, POLL_MS);
   }
   async function refresh() {
