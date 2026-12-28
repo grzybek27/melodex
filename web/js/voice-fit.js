@@ -3,7 +3,8 @@
 export const LOWEST = 33, HIGHEST = 96, NARROWEST = 5;
 const SHIFT = 6, OCTAVES = 2; // tyle półtonów w każdą stronę zmienia serwer; dalej niż dwie oktawy od nagrania nikt nie śpiewa
 const OCTAVE_COST = 4; // śpiewanie oktawę niżej albo wyżej opłaca się dopiero, gdy oszczędza więcej niż tyle półtonów zmiany
-const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
+// Samo „B” po polsku znaczy B♭, a w zapisie międzynarodowym H, więc nie używamy go wcale (nazwy tonacji: KEY_NAMES w views/pitch.js).
+const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'H'];
 
 export const noteName = (midi) => `${NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
 

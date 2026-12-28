@@ -19,6 +19,7 @@
 @media (forced-colors: active) { .voice-track, .voice-key::before { forced-color-adjust: none; } .voice-track { outline: 1px solid CanvasText; } }
 
 .voice-field { margin-top: var(--s-4); }
+.voice-field .label { margin: 0 0 var(--s-1); }
 .voice-tools { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .voice-tools .field { width: 120px; }
 [data-testid="voice-live"] { min-height: 1.45em; margin: var(--s-4) 0 0; }
@@ -28,7 +29,7 @@
 .voice-meter .progress { flex: 1; height: 8px; }
 .voice-heard { min-width: 72px; font-size: 28px; font-weight: 750; line-height: 1.2; }
 [data-testid="voice-dialog"] .modal-foot { flex-wrap: wrap; }
-[data-testid="voice-privacy"] { margin: var(--s-4) 0 0; font-size: 13px; }
+[data-testid="voice-privacy"] { margin: var(--s-4) 0; font-size: 13px; }
 @media (pointer: coarse), (max-width: 767px) {
   .voice-tools .field { flex: 1 1 100%; }
   .voice-tools .btn { flex: 1; }

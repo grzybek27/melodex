@@ -122,6 +122,8 @@ def _sing(page, q, name):
     tid("voice-open").click(); expect(tid("voice-dialog")).to_be_visible()
     q.check(tid("voice-save").is_disabled() and tid("voice-low-play").is_disabled() and tid("voice-forget").count() == 0 and tid("voice-error").inner_text() == ""
             and tid("voice-privacy").inner_text() == "Śpiewu nie nagrywamy ani nigdzie nie wysyłamy. Zapisujemy tylko te dwa dźwięki, na Twoim koncie.", f"{name}: puste okno nie pozwala zapisać i mówi, co się dzieje ze śpiewem")
+    names = tid("voice-low").locator("option").all_text_contents()
+    q.check(names[1] == "A1" and names[26:29] == ["B♭3", "H3", "C4"] and names[-1] == "C7" and "B3" not in names, f"{name}: H i B♭ na liście dźwięków nie da się pomylić {names[26:29]}")
     _look(page, q, name, "puste okno", "2-okno", DIALOG)
 
     tid("voice-low-sing").click()
