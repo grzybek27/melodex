@@ -524,6 +524,6 @@ class UploadService:
             raise Refused(f"Nie udało się usunąć pliku. Folder {folder} {explain(exc)}.") from exc
         with db.transaction(conn):
             conn.execute("DELETE FROM uploads WHERE track_id = ?", (track_id,))
-            conn.execute("DELETE FROM tracks WHERE id = ?", (track_id,))
+            conn.execute("DELETE FROM main.tracks WHERE id = ?", (track_id,))
             search.unindex(conn, track_id)
             artists.unify(conn, r["artist"])

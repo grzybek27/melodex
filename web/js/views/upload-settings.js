@@ -186,9 +186,9 @@ export function uploadSettings(signal, onUnauthorized, { pickFolder, foldersChan
       const cancel = h('button.icon-btn', { type: 'button', testid: 'upload-cancel', title: 'Przerwij', 'aria-label': `Przerwij: ${item.name}` }, icon('close'));
       cancel.addEventListener('click', () => { if (item.status !== 'checking') leave(cancel, () => uploads.drop(item)); });
       return { el: h('li', { testid: 'upload-item' }, h('div.t-text', h('div.t-title', { text: item.name }), state, line.el), cancel), draw() {
-        const share = item.sent / item.size, t = uploads.total();
+        const t = item.status === 'sending' && uploads.total();
         line.el.hidden = !item.sent && item.status === 'waiting';
-        line.set(share);
+        line.set(item.sent / item.size);
         cancel.setAttribute('aria-disabled', String(item.status === 'checking')); // zostaje, żeby nie zgubić fokusu
         state.textContent = item.note || (item.status === 'checking' ? 'Sprawdzanie pliku…' : item.status === 'waiting' ? `Czeka, ${fmtSize(item.size)}`
           : withEta(`${fmtSize(item.sent)} z ${fmtSize(item.size)}`, t.count > 1 ? '' : t.left));
