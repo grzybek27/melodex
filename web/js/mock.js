@@ -19,6 +19,7 @@ import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { dashboard } from './dashboard-mock.js';
 import { firstStepsFetch } from './first-steps-mock.js';
+import { linkPreviewFetch } from './link-preview-mock.js';
 import { queueFetch } from './queue-mock.js';
 import { backupFetch } from './backup-mock.js';
 import { brandFetch, BRAND_PATHS } from './brand-mock.js';
@@ -744,6 +745,7 @@ export async function mockFetch(input, init = {}) {
     if (r) return r;
   }
   if (path === '/api/settings/dashboard') return needAuth() || json(await dashboard(mockFetch));
+  if (path === '/api/settings/link-preview') return needAuth() || linkPreviewFetch({ method, body, json, err, ask: async (p) => (await mockFetch(p)).json() });
   if (path === '/api/settings/first-steps') return needAuth() || firstStepsFetch({ method, body, json, err, ask: async (p) => (await mockFetch(p)).json() });
   if (path === '/api/settings/status') return needAuth() || json(serverStatus());
   if (path.startsWith('/api/settings/update')) {

@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import access, accounts, auth, content, db, demo_variants, digest, groups, home, inbox, joining, live_lists, mail, missing, panel, prefs, processing, requests, social, sonic, support
-from . import first_steps
+from . import first_steps, link_preview
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -115,6 +115,7 @@ def register(app: FastAPI) -> None:
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
             "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["live-lists"] if live_lists.settings(conn)["on"] else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
+            + link_preview.features(conn)
             + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in listener if (f in processing.EVERYONE or (user if f in processing.ANY_ACCOUNT else full)) and (switches[f] or is_admin(request, conn))] + versions + joining.features(conn, user) + support.features(conn, user) + missing.features(conn, is_admin(request, conn)),
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 

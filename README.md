@@ -10,6 +10,7 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Wyszukiwanie bez polskich znaków (`zycie` znajdzie „Życie”), z filtrami i po słowach piosenki (z tagów albo z pliku `.lrc`/`.txt` obok utworu)
 - Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport, widok na występ z tonacją i notatkami), listy z warunkami, które same się uzupełniają, role i zgoda na pełne utwory
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
+- **Podgląd linku**: adres z przycisku „Udostępnij” pokazuje w Messengerze albo WhatsAppie okładkę, tytuł i wykonawcę. Sklep musi być dostępny z internetu bez dodatkowego logowania
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
 - **Tempo (BPM)** rozpoznawane samo, w tle: na stronie utworu, w wyszukiwarce (`bpm:120-130`) i na liście na występ; niepewny wynik jest oznaczony, a pomyłkę poprawisz przyciskiem „×2” lub „÷2”

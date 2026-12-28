@@ -562,6 +562,22 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
 - `id` ogłoszenia zależy od treści, więc zamknięte przez kogoś wraca dopiero po zmianie. Tekst jest zwykły, UI wstawia go jako tekst.
 
+### Podgląd linku do utworu
+
+Adres utworu to `/#/t/{id}`, a tego, co stoi po `#`, komunikatory nie wysyłają do serwera. Przycisk „Udostępnij” na stronie utworu daje więc `/u/{id}`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET, HEAD | `/u/{id}` | strona HTML z opisem utworu dla komunikatora, która od razu przenosi człowieka do `../#/t/{id}`: `og:title` („Wykonawca – Tytuł”), `og:description`, `og:site_name`, `og:url`, `og:image` z wymiarami, `twitter:card`, `noindex`. Gdy utworu nie ma albo funkcja jest wyłączona, `303` pod ten sam adres, bez żadnych danych |
+| GET, PUT 🔒 | `/api/settings/link-preview` | `{enabled, site, reachable, example: {id, shop, title, text, image, side} \| null}`; `PUT` przyjmuje `{enabled}`. `example`: jak wyjdzie link do najnowszego utworu z okładką, `image` to ścieżka w sklepie, a `side` bok obrazka w pikselach |
+
+- Domyślnie włączony, w `/api/auth/me` jako `link_preview`. Po wyłączeniu „Udostępnij” daje `/#/t/{id}`, a wysłane wcześniej `/u/{id}` dalej otwierają utwór.
+- Widać tylko to, co gość widzi w katalogu (połączenie z `get_conn`). Opis zachęca do fragmentu, bo gość słyszy najwyżej demo, a przy wyłączonym demie tylko do zajrzenia do katalogu.
+- `og:image` to okładka 600 × 600, zawsze poniżej 300 kB (WhatsApp pomija obrazki ponad 600 kB). Zamiast okładki, której nie ma albo jest mniejsza niż 200 px, jest logo sklepu, a bez niego znak Melodexa, 512 × 512.
+- Pełny adres to „Adres tej strony” z ustawień poczty albo `Host` i protokół z żądania (także z `X-Forwarded-Proto`); pierwszeństwo ma ten, który może działać poza domową siecią. Przy dziwnym nagłówku `Host` strona nie ma `og:url` ani `og:image`.
+- `reachable: false`: adres z domowej sieci (`192.168.…`, `.local`, sama nazwa), więc komunikator go nie otworzy.
+- Odpowiedzi mają `no-store`, `nosniff` i CSP bez skryptów, a dane utworu są zakodowane w HTML.
+
 ### Powiadomienia klientów
 
 `GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, request, access, access_reply, support_reply, broadcast}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.

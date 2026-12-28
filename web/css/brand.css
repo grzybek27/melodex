@@ -46,3 +46,14 @@
 }
 :where([data-contrast="high"]) .color-pick.chosen { box-shadow: inset 0 0 0 3px currentColor; text-decoration: underline; }
 @media (forced-colors: active) { .color-dot, .look-box { forced-color-adjust: none; } .color-pick.chosen { outline: 3px solid Highlight; } }
+
+/* ---------- Podgląd linku do utworu ---------- */
+.link-look { margin: var(--s-4) 0 0; }
+.link-look .label { margin: 0 0 var(--s-1); }
+.link-message { display: grid; gap: var(--s-2); max-width: 440px; padding: var(--s-2); border: 1px solid var(--line-control); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) 0; background: var(--surface); font-size: 13px; overflow-wrap: anywhere; }
+.link-card { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: var(--s-3); border-radius: var(--radius); background: var(--surface-3); overflow: hidden; }
+.link-card img { display: block; width: 88px; height: 100%; min-height: 88px; object-fit: cover; }
+.link-card > div { display: grid; gap: 2px; padding: var(--s-2) var(--s-3) var(--s-2) 0; }
+.link-card b { font-size: 14px; }
+.link-card span { color: var(--text-2); }
+.link-address { padding: 0 var(--s-1) var(--s-1); color: var(--accent-soft); text-decoration: underline; }
