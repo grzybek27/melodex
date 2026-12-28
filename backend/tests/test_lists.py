@@ -62,7 +62,7 @@ def test_list_life(ola, ids):
     assert (r["name"], r["description"], r["track_count"], r["visibility"], r["owner"]["id"]) == ("Nowa", "Szybkie\nkawałki", 2, "private", ola.user["id"])
     assert ola.patch(f"/api/lists/{lst['id']}", json={"name": ""}).status_code == 422
     assert [x["id"] for x in ola.get("/api/lists").json()["items"]] == [lst["id"]]
-    assert ola.delete(f"/api/lists/{lst['id']}").status_code == 204 and ola.get(f"/api/lists/{lst['id']}").status_code == 404
+    assert ola.delete(f"/api/lists/{lst['id']}").status_code == 200 and ola.get(f"/api/lists/{lst['id']}").status_code == 404
 
 
 def test_items_validation(ola, ids):
