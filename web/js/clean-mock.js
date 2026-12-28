@@ -32,7 +32,7 @@ function dropOld(t, { stemJobs }) {
 
 function stateOf(t, kinds, tail, { stemJobs, stemKept, may }) {
   const a = placesOf(t), places = a.places.filter((p) => kinds.includes(p.kind)), unplaced = a.unplaced.filter((x) => kinds.includes(x.kind)).length;
-  const id = `${t.id}|${tail}|${JSON.stringify(places)}`, key = `${t.id}|${tail}`;
+  const id = `${t.id}|${tail}|${JSON.stringify(places)}`, key = `${t.id}|${tail}|${kinds.join()}`; // plik zależy od miejsc, a nie od tego, o ile rodzajów ktoś pyta
   const stuck = a.timed && !places.length; // rozpoznanie już było, a miejsca dalej nie ma
   const missing = stuck ? [] : [!a.timed && 'words', !stemsIn(t, { stemJobs, stemKept }) && 'stems'].filter(Boolean);
   const out = { status: 'none', step: null, progress: 0, queue_position: 0, found: [...new Set(places.map((p) => p.kind))], present: presentIn(a), muted: places.length, unplaced, missing, can_order: !stuck && (may || !missing.length), message: null,
@@ -64,11 +64,11 @@ export function cleanFetch({ t, places, method, body, params, offered, marks, ad
   }
   const asked = body ? body.kinds || ['vulgar'] : params.getAll('kinds'), kinds = Object.keys(NAMES).filter((k) => asked.includes(k)), semitones = Number(body ? body.semitones || 0 : params.get('semitones') || 0), mixer = body ? !!body.mixer : params.get('mixer') === 'true', levelled = body ? !!body.levelled : params.get('levelled') === 'true';
   if (!offered('cleanmix') && !offered('clean')) return err(403, 'Wersje z wyciszonymi słowami są wyłączone');
-  const may = admin || (full && everyone), tail = `${semitones}|${mixer}|${levelled}|${kinds.join()}`, look = () => stateOf(t, kinds, tail, { stemJobs, stemKept, may });
+  const may = admin || (full && everyone), tail = `${semitones}|${mixer}|${levelled}`, look = () => stateOf(t, kinds, tail, { stemJobs, stemKept, may });
   let s = look();
   if (method === 'POST' && ['none', 'unchecked', 'error'].includes(s.status)) {
     if (!full || !s.can_order) return err(403, s.message);
-    orders.set(`${t.id}|${tail}`, Date.now());
+    orders.set(`${t.id}|${tail}|${kinds.join()}`, Date.now());
     s = look();
   }
   const { mask, present, version, ...rest } = s, name = `${semitones}${mixer ? '' : 'v100i100'}${levelled ? 'w' : ''}c${mask}`;

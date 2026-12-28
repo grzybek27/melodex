@@ -8,7 +8,7 @@
 .clean-more { margin-top: var(--s-2); }
 .clean-more[hidden] { display: none; }
 .clean-more > summary .muted { font-weight: 400; }
-.clean-more .content-kinds { margin-top: 0; }
+.clean-more .content-kinds { margin-top: var(--s-2); }
 .clean-state { margin: var(--s-3) 0 0; }
 .clean-state p.muted:empty { display: none; }
 .clean-state .progress { height: 6px; margin-top: var(--s-2); }
