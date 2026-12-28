@@ -40,7 +40,7 @@ export function firstSteps({ go, reload, away, onUnauthorized }) {
       done: () => [],
       skipped: () => [button('Przywróć', 'step-restore', { skipped: skipped.filter((id) => id !== x.id) })],
       todo: () => [h('a.btn', { class: next ? 'primary' : null, href: `#/settings/${cat}`, testid: 'step-open', text: 'Ustaw', 'aria-label': `Ustaw: ${title}`, on: go(target) }),
-        x.id === 'access' && button('Zostaw tak', 'step-keep', { access: true }), button('Pomiń', 'step-skip', { skipped: [...skipped, x.id] })],
+        x.id === 'access' ? button('Zostaw tak', 'step-keep', { access: true }) : button('Pomiń', 'step-skip', { skipped: [...skipped, x.id] })],
     }[x.state]();
     return h('li', { class: x.state, testid: `step-${x.id}` },
       h('span.step-mark', { 'aria-hidden': 'true' }, x.state === 'done' ? icon('check') : i + 1),

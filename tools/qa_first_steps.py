@@ -75,13 +75,13 @@ def _skip(page, q, name, start):
     step("music", "step-restore").press("Enter"); expect(step("music", "step-skip")).to_be_visible()
     q.check(page.evaluate(FOCUS) == "step-open", f"{name}: po „Przywróć” fokus zostaje w kroku")
     for s in TARGETS:
-        step(s, "step-skip").click()
+        step(s, "step-keep" if s == "access" else "step-skip").click()
         if s != "access":
             expect(step(s, "step-restore")).to_be_visible()
         if s == "mail":
             looks(page, q, name, "first-3-pominiete", CARD)
     expect(tid("settings-first-steps")).to_be_hidden()
-    q.check(page.evaluate("document.activeElement.textContent") == "Do zrobienia" and not tid("first-steps-on").is_checked(), f"{name}: po pominięciu ostatniego lista znika, a fokus trafia na sprawy")
+    q.check(page.evaluate("document.activeElement.textContent") == "Do zrobienia" and not tid("first-steps-on").is_checked(), f"{name}: po ostatnim kroku lista znika, a fokus trafia na sprawy")
     expect(tid("todo-mail")).to_be_visible()
     page.locator(".toast-action").filter(has_text="Cofnij").click(); expect(tid("settings-first-steps")).to_be_visible()
     q.check(_states(page) == ["music skipped", "brand skipped", "mail skipped", "access todo"], f"{name}: „Cofnij” przywraca listę sprzed ostatniego kliknięcia {_states(page)}")
