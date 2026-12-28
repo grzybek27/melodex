@@ -148,10 +148,14 @@ def _corrections(page, q, name):
 
     _track(page, q, KEY_UNSURE)
     expect(tid("key-edit")).to_be_visible()
-    tid("key-edit").click(); tid("key-mode").select_option("major"); tid("key-tonic").select_option("0"); tid("key-save").click()
+    tid("key-edit").click(); tid("key-save").click()
     expect(tid("matching-why")).to_have_text(BOTH)
     notes = [x["note"] for x in page.evaluate(TILES)]
-    q.check(len(notes) > 1 and notes[0].startswith("Ta sama tonacja, "), f"{name}: poprawiona tonacja też {notes}")
+    q.check(notes and all(n.startswith("Zgodna tonacja: es-moll (E♭m), ") for n in notes), f"{name}: potwierdzenie rozpoznanej tonacji wystarcza {notes}")
+    tid("key-edit").click(); tid("key-mode").select_option("major"); tid("key-tonic").select_option("0"); tid("key-save").click()
+    expect(tid("matching").locator(".pc-note").first).to_contain_text("Ta sama tonacja, ")
+    notes = [x["note"] for x in page.evaluate(TILES)]
+    q.check(len(notes) > 1 and not any("es-moll" in n for n in notes), f"{name}: poprawiona tonacja też od razu zmienia podpowiedzi {notes}")
 
     _call(page, "PUT", "/api/tracks/1/bpm", {"value": 400})
     _track(page, q, 1)

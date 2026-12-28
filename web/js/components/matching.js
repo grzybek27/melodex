@@ -51,12 +51,11 @@ function draw(r) {
 
 /** Wypełnia `host`. Podpowiedzi zmieniają się razem z tempem i tonacją rozpoznanymi albo poprawionymi na tej stronie. */
 export function matchingSection(host, t, signal) {
-  let asked = '', shown = '', turn = 0, timer = 0;
-  const source = () => JSON.stringify([t.bpm, knownKey(t.id)]);
+  let shown = '', tempo = '', key, turn = 0, timer = 0;
 
   async function load() {
     const my = ++turn;
-    asked = source();
+    tempo = JSON.stringify(t.bpm);
     try {
       const r = await api.matches(t.id, LIMIT, signal);
       const next = JSON.stringify([r.key, r.tempo, r.items.map((x) => [x.id, x.fit])]);
@@ -65,13 +64,14 @@ export function matchingSection(host, t, signal) {
       host.replaceChildren(...[draw(r)].filter(Boolean));
     } catch (e) { if (e.name !== 'AbortError') console.warn(e); } // błąd jednej sekcji nie psuje reszty strony
   }
-  const changed = (e) => {
-    if (e.detail !== t.id || source() === asked) return;
-    clearTimeout(timer);
-    timer = setTimeout(load, 300);
-  };
-  document.addEventListener('melodex:bpm', changed, { signal });
-  document.addEventListener('melodex:key', changed, { signal });
+  const again = () => { clearTimeout(timer); timer = setTimeout(load, 300); };
+  document.addEventListener('melodex:bpm', (e) => { if (e.detail === t.id && JSON.stringify(t.bpm) !== tempo) again(); }, { signal });
+  document.addEventListener('melodex:key', (e) => {
+    if (e.detail !== t.id) return;
+    const before = key;
+    key = knownKey(t.id);
+    if (before || (key && before === null)) again(); // przy pierwszym zdarzeniu strona pokazuje to, co serwer już wiedział
+  }, { signal });
   signal.addEventListener('abort', () => clearTimeout(timer));
   load();
 }
