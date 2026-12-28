@@ -13,6 +13,7 @@ from .accounts import iso, utcnow
 from .home import clean_text
 
 SETTING = "support"
+BEFORE = "Administrator"      # podpis odpowiedzi sprzed zapisywania, kto ją napisał
 SUBJECT_MAX, TEXT_MAX, SNIPPET = 100, 2000, 160
 OPEN_MAX, DAY_MAX = 5, 30   # otwarte rozmowy jednego konta i jego wiadomości na dobę
 
@@ -54,7 +55,7 @@ def _text(value: str) -> str:
 # --- odczyt -----------------------------------------------------------------------
 
 _LAST = "(SELECT MAX(id) FROM support_messages WHERE thread_id = t.id)"
-_SELECT = (f"SELECT t.*, tr.id AS track_now, u.name, u.email, u.blocked, m.staff AS last_staff, substr(m.text, 1, {SNIPPET}) AS last_text "
+_SELECT = (f"SELECT t.*, tr.id AS track_now, u.name, u.email, u.blocked, m.staff AS last_staff, m.author_id AS last_author_id, m.author AS last_author, substr(m.text, 1, {SNIPPET}) AS last_text "
            f"FROM support_threads t JOIN users u ON u.id = t.user_id JOIN support_messages m ON m.id = {_LAST} LEFT JOIN tracks tr ON tr.id = t.track_id ")
 
 
@@ -78,7 +79,14 @@ def get(conn: sqlite3.Connection, thread_id: int, user_id: int | None = None) ->
 
 
 def messages(conn: sqlite3.Connection, thread_id: int) -> list[sqlite3.Row]:
-    return conn.execute("SELECT id, staff, text, at FROM support_messages WHERE thread_id = ? ORDER BY id", (thread_id,)).fetchall()
+    return conn.execute("SELECT id, staff, text, at, author_id, author FROM support_messages WHERE thread_id = ? ORDER BY id", (thread_id,)).fetchall()
+
+
+def signed(author_id: int | None, author: str | None, viewer: sqlite3.Row | None) -> str | None:
+    """Kto z obsługi to napisał; None = patrzący. Klient tego nie dostaje, dla niego zawsze pisze obsługa sklepu."""
+    if author_id is None:
+        return BEFORE if viewer is not None and viewer["role"] != "admin" else None
+    return None if viewer is not None and viewer["id"] == author_id else author
 
 
 def waiting(conn: sqlite3.Connection) -> int:
@@ -106,8 +114,9 @@ def _open_left(conn: sqlite3.Connection, user_id: int) -> None:
         raise No(f"Masz już {OPEN_MAX} otwartych rozmów. Dopisz się do jednej z nich.")
 
 
-def _say(conn: sqlite3.Connection, thread_id: int, staff: bool, text: str) -> None:
-    conn.execute("INSERT INTO support_messages(thread_id, staff, text, at) VALUES(?, ?, ?, ?)", (thread_id, staff, text, utcnow()))
+def _say(conn: sqlite3.Connection, thread_id: int, staff: bool, text: str, actor: sqlite3.Row | None = None) -> None:
+    conn.execute("INSERT INTO support_messages(thread_id, staff, text, at, author_id, author) VALUES(?, ?, ?, ?, ?, ?)",
+                 (thread_id, staff, text, utcnow(), actor and actor["id"], actor and actor["name"]))
 
 
 def start(conn: sqlite3.Connection, user_id: int, subject: str, text: str, track_id: int | None) -> int:
@@ -148,14 +157,14 @@ def mark_seen(conn: sqlite3.Connection, user_id: int, thread_id: int) -> None:
 
 # --- obsługa ----------------------------------------------------------------------
 
-def reply(conn: sqlite3.Connection, thread_id: int, text: str, close: bool) -> str:
-    """Zwraca oczyszczoną treść, żeby ta sama poszła e-mailem."""
+def reply(conn: sqlite3.Connection, thread_id: int, text: str, close: bool, actor: sqlite3.Row | None) -> str:
+    """Zwraca oczyszczoną treść, żeby ta sama poszła e-mailem. `actor`: administrator albo pomocnik."""
     text = _text(text)
     with db.transaction(conn):
         thread = get(conn, thread_id)
         if not enabled(conn):
             raise No("Wiadomości do obsługi są wyłączone, więc klient nie zobaczyłby odpowiedzi. Najpierw je włącz.")
-        _say(conn, thread_id, True, text)
+        _say(conn, thread_id, True, text, actor)
         conn.execute("UPDATE support_threads SET waiting = 0, news = 1, closed = ?, updated_at = ? WHERE id = ?", (close, utcnow(), thread_id))
         inbox.post(conn, [thread["user_id"]], "support_reply", {"id": thread_id, "subject": thread["subject"], "text": text[:SNIPPET]}, _key(thread_id))
     return text

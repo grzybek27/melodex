@@ -8,7 +8,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Quer
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts, auth, requests, social, spotify
+from . import accounts, auth, db, requests, social, spotify, users
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Limit, Offset = Annotated[int, Query(ge=1, le=100)], Annotated[int, Query(ge=0, le=2**53)]
@@ -46,7 +46,9 @@ class Merge(BaseModel):
 
 
 def register(app: FastAPI) -> None:
-    from .main import current_user, get_conn, require_admin, require_user  # main importuje ten moduł
+    from .main import current_user, get_conn, require_staff, require_user  # main importuje ten moduł
+
+    staff = [Depends(require_staff("requests"))]
 
     limiter = app.state.request_limiter = auth.LoginLimiter(limit=10, window=60)  # na konto
     link_limiter = app.state.link_limiter = auth.LoginLimiter(limit=20, window=60)  # na konto: każde sprawdzenie to pytanie do Spotify
@@ -146,9 +148,9 @@ def register(app: FastAPI) -> None:
         requests.mark_seen(conn, user["id"])
         return Response(status_code=204)
 
-    # --- administrator: działa także po wyłączeniu zgłoszeń --------------------------------
+    # --- administrator i pomocnicy z tym działem: działa także po wyłączeniu zgłoszeń ---------
 
-    @app.get("/api/requests", dependencies=[Depends(require_admin)])
+    @app.get("/api/requests", dependencies=staff)
     def page(request: Request, tasks: BackgroundTasks, status: Status | None = None, q: Text = "", sort: Literal["votes", "newest"] = "votes",
              limit: Limit = 30, offset: Offset = 0, conn=Depends(get_conn)):
         user = current_user(request, conn)
@@ -162,11 +164,11 @@ def register(app: FastAPI) -> None:
             tasks.add_task(requests.recheck, app.state.settings.db_path)
         return private({"total": total, "counts": counts, "items": items})
 
-    @app.get("/api/requests/artists", dependencies=[Depends(require_admin)])
+    @app.get("/api/requests/artists", dependencies=staff)
     def artists(limit: Limit = 10, conn=Depends(get_conn)):
         return private({"items": requests.wanted_artists(conn, limit)})
 
-    @app.patch("/api/requests/{request_id}", status_code=204, dependencies=[Depends(require_admin)])
+    @app.patch("/api/requests/{request_id}", status_code=204, dependencies=staff)
     def update(request: Request, request_id: RowId, body: RequestUpdate, conn=Depends(get_conn)):
         changes = body.model_dump(exclude_unset=True)
         if "title" in changes:
@@ -189,13 +191,17 @@ def register(app: FastAPI) -> None:
             requests.set_link(conn, request_id, found, replace=True)
         return Response(status_code=204)
 
-    @app.post("/api/requests/{request_id}/merge", status_code=204, dependencies=[Depends(require_admin)])
+    @app.post("/api/requests/{request_id}/merge", status_code=204, dependencies=staff)
     def merge(request_id: RowId, body: Merge, conn=Depends(get_conn)):
         if not requests.merge(conn, request_id, body.into):
             raise HTTPException(404, NOT_FOUND)
         return Response(status_code=204)
 
-    @app.delete("/api/requests/{request_id}", status_code=204, dependencies=[Depends(require_admin)])
-    def delete(request_id: RowId, conn=Depends(get_conn)):
-        requests.delete(conn, request_id)
+    @app.delete("/api/requests/{request_id}", status_code=204, dependencies=staff)
+    def delete(request: Request, request_id: RowId, conn=Depends(get_conn)):
+        user, row = current_user(request, conn), requests.get(conn, request_id, None)
+        with db.transaction(conn):
+            requests.delete(conn, request_id)
+            if user and row:
+                users.log(conn, user, "request_deleted", f"{row['artist']} – {row['title']}" if row["artist"] else row["title"])
         return Response(status_code=204)

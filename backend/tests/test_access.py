@@ -8,14 +8,15 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
-from melodex import access, demo, mixes
+from melodex import access, demo, helpers, mixes
 from test_accounts import OLA, accounts, admin, make_user, me, other  # noqa: F401 — fixtures
 from test_api import PASSWORD, by_title, client, library, tracks  # noqa: F401 — fixtures
 
 # Nowa trasa zatrzyma test_every_route_is_classified. Zanim dopiszesz ją tutaj, sprawdź, czy może oddać dźwięk albo plik utworu:
 #   open  = dane bez dźwięku, dla każdego            demo = dźwięk, ale bez dostępu wyłącznie krótki fragment
 #   full  = pełny utwór, 403 bez dostępu (dopisz też do access.FULL_ONLY)
-#   user  = wymaga konta (401)                       admin = tylko administrator (401 gość, 403 zwykłe konto)
+#   user  = wymaga konta (401)                       admin = tylko administrator (401 gość, 403 zwykłe konto i pomocnik)
+#   staff:<dział> = administrator i pomocnik, któremu administrator zostawił ten dział (helpers.AREAS); reszta jak przy admin
 T = "/api/tracks/{track_id}"
 ROUTES = {
     "open": ["GET /api/openapi.json", "GET /api/docs", "GET /docs/oauth2-redirect", "GET /api/health", "GET /api/tracks", "GET /api/categories",
@@ -72,13 +73,13 @@ ROUTES = {
               "POST /api/settings/digest/test",
               "GET /api/settings/ending", "PUT /api/settings/ending", "POST /api/settings/ending/extend",
               "GET /api/settings/missing", "PUT /api/settings/missing", "DELETE /api/settings/missing", "POST /api/settings/missing/delete",
-              "GET /api/settings/joining", "PUT /api/settings/joining", "GET /api/settings/joining/requests", "POST /api/settings/joining/requests/{user_id}",
+              "GET /api/settings/joining", "PUT /api/settings/joining",
               "GET /api/settings/joining/codes", "POST /api/settings/joining/codes", "GET /api/settings/joining/codes/{code_id}/uses", "PATCH /api/settings/joining/codes/{code_id}", "DELETE /api/settings/joining/codes/{code_id}",
-              "GET /api/settings/support", "PUT /api/settings/support", "GET /api/settings/support/threads", "GET /api/settings/support/threads/{thread_id}",
-              "POST /api/settings/support/threads/{thread_id}", "PATCH /api/settings/support/threads/{thread_id}", "DELETE /api/settings/support/threads/{thread_id}",
+              "PUT /api/settings/support",
+              "DELETE /api/settings/support/threads/{thread_id}",
               "GET /api/settings/broadcasts", "PUT /api/settings/broadcasts", "GET /api/settings/broadcasts/audience",
               "GET /api/settings/broadcasts/sent", "POST /api/settings/broadcasts/sent", "DELETE /api/settings/broadcasts/sent/{broadcast_id}",
-              "GET /api/settings/groups", "POST /api/settings/groups", "PUT /api/settings/groups/{group_id}", "DELETE /api/settings/groups/{group_id}",
+              "GET /api/settings/helpers", "PUT /api/settings/helpers", "GET /api/settings/groups", "POST /api/settings/groups", "PUT /api/settings/groups/{group_id}", "DELETE /api/settings/groups/{group_id}",
               "GET /api/settings/live-lists", "PUT /api/settings/live-lists", "GET /api/settings/personal", "PUT /api/settings/personal", "GET /api/settings/home", "PUT /api/settings/home", "GET /api/settings/track-page", "PUT /api/settings/track-page", "PUT /api/settings/notice", "DELETE /api/settings/notice",
               "GET /api/settings/packs", "PUT /api/settings/packs", "PUT /api/settings/packs/order", "POST /api/packs", "PATCH /api/packs/{pack_id}", "DELETE /api/packs/{pack_id}",
               "POST /api/packs/{pack_id}/items", "DELETE /api/packs/{pack_id}/items", "PUT /api/packs/{pack_id}/order", "PUT /api/packs/{pack_id}/cover", "DELETE /api/packs/{pack_id}/cover",
@@ -88,10 +89,13 @@ ROUTES = {
               f"GET {T}/edits", f"PATCH {T}/edits", f"DELETE {T}/edits", f"GET {T}/edits/cover", f"PUT {T}/cover", f"DELETE {T}/cover", "GET /api/settings/edits",
               f"GET {T}/content", f"PUT {T}/content", f"GET {T}/clean/places", f"PUT {T}/clean/places", "GET /api/settings/content", "POST /api/settings/content/check",
               "POST /api/edits/preview", "PUT /api/edits/cover", "POST /api/edits", "POST /api/edits/undo",
-              "GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss", "GET /api/requests", "GET /api/requests/artists",
-              "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}",
+
               "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",
               "GET /api/settings/quality/csv", "GET /api/settings/quality/check", "POST /api/settings/quality/check", "DELETE /api/settings/quality/check"],
+    "staff:support": ["GET /api/settings/support", "GET /api/settings/support/threads", "GET /api/settings/support/threads/{thread_id}", "POST /api/settings/support/threads/{thread_id}", "PATCH /api/settings/support/threads/{thread_id}"],
+    "staff:requests": ["GET /api/requests", "GET /api/requests/artists", "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
+    "staff:access": ["GET /api/settings/joining/requests", "POST /api/settings/joining/requests/{user_id}"],
+    "staff:comments": ["GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss"],
 }
 DEMO = b"ID3 to jest tylko krotkie demo" * 50
 STEM = b"cala sciezka wokalu" * 100
@@ -155,9 +159,11 @@ def leaks(shop, data: bytes) -> bool:
     return any(x in data for x in (shop.whole[middle:middle + 64], PITCHED[:64], STEM[:64]))
 
 
-@pytest.mark.parametrize("who", ["guest", "user"])
+@pytest.mark.parametrize("who", ["guest", "user", "helper"])
 def test_no_route_gives_full_audio_without_access(shop, who):
     c = other(shop) if who == "guest" else make_user(shop)
+    if who == "helper":
+        assert shop.patch(f"/api/users/{c.user['id']}", json={"helper": True}).status_code == 200
     tid = shop.track["id"]
     rules = {x: kind for kind, items in ROUTES.items() for x in items}
     skip = {"POST /api/auth/logout", "POST /api/admin/logout"}  # zakończyłyby sprawdzaną sesję
@@ -174,10 +180,37 @@ def test_no_route_gives_full_audio_without_access(shop, who):
             assert r.status_code in (200, 206) and r.content in DEMO, where
         else:
             assert not r.headers.get("content-type", "").startswith(("audio/", "application/zip", "application/octet")), where
-            if rule == "admin":
+            if rule == "admin" or rule.startswith("staff:") and who != "helper":
                 assert r.status_code == (401 if who == "guest" else 403), where
+            if rule.startswith("staff:") and who == "helper":
+                assert r.status_code not in (401, 403), where
             if rule == "user" and who == "guest":
                 assert r.status_code == 401, where
+
+
+def test_helper_loses_what_the_admin_switches_off(shop):
+    c, tid = make_user(shop), shop.track["id"]
+    assert shop.patch(f"/api/users/{c.user['id']}", json={"helper": True}).status_code == 200
+    desks = {kind.removeprefix("staff:"): items for kind, items in ROUTES.items() if kind.startswith("staff:")}
+    assert set(desks) == set(helpers.AREAS)
+
+    def may() -> set[str]:
+        """Działy, w których działa każda trasa; dział nie może być otwarty do połowy."""
+        got = {area: {request(c, *x.split(" "), tid).status_code in (401, 403) for x in items} for area, items in desks.items()}
+        assert all(len(refused) == 1 for refused in got.values()), got
+        return {area for area, refused in got.items() if refused == {False}}
+
+    assert may() == set(desks)
+    for area in desks:
+        assert shop.put("/api/settings/helpers", json={area: False}).status_code == 200
+        assert may() == set(desks) - {area}
+        shop.put("/api/settings/helpers", json={area: True})
+    shop.put("/api/settings/helpers", json={"on": False})
+    assert may() == set()
+    shop.put("/api/settings/helpers", json={"on": True})
+    assert may() == set(desks)
+    shop.patch(f"/api/users/{c.user['id']}", json={"helper": False})
+    assert may() == set()
 
 
 def test_head_and_range_describe_only_the_demo(shop):

@@ -5,11 +5,11 @@ import logging
 import sqlite3
 from typing import Annotated, Literal
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import db, inbox, mail, support
+from . import db, helpers, inbox, mail, support
 from .users_api import RowId
 
 log = logging.getLogger("melodex")
@@ -42,9 +42,9 @@ class Switch(Strict):
 
 
 def register(app: FastAPI) -> None:
-    from .main import get_conn, require_admin, require_user  # main importuje ten moduł
+    from .main import current_user, get_conn, require_admin, require_staff, require_user  # main importuje ten moduł
 
-    admin = [Depends(require_admin)]
+    admin, staff_only = [Depends(require_admin)], [Depends(require_staff("support"))]
 
     def private(content: dict, status: int = 200) -> JSONResponse:
         return JSONResponse(content, status_code=status, headers={"Cache-Control": "no-store"})
@@ -59,22 +59,25 @@ def register(app: FastAPI) -> None:
         except ValueError as e:
             raise HTTPException(422, str(e))
 
-    def thread_out(t: sqlite3.Row, *, staff: bool) -> dict:
-        out = {"id": t["id"], "subject": t["subject"], "track": {"id": t["track_now"], "name": t["track"]} if t["track"] else None, "closed": bool(t["closed"]),
-               "waiting": bool(t["waiting"]), "created_at": t["created_at"], "updated_at": t["updated_at"], "last": {"staff": bool(t["last_staff"]), "text": t["last_text"]}}
-        if staff:
-            return {**out, "user": {"id": t["user_id"], "name": t["name"], "email": t["email"], "blocked": bool(t["blocked"])}}
-        return {**out, "news": bool(t["news"])}
+    def thread_out(t: sqlite3.Row) -> dict:
+        return {"id": t["id"], "subject": t["subject"], "track": {"id": t["track_now"], "name": t["track"]} if t["track"] else None, "closed": bool(t["closed"]),
+                "waiting": bool(t["waiting"]), "created_at": t["created_at"], "updated_at": t["updated_at"], "last": {"staff": bool(t["last_staff"]), "text": t["last_text"]}}
 
-    def whole(conn, thread_id: int, user_id: int | None = None) -> dict:
-        thread = allowed(support.get, conn, thread_id, user_id)
-        return {**thread_out(thread, staff=user_id is None), "messages": [{**dict(m), "staff": bool(m["staff"])} for m in support.messages(conn, thread_id)]}
+    def message_out(m: sqlite3.Row) -> dict:
+        return {"id": m["id"], "staff": bool(m["staff"]), "text": m["text"], "at": m["at"]}
+
+    def mine_out(t: sqlite3.Row) -> dict:
+        return {**thread_out(t), "news": bool(t["news"])}
+
+    def whole(conn, thread_id: int, user_id: int) -> dict:
+        """Rozmowa tak, jak widzi ją klient."""
+        return {**mine_out(allowed(support.get, conn, thread_id, user_id)), "messages": [message_out(m) for m in support.messages(conn, thread_id)]}
 
     # --- klient ---
 
     @app.get("/api/me/support")
     def my_threads(user=Depends(require_user), conn=Depends(get_conn)):
-        return private({"items": [thread_out(t, staff=False) for t in support.mine(conn, user["id"])]})
+        return private({"items": [mine_out(t) for t in support.mine(conn, user["id"])]})
 
     @app.post("/api/me/support", status_code=201)
     def new_thread(body: NewThread, user=Depends(require_user), conn=Depends(get_conn)):
@@ -94,12 +97,23 @@ def register(app: FastAPI) -> None:
         allowed(support.mark_seen, conn, user["id"], thread_id)
         return Response(status_code=204)
 
-    # --- administrator ---
+    # --- obsługa: administrator i pomocnicy z tym działem; ustawienia i kasowanie tylko administrator ---
+
+    def staff_out(conn, t: sqlite3.Row, viewer: sqlite3.Row | None) -> dict:
+        out = thread_out(t)
+        if out["last"]["staff"]:
+            out["last"]["author"] = support.signed(t["last_author_id"], t["last_author"], viewer)
+        return {**out, "user": {"id": t["user_id"], "name": t["name"], "email": t["email"] if helpers.sees_emails(conn, viewer) else None, "blocked": bool(t["blocked"])}}
+
+    def staff_whole(conn, thread_id: int, viewer: sqlite3.Row | None) -> dict:
+        thread = allowed(support.get, conn, thread_id)
+        return {**staff_out(conn, thread, viewer), "messages": [
+            {**message_out(m), **({"author": support.signed(m["author_id"], m["author"], viewer)} if m["staff"] else {})} for m in support.messages(conn, thread_id)]}
 
     def settings_out(conn) -> dict:
         return {"on": support.enabled(conn), "bell": inbox.rings(conn, "support_reply"), "mail": mail.enabled(conn), "waiting": support.waiting(conn)}
 
-    @app.get("/api/settings/support", dependencies=admin)
+    @app.get("/api/settings/support", dependencies=staff_only)
     def get_switch(conn=Depends(get_conn)):
         return private(settings_out(conn))
 
@@ -108,14 +122,15 @@ def register(app: FastAPI) -> None:
         db.set_setting(conn, support.SETTING, {"on": body.on})
         return private(settings_out(conn))
 
-    @app.get("/api/settings/support/threads", dependencies=admin)
-    def threads(state: Literal["open", "closed"] = "open", limit: Annotated[int, Query(ge=1, le=100)] = 20, offset: Annotated[int, Query(ge=0, le=2**53)] = 0, conn=Depends(get_conn)):
+    @app.get("/api/settings/support/threads", dependencies=staff_only)
+    def threads(request: Request, state: Literal["open", "closed"] = "open", limit: Annotated[int, Query(ge=1, le=100)] = 20, offset: Annotated[int, Query(ge=0, le=2**53)] = 0, conn=Depends(get_conn)):
         total, rows = support.page(conn, state == "closed", limit, offset)
-        return private({"total": total, "waiting": support.waiting(conn), "items": [thread_out(t, staff=True) for t in rows]})
+        viewer = current_user(request, conn)
+        return private({"total": total, "waiting": support.waiting(conn), "items": [staff_out(conn, t, viewer) for t in rows]})
 
-    @app.get("/api/settings/support/threads/{thread_id}", dependencies=admin)
-    def thread(thread_id: RowId, conn=Depends(get_conn)):
-        return private(whole(conn, thread_id))
+    @app.get("/api/settings/support/threads/{thread_id}", dependencies=staff_only)
+    def thread(request: Request, thread_id: RowId, conn=Depends(get_conn)):
+        return private(staff_whole(conn, thread_id, current_user(request, conn)))
 
     def tell(cfg: dict, shop: str, to: dict, text: str) -> None:
         link = f"\nCałą rozmowę zobaczysz tutaj:\n{cfg['site_url']}/#/me/wiadomosci/{to['id']}\n" if cfg["site_url"] else ""
@@ -126,18 +141,19 @@ def register(app: FastAPI) -> None:
         except mail.MailError as exc:
             log.warning("Nie wysłano odpowiedzi na wiadomość klienta: %s", exc)
 
-    @app.post("/api/settings/support/threads/{thread_id}", dependencies=admin)
-    def reply(thread_id: RowId, body: Reply, later: BackgroundTasks, conn=Depends(get_conn)):
-        text = allowed(support.reply, conn, thread_id, body.text, body.close)
-        out = whole(conn, thread_id)
-        if mail.enabled(conn) and not out["user"]["blocked"]:
-            later.add_task(tell, mail.config(conn), mail.shop_name(conn), {**out["user"], "id": thread_id, "subject": out["subject"]}, text)
-        return JSONResponse(out, headers={"Cache-Control": "no-store"}, background=later)
+    @app.post("/api/settings/support/threads/{thread_id}", dependencies=staff_only)
+    def reply(request: Request, thread_id: RowId, body: Reply, later: BackgroundTasks, conn=Depends(get_conn)):
+        actor = current_user(request, conn)
+        text = allowed(support.reply, conn, thread_id, body.text, body.close, actor)
+        to = allowed(support.get, conn, thread_id)
+        if mail.enabled(conn) and not to["blocked"]:
+            later.add_task(tell, mail.config(conn), mail.shop_name(conn), {k: to[k] for k in ("id", "name", "email", "subject")}, text)
+        return JSONResponse(staff_whole(conn, thread_id, actor), headers={"Cache-Control": "no-store"}, background=later)
 
-    @app.patch("/api/settings/support/threads/{thread_id}", dependencies=admin)
-    def set_closed(thread_id: RowId, body: Closed, conn=Depends(get_conn)):
+    @app.patch("/api/settings/support/threads/{thread_id}", dependencies=staff_only)
+    def set_closed(request: Request, thread_id: RowId, body: Closed, conn=Depends(get_conn)):
         allowed(support.set_closed, conn, thread_id, body.closed)
-        return private(whole(conn, thread_id))
+        return private(staff_whole(conn, thread_id, current_user(request, conn)))
 
     @app.delete("/api/settings/support/threads/{thread_id}", status_code=204, dependencies=admin)
     def delete(thread_id: RowId, conn=Depends(get_conn)):
