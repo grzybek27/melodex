@@ -1163,6 +1163,7 @@ def search(browser):
     # Ustawienia: ile utworów ma tekst
     ctx = new_ctx(browser)
     page = ctx.new_page(); attach(page); mock_login(page, "biblioteka")
+    expect(tid(page, "settings-scan")).to_contain_text("Ostatnie skanowanie")  # wynik przychodzi po karcie
     check("Z tekstem piosenki" in tid(page, "settings-scan").inner_text() and ".lrc lub .txt" in tid(page, "lyrics-note").inner_text(), "Ustawienia: liczba utworów z tekstem i podpowiedź")
     tid(page, "settings-scan").screenshot(path=OUT / "86-settings-lyrics.png")
     tid(page, "settings-search").fill("lrc"); page.keyboard.press("Enter"); page.wait_for_timeout(500)
