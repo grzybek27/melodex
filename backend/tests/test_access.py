@@ -56,7 +56,9 @@ ROUTES = {
               "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", f"PUT {T}/bpm", "GET /api/settings/bpm", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
               "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "GET /api/settings/stems/queue/view", "POST /api/settings/stems/queue/batch", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
-              "POST /api/settings/stems/queue/{kind}/{key}/first", "DELETE /api/settings/stems/queue/{kind}/{key}", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
+              "POST /api/settings/stems/queue/{kind}/{key}/first", "DELETE /api/settings/stems/queue/{kind}/{key}",
+              "POST /api/settings/stems/models/{model_id}", "DELETE /api/settings/stems/models/{model_id}", "GET /api/settings/stems/service/log",
+              "POST /api/settings/stems/service/restart", "GET /api/settings/stems/results", "POST /api/settings/stems/results/batch", "GET /api/settings/stats", "POST /api/settings/stats/reset", "POST /api/settings/stats/undo",
               "GET /api/settings/trends", "GET /api/settings/trends/csv", "GET /api/settings/trends/settings", "PUT /api/settings/trends/settings",
               f"GET {T}/lyrics", f"POST {T}/lyrics", f"PUT {T}/lyrics", f"DELETE {T}/lyrics", "GET /api/settings/lyrics", "PUT /api/settings/lyrics",
               f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo",
@@ -144,7 +146,7 @@ def shop(admin, monkeypatch):
         state.pitch.path_for(row, spec.semitones, mixes.suffix(spec, job), mixes.extension(spec, row)).write_bytes(PITCHED)
     monkeypatch.setattr(state.stems, "status", lambda: {"mix": True})
     monkeypatch.setattr(state.stems, "job", lambda track: job)
-    monkeypatch.setattr(state.stems, "order", lambda track: job)
+    monkeypatch.setattr(state.stems, "order", lambda track, model=None, again=False: job)
     monkeypatch.setattr(state.stems, "open_file", lambda *a: (200, {"content-type": "audio/mpeg"}, iter([STEM])))
     admin.track, admin.path = t, row["path"]
     with open(row["path"], "rb") as f:
@@ -153,7 +155,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", request_id=999, item_id=999, watch_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 
