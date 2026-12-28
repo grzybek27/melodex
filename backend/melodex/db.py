@@ -474,6 +474,29 @@ CREATE TABLE IF NOT EXISTS uploads (
     track_id INTEGER PRIMARY KEY,         -- bez klucza obcego: plik, który zniknie i wróci, zachowuje swoje id
     at       TEXT NOT NULL
 );
+
+-- v33: kosz na usunięte listy (list_trash.py). Usuniętej listy nie ma w `lists`, a `data` trzyma wszystko, z czego da się ją odtworzyć.
+CREATE TABLE IF NOT EXISTS deleted_lists (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    track_count INTEGER NOT NULL,
+    shared      INTEGER NOT NULL,         -- miała współtwórców
+    live        INTEGER NOT NULL,         -- sama się uzupełniała
+    size        INTEGER NOT NULL,         -- bajty migawki razem z komentarzami, do limitu konta
+    deleted_at  TEXT NOT NULL,
+    data        TEXT NOT NULL             -- JSON: wiersze z lists, list_items i list_members
+);
+CREATE INDEX IF NOT EXISTS ix_deleted_lists_owner ON deleted_lists(owner_id);
+CREATE INDEX IF NOT EXISTS ix_deleted_lists_at ON deleted_lists(deleted_at);
+CREATE TABLE IF NOT EXISTS deleted_list_comments (   -- osobno, żeby usunięcie konta zabrało jego komentarze także z cudzego kosza
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    trash_id INTEGER NOT NULL REFERENCES deleted_lists(id) ON DELETE CASCADE,
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    data     TEXT NOT NULL                -- JSON: wiersz z comments i kto go zgłosił
+);
+CREATE INDEX IF NOT EXISTS ix_deleted_list_comments_trash ON deleted_list_comments(trash_id);
+CREATE INDEX IF NOT EXISTS ix_deleted_list_comments_user ON deleted_list_comments(user_id);
 """
 
 

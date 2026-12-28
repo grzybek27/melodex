@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, lists, matching, panel, search, stage
+from . import accounts, list_trash, lists, matching, panel, search, stage
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Ids = Annotated[list[Annotated[int, Field(ge=1, le=2**53)]], Field(min_length=1, max_length=500)]
@@ -155,10 +155,10 @@ def register(app: FastAPI) -> None:
         lists.update(conn, list_id, values(body, body.model_fields_set))
         return summary(conn, user, list_id)
 
-    @app.delete("/api/lists/{list_id}", status_code=204)
-    def delete_list(list_id: int = Depends(own_list), conn=Depends(get_conn)):
-        lists.delete(conn, list_id)
-        return Response(status_code=204)
+    @app.delete("/api/lists/{list_id}")
+    def delete_list(promised: bool = False, list_id: int = Depends(own_list), conn=Depends(get_conn)):
+        """`trash_id`: pod nim lista czeka w koszu; null = zniknęła na stałe. `promised`: strona obiecała, że da się ją przywrócić."""
+        return {"trash_id": list_trash.delete(conn, list_id, promised)}
 
     @app.post("/api/lists/{list_id}/items")
     def add_items(body: ItemsAdd, list_id: int = Depends(my_list), user=Depends(require_user), conn=Depends(get_conn)):
