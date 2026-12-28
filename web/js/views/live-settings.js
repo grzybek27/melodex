@@ -1,4 +1,4 @@
-// Ustawienia → Wygląd sklepu → „Listy, które same się uzupełniają” (docs/API.md, /api/settings/live-lists).
+// Ustawienia → Dla klientów → „Listy, które same się uzupełniają” (docs/API.md, /api/settings/live-lists).
 import { accounts } from '../accounts-api.js';
 import { h } from '../util.js';
 import { toast, toastError } from '../components/toast.js';

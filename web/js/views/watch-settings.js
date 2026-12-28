@@ -1,4 +1,4 @@
-// Ustawienia → Wygląd sklepu → „Obserwowanie gatunków i wyszukiwań” (docs/API.md, /api/settings/watches).
+// Ustawienia → Dla klientów → „Obserwowanie gatunków i wyszukiwań” (docs/API.md, /api/settings/watches).
 import { accounts } from '../accounts-api.js';
 import { h } from '../util.js';
 import { toast, toastError } from '../components/toast.js';

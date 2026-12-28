@@ -1,4 +1,4 @@
-// Ustawienia → Wygląd sklepu → „Kosz na usunięte listy” (docs/API.md, /api/settings/list-trash).
+// Ustawienia → Dla klientów → „Kosz na usunięte listy” (docs/API.md, /api/settings/list-trash).
 import { accounts } from '../accounts-api.js';
 import { h } from '../util.js';
 import { toast, toastError } from '../components/toast.js';

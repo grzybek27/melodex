@@ -8,8 +8,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, content, db, demo_variants, digest, groups, helpers, home, inbox, joining, list_trash, live_lists, mail, missing, panel, prefs, processing, requests, social, sonic, support, uploads, watches
-from . import first_steps, link_preview
+from . import (access, accounts, auth, content, db, demo_variants, digest, first_steps, groups, helpers, home, inbox, joining, link_preview, list_trash, live_lists, mail, missing,
+               panel, prefs, processing, requests, social, sonic, support, uploads, watches)
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]

@@ -210,7 +210,7 @@ def _switch(page, q, name):
         _api(page, "POST", "/api/lists", {"name": text})
     _question(page, q, "Od osiemdziesiątych"); _yes(page, q)
     _as(page, ADMIN)
-    q.go(page, "/?mock=1#/settings/sklep", 900); expect(tid("list-trash-on")).to_be_enabled()
+    q.go(page, "/?mock=1#/settings/klienci", 900); expect(tid("list-trash-on")).to_be_enabled()
     tid("settings-list-trash").scroll_into_view_if_needed()
     q.check(tid("list-trash-on").is_checked() and "dalej przywrócić" in tid("settings-list-trash").inner_text(), f"{name}: kosz jest domyślnie włączony, a karta mówi, co zrobi wyłączenie")
     _look(page, q, name, "ustawienia", True)

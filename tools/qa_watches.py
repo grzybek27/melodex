@@ -305,7 +305,7 @@ def _muted(page, q, name):
 def _admin(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     _as(page, ADMIN)
-    q.go(page, "/?mock=1#/settings/sklep", 900); expect(tid("watches-on")).to_be_enabled()
+    q.go(page, "/?mock=1#/settings/klienci", 900); expect(tid("watches-on")).to_be_enabled()
     tid("watches-per-user").fill("51"); tid("watches-per-user").blur(); page.wait_for_timeout(300)
     q.check("od 1 do 50" in tid("watches-per-user-error").inner_text(), f"{name}: limit spoza zakresu ma wyjaśnienie")
     tid("watches-per-user").fill("2"); tid("watches-per-user").blur(); page.wait_for_timeout(700)
@@ -321,7 +321,7 @@ def _admin(page, q, name):
             f"{name}: wyłączone, gdy klient ma otwartą stronę: znikają same gatunki, reszta zakładki działa")
     _switch(page, True)
     _as(page, ADMIN)
-    q.go(page, "/?mock=1#/settings/sklep", 900); tid("watches-on").uncheck(); page.wait_for_timeout(800)
+    q.go(page, "/?mock=1#/settings/klienci", 900); tid("watches-on").uncheck(); page.wait_for_timeout(800)
     q.check(tid("watches-per-user").is_disabled(), f"{name}: po wyłączeniu limit jest nieczynny")
     _as(page, OLA)
     q.check(_count(page, q) == count - 1, f"{name}: wyłączenie zabiera powiadomienia")
@@ -333,7 +333,7 @@ def _admin(page, q, name):
     q.go(page, "/?mock=1#/me/powiadomienia", 800)
     q.check(tid("notify-watched").count() == 0, f"{name}: nie ma też wyboru w powiadomieniach")
     _as(page, ADMIN)
-    q.go(page, "/?mock=1#/settings/sklep", 900); tid("watches-on").check(); page.wait_for_timeout(800)
+    q.go(page, "/?mock=1#/settings/klienci", 900); tid("watches-on").check(); page.wait_for_timeout(800)
     _as(page, OLA)
     q.check(_count(page, q) == count, f"{name}: po włączeniu wraca to, co było")
     q.go(page, MINE, 900)

@@ -5,7 +5,7 @@ from qa_home import ORDER
 from qa_requests import CALL
 from qa_theme import CONTRAST
 
-PAGE, SET = "/?mock=1#/me/personalizacja", "/?mock=1#/settings/sklep"
+PAGE, SET = "/?mock=1#/me/personalizacja", "/?mock=1#/settings/klienci"
 OLA, ADMIN = {"email": "ola@example.com", "password": "haslo-ola"}, {"email": "admin@example.com", "password": "admin"}
 
 
