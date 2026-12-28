@@ -54,6 +54,12 @@ def entries(conn: sqlite3.Connection, user_id: int) -> list[dict]:
              "days_left": max(1, math.ceil((r["ends"] - time.time()) / DAY)), "shared": bool(r["shared"]), "live": bool(r["live"])} for r in rows]
 
 
+def nearly_full(conn: sqlite3.Connection, user_id: int) -> bool:
+    """Następne usunięte listy mogą wypchnąć najstarsze przed terminem. Strona o tym uprzedza, bo obiecuje KEEP_DAYS dni."""
+    n, size = conn.execute("SELECT COUNT(*), TOTAL(size) FROM deleted_lists WHERE owner_id = ?", (user_id,)).fetchone()
+    return n >= 0.8 * ENTRIES_MAX or size >= 0.8 * BYTES_MAX
+
+
 def purge(conn: sqlite3.Connection, user_id: int, trash_id: int | None = None) -> None:
     """Na stałe: jedna lista albo cały kosz (None)."""
     conn.execute("DELETE FROM deleted_lists WHERE owner_id = ? AND (? IS NULL OR id = ?)", (user_id, trash_id, trash_id))

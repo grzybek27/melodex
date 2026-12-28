@@ -29,8 +29,8 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/me/deleted-lists")
     def get_trash(user=Depends(require_user), conn=Depends(get_conn)):
-        return JSONResponse({"on": list_trash.enabled(conn), "days": list_trash.KEEP_DAYS, "limit": list_trash.ENTRIES_MAX,
-                             "items": list_trash.entries(conn, user["id"])}, headers=NO_STORE)
+        return JSONResponse({"on": list_trash.enabled(conn), "days": list_trash.KEEP_DAYS, "items": list_trash.entries(conn, user["id"]),
+                             "nearly_full": list_trash.nearly_full(conn, user["id"])}, headers=NO_STORE)
 
     @app.post("/api/me/deleted-lists/{entry_id}/restore")
     def restore(entry_id: RowId, body: Restore = Restore(), user=Depends(require_user), conn=Depends(get_conn)):

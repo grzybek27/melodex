@@ -24,7 +24,8 @@ export const accounts = {
   createList: (d) => req('/api/lists', json('POST', d)),
   list: (id, signal) => req(`/api/lists/${encodeURIComponent(id)}`, { signal }),
   updateList: (id, d) => req(`/api/lists/${id}`, json('PATCH', d)),
-  deleteList: (id) => req(`/api/lists/${id}`, { method: 'DELETE' }),
+  /** Zwraca {trash_id}: null = zniknęła na stałe. `promised`: obiecano powrót z kosza; gdy administrator go wyłączył, 409 i lista zostaje. */
+  deleteList: (id, promised = false) => req(`/api/lists/${id}${promised ? '?promised=true' : ''}`, { method: 'DELETE' }),
   /** stage: [{track_id, note, semitones}] dla nowych pozycji. */
   addToList: (id, trackIds, stage = []) => req(`/api/lists/${id}/items`, json('POST', { track_ids: trackIds, ...(stage.length ? { stage } : {}) })),
   /** Komplet danych na występ; text: false pomija teksty piosenek. */
@@ -40,6 +41,14 @@ export const accounts = {
   freezeList: (id) => req(`/api/live-lists/${id}/freeze`, { method: 'POST' }),
   liveSettings: (signal) => req('/api/settings/live-lists', { signal }),
   saveLiveSettings: (d) => req('/api/settings/live-lists', json('PUT', d)),
+  // Kosz na usunięte listy: {on, days, nearly_full, items}.
+  deletedLists: (signal) => req('/api/me/deleted-lists', { signal }),
+  /** 422 = na koncie nie ma miejsca, 409 = ktoś ze współtwórców ma już komplet list; `withoutFull` przywraca bez niego. */
+  restoreList: (id, withoutFull = false) => req(`/api/me/deleted-lists/${id}/restore`, json('POST', { without_full: withoutFull })),
+  purgeList: (id) => req(`/api/me/deleted-lists/${id}`, { method: 'DELETE' }),
+  emptyTrash: () => req('/api/me/deleted-lists', { method: 'DELETE' }),
+  listTrash: (signal) => req('/api/settings/list-trash', { signal }),
+  saveListTrash: (on) => req('/api/settings/list-trash', json('PUT', { on })),
   matchTracks: (entries) => req('/api/lists/match', json('POST', { entries })),
 
   // Udostępnianie: wszystkie zmiany zwracają ListShare {visibility, share_token, invite_token, members}.

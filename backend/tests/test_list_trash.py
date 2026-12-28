@@ -100,7 +100,9 @@ def test_shared_list_comes_back_whole(admin, ola, ewa, ids, band):
     assert rows(admin, band["id"]) == stored and [shown(ola), shown(ewa)] == before
     assert guest.get(f"/api/shared/{band['token']}").status_code == 200 and guest.get("/api/shared").json()["total"] == 1
     assert admin.post(f"/api/invites/{invited}").status_code == 200  # dawne zaproszenie też działa
-    assert add(ewa, band, [ids[4]]).json()["added"] == 1 and item_ids(ola, band)[:4] == [i["item_id"] for i in before[0][0]["items"]]
+    kept = item_ids(ola, band)
+    assert ewa.request("DELETE", f"{url}/items", json={"item_ids": kept[:1]}).status_code == 204  # i dalej układają ją razem
+    assert add(ewa, band, ids).json() == {"added": 1, "skipped": 3} and item_ids(ola, band)[:3] == kept[1:]
     assert admin.get("/api/comments/reported").json()["total"] == 1
 
 
@@ -225,14 +227,17 @@ def test_limit_of_a_member_does_not_lock_the_list(admin, ola, ewa, ids, monkeypa
 
 def test_trash_has_a_limit(ola, ewa, monkeypatch):
     """Najstarsze znikają pierwsze, ostatnio usunięta zostaje zawsze, a kosz innej osoby się nie liczy."""
+    full = lambda c: c.get(URL).json()["nearly_full"]  # noqa: E731
     drop(ewa, new_list(ewa, "Ewy"))
+    drop(ola, new_list(ola, "A"))
+    assert not full(ola)
     monkeypatch.setattr(list_trash, "ENTRIES_MAX", 2)
-    for name in ("A", "B", "C"):
+    for name in ("B", "C"):
         drop(ola, new_list(ola, name))
-    assert names(ola) == ["C", "B"]
+    assert names(ola) == ["C", "B"] and full(ola) and not full(ewa)
     monkeypatch.setattr(list_trash, "BYTES_MAX", 1)
     drop(ola, new_list(ola, "D"))
-    assert names(ola) == ["D"] and names(ewa) == ["Ewy"]
+    assert names(ola) == ["D"] and names(ewa) == ["Ewy"] and full(ewa)
 
 
 def test_largest_list_fits(ola):

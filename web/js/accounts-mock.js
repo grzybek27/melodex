@@ -17,6 +17,7 @@ import { prefsLook, prefsOptions } from './prefs-mock.js';
 import { trackSections } from './home-mock.js';
 import { stageFetch, stageFields } from './stage-mock.js';
 import { liveFetch, liveEntries, liveOptions, liveRefusal, LIVE_PATHS } from './live-mock.js';
+import { deleteToTrash, trashFetch, trashOn, TRASH_PATHS } from './list-trash-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const STAGE = Number(qs.get('stage') || 4);
@@ -79,14 +80,14 @@ export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); }
 export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true };
 const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
 export const offered = (f) => isAdmin() || ((f === 'clean' || (f === 'stage' ? signedIn() : canDownload())) && switches[f]);
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? missingFeatures(db, isAdmin()) : [])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? missingFeatures(db, isAdmin()) : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar'] });
 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id)} z mock.js. */
 export function accountsFetch(url, method, body, { json, err, empty, getTrack, allTracks, keyOf, textOf, find, categoryName }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/joining|settings\/ending|settings\/missing|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/joining|settings\/ending|settings\/missing|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path) && !TRASH_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
@@ -220,6 +221,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
 
   const badList = (d) => ('name' in d && (!d.name?.trim() || d.name.trim().length > 80) ? 'Nazwa listy musi mieć od 1 do 80 znaków' : (d.description || '').length > 300 ? 'Opis może mieć najwyżej 300 znaków' : null);
   if (LIVE_PATHS.test(path)) return liveFetch({ path, method, body, u, db, done, json, err, find, categoryName, describe: outItem, summary, badList, now });
+  if (TRASH_PATHS.test(path)) return trashFetch({ path, method, body, u, db, done, json, err, empty, summary });
   if ((m = /^\/api\/lists\/(\d+)\//.exec(path))) {
     const l = mine().find((x) => x.id === +m[1]), why = l && liveRefusal(l, path, method);
     if (why) return err(409, why);
@@ -265,7 +267,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, a
     if (!m[2]) {
       if (method !== 'GET' && l.owner !== u.id) return err(403, 'Tylko właściciel może to zrobić');
       if (method === 'GET') return json({ ...summary(l), share_token: l.visibility === 'public' ? l.share : null, items: entries(l).map((i) => ({ ...outItem(i), ...stageFields(i) })) });
-      if (method === 'DELETE') { db.lists = db.lists.filter((x) => x !== l); return done(empty()); }
+      if (method === 'DELETE') return deleteToTrash(l, { url, db, done, json, err, now, summary });
       if (method === 'PATCH') {
         const e = badList(body);
         if (e) return err(422, e);
