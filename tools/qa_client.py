@@ -116,7 +116,7 @@ def _product(page, q, name):
     page.screenshot(path=q.OUT / f"cl-{name}-3-utwor.png")
     page.evaluate("Object.defineProperty(navigator, 'share', { value: undefined, configurable: true })")
     tid("share-track").click(); expect(tid("share-track-dialog")).to_be_visible()
-    q.check(tid("track-link-url").input_value().endswith(f"#/t/{tid_}"), f"{name}: okno z linkiem do utworu")
+    q.check(tid("track-link-url").input_value() == f"{q.URL}/u/{tid_}", f"{name}: okno z linkiem do utworu")
     tid("track-link-copy").click(); expect(tid("track-link-copy")).to_have_text("Skopiowano")
     page.screenshot(path=q.OUT / f"cl-{name}-4-udostepnij.png")
     page.keyboard.press("Escape")

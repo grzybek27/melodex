@@ -21,6 +21,7 @@ export const CATEGORIES = [
 /** `section` i `target` to testid karty i kontrolki, `words` to synonimy i etykiety, których nie ma w tytule ani opisie. */
 export const SETTINGS = [
   { cat: 'pulpit', section: 'settings-dashboard', title: 'Pulpit', text: 'Co wymaga działania i co dzieje się teraz.', words: 'dashboard przegląd sprawy zrobienia' },
+  { cat: 'pulpit', section: 'settings-dashboard', target: 'first-steps-on', title: 'Pierwsze kroki', text: 'Krótka lista rzeczy do ustawienia w nowym sklepie, na górze Pulpitu.', words: 'start początek instalacja kreator konfiguracja przewodnik włącz wyłącz ukryj przywróć' },
 
   { cat: 'biblioteka', section: 'settings-library', target: 'add-folder', title: 'Foldery biblioteki', text: 'Skąd Melodex bierze muzykę.', words: 'katalog ścieżka dodaj usuń folder pliki utwory montowanie' },
   { cat: 'biblioteka', section: 'settings-scan', target: 'scan-interval', title: 'Automatyczne skanowanie', text: 'Jak często szukać nowych, zmienionych i usuniętych plików.', words: 'interwał harmonogram godzina minut odświeżanie wykrywanie' },
@@ -123,6 +124,7 @@ export const SETTINGS = [
   { cat: 'sklep', section: 'settings-home', target: 'home-save', title: 'Układ strony głównej', text: 'Kolejność sekcji i te, których nie chcesz pokazywać.', words: 'główna sekcje kolejność ukryj przeciągnij półka nowości polecane popularne gatunki dekady kolekcje' },
   { cat: 'sklep', section: 'settings-home', target: 'home-picked', title: 'Wybrane przez sklep', text: 'Półka na stronie głównej z utworami z Twojej listy.', words: 'polecane lista własna promowane wyróżnione główna' },
   { cat: 'sklep', section: 'settings-notice', target: 'notice-text', title: 'Ogłoszenie', text: 'Pasek na górze sklepu z informacją dla odwiedzających.', words: 'komunikat promocja baner informacja przerwa wiadomość powiadomienie' },
+  { cat: 'sklep', section: 'settings-link-preview', target: 'link-preview-on', title: 'Podgląd linku do utworu', text: 'Okładka, tytuł i wykonawca przy linku wysłanym w Messengerze albo WhatsAppie.', words: 'udostępnij udostępnianie wyślij komunikator telegram facebook miniatura obrazek adres włącz wyłącz' },
   { cat: 'sklep', section: 'settings-track-page', target: 'track-order-save', title: 'Układ strony utworu', text: 'Kolejność sekcji na stronie utworu i te, których nie chcesz pokazywać.', words: 'panel piosenka produkt sekcje przeciągnij przenieś ukryj schowaj odsłuch tonacja komentarze podobne wersje kolekcja' },
   { cat: 'sklep', section: 'settings-personal', target: 'personal-on', title: 'Personalizacja', text: 'Czy klienci mogą dopasować sklep do siebie.', words: 'dostosowanie własny widok użytkownicy zachęta kafle strona startowa włącz wyłącz' },
   { cat: 'sklep', section: 'settings-personal', target: 'personal-layout', title: 'Własny układ strony klienta', text: 'Kolejność i ukrywanie sekcji na własnej stronie głównej.', words: 'personalizacja sekcje użytkownik obserwowani' },

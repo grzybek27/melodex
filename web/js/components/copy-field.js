@@ -16,8 +16,8 @@ export async function copyText(text) {
   try { return await copy(input); } finally { input.remove(); was?.focus({ preventScroll: true }); }
 }
 
-/** Pełny adres strony dla ścieżki routera, np. „#/shared/abc”. */
-export const pageUrl = (path) => `${location.origin}${location.pathname}${location.search}${path}`;
+/** Pełny adres: „#/shared/abc” to miejsce na tej stronie, a „u/5” osobny adres na serwerze (podgląd linku). */
+export const pageUrl = (path) => (path.startsWith('#') ? `${location.origin}${location.pathname}${location.search}${path}` : new URL(path, location.origin + location.pathname).href);
 
 /** copyField('#/shared/abc', {label, testid, hint}) -> element; przycisk ma testid „{testid}-copy”. */
 export function copyField(path, { label, testid, hint }) {

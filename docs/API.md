@@ -585,6 +585,22 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 - `limited` to zalogowani bez pełnego dostępu. `until` jest ostatnim dniem według zegara serwera.
 - `id` ogłoszenia zależy od treści, więc zamknięte przez kogoś wraca dopiero po zmianie. Tekst jest zwykły, UI wstawia go jako tekst.
 
+### Podgląd linku do utworu
+
+Adres utworu to `/#/t/{id}`, a tego, co stoi po `#`, komunikatory nie wysyłają do serwera. Przycisk „Udostępnij” na stronie utworu daje więc `/u/{id}`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET, HEAD | `/u/{id}` | strona HTML z opisem utworu dla komunikatora, która od razu przenosi człowieka do `../#/t/{id}`: `og:title` („Wykonawca – Tytuł”), `og:description`, `og:site_name`, `og:url`, `og:image` z wymiarami, `twitter:card`, `noindex`. Gdy utworu nie ma albo funkcja jest wyłączona, `303` pod ten sam adres, bez żadnych danych |
+| GET, PUT 🔒 | `/api/settings/link-preview` | `{enabled, site, reachable, example: {id, shop, title, text, image, side} \| null}`; `PUT` przyjmuje `{enabled}`. `example`: jak wyjdzie link do najnowszego utworu z okładką, `image` to ścieżka w sklepie, a `side` bok obrazka w pikselach |
+
+- Domyślnie włączony, w `/api/auth/me` jako `link_preview`. Po wyłączeniu „Udostępnij” daje `/#/t/{id}`, a wysłane wcześniej `/u/{id}` dalej otwierają utwór.
+- Widać tylko to, co gość widzi w katalogu (połączenie z `get_conn`). Opis zachęca do fragmentu, bo gość słyszy najwyżej demo, a przy wyłączonym demie tylko do zajrzenia do katalogu.
+- `og:image` to okładka 600 × 600, zawsze poniżej 300 kB (WhatsApp pomija obrazki ponad 600 kB). Zamiast okładki, której nie ma albo jest mniejsza niż 200 px, jest logo sklepu, a bez niego znak Melodexa, 512 × 512.
+- Pełny adres to „Adres tej strony” z ustawień poczty albo `Host` i protokół z żądania (także z `X-Forwarded-Proto`); pierwszeństwo ma ten, który może działać poza domową siecią. Przy dziwnym nagłówku `Host` strona nie ma `og:url` ani `og:image`.
+- `reachable: false`: adres z domowej sieci (`192.168.…`, `.local`, sama nazwa), więc komunikator go nie otworzy.
+- Odpowiedzi mają `no-store`, `nosniff` i CSP bez skryptów, a dane utworu są zakodowane w HTML.
+
 ### Powiadomienia klientów
 
 `GET /api/settings/inbox` 🔒, `PUT /api/settings/inbox` 🔒: włączniki dzwonka `{on, followed, request, access, access_reply, support_reply, broadcast}`, wszystkie domyślnie `true`. `PUT` przyjmuje dowolny podzbiór i zwraca całość. Wyłączenie niczego nie kasuje. Nie widać, kto co dostał.
@@ -676,15 +692,32 @@ Karta w Ustawienia → Użytkownicy: komu pełny dostęp niedługo minie, komu n
   "library": {"tracks": 621, "scan": {"running": false, "processed": 621, "total": 621, "last_scan": "…"}},
   "processing": {"run": {"scanning": false, "done": 40, "left": 60, "seconds": 3600, "finish": "2026-12-27T05:10"}, "next": null, "last_failed": 0, "lyrics_failed": 0},
   "queue": {"state": "online", "paused": false, "waiting": 3, "failed": 0, "now": [{"kind": "stems", "title": "…", "artist": "…", "progress": 0.4}]},
+  "first_steps": {"on": false, "steps": [ … ]},     // jak w „Pierwszych krokach” niżej
   "server": {"ok": false, "problems": 2}            // tylko gdy działa moduł „Stan serwera”
 }
 ```
 
 - `kind`: `folders` (niedostępne foldery), `scan_errors` (nieodczytane pliki), `scan`, `update`, `update_stems`, `queue` (nieudane zadania), `processing` (błędy ostatniego
   przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `access` (prośby o dostęp),
-  `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `comments`, `mail` (poczta wyłączona).
+  `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `comments`, `mail` (poczta wyłączona; nie ma jej, dopóki widać pierwsze kroki).
 - `queue` bez zainstalowanego kontenera to `{"state": "not_installed"}`. Na odpowiedź kontenera czeka się razem najwyżej 2 s, potem źródło jest niedostępne.
 - `run` jest `null`, gdy nic nie trwa; `done` i `left` to suma prac, `finish` to czas serwera, a `seconds` i `finish` są `null`, dopóki nie wiadomo.
+
+### Pierwsze kroki
+
+`GET /api/settings/first-steps` 🔒: krótka lista rzeczy do ustawienia w nowym sklepie. Włącza ją założenie pierwszego konta administratora (`setup: "new"`); w sklepie, który działał wcześniej, jest wyłączona.
+
+```json
+{
+  "on": true,            // lista jest włączona i zostało na niej coś do zrobienia
+  "steps": [{"id": "music", "state": "done"}, {"id": "brand", "state": "todo"}, {"id": "mail", "state": "skipped"}, {"id": "access", "state": "todo"}],
+  "tracks": 621, "full": false   // full: nowe konto od razu słucha całych utworów
+}
+```
+
+- Stan wynika z ustawień sklepu: `music` (są utwory albo trwa skan), `brand` (własna nazwa albo logo), `mail` (poczta włączona), `access` (administrator zapisał `new_access` w `/api/settings/accounts` albo wysłał `access: true`).
+- `PUT /api/settings/first-steps` 🔒 przyjmuje dowolne z `{on, skipped: ["mail"], access}` i zwraca całość. `skipped` to pełna lista pominiętych kroków, `access: true` znaczy „zostaje tak, jak jest”. Włączenie wyłączonej listy przywraca pominięte kroki, chyba że żądanie podaje własne `skipped`.
+- Gdy każdy krok jest zrobiony albo pominięty, lista wyłącza się sama i nie wraca, nawet jeśli potem coś się zmieni. Włączona wtedy ręcznie, też od razu się wyłączy.
 
 ### Aktualizacje
 

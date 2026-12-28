@@ -11,6 +11,7 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Konta: ulubione, własne listy (kolejność, udostępnianie linkiem, współtworzenie, import i eksport, widok na występ z tonacją i notatkami), listy z warunkami, które same się uzupełniają, role i zgoda na pełne utwory
 - **Pomocnik**: osoba, która odpowiada klientom, załatwia zgłoszenia utworów, prośby o dostęp i zgłoszone komentarze, ale nie ma wstępu do ustawień serwera, kopii ani haseł
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
+- **Podgląd linku**: adres z przycisku „Udostępnij” pokazuje w Messengerze albo WhatsAppie okładkę, tytuł i wykonawcę. Sklep musi być dostępny z internetu bez dodatkowego logowania
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
 - **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
 - **Tempo (BPM)** rozpoznawane samo, w tle: na stronie utworu, w wyszukiwarce (`bpm:120-130`) i na liście na występ; niepewny wynik jest oznaczony, a pomyłkę poprawisz przyciskiem „×2” lub „÷2”
@@ -35,7 +36,8 @@ Kreator zapyta o:
 4. montowanie tylko do odczytu (zalecane).
 
 Na końcu dostajesz adres, np. `http://192.168.1.50:8080`. Otwórz go od razu i załóż **konto administratora** (e-mail, nazwa, hasło):
-do tego czasu może to zrobić każdy w Twojej sieci lokalnej.
+do tego czasu może to zrobić każdy w Twojej sieci lokalnej. Potem otworzy się Pulpit z listą **pierwszych kroków**: folder z muzyką, nazwa i logo, poczta oraz to, kto może słuchać.
+Lista zniknie, gdy wszystko będzie gotowe albo pominięte.
 
 Instalacja bez pytań (automatyzacja):
 

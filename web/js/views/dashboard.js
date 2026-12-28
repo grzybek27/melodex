@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { h, fmtNum, fmtAgo, fmtLong, nTracks, plural } from '../util.js';
 import { icon } from '../components/icons.js';
 import { spinner } from '../components/ui.js';
+import { firstSteps } from './first-steps.js';
 
 const POLL_MS = 10000; // jak spokojna kolejka separacji
 /** Rodzaj sprawy: [zdanie, napis na przycisku, kategoria, `target` z settings-index.js]. */
@@ -21,25 +22,26 @@ const TODO = {
   comments: [(n) => `${plural(n, 'zgłoszony komentarz', 'zgłoszone komentarze', 'zgłoszonych komentarzy')} do sprawdzenia.`, 'Otwórz komentarze', 'konto', 'comments-enabled'],
   mail: [() => 'Poczta nie jest ustawiona, więc nikt nie odzyska hasła samodzielnie.', 'Ustaw pocztę', 'konto', 'mail-host'],
 };
-const SOURCES = { accounts: 'konta', access: 'prośby o dostęp', ending: 'kończące się dostępy', support: 'wiadomości od klientów', library: 'biblioteka', requests: 'zgłoszenia utworów', comments: 'komentarze', mail: 'poczta', update: 'aktualizacje', update_stems: 'aktualizacje kontenera separacji', queue: 'kolejka separacji', processing: 'przygotowywanie na zapas', server: 'stan serwera' };
+const SOURCES = { accounts: 'konta', access: 'prośby o dostęp', ending: 'kończące się dostępy', support: 'wiadomości od klientów', library: 'biblioteka', requests: 'zgłoszenia utworów', comments: 'komentarze', mail: 'poczta', update: 'aktualizacje', update_stems: 'aktualizacje kontenera separacji', queue: 'kolejka separacji', processing: 'przygotowywanie na zapas', server: 'stan serwera', first_steps: 'pierwsze kroki' };
 
 const href = (cat) => `#/settings/${cat}`;
 const percent = (done, all) => (all ? Math.floor((done / all) * 100) : 0);
 /** Czas serwera „2026-12-27T01:00”, bez przeliczania na strefę przeglądarki. */
 const serverTime = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}, ${s.slice(11, 16)}`;
 
-/** `open(target)` prowadzi prosto do ustawienia o tym `target`. */
+/** `open(target)` prowadzi prosto do ustawienia o tym `target`. Zwraca karty: pierwsze kroki (w nowym sklepie) i pulpit. */
 export function dashboardSettings(signal, onUnauthorized, open) {
   const count = h('p.muted', { testid: 'dash-count', role: 'status' });
   const heading = h('h2', { text: 'Do zrobienia', tabindex: '-1' });
   const list = h('ul.dash-todo', { testid: 'dash-todo' }), tiles = h('div.dash-tiles', { testid: 'dash-tiles' });
   const stale = h('p.note.warn', { testid: 'dash-stale', role: 'status', hidden: true });
   const body = h('div', spinner('Zbieranie informacji…'));
-  const root = h('section.card-panel', { testid: 'settings-dashboard' }, heading, count, stale, body);
   let timer = 0, visible = false, busy = false;
 
   /** Zwykłe kliknięcie prowadzi do samej kontrolki, a nowa karta otwiera kategorię. */
   const go = (target) => ({ click: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); open(target); } });
+  const steps = firstSteps({ go, reload: () => load(), away: heading, onUnauthorized });
+  const root = h('section.card-panel', { testid: 'settings-dashboard' }, heading, count, stale, body, steps.toggle);
 
   function todoRow(x, i) {
     const [text, label, cat, target] = x.kind === 'server' ? [() => x.title, 'Zobacz stan serwera', 'system'] : TODO[x.kind] || [];
@@ -86,7 +88,7 @@ export function dashboardSettings(signal, onUnauthorized, open) {
   function draw(s) {
     const rows = s.todo.map(todoRow).filter(Boolean);
     const unknown = s.unavailable.map((x) => SOURCES[x] || x).join(', ');
-    say(count, [rows.length ? `${plural(rows.length, 'sprawa wymaga', 'sprawy wymagają', 'spraw wymaga')} działania.` : unknown ? 'Nic pilnego.' : 'Wszystko gotowe. Nic nie wymaga Twojej uwagi.',
+    say(count, [rows.length ? `${plural(rows.length, 'sprawa wymaga', 'sprawy wymagają', 'spraw wymaga')} działania.` : unknown ? 'Nic pilnego.' : s.first_steps?.on ? 'Poza tym nic nie wymaga Twojej uwagi.' : 'Wszystko gotowe. Nic nie wymaga Twojej uwagi.',
       unknown && `Nie udało się sprawdzić: ${unknown}.`].filter(Boolean).join(' '));
     sync(list, rows);
     list.hidden = !rows.length;
@@ -100,7 +102,8 @@ export function dashboardSettings(signal, onUnauthorized, open) {
     if (busy || !visible || signal.aborted) return;
     if (!document.hidden) {
       busy = true;
-      try { const s = await api.dashboard(signal); if (!signal.aborted) draw(s); } catch (e) {
+      const asked = performance.now();
+      try { const s = await api.dashboard(signal); if (!signal.aborted) { steps.draw(s.first_steps, asked); draw(s); } } catch (e) {
         if (signal.aborted) return;
         if (e.status === 401) { onUnauthorized(); return; }
         say(stale, `Nie udało się odświeżyć pulpitu: ${e.message}. Spróbuję ponownie za chwilę.`);
@@ -122,5 +125,5 @@ export function dashboardSettings(signal, onUnauthorized, open) {
   watch.observe(root);
   document.addEventListener('visibilitychange', load);
   signal.addEventListener('abort', () => { clearTimeout(timer); watch.disconnect(); document.removeEventListener('visibilitychange', load); });
-  return root;
+  return [steps.card, root];
 }
