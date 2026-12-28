@@ -32,7 +32,7 @@
 [data-testid="voice-privacy"] { margin: var(--s-4) 0; font-size: 13px; }
 @media (pointer: coarse), (max-width: 767px) {
   .voice-tools .field { flex: 1 1 100%; }
-  .voice-tools .btn { flex: 1; }
+  .voice-tools .btn { flex: 1; padding-inline: var(--s-2); }
   .voice-tools :is(.field, .btn), .voice-box .btn { min-height: 44px; }
 }
 @media (max-width: 480px) { [data-testid="voice-forget"] { flex-basis: 100%; } } /* trzy przyciski nie mieszczą się w jednym rzędzie */
