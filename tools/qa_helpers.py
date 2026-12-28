@@ -99,8 +99,8 @@ def _messages(page, q, name):
 
 def _requests(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
-    tid("desk-tab-zgloszenia").click(); expect(tid("request").first).to_be_visible()
-    q.check(tid("requests-enabled").count() + tid("request-links").count() == 0 and tid("wanted-artist").count() > 0, f"{name}: zgłoszenia bez włączników, z wyczekiwanymi wykonawcami")
+    tid("desk-tab-zgloszenia").click(); expect(tid("request").first).to_be_visible(); expect(tid("wanted-artist").first).to_be_visible()
+    q.check(tid("requests-enabled").count() + tid("request-links").count() == 0, f"{name}: zgłoszenia bez włączników, z wyczekiwanymi wykonawcami")
     _look(page, q, name, "zgłoszenia", "6-zgloszenia", ".view-inner")
     row = tid("request").filter(has_text="na żywo"); q.tid(row, "request-state").select_option("talks"); _toast(page, "Zapisano"); expect(tid("desk-count-requests")).to_have_text("1")
     q.tid(tid("request").filter(has_text="Bardzo długi"), "request-delete").click(); tid("confirm-yes").click(); expect(tid("request").filter(has_text="Bardzo długi")).to_have_count(0)
@@ -109,7 +109,7 @@ def _requests(page, q, name):
 def _access(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     page.evaluate(CALL, ["POST", "/api/me/access-request", {"note": "Też chcę"}])
-    tid("desk-tab-dostep").click(); expect(tid("access-request-row")).to_have_count(2)
+    tid("desk-tab-dostep").click(); expect(tid("access-request-row")).to_have_count(2); expect(tid("desk-count-access")).to_have_text("1")
     own = tid("access-request-row").filter(has_text="Kasia")
     q.check("Zdecyduje o niej administrator" in own.inner_text() and q.tid(own, "request-grant").count() == 0, f"{name}: o swojej prośbie pomocnik nie decyduje")
     q.check("@" not in tid("settings-access-requests").inner_text() and tid("joining-requests").count() == 0, f"{name}: prośby bez adresów i włącznika")
@@ -117,6 +117,7 @@ def _access(page, q, name):
     q.tid(tid("access-request-row").filter(has_text="Ola"), "request-grant").click(); tid("request-answer").fill("Miłego grania!")
     _look(page, q, name, "dawanie dostępu", "8-zgoda", "[data-testid=confirm-dialog]")
     tid("confirm-yes").click(); _toast(page, "ma pełny dostęp"); expect(tid("access-request-row")).to_have_count(1)
+    expect(tid("desk-count-access")).to_be_hidden()  # została tylko własna prośba
 
 
 def _comments(page, q, name):

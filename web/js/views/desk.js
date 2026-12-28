@@ -16,7 +16,7 @@ import { reportedDesk } from './comments-settings.js';
 const DESKS = [
   ['wiadomosci', 'support', 'Wiadomości', 'message', (...a) => [supportCard(...a).el], 'wiadomosci'],
   ['zgloszenia', 'requests', 'Zgłoszenia', 'listAdd', requestsDesk, 'zgloszenia'],
-  ['dostep', 'access', 'Prośby o dostęp', 'lock', (...a) => [accessRequests(...a)], 'uzytkownicy'],
+  ['dostep', 'access', 'Dostęp', 'lock', (...a) => [accessRequests(...a)], 'uzytkownicy'],
   ['komentarze', 'comments', 'Komentarze', 'flag', (...a) => [reportedDesk(...a)], 'konto'],
 ];
 
@@ -48,7 +48,7 @@ export async function deskView(root, { params, signal }) {
   drawCounts();
 
   root.append(h('div.page-head', h('div', h('h1', { text: 'Obsługa' }), h('div.sub', { text: 'Sprawy klientów, które możesz załatwić w imieniu sklepu.' }))),
-    mine.length > 1 ? h('nav.tabs', { 'aria-label': 'Obsługa' }, mine.map(([id, , label, ic]) => h('a.tab', { href: `#/obsluga/${id}`, testid: `desk-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label }), counts.get(id).el))) : '',
+    mine.length > 1 ? h('nav.tabs.desk-tabs', { 'aria-label': 'Obsługa' }, mine.map(([id, , label, ic]) => h('a.tab', { href: `#/obsluga/${id}`, testid: `desk-tab-${id}`, 'aria-current': id === tab ? 'page' : null }, icon(ic), h('span', { text: label }), counts.get(id).el))) : '',
     h('div.desk', { testid: `desk-${tab}` }, cards(signal, failed, () => session.syncNews().catch(() => {}))));
   return undefined;
 }

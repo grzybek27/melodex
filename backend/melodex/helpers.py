@@ -45,14 +45,14 @@ def sees_emails(conn: sqlite3.Connection, user: sqlite3.Row | None) -> bool:
 
 
 _WAITING = {
-    "support": support.waiting,
-    "requests": lambda conn: requests.page(conn, None, "new", "", "newest", 0, 0)[0],
-    "access": joining.waiting,
-    "comments": lambda conn: social.reported(conn, None, 1, 0)[0],
+    "support": lambda conn, me: support.waiting(conn),
+    "requests": lambda conn, me: requests.page(conn, None, "new", "", "newest", 0, 0)[0],
+    "access": joining.waiting,   # bez własnej prośby, bo jej pomocnik nie załatwi
+    "comments": lambda conn, me: social.reported(conn, None, 1, 0)[0],
 }
 
 
 def desk(conn: sqlite3.Connection, user: sqlite3.Row | None) -> dict | None:
     """Do GET /api/auth/me: działy pomocnika i ile spraw w nich czeka. None, gdy to nie pomocnik albo administrator wszystko wyłączył."""
     mine = areas(conn, user)
-    return {"areas": mine, "waiting": {a: _WAITING[a](conn) for a in mine}} if mine else None
+    return {"areas": mine, "waiting": {a: _WAITING[a](conn, user["id"]) for a in mine}} if mine else None

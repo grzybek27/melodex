@@ -879,7 +879,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .set-search-box { flex: 1 0 100%; }
   .set-search-box .field { font-size: 16px; }
   .set-cat { flex-basis: 23%; flex-direction: column; gap: 2px; padding: 6px 0; font-size: 11px; }
-  .set-layout .btn, .set-layout .field, .modal-foot .btn, .stats-form .field { min-height: 44px; }
+  :is(.set-layout, .desk) :is(.btn, .field), .modal-foot .btn, .stats-form .field { min-height: 44px; }
   .set-layout .icon-btn, .modal-head .icon-btn { width: 44px; height: 44px; }
   .nav a { position: relative; }
   .nav .set-dot { position: absolute; top: 4px; left: calc(50% + 10px); }

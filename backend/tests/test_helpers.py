@@ -78,6 +78,7 @@ def test_desk_counts_what_waits(admin, ola, kasia, ids):
     ola.post("/api/me/access-request", json={"note": "Gram na weselach"})
     comment = say(ola, f"/api/tracks/{ids[0]}/comments", "głupoty")
     kasia.post(f"/api/comments/{comment['id']}/report")
+    kasia.post("/api/me/access-request", json={"note": "Też chcę"})     # tej sama nie załatwi
     assert me(kasia)["desk"]["waiting"] == dict.fromkeys(helpers.AREAS, 1)
     admin.put(SET, json={"requests": False, "comments": False})
     assert me(kasia)["desk"] == {"areas": ["support", "access"], "waiting": {"support": 1, "access": 1}}

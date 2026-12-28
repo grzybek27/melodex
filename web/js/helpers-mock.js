@@ -17,7 +17,7 @@ export function deskOf(db, u, full) {
   const count = {
     support: () => (db.support?.on === false ? [] : db.support?.threads || []).filter((t) => t.waiting && !t.closed && user(t.user)).length,
     requests: () => (db.panel.requests?.items || []).filter((r) => r.status === 'new' && Object.keys(r.votes).some(user)).length,
-    access: () => (db.joining?.asks || []).filter((r) => r.status === 'open' && user(r.user) && !full(user(r.user))).length,
+    access: () => (db.joining?.asks || []).filter((r) => r.status === 'open' && r.user !== u.id && user(r.user) && !full(user(r.user))).length,
     comments: () => db.panel.comments.filter((c) => c.reports.length && user(c.user)).length,
   };
   return { areas, waiting: Object.fromEntries(areas.map((a) => [a, count[a]()])) };
