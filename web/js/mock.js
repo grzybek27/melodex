@@ -33,6 +33,8 @@ import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-m
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix } from './clean-mock.js';
 import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { qualityFetch } from './quality-mock.js';
+import { matchesOf } from './matching-mock.js';
+import { keyName } from './views/pitch.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -523,10 +525,11 @@ function pitchJob(t, n) {
 // Tonacje: utwór 3 bez wyniku, co czwarty niepewny, pierwsze zapytanie zawsze „w trakcie”.
 const keyLabel = ({ tonic, mode }) => `${'C Cis D Es E F Fis G Gis A B H'.split(' ')[tonic]}-${mode === 'minor' ? 'moll' : 'dur'}`.replace(/^\w/, (c) => (mode === 'minor' ? c.toLowerCase() : c));
 const mockKeys = new Map(); // id -> {asked, manual}
-function trackKey(t) {
+/** `peek`: wynik bez zlecania, jak z bazy. */
+function trackKey(t, peek = false) {
   const k = mockKeys.get(t.id) || {};
-  const seen = k.asked;
-  mockKeys.set(t.id, { ...k, asked: true });
+  const seen = k.asked || peek;
+  if (!peek) mockKeys.set(t.id, { ...k, asked: true });
   const out = { status: 'ready', key: null, source: null, confidence: null, alternative: null };
   if (k.manual) return { ...out, key: k.manual, source: 'manual', confidence: 1 };
   if (!seen) return { ...out, status: 'processing' };
@@ -536,6 +539,7 @@ function trackKey(t) {
   return { ...out, key, source: 'auto', confidence: t.id % 4 ? 0.82 : 0.41,
     alternative: key.mode === 'minor' ? { tonic: (tonic + 3) % 12, mode: 'major' } : { tonic: (tonic + 9) % 12, mode: 'minor' } };
 }
+const knownKey = (t) => { const { key, confidence } = trackKey(t, true); return key && { ...key, name: keyName(key), sure: confidence >= 0.6 }; };
 
 // ---------- router ----------
 export async function mockFetch(input, init = {}) {
@@ -659,7 +663,7 @@ export async function mockFetch(input, init = {}) {
       run: p.run && { source: 'manual', started: p.run.meta.started, until: null, scanning: false, scope: 'all', left: Object.fromEntries(p.run.tasks.map((t) => [t, Math.ceil(total * share)])),
         progress: Object.fromEntries(p.run.tasks.map((t) => [t, { done: total - Math.ceil(total * share), failed: 0, left: Math.ceil(total * share), average: PACE_MOCK[t], seconds: Math.ceil(total * share) * PACE_MOCK[t] }])),
         seconds: Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])), finish: local(new Date(Date.now() + 1000 * Math.ceil(total * share) * Math.max(...p.run.tasks.map((t) => PACE_MOCK[t])))) },
-      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null } }, lyrics_seconds: 610000, lyrics_pace: 1.4 },
+      last: p.last, library: { total, lyrics_ready: true, left: { lyrics: 31, key: 40, demo: 22 }, estimate: { lyrics: { average: 268.4, seconds: 8320 }, key: { average: 3.4, seconds: 136 }, demo: { average: null, seconds: null } }, lyrics_seconds: 610000, lyrics_pace: 1.4, matchable: visibleTracks().filter((t) => bpmOf(t)?.sure && knownKey(t)?.sure).length },
     }, method === 'POST' ? 202 : 200);
   }
   if (path === '/api/settings/demo') {
@@ -844,6 +848,10 @@ export async function mockFetch(input, init = {}) {
         .map((x) => ({ ...pub(x), same_artist: fold(mainArtist(x.artist)) === me }))
         .sort((a, b) => (b.same_artist - a.same_artist) || (b.downloads - a.downloads) || a.title.localeCompare(b.title, 'pl'));
       return json({ items: items.slice(0, 24) });
+    }
+    if (sub === 'matches') {
+      if (!offered('matching')) return err(404, 'Podpowiedzi, co pasuje do utworu, są wyłączone');
+      return json(matchesOf(t, { tracks: visibleTracks(), keyOf: switches.pitch ? knownKey : null, bpmOf: switches.bpm ? bpmOf : null, songOf: (x) => songKey(x.title), artistOf: (x) => mainArtist(x.artist), pub, limit: Number(u.searchParams.get('limit')) || 12 }));
     }
     if (sub === 'similar') { // co siódmy utwór nie ma analizy, a przy 13 Navidrome nie odpowiada
       if (t.id === 13) return err(503, 'Navidrome nie odpowiada');

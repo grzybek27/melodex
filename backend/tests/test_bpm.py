@@ -247,7 +247,7 @@ def test_old_database_gets_columns_whatever_its_version(tmp_path):
     path = tmp_path / "stara.db"
     db.init(path)
     conn = sqlite3.connect(path)
-    conn.executescript("DROP TRIGGER tr_bpm_back; DROP TABLE track_bpm; DROP TABLE bpm_manual; ALTER TABLE tracks DROP COLUMN bpm; "
+    conn.executescript("DROP TRIGGER tr_bpm_back; DROP INDEX ix_tracks_bpm; DROP TABLE track_bpm; DROP TABLE bpm_manual; ALTER TABLE tracks DROP COLUMN bpm; "
                        "ALTER TABLE tracks DROP COLUMN bpm_state;")
     assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION   # numer już najwyższy, a kolumn nie ma
     conn.close()
