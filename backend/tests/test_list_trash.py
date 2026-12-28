@@ -249,7 +249,7 @@ def test_largest_list_fits(ola):
     n = drop(ola, lst)
     assert query(ola, "SELECT size FROM deleted_lists")[0]["size"] < list_trash.BYTES_MAX / 5
     back(ola, n)
-    assert time.monotonic() - start < 15 and rows(ola, lst["id"]) == before  # zwykle ułamek sekundy; zapas na zajęty kontener
+    assert time.monotonic() - start < 15 and rows(ola, lst["id"]) == before  # zapas na zajęty kontener
 
 
 # --- termin ---------------------------------------------------------------------------
