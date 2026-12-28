@@ -51,7 +51,7 @@ def _card(page, q, name):
     look = tid("link-preview-look"); expect(look).to_be_visible()
     order = page.evaluate("[...document.querySelectorAll('[data-testid=settings-panel-sklep] > *')].map((e) => e.dataset.testid)")
     q.check(order.index("settings-link-preview") == order.index("settings-notice") + 1, f"{name}: karta zaraz po „Ogłoszeniu”")
-    expect(look).to_contain_text("Melodex: posłuchaj fragmentu tego utworu."); expect(look).to_contain_text(re.compile(r"https://muzyka\.example\.com/u/\d+$"))
+    expect(look).to_contain_text("Melodex: posłuchaj fragmentu tego utworu."); expect(look).to_contain_text(re.compile(rf"{re.escape(q.URL)}/u/\d+$"))
     q.check(tid("link-preview-on").is_checked() and look.locator("img").evaluate("(e) => e.complete && e.naturalWidth > 0"), f"{name}: domyślnie włączony, w przykładzie jest okładka")
     expect(tid("link-preview-when")).to_contain_text("gdy sklep jest dostępny z internetu")
     _look(page, q, name, "podgląd linku", "link-1-karta", CARD)
@@ -63,7 +63,7 @@ def _off(page, q, name):
     look = tid("link-preview-look")
     tid("link-preview-on").focus(); page.keyboard.press("Space")
     expect(page.locator(".toast").last).to_contain_text("Zapisano"); expect(look.locator("img")).to_have_count(0)
-    expect(look).to_have_text(re.compile(r"^https://muzyka\.example\.com/#/t/\d+$"))
+    expect(look).to_have_text(re.compile(rf"^{re.escape(q.URL)}/#/t/\d+$"))
     q.check(page.evaluate(FOCUS) == "link-preview-on" and tid("link-preview-when").count() == 0, f"{name}: po wyłączeniu w przykładzie zostaje sam adres, a fokus na włączniku")
     page.locator(CARD).screenshot(path=q.OUT / f"link-{name}-3-wylaczony.png")
     page.evaluate("location.hash = '#/t/5'"); expect(tid("share-track")).to_be_visible()
@@ -77,9 +77,13 @@ def _off(page, q, name):
 
 
 def _address(page, q, name):
-    """Serwer zna tylko adres z domowej sieci: ten sam, który jest w przeglądarce, albo inny, bo pośrednik nie podaje nazwy strony."""
+    """Serwer zna inny adres niż ten w przeglądarce albo tylko taki z domowej sieci: ten sam lub inny, gdy pośrednik nie podaje nazwy strony."""
     tid = lambda t: q.tid(page, t)  # noqa: E731
     when = tid("link-preview-when")
+    _open(page, q, "&site=https://muzyka.example.com"); expect(when).to_contain_text("ze sklepu otwartego pod adresem muzyka.example.com")
+    expect(tid("link-preview-look")).to_contain_text(re.compile(r"https://muzyka\.example\.com/u/\d+$"))
+    q.check(page.url.split("/")[2] in when.inner_text(), f"{name}: mówi, że teraz otwarty jest inny adres niż ten do wysyłania")
+    page.locator(CARD).screenshot(path=q.OUT / f"link-{name}-6-inny.png")
     _open(page, q, f"&site={q.URL}"); expect(when).to_contain_text("działa tylko w Twojej sieci")
     q.check(tid("link-preview-mail").count() == 0, f"{name}: ostrzeżenie o adresie z domowej sieci")
     page.locator(CARD).screenshot(path=q.OUT / f"link-{name}-4-dom.png")
@@ -97,6 +101,6 @@ def _empty(page, q, name):
 
 def _broken(page, q, name):
     noise = len(q.bad_responses), len(q.console_errors)
-    _open(page, q, "&fail=link-preview"); expect(page.locator(f"{CARD} .field-error")).to_be_visible()
-    q.check(q.tid(page, "link-preview-on").is_disabled() and q.tid(page, "notice-text").is_visible() and page.locator(".toast").count() == 0, f"{name}: awaria tej karty nie rusza pozostałych")
+    _open(page, q, "&fail=link-preview"); expect(page.locator(f"{CARD} .field-error")).to_be_visible(); expect(q.tid(page, "notice-text")).to_be_visible()
+    q.check(q.tid(page, "link-preview-on").is_disabled() and page.locator(".toast").count() == 0, f"{name}: awaria tej karty nie rusza pozostałych")
     del q.bad_responses[noise[0]:], q.console_errors[noise[1]:]

@@ -57,3 +57,4 @@
 .link-card b { font-size: 14px; }
 .link-card span { color: var(--text-2); }
 .link-address { padding: 0 var(--s-1) var(--s-1); color: var(--accent-soft); text-decoration: underline; }
+.link-when .btn { margin-top: var(--s-3); }

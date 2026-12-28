@@ -89,6 +89,19 @@ def test_person_goes_to_the_track():
     assert urljoin("https://example.com/muzyka/u/5", "../#/t/5") == "https://example.com/muzyka/#/t/5"
 
 
+@pytest.mark.parametrize("agent, stays", [
+    ("facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", True), ("WhatsApp/2.24.6.77 A", True), ("TelegramBot (like TwitterBot)", True),
+    ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0", True),  # iMessage
+    ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/MessengerForiOS;FBAV/450.0]", False),  # człowiek w Messengerze
+    ("Mozilla/5.0 (Linux; Android 9; CUBOT_X19) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36", False), ("", False)])
+def test_robot_stays_on_the_page(client, agent, stays):
+    """Robot przeniesiony dalej przeczytałby opis strony głównej zamiast utworu."""
+    t = by_title(client, "Życie Nie Rozpieszcza")
+    robot, person = opens(client, t["id"], {**PUBLIC, "user-agent": agent}), opens(client, t["id"])
+    assert ("refresh" not in robot.meta) is stays and robot.links == person.links
+    assert {**robot.meta, "refresh": person.meta["refresh"]} == person.meta
+
+
 def test_track_data_is_only_text(admin):
     t = by_title(admin, "Boten Anna")
     clean = opens(admin, t["id"]).tags
@@ -100,9 +113,9 @@ def test_track_data_is_only_text(admin):
 
 
 def test_unknown_artist_and_no_demo(client):
-    t = by_title(client, "Utwór bezimienny")
+    t = by_title(client, "01 Utwór bezimienny")
     page = opens(client, t["id"])
-    assert page.meta["og:title"] == "Utwór bezimienny" and page.meta["og:image:width"] == "500"
+    assert page.meta["og:title"] == "01 Utwór bezimienny" and page.meta["og:image:width"] == "500"
     save(client, "features", {"demo": False})  # gość niczego nie usłyszy, więc nie ma do czego zachęcać
     assert opens(client, t["id"]).meta["og:description"] == "Melodex: zobacz ten utwór w katalogu."
 
@@ -134,13 +147,14 @@ def test_default_mark_is_a_real_file():
     assert opened(data).size == (512, 512) and len(data) < 300_000
 
 
-def test_heaviest_cover_is_light_enough(client):
-    """Sam czarno-biały szum w każdym kolorze: gorszego obrazu dla JPEG nie ma."""
+@pytest.mark.parametrize("mode", ["L", "RGB"])
+def test_heaviest_cover_is_light_enough(client, mode):
+    """Sam szum z czerni i bieli albo z pełnych kolorów: gorszego obrazu dla JPEG nie ma. WhatsApp przyjmuje do 600 kB."""
     t, out = by_title(client, "Boten Anna"), io.BytesIO()
-    Image.frombytes("RGB", (600, 600), bytes(255 * (b & 1) for b in os.urandom(600 * 600 * 3))).save(out, "PNG")
+    Image.frombytes(mode, (600, 600), bytes(255 * (b & 1) for b in os.urandom(600 * 600 * len(mode)))).save(out, "PNG")
     new_cover(client, t["id"], out.getvalue())
     page = opens(client, t["id"])
-    assert page.meta["og:image:width"] == "600" and 100_000 < len(client.get(page.meta["og:image"].removeprefix("https://muzyka.example.com")).content) < 300_000
+    assert page.meta["og:image:width"] == "600" and 100_000 < len(client.get(page.meta["og:image"].removeprefix("https://muzyka.example.com")).content) < 400_000
 
 
 @pytest.mark.parametrize("track_id, number", [("99999", 99999), ("0", 0), ("-1", 0), ("abc", 0), ("5'--", 0), ("9" * 30, 0), ("٣", 0)])
@@ -214,7 +228,7 @@ def test_address_from_home_network(address, expected):
 
 
 def test_settings_show_what_will_be_sent(admin):
-    t = by_title(admin, "Utwór bezimienny")
+    t = by_title(admin, "01 Utwór bezimienny")
     execute(admin, "UPDATE tracks SET added_at = '2027-01-01T00:00:00Z' WHERE id = ?", t["id"])  # najnowszy z okładką
     execute(admin, "UPDATE tracks SET added_at = '2027-01-02T00:00:00Z' WHERE has_cover = 0")
     d = admin.get(URL, headers=PUBLIC).json()

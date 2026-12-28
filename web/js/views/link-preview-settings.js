@@ -19,13 +19,15 @@ function message({ enabled, site, example: x }) {
 function when({ site, reachable }, open) {
   const testid = 'link-preview-when', at = site ? new URL(site).host : location.host;
   if (reachable) {
-    return h('p.note', { testid }, icon('info'), h('span', { text: 'Działa, gdy sklep jest dostępny z internetu: komunikator otwiera wysłany adres jak zwykły gość i stąd bierze okładkę. Taki adres daje przycisk „Udostępnij” na stronie utworu.' }));
+    return h('p.note', { testid }, icon('info'), h('span', { text: at === location.host
+      ? 'Działa, gdy sklep jest dostępny z internetu: komunikator otwiera wysłany adres jak zwykły gość i stąd bierze okładkę. Taki adres daje przycisk „Udostępnij” na stronie utworu.'
+      : `Działa w linkach skopiowanych ze sklepu otwartego pod adresem ${at}. Teraz masz otwarty adres ${location.host} i taki trafia do linków z przycisku „Udostępnij”.` }));
   }
   if (at === location.host) {
     return h('p.note.warn', { testid }, icon('info'), h('span', { text: `Adres ${at} działa tylko w Twojej sieci. Komunikator go nie otworzy, więc nie pokaże okładki ani tytułu. Podgląd zadziała w linkach skopiowanych ze sklepu otwartego pod adresem z internetu.` }));
   }
-  return h('div', { testid }, h('p.note.warn', icon('info'), h('span', { text: `Serwer zna ten sklep tylko pod adresem ${at}, więc komunikator nie dostanie okładki. Wpisz adres z internetu w ustawieniach poczty, w polu „Adres tej strony”.` })),
-    h('div.actions-inline', h('button.btn', { type: 'button', testid: 'link-preview-mail', text: 'Otwórz ustawienia poczty', on: { click: () => open('mail-host') } })));
+  return h('div.link-when', { testid }, h('p.note.warn', icon('info'), h('span', { text: `Serwer zna ten sklep tylko pod adresem ${at}, więc komunikator nie dostanie okładki. Pośrednik, np. nginx, musi przekazywać nazwę strony (nagłówek Host). Zamiast tego możesz wpisać adres z internetu w ustawieniach poczty, w polu „Adres tej strony”.` })),
+    h('button.btn', { type: 'button', testid: 'link-preview-mail', text: 'Otwórz ustawienia poczty', on: { click: () => open('mail-host') } }));
 }
 
 export function linkPreviewSettings(signal, onUnauthorized, open) {

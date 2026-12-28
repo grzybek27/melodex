@@ -22,10 +22,12 @@ from . import brand, db, mail, media, processing
 from .metadata import UNKNOWN_ARTIST
 
 FEATURE, KEY, URL = "link_preview", "link_preview", "/api/settings/link-preview"
-# Komunikatory pomijają obrazki poniżej 200 px, a WhatsApp także cięższe niż 600 kB. Okładka 600 × 600 ma najwyżej 300 kB, nawet gdy to sam szum.
+# Komunikatory pomijają obrazki poniżej 200 px, a WhatsApp także cięższe niż 600 kB. Okładka 600 × 600 ma mniej niż 400 kB, nawet gdy to sam szum.
 COVER_SIDE, SIDE_MIN, LOGO_SIDE = 600, 200, brand.ICONS["maskable"][0]
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "script-src 'none'; object-src 'none'; base-uri 'none'"}
 _HOST = re.compile(r"(?:[a-z0-9_.-]{1,253}|\[[0-9a-f:.]{2,45}\])(?::\d{1,5})?", re.I)
+# Facebook (także w Messengerze) prosi, żeby jego robota nie przenosić, a Telegram gubi podgląd strony, która to robi.
+_ROBOT = re.compile(r"facebookexternalhit|WhatsApp/|TelegramBot|Twitterbot|Discordbot|Slackbot|LinkedInBot", re.I)
 _AT_HOME = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".localhost")
 
 
@@ -83,8 +85,8 @@ def describe(app: FastAPI, conn: sqlite3.Connection, track: sqlite3.Row) -> dict
             "text": f"{shop['name']}: {invite}", "image": image, "side": side}
 
 
-def page(look: dict, address: str) -> str:
-    """Każdy tekst przechodzi przez escape(). Bez skryptów i stylów, więc strona działa też z ostrym CSP pośrednika."""
+def page(look: dict, address: str, robot: bool = False) -> str:
+    """Każdy tekst przechodzi przez escape(). Bez skryptów i stylów, więc strona działa też z ostrym CSP pośrednika. Robota nie przenosi."""
     there, title = f"../#/t/{look['id']}", escape(look["title"])
     tags = {"og:type": "music.song", "og:site_name": look["shop"], "og:title": look["title"], "og:description": look["text"], "og:locale": "pl_PL"}
     if address:  # komunikatory przyjmują tylko pełne adresy
@@ -93,7 +95,7 @@ def page(look: dict, address: str) -> str:
         "<!DOCTYPE html>", '<html lang="pl">', "<head>", '<meta charset="utf-8">', f"<title>{title}</title>", '<meta name="robots" content="noindex">',
         *(f'<meta property="{name}" content="{escape(str(value))}">' for name, value in tags.items()), '<meta name="twitter:card" content="summary">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">', '<meta name="color-scheme" content="dark light">',
-        f'<meta http-equiv="refresh" content="0; url={there}">', "</head>", f'<body><p><a href="{there}">Otwórz utwór: {title}</a></p></body>', "</html>", ""])
+        *([] if robot else [f'<meta http-equiv="refresh" content="0; url={there}">']), "</head>", f'<body><p><a href="{there}">Otwórz utwór: {title}</a></p></body>', "</html>", ""])
 
 
 def register(app: FastAPI) -> None:
@@ -106,7 +108,8 @@ def register(app: FastAPI) -> None:
         track = conn.execute("SELECT * FROM tracks WHERE id = ?", (number,)).fetchone() if enabled(conn) else None
         if track is None:
             return RedirectResponse(f"../#/t/{number}", 303, headers=HEADERS)
-        return HTMLResponse(page(describe(app, conn, track), site(conn, request)), headers=HEADERS)
+        robot = bool(_ROBOT.search(request.headers.get("user-agent", "")))
+        return HTMLResponse(page(describe(app, conn, track), site(conn, request), robot), headers=HEADERS)
 
     def out(conn, request: Request) -> JSONResponse:
         address = site(conn, request)

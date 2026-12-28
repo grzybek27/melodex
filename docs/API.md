@@ -596,7 +596,8 @@ Adres utworu to `/#/t/{id}`, a tego, co stoi po `#`, komunikatory nie wysyłają
 
 - Domyślnie włączony, w `/api/auth/me` jako `link_preview`. Po wyłączeniu „Udostępnij” daje `/#/t/{id}`, a wysłane wcześniej `/u/{id}` dalej otwierają utwór.
 - Widać tylko to, co gość widzi w katalogu (połączenie z `get_conn`). Opis zachęca do fragmentu, bo gość słyszy najwyżej demo, a przy wyłączonym demie tylko do zajrzenia do katalogu.
-- `og:image` to okładka 600 × 600, zawsze poniżej 300 kB (WhatsApp pomija obrazki ponad 600 kB). Zamiast okładki, której nie ma albo jest mniejsza niż 200 px, jest logo sklepu, a bez niego znak Melodexa, 512 × 512.
+- `og:image` to okładka 600 × 600, zawsze poniżej 400 kB (WhatsApp pomija obrazki ponad 600 kB). Zamiast okładki, której nie ma albo jest mniejsza niż 200 px, jest logo sklepu, a bez niego znak Melodexa, 512 × 512.
+- Roboty komunikatorów (`User-Agent` z `facebookexternalhit`, `WhatsApp/`, `TelegramBot` i podobne) dostają tę samą stronę bez przenoszenia, bo inaczej część z nich czytałaby opis strony głównej.
 - Pełny adres to „Adres tej strony” z ustawień poczty albo `Host` i protokół z żądania (także z `X-Forwarded-Proto`); pierwszeństwo ma ten, który może działać poza domową siecią. Przy dziwnym nagłówku `Host` strona nie ma `og:url` ani `og:image`.
 - `reachable: false`: adres z domowej sieci (`192.168.…`, `.local`, sama nazwa), więc komunikator go nie otworzy.
 - Odpowiedzi mają `no-store`, `nosniff` i CSP bez skryptów, a dane utworu są zakodowane w HTML.
