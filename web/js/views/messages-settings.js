@@ -22,14 +22,23 @@ export function messagesSettings(signal, onExpired, open) {
   return cards.map((c) => c.el);
 }
 
-/** Włącznik funkcji. `save(on)` zwraca nowe ustawienia, `draw` je pokazuje. */
-function toggle(testid, title, text, save, draw, failed) {
+/** Włącznik funkcji. `read()` i `save(on)` zwracają ustawienia, `draw` je pokazuje. */
+function toggle(testid, title, text, read, save, draw, failed) {
   const box = h('input', { type: 'checkbox', testid, disabled: true });
+  let asked = 0, shown = 0;
+  const load = async () => { // także po zmianach w innych kartach
+    const my = ++asked;
+    try {
+      const s = await read();
+      if (my > shown) { shown = my; draw(s); }
+    } catch (e) { failed(e, 'Nie udało się wczytać ustawień wiadomości'); }
+  };
   box.addEventListener('change', async () => {
     box.disabled = true;
-    try { draw(await save(box.checked)); toast(box.checked ? 'Włączono' : 'Wyłączono', { type: 'ok' }); } catch (e) { box.checked = !box.checked; failed(e, 'Nie udało się zapisać'); } finally { box.disabled = false; box.focus({ preventScroll: true }); }
+    shown = Infinity; // odpowiedź na pytanie sprzed zapisu cofnęłaby włącznik
+    try { draw(await save(box.checked)); toast(box.checked ? 'Włączono' : 'Wyłączono', { type: 'ok' }); } catch (e) { box.checked = !box.checked; failed(e, 'Nie udało się zapisać'); } finally { shown = asked; box.disabled = false; box.focus({ preventScroll: true }); }
   });
-  return { box, el: h('label.check-row', box, h('span', h('b', { text: title }), h('span.muted', { text }))) };
+  return { box, load, el: h('label.check-row', box, h('span', h('b', { text: title }), h('span.muted', { text }))) };
 }
 
 const bellNote = (testid, text, open) => h('div.bell-off', { testid, hidden: true }, h('p.note.warn', icon('info'), text), h('button.btn', { type: 'button', testid: `${testid}-open`, text: 'Ustaw dzwonek', on: { click: () => open('inbox-on') } }));
@@ -49,7 +58,7 @@ export function supportCard(signal, failed, onChange, open = null) {
     noteText.textContent = `Dzwonek nie pokazuje teraz odpowiedzi. Klient zobaczy je w „Mojej muzyce”, w zakładce „Wiadomości”${s.mail ? ', i dostanie e-mail' : ''}.`;
   };
   const offText = h('p.note.warn', { testid: 'support-switched-off', hidden: true }, icon('info'), h('span', { text: 'Administrator wyłączył wiadomości. Rozmowy możesz czytać, ale nie odpiszesz.' }));
-  const on = toggle('support-on', 'Klienci mogą pisać do obsługi', 'Po wyłączeniu nikt nie napisze ani nie dostanie odpowiedzi, ale rozmowy zostają.', (x) => accounts.saveSupport(x), show, failed);
+  const on = toggle('support-on', 'Klienci mogą pisać do obsługi', 'Po wyłączeniu nikt nie napisze ani nie dostanie odpowiedzi, ale rozmowy zostają.', () => accounts.support(signal), accounts.saveSupport, show, failed);
   const list = h('div', { testid: 'support-threads', tabindex: '-1' }, spinner('Wczytywanie…'));
   const more = h('button.btn', { type: 'button', testid: 'support-more', text: 'Pokaż starsze', hidden: true, on: { click: () => loadList(true) } });
   const tabs = [['open', 'Otwarte'], ['closed', 'Zamknięte']].map(([id, text]) => h('button', { type: 'button', testid: `support-${id}`, 'aria-pressed': String(id === state), text, on: { click: () => {
@@ -117,10 +126,9 @@ export function supportCard(signal, failed, onChange, open = null) {
     m.el.querySelector('[data-testid="chat-track"] a')?.addEventListener('click', () => m.close());
   }
 
-  const load = () => accounts.support(signal).then(show).catch((e) => failed(e, 'Nie udało się wczytać ustawień wiadomości'));
-  load();
+  on.load();
   loadList();
-  return { load, el: h('section.card-panel', { testid: 'settings-support' }, h('h2', { text: 'Wiadomości od klientów' }), h('p.muted', { text: `Zalogowany klient pisze z „Mojej muzyki” albo od razu przy utworze. ${admin ? 'Nowe rozmowy widać też na Pulpicie.' : 'Twoją odpowiedź zobaczy podpisaną „Obsługa sklepu”, bez Twojej nazwy.'}` }),
+  return { load: on.load, el: h('section.card-panel', { testid: 'settings-support' }, h('h2', { text: 'Wiadomości od klientów' }), h('p.muted', { text: `Zalogowany klient pisze z „Mojej muzyki” albo od razu przy utworze. ${admin ? 'Nowe rozmowy widać też na Pulpicie.' : 'Twoją odpowiedź zobaczy podpisaną „Obsługa sklepu”, bez Twojej nazwy.'}` }),
     ...(admin ? [on.el, note] : [offText]), h('div.segmented', { role: 'group', 'aria-label': 'Które rozmowy' }, tabs), list, more) };
 }
 
@@ -138,7 +146,7 @@ function broadcast(signal, failed, open) {
     form.hidden = !s.on;
     send.disabled = !s.bell;
   };
-  const on = toggle('broadcast-on', 'Wiadomości do klientów', 'Po wyłączeniu wysłane wiadomości znikają spod dzwonka. Wrócą, gdy znowu włączysz.', (x) => accounts.saveBroadcasts(x), show, failed);
+  const on = toggle('broadcast-on', 'Wiadomości do klientów', 'Po wyłączeniu wysłane wiadomości znikają spod dzwonka. Wrócą, gdy znowu włączysz.', () => accounts.broadcastSettings(signal), accounts.saveBroadcasts, show, failed);
 
   const who = h('select.field', { id: 'broadcast-group', testid: 'broadcast-group', 'aria-describedby': 'broadcast-count' }, h('option', { value: '', text: 'Wszyscy klienci' }));
   const count = h('p.hint', { id: 'broadcast-count', role: 'status', testid: 'broadcast-count' });
@@ -195,9 +203,8 @@ function broadcast(signal, failed, open) {
     } catch (e) { failed(e, 'Nie udało się wczytać wysłanych wiadomości'); }
   }
 
-  const load = () => accounts.broadcastSettings(signal).then(show).catch((e) => failed(e, 'Nie udało się wczytać ustawień wiadomości'));
-  load();
+  on.load();
   loadSent();
-  return { load, el: h('section.card-panel', { testid: 'settings-broadcast' }, h('h2', { text: 'Wiadomość do klientów' }),
+  return { load: on.load, el: h('section.card-panel', { testid: 'settings-broadcast' }, h('h2', { text: 'Wiadomość do klientów' }),
     h('p.muted', { text: 'Trafia pod dzwonek na 60 dni. Widzisz, do ilu osób poszła, ale nie to, kto ją przeczytał ani kto wyłączył takie wiadomości.' }), on.el, note, form, list, more) };
 }

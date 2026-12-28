@@ -24,6 +24,7 @@ export function uploadSettings(signal, onUnauthorized, { pickFolder, foldersChan
   const failed = (e, msg) => { if (signal.aborted || e.name === 'AbortError') return; if (e.status === 401) onUnauthorized(); else toastError(e, msg); };
   let s = null; // ustawienia z serwera
   let choosing = false;
+  let saves = 0; // odpowiedź na pytanie sprzed zapisu cofnęłaby włącznik
 
   // ---------- włącznik i folder ----------
   const on = h('input', { type: 'checkbox', testid: 'upload-on' });
@@ -40,7 +41,8 @@ export function uploadSettings(signal, onUnauthorized, { pickFolder, foldersChan
   });
 
   async function save(changes) {
-    s = await uploadsApi.save(changes);
+    saves++;
+    try { s = await uploadsApi.save(changes); } finally { saves++; }
     if (signal.aborted) return;
     choosing = false;
     draw();
@@ -327,8 +329,9 @@ export function uploadSettings(signal, onUnauthorized, { pickFolder, foldersChan
 
   async function reload() {
     try {
+      const before = saves;
       const fresh = await uploadsApi.settings(signal);
-      if (signal.aborted) return;
+      if (signal.aborted || before !== saves) return;
       s = fresh;
       if (!setup.querySelector('form')) draw(); // inaczej ktoś właśnie wybiera folder
       drawWork();
