@@ -316,13 +316,53 @@ przeglądarka wysyła je sama — UI nie musi przechowywać tokenu.
 | PUT 🔒 | `/api/admin/password` | body `{"current_password":"…","new_password":"…"}` -> `204` + nowe ciasteczko, pozostałe sesje są wylogowane; `403` przy złym obecnym haśle; `422` przy złej długości; `429` wspólnie z logowaniem |
 | POST | `/api/admin/login` | body `{"password":"…"}` -> `204` + ciasteczko; `401` przy złym haśle lub gdy hasła jeszcze nie ustawiono; `429` po 5 błędach/min |
 | POST | `/api/admin/logout` | `204` |
-| GET 🔒 | `/api/settings` | `{"library_dirs":["/music"],"scan_interval":60,"allowed_roots":["/music","/mnt","/media"]}` |
+| GET 🔒 | `/api/settings` | `{"library_dirs":["/music"],"scan_interval":60,"allowed_roots":["/music","/mnt","/media"],"uploads_folder":null}`; `uploads_folder`: folder na wgrane utwory, gdy wgrywanie jest włączone |
 | PUT 🔒 | `/api/settings` | body `{"library_dirs":[…],"scan_interval":60}` -> nowe ustawienia + automatyczny rescan; `422` gdy folder nie istnieje / poza `allowed_roots` (`detail` mówi który) |
 | GET 🔒 | `/api/fs?path=/music` | przeglądarka folderów: `{"path":"/music","parent":null,"dirs":[{"name":"Rock","path":"/music/Rock"}]}`; `path` musi leżeć w `allowed_roots`; bez `path` -> lista `allowed_roots` jako `dirs` |
 | POST 🔒 | `/api/scan` | (j.w. — skanowanie teraz wymaga admina) |
 
 `library_dirs` to ścieżki **wewnątrz kontenera**. Foldery z hosta Proxmox trafiają tam jako punkty montowania
 (`/music`, `/mnt/…`) — dodaje je instalator / skrypt hosta, nie UI. UI powinno to wyjaśnić krótką notką.
+
+### Wgrywanie utworów 🔒
+
+Administrator dodaje pliki z przeglądarki. Trafiają do jednego, osobnego folderu: `<dane>/wgrane` albo dowolnego z `allowed_roots`, w którym Melodex może zapisywać.
+Tylko w nim Melodex zapisuje i kasuje pliki; **folderów z muzyką nie zmienia**. Domyślnie wyłączone, dopóki administrator nie wybierze folderu.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/uploads` | UploadSettings |
+| PUT 🔒 | `/api/settings/uploads` | `{"on": true, "folder": "/mnt/dysk/wgrane"}` → UploadSettings; bez `folder` obowiązuje ostatnio wybrany. `422` z powodem, gdy folder się nie nadaje. `{"on": false}` niczego nie usuwa |
+| POST 🔒 | `/api/settings/uploads/check` | `{"folder": "/mnt/dysk/wgrane"}` → `{"folder", "room_bytes", "has_audio"}`: sprawdza folder przed zapisaniem; `422` z powodem |
+| POST 🔒 | `/api/uploads` | `{"name": "Zespół - Utwór.mp3", "size": 9400000}` → `201 {"id": "…", "received": 0}`. `409` wyłączone, folder niedostępny albo brak miejsca (wtedy także `"space": true`), `422` nieobsługiwany format, plik pusty lub za duży |
+| PUT 🔒 | `/api/uploads/{id}?offset=0` | surowa treść kolejnej części → `{"received": 8388608}`. `409 {"detail", "received"}`, gdy część nie zaczyna się tam, gdzie kończy się to, co już dotarło; `413` część powyżej 16 MB, `422` więcej bajtów, niż zapowiedziano |
+| GET 🔒 | `/api/uploads/{id}` | `{"id", "name", "size", "received"}`: od `received` wznawia się przesyłanie, także po restarcie usługi; `404`, gdy już go nie ma |
+| POST 🔒 | `/api/uploads/{id}/finish` | po ostatniej części → `{"status": "added", "track": Track, "file": "Zespół - Utwór (2).mp3", "versions": [Track]}`; powtórzone daje ten sam wynik. `409 {"detail", "received"}` brakuje części, `422` tego nie da się odtworzyć, `503` spróbuj ponownie |
+| DELETE 🔒 | `/api/uploads/{id}` | przerywa i usuwa to, co dotarło; `204` |
+| GET 🔒 | `/api/uploads?limit=10&offset=0` | `{"total": 3, "items": [{"track": Track, "file": "Zespół - Utwór.mp3", "at": "…"}]}` od ostatnio wgranych; `limit` 1–100. Puste, gdy wgrywanie jest wyłączone |
+| DELETE 🔒 | `/api/uploads/tracks/{track_id}` | kasuje plik z dysku i utwór z katalogu, `204`. `404`, gdy pliku nie wgrano przez stronę, `409`, gdy leży poza obecnym folderem na wgrane utwory |
+
+```json
+UploadSettings = {
+  "on": true,
+  "folder": "/mnt/dysk/wgrane",                      // ostatnio wybrany, także po wyłączeniu; null = jeszcze żaden
+  "problem": null,                                   // zdanie, gdy z folderu nie da się teraz korzystać, np. dysk jest odłączony
+  "room_bytes": 512000000000,                        // ile nowych plików się zmieści, bez zapasu i trwających przesyłań; null, gdy wyłączone albo jest problem
+  "own_folder": "/opt/melodex/data/wgrane", "own_room_bytes": 5200000000,   // folder w kontenerze, działa bez przygotowań na hoście
+  "reserve_bytes": 1073741824, "max_bytes": 2147483648, "part_bytes": 8388608,   // zapas wolnego miejsca, limit jednego pliku, zalecana część
+  "formats": [".aac", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"]
+}
+```
+
+- **Folder.** Wybrany jest dopisywany do `library_dirs`, więc dalej to zwykły folder biblioteki. Odrzucany jest folder, który (po rozwiązaniu dowiązań) jest folderem z muzyką,
+  zawiera go albo w nim leży, folder tonacji i innych danych Melodexa oraz folder bez prawa zapisu. Sprawdzane ponownie przed każdym zapisem i kasowaniem.
+  Zmiana folderu nie przenosi plików: dawny zostaje w bibliotece. Usunięcie folderu z biblioteki wyłącza wgrywanie.
+- **Części.** Wysyłaj po `part_bytes`, a gdy pośrednik odpowie `413`, mniejsze. Niedokończone pliki leżą w podfolderze `.melodex-wgrywanie`, którego skaner nie czyta, i znikają po dobie bez nowej części.
+- **Sprawdzenie.** Ostatni krok czyta plik jak skaner i dekoduje jego początek. Ten sam plik (skrót jak przy przenoszeniu plików) nie jest dodawany drugi raz: `status` to wtedy `duplicate`,
+  a `track` to utwór, który już jest. `versions` to inne nagrania o tym samym tytule i wykonawcy; nie przeszkadzają w dodaniu.
+- **Nazwa** traci ścieżkę, znaki sterujące i niedozwolone oraz kropkę na początku, a zajęta dostaje „ (2)”. Niczego nie nadpisujemy.
+- Utwór jest w katalogu od razu, bez skanowania. Prace po skanie (Navidrome, przygotowywanie na zapas) ruszają 20 s po ostatnim pliku.
+- `uploads` w `features` z `/api/auth/me` dostaje tylko administrator. Kopia zapasowa zawiera ustawienie i opisy, ale nie pliki.
 
 ### `GET /api/tracks` — parametry
 
@@ -735,7 +775,7 @@ Podczas aktualizacji Melodexa API przez chwilę nie odpowiada. Stems czeka najpi
 ### Kopia zapasowa
 
 Baza w jednym pliku ZIP: `manifest.json` (wersja aplikacji i schematu, data, suma SHA-256) i `melodex.db` ze zdjęciami profilowymi
-oraz okładki utworów i paczek przesłane przez administratora (`covers/*.jpg`). Bez muzyki, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
+oraz okładki utworów i paczek przesłane przez administratora (`covers/*.jpg`). Bez muzyki, także wgranej przez stronę, dem, tonacji, okładek z plików i ścieżek. Pliki `<dane>/archives/melodex-<wersja>-RRRRMMDD-GGMMSS-{reczna|nocna|przed}.zip` (czas kontenera, prawa 0600) są niezależne
 od kopii bazy, które robi `update` (`<dane>/backups/*.db`).
 
 | Metoda | Ścieżka | Opis |

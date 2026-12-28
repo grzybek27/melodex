@@ -11,6 +11,7 @@
 //   &slow=1            → ~1,2 s opóźnienia przy każdym wywołaniu (stany ładowania)
 //   &queue=many        → stan kolejki separacji, lista w queue-mock.js
 //   &stems=old         → kontener separacji: old | offline | not_installed (stems-mock.js)
+//   &uploads=on        → włączone wgrywanie utworów; nazwy plików i ich wyniki w uploads-mock.js
 
 import { tokenize } from './query.js';
 import { fold } from './util.js';
@@ -40,6 +41,7 @@ import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { qualityFetch } from './quality-mock.js';
 import { matchesOf } from './matching-mock.js';
 import { keyName } from './views/pitch.js';
+import { uploadsFetch, uploadsFolder, UPLOADS_OWN, UPLOADS_PATHS } from './uploads-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get('empty') === '1';
@@ -573,6 +575,7 @@ export async function mockFetch(input, init = {}) {
   if (PACKS_PATHS.test(path)) return packsFetch({ path, method, body, json, err, empty, tracks: visibleTracks().map(pub) });
   if (PAGES_PATHS.test(path)) return pagesFetch({ path, method, body, json, err });
   if (BRAND_PATHS.test(path)) return (path.startsWith('/api/settings/') && needAuth()) || brandFetch({ path, method, body, url: u, json, err });
+  if (UPLOADS_PATHS.test(path)) return needAuth() || uploadsFetch({ path, method, body, url: u, json, err, empty, library: state.settings, inRoots, dirExists, tracks: TRACKS, pub, logout: () => mockFetch('/api/auth/logout', { method: 'POST' }) });
   if (path === '/api/health') return json({ status: 'ok', version: '1.0.0-mock', tracks: visibleTracks().length, with_lyrics: withLyrics() });
 
   // ---- separacja (symulowana; utwór 2 zawsze kończy się błędem, 12 s na utwór) ----
@@ -915,12 +918,14 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/admin/me') return json({ authenticated: isAdmin() });
   if (path === '/api/settings') {
     const a = needAuth(); if (a) return a;
-    if (method === 'GET') return json(state.settings);
+    const out = () => { const uploads_folder = uploadsFolder(state.settings); return json({ ...state.settings, uploads_folder }); };
+    if (method === 'GET') return out();
     if (method === 'PUT') {
       const dirs = Array.isArray(body && body.library_dirs) ? body.library_dirs : null;
       const interval = body && body.scan_interval;
       if (!dirs) return err(422, 'Pole library_dirs jest wymagane.');
       for (const d of dirs) {
+        if (d === UPLOADS_OWN) continue;
         if (!inRoots(d)) return err(422, `Folder poza dozwolonymi lokalizacjami: ${d}`);
         if (!dirExists(d)) return err(422, `Folder nie istnieje: ${d}`);
       }
@@ -929,7 +934,7 @@ export async function mockFetch(input, init = {}) {
       }
       state.settings = { ...state.settings, library_dirs: [...new Set(dirs)], scan_interval: interval };
       startScanState();
-      return json(state.settings);
+      return out();
     }
   }
   if (path === '/api/fs') {

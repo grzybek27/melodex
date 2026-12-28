@@ -275,6 +275,7 @@ function initSidebar() {
     toast(`Skanowanie zakończone${parts.length ? ': ' + parts.join(', ') : ' — bez zmian'}`, { type: 'ok', timeout: 8000, action: { label: 'Odśwież widok', run: () => render() } });
   });
   loadHealth().then(refreshScan);
+  addEventListener('melodex:catalogue', () => { loadHealth().then(refreshScan); load(); }); // utwory wgrane albo usunięte przez stronę
   let seesScan = session.seesScan;
   session.addEventListener('change', () => {
     if (seesScan === session.seesScan) return;

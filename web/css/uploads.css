@@ -1,0 +1,47 @@
+/* Ustawienia → Biblioteka → Wgrywanie utworów. Kolory tylko ze zmiennych (app.css). */
+.dir-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.dir-text code { overflow-wrap: anywhere; }
+.dir-text .muted { font-size: 13px; }
+.upload-where, .upload-choice { margin-top: var(--s-4); }
+.upload-choice .check-row { margin: var(--s-3) 0 0; }
+.upload-other { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin: var(--s-2) 0 0 calc(20px + var(--s-3)); }
+.upload-other .btn { flex: none; }
+.upload-chosen { flex: 0 1 auto; }
+
+.upload-zone { display: grid; justify-items: center; gap: var(--s-2); margin-top: var(--s-4); padding: var(--s-5) var(--s-4); border: 2px dashed var(--line-strong); border-radius: var(--radius); background: var(--surface); text-align: center; transition: border-color .15s, background .15s; }
+.upload-zone > .ico { width: 32px; height: 32px; color: var(--accent-soft); }
+.upload-zone.over { border-color: var(--accent-2-soft); background: var(--hover); }
+@media (hover: none) { .upload-drop { display: none; } } /* na telefonie nie ma czego upuścić */
+
+.upload-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-3); }
+.upload-head:has(.set-h3) { min-height: 32px; margin: var(--s-4) 0 var(--s-1); }
+.upload-head .set-h3 { margin: 0; }
+.upload-total { padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.upload-total .progress { height: 6px; }
+.upload-total .scan-text { font-variant-numeric: tabular-nums; }
+[data-testid="upload-halted"] .note { flex-wrap: wrap; align-items: center; }
+[data-testid="upload-halted"] .note > span:not(.ico) { flex: 1 1 160px; }
+
+.upload-list { list-style: none; margin: 0 0 var(--s-2); padding: 0; }
+.upload-list > li { display: flex; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.upload-list .t-sub { font-variant-numeric: tabular-nums; }
+.upload-list .progress { margin-top: 6px; }
+.upload-list .field-error { overflow-wrap: anywhere; }
+.upload-list [aria-disabled="true"] { opacity: .35; cursor: default; }
+.upload-note { margin: 2px 0 0; color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
+.upload-note a { text-decoration: underline; }
+.upload-actions { display: flex; flex: none; align-items: center; gap: var(--s-2); }
+.upload-actions .edit-open { height: 32px; min-height: 0; padding: 0 var(--s-3); font-size: var(--fs-sm); }
+
+@media (max-width: 767px) {
+  .upload-where { flex-wrap: wrap; }
+  .upload-where .dir-text { flex-basis: calc(100% - 40px); }
+  .upload-where .btn { margin-left: calc(20px + var(--s-3)); }
+  .upload-choice .btn.primary, .upload-zone .btn { width: 100%; }
+  /* Przyciski pod opisem; sam krzyżyk zostaje obok niego. */
+  .upload-list > li:has(.upload-actions > .btn:not([hidden])) { flex-wrap: wrap; }
+  .upload-list > li:has(.upload-actions > .btn:not([hidden])) .t-text { flex-basis: calc(100% - 60px); }
+  .upload-list .t-title, .upload-list .t-sub { white-space: normal; overflow-wrap: anywhere; }
+  .upload-actions:has(> .btn:not([hidden])) { width: 100%; }
+  .upload-actions .btn { flex: 1; min-height: 44px; height: auto; }
+}

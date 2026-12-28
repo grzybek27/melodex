@@ -6,6 +6,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
@@ -79,6 +80,12 @@ def fingerprint(path: Path, size: int) -> str:
             f.seek(at)
             digest.update(f.read(SAMPLE))
     return f"{size}-{digest.hexdigest()}"
+
+
+# Usunięte utwory z opisem z pliku, a nie z poprawki administratora: po nim poznajemy plik, który wrócił na swoje miejsce.
+_GONE = ("SELECT g.id, g.path, g.fingerprint, COALESCE(t.file_value, g.title) AS title, COALESCE(a.file_value, g.artist) AS artist "
+         "FROM gone_tracks g LEFT JOIN track_edits t ON t.track_id = g.id AND t.field = 'title' "
+         "LEFT JOIN track_edits a ON a.track_id = g.id AND a.field = 'artist' ")
 
 
 def _inside(path: str, folders: list[Path]) -> bool:
@@ -174,23 +181,20 @@ class Scanner:
         try:
             with db.closing(db.connect(self.settings.db_path)) as conn:
                 dirs = [Path(p) for p in db.get_setting(conn, "library_dirs", [])]
+                # Najpierw baza, potem dysk: utwór dodany w tym czasie przez add() nie wygląda wtedy na zniknięty.
+                known = {r["path"]: (r["id"], r["mtime"], r["size"], r["lyrics_sig"], r["fingerprint"])
+                         for r in conn.execute("SELECT id, path, mtime, size, lyrics_sig, fingerprint FROM tracks")}
                 sidecars: dict[str, list[Path]] = {}
                 files = list(iter_audio_files(dirs, sidecars))
                 with st._lock:
                     st.total = len(files)
 
-                known = {r["path"]: (r["id"], r["mtime"], r["size"], r["lyrics_sig"], r["fingerprint"])
-                         for r in conn.execute("SELECT id, path, mtime, size, lyrics_sig, fingerprint FROM tracks")}
                 present = {str(p) for p in files}
                 # Folder skonfigurowany, ale niedostępny (np. odmontowany udział): NIE kasujemy
                 # jego utworów, bo stracilibyśmy liczniki. Usunięty z ustawień -> kasujemy.
                 missing = [d for d in dirs if not d.is_dir()]
                 vanished = {p: row for p, row in known.items() if p not in present and not _inside(p, missing)}
-                gone = {r["path"]: r for r in conn.execute(
-                    "SELECT g.id, g.path, g.fingerprint, COALESCE(t.file_value, g.title) AS title, COALESCE(a.file_value, g.artist) AS artist "
-                    "FROM gone_tracks g LEFT JOIN track_edits t ON t.track_id = g.id AND t.field = 'title' "
-                    "LEFT JOIN track_edits a ON a.track_id = g.id AND a.field = 'artist' ORDER BY g.id")} \
-                    if any(p not in known for p in present) else {}
+                gone = {r["path"]: r for r in conn.execute(f"{_GONE} ORDER BY g.id")} if any(p not in known for p in present) else {}
                 moved, marks = self._recognize([p for p in files if str(p) not in known], vanished, gone)
                 kept = set(moved.values())
                 reparse = db.get_setting(conn, "parser_version") != metadata.PARSER_VERSION
@@ -243,11 +247,11 @@ class Scanner:
                         st.last_error = "Niedostępne foldery: " + ", ".join(map(str, missing))
 
                 # Bez przeniesionych, także tych, których nowego pliku nie dało się teraz odczytać: następny skan spróbuje znowu.
-                removed = [(row[0],) for p, row in vanished.items() if row[0] not in kept and not _inside(p, missing)]
+                removed = [(row[0], p) for p, row in vanished.items() if row[0] not in kept and not _inside(p, missing)]
                 if removed:
-                    with db.transaction(conn):
-                        conn.executemany("DELETE FROM tracks WHERE id=?", removed)
-                        for (track_id,) in removed:
+                    with db.transaction(conn):  # ścieżka też: utwór mógł już dostać nowy plik z add()
+                        removed = [(i, p) for i, p in removed if conn.execute("DELETE FROM tracks WHERE id = ? AND path = ?", (i, p)).rowcount]
+                        for track_id, _ in removed:
                             search.unindex(conn, track_id)
                     with st._lock:
                         st.removed = len(removed)
@@ -323,16 +327,40 @@ class Scanner:
         with self.state._lock:
             setattr(self.state, attr, getattr(self.state, attr) + 1)
 
-    def _flush(self, conn, pending: list[tuple]) -> None:
+    def add(self, path: Path) -> int:
+        """Dodaje do katalogu jeden plik, który już leży w folderze biblioteki, i zwraca id utworu. Także w trakcie skanu."""
+        stt, meta = path.stat(), metadata.read(path)
+        mark, key = fingerprint(path, stt.st_size), str(path)
+        with db.closing(db.connect(self.settings.db_path)) as conn, db.transaction(conn):
+            dirs = [Path(p) for p in db.get_setting(conn, "library_dirs", [])]
+            sig, texts = lyrics.signature([p for p in map(path.with_suffix, lyrics.SIDECARS) if p.is_file()], dirs)
+            missing = [d for d in dirs if not d.is_dir()]
+            vanished = {r["path"]: (r["id"], r["mtime"], r["size"], r["lyrics_sig"], r["fingerprint"])
+                        for r in conn.execute("SELECT * FROM tracks WHERE fingerprint = ?", (mark,))
+                        if not os.path.exists(r["path"]) and not _inside(r["path"], missing)}
+            gone = {r["path"]: r for r in conn.execute(f"{_GONE} WHERE g.path = ? OR g.fingerprint = ? ORDER BY g.id", (key, mark))}
+            moved, _ = self._recognize([path], vanished, gone)
+            track_id = moved.get(key) or self._returned(gone.get(key), meta, set())
+            self._flush(conn, [(track_id, path, stt, meta, sig, lyrics.from_files(texts, lambda: meta.lyrics), mark)], count=False)
+            track_id, artist = conn.execute("SELECT id, artist FROM tracks WHERE path = ?", (key,)).fetchone()
+            artists.unify(conn, artist)
+        return track_id
+
+    def _flush(self, conn, pending: list[tuple], count: bool = True) -> None:
         if not pending:
             return
         added = updated = 0
         now = utcnow()
-        with db.transaction(conn):
+        with nullcontext() if conn.in_transaction else db.transaction(conn):
             # Id nadajemy sami: SQLite dałby nowemu utworowi numer usuniętego, a z nim miejsce na cudzych listach.
             next_id = conn.execute("SELECT MAX(COALESCE((SELECT MAX(id) FROM tracks), 0), "
                                    "COALESCE((SELECT MAX(id) FROM gone_tracks), 0)) + 1").fetchone()[0]
             for track_id, path, stt, m, sig, found, mark in pending:
+                # Od początku skanu mogło się to zmienić: plik wgrany przez stronę ma już swój wiersz, a skasowanego przez nią już nie ma.
+                if row := conn.execute("SELECT id FROM tracks WHERE path = ?", (str(path),)).fetchone():
+                    track_id = row["id"]
+                elif not path.exists():
+                    continue
                 values = dict(
                     path=str(path), mtime=stt.st_mtime, size=stt.st_size, title=m.title,
                     artist=m.artist, album=m.album, genre=m.genre, file_genre=m.genre, year=m.year,
@@ -360,9 +388,10 @@ class Scanner:
                 edits.overlay(conn, track_id, scanned=True)
                 if not self._store_lyrics(conn, track_id, found):  # zapis tekstu sam odświeża indeks
                     search.index_track(conn, track_id)
-        with self.state._lock:
-            self.state.added += added
-            self.state.updated += updated
+        if count:
+            with self.state._lock:
+                self.state.added += added
+                self.state.updated += updated
         pending.clear()
 
     def _flush_lyrics(self, conn, pending: list[tuple]) -> None:
