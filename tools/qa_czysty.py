@@ -24,6 +24,7 @@ FAILS = "async (old, n, ...a) => { await new Promise((r) => { setTimeout(r, 1500
 NO_URL = "async (old, n, ...a) => ({ ...await old(...a), url: null, download_url: null })"
 BUSY = "(old, n, ...a) => { if (n === 1) throw Object.assign(new Error('Serwer przetwarza już inne utwory. Spróbuj za chwilę.'), { status: 429 }); return old(...a); }"
 BROKEN = "(old, n, ...a) => { if (n === 2 || n === 3) throw Object.assign(new Error('Błąd serwera (502)'), { status: 502 }); return old(...a); }"
+THEME = "t => { document.documentElement.dataset.theme = t; document.dispatchEvent(new Event('melodex:theme')); }"   # zdarzenie: wykres dźwięku rysuje się w nowych kolorach
 
 
 def czysty(browser, q, mobile=False):
@@ -48,11 +49,11 @@ def czysty(browser, q, mobile=False):
     def look(what, shot, el=None):
         check(q.overflow(page) <= 1 and not q.unnamed(page), f"{what}: bez poziomego przewijania, kontrolki mają nazwy {q.unnamed(page)[:3]}")
         for theme in ("dark", "light"):
-            page.evaluate("t => { document.documentElement.dataset.theme = t }", theme); page.wait_for_timeout(250)
+            page.evaluate(THEME, theme); page.wait_for_timeout(250)
             if el:
                 el.scroll_into_view_if_needed()
             page.screenshot(path=q.OUT / f"czysty-{name}-{shot}-{theme}.png")
-        page.evaluate("document.documentElement.dataset.theme = 'dark'")
+        page.evaluate(THEME, "dark")
 
     def only(*kinds):
         for k in ("vulgar", "sex", "violence", "drugs", "alcohol", "hate", "selfharm"):

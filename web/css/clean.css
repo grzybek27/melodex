@@ -1,6 +1,7 @@
 /* „Bez wybranych treści” na stronie utworu i lista wyciszanych miejsc administratora */
 .clean-panel { max-width: none; margin-top: var(--s-4); }
 .clean-panel .check-row { margin: var(--s-3) 0 0; }
+:is(.clean-panel, .clean-card) .check-line input { width: 20px; height: 20px; accent-color: var(--accent); } /* jak pola pod spodem */
 .clean-panel .btn { min-height: 44px; }
 .clean-panel .set-actions { margin-top: var(--s-3); }
 .clean-panel .check-row a { text-decoration: underline; }
