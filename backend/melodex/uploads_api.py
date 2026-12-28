@@ -96,14 +96,22 @@ def register(app: FastAPI) -> None:
         length = request.headers.get("content-length", "")
         if length.isdigit() and int(length) > uploads.PART_MAX:
             raise HTTPException(413, "Ta część jest za duża")
-        part = await run_in_threadpool(U.part, upload_id, offset)
+        part, body = None, request.stream()
         try:
-            async for chunk in request.stream():
-                await run_in_threadpool(part.write, chunk)
+            try:
+                part = await run_in_threadpool(U.part, upload_id, offset)
+                async for chunk in body:
+                    await run_in_threadpool(part.write, chunk)
+            except uploads.Refused:
+                if length.isdigit():   # odpowiedź wysłaną przed końcem części przeglądarka bierze za zerwane połączenie
+                    async for _ in body:
+                        pass
+                raise
         except ClientDisconnect:   # nikt nie czeka na odpowiedź, a przeglądarka zapyta, ile dotarło
             return Response(status_code=400)
         finally:
-            await run_in_threadpool(part.close)
+            if part:
+                await run_in_threadpool(part.close)
         return {"received": part.received}
 
     @app.post(f"{URL}/{{upload_id}}/finish", dependencies=admin)

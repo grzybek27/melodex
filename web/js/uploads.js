@@ -218,24 +218,29 @@ class Uploads extends EventTarget {
   /** Cały plik, od zgłoszenia do odpowiedzi {status, track, file, versions}. Każdy obrót pętli to jedno zapytanie. */
   async #transfer(item, signal) {
     let wait = 0, errors = 0, moved = 0, restarts = 0, stuck = 0;
-    for (;;) {
+    for (let ask = false; ;) { // ask: połączenie zerwało się w trakcie części, więc najpierw pytamy, ile dotarło
       const at = item.offset, part = item.id && at < item.size ? item.file.slice(at, at + this.#part) : null, url = `${BASE}/${item.id}`;
       if (item.id && !part) this.#set(item, { status: 'checking' });
       const { status, body } = await (!item.id ? call('POST', BASE, { json: { name: item.name, size: item.size }, signal })
-        : part ? call('PUT', `${url}?offset=${at}`, { blob: part, signal, onProgress: (n) => this.#sent(item, at + Math.min(n, part.size)) })
-          : call('POST', `${url}/finish`, { signal }));
+        : ask ? call('GET', url, { signal })
+          : part ? call('PUT', `${url}?offset=${at}`, { blob: part, signal, onProgress: (n) => this.#sent(item, at + Math.min(n, part.size)) })
+            : call('POST', `${url}/finish`, { signal }));
 
       if (status >= 200 && status < 300 && body) {
         if (body.status) return body;
         if (body.id) item.id = body.id;
+        if (!ask || body.received > at) wait = errors = moved = stuck = 0;
+        // Serwer odpowiada, a z tej części znowu nic nie doszło: pośrednik zrywa większe żądania, zamiast odpowiedzieć 413.
+        else if (part && ++stuck > 1) this.#part = Math.max(PART_MIN, Math.ceil(part.size / 2));
+        ask = false;
         this.#sent(item, item.offset = body.received);
-        wait = errors = moved = stuck = 0;
         if (item.note) this.#set(item, { note: '' });
         continue;
       }
       if (status === 409 && Number.isInteger(body?.received) && ++moved < 20) { this.#sent(item, item.offset = body.received); continue; } // serwer ma inną część niż myśleliśmy
       if (status === 404 && item.id && ++restarts <= TRIES) { // sprzątnięty po dobie albo zmienił się folder
         Object.assign(item, { id: null, offset: 0, sent: 0, status: 'sending' });
+        ask = false;
         continue;
       }
       if (status === 413 && part) {
@@ -254,11 +259,7 @@ class Uploads extends EventTarget {
       this.#sent(item, at);
       this.#set(item, { status: 'sending', note: detail || 'Brak połączenia z serwerem. Wysyłanie ruszy dalej, gdy wróci.' });
       await pause(Math.min(WAIT_MAX, 1000 * 2 ** wait++), signal);
-      const now = item.id ? await call('GET', url, { signal }) : null;
-      if (now?.status !== 200) continue;
-      // Serwer odpowiada, a z tej części znowu nic nie doszło: pośrednik zrywa większe żądania, zamiast odpowiedzieć 413.
-      if (part && now.body.received === at && ++stuck > 1) this.#part = Math.max(PART_MIN, Math.ceil(part.size / 2));
-      this.#sent(item, item.offset = now.body.received);
+      ask = !!part;
     }
   }
 

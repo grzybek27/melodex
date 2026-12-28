@@ -20,7 +20,7 @@
 .upload-total .progress { height: 6px; }
 .upload-total .scan-text { font-variant-numeric: tabular-nums; }
 [data-testid="upload-halted"] .note { flex-wrap: wrap; align-items: center; }
-[data-testid="upload-halted"] .note > span:not(.ico) { flex: 1 1 220px; }
+[data-testid="upload-halted"] .note > span:not(.ico) { flex: 1 1 160px; }
 
 .upload-list { list-style: none; margin: 0 0 var(--s-2); padding: 0; }
 .upload-list > li { display: flex; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
@@ -36,11 +36,12 @@
 @media (max-width: 767px) {
   .upload-where { flex-wrap: wrap; }
   .upload-where .dir-text { flex-basis: calc(100% - 40px); }
-  .upload-where .btn { margin-left: calc(24px + var(--s-3)); }
+  .upload-where .btn { margin-left: calc(20px + var(--s-3)); }
   .upload-choice .btn.primary, .upload-zone .btn { width: 100%; }
-  .upload-list > li:has(.upload-actions) { flex-wrap: wrap; }
-  .upload-list > li:has(.upload-actions) .t-text { flex-basis: calc(100% - 60px); }
+  /* Przyciski pod opisem; sam krzyżyk zostaje obok niego. */
+  .upload-list > li:has(.upload-actions > .btn:not([hidden])) { flex-wrap: wrap; }
+  .upload-list > li:has(.upload-actions > .btn:not([hidden])) .t-text { flex-basis: calc(100% - 60px); }
   .upload-list .t-title, .upload-list .t-sub { white-space: normal; overflow-wrap: anywhere; }
-  .upload-actions { width: 100%; }
+  .upload-actions:has(> .btn:not([hidden])) { width: 100%; }
   .upload-actions .btn { flex: 1; min-height: 44px; height: auto; }
 }

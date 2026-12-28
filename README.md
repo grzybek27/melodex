@@ -53,7 +53,7 @@ Uruchom polecenie instalacji ponownie. Gdy istnieje kontener Melodex, pojawi si�
 | Zmień folder biblioteki | zmienia folder hosta zamontowany jako `/music` (krótki restart CT) |
 | Dodaj kolejny folder | montuje następny folder hosta jako `/mnt/<nazwa>`; potem dodaj go w UI: Ustawienia → Dodaj folder |
 | Dodaj folder na pliki tonacji | montuje folder hosta z zapisem jako `/mnt/<nazwa>` i tworzy w nim podfolder `melodex-tonacje` (praw Twojego folderu nie zmienia); potem wybierz go w UI: Ustawienia → Dźwięk → Pliki zmienionych tonacji |
-| Dodaj folder na wgrane utwory | tworzy w folderze hosta podfolder `melodex-wgrane` i montuje go z zapisem jako `/mnt/melodex-wgrane`; potem wybierz go w UI: Ustawienia → Biblioteka → Wgrywanie utworów |
+| Dodaj folder na wgrane utwory | tworzy w wybranym folderze hosta podfolder `melodex-wgrane` i montuje sam ten podfolder, z zapisem, zwykle jako `/mnt/melodex-wgrane` (dokładną ścieżkę wypisze); potem wybierz go w UI: Ustawienia → Biblioteka → Wgrywanie utworów |
 | Zresetuj hasło administratora | ustawia nowe hasło konta administratora i wylogowuje jego sesje |
 
 W panelu **Ustawienia** (po zalogowaniu) wybierasz, które z zamontowanych folderów tworzą bibliotekę,

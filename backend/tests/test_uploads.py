@@ -281,6 +281,10 @@ def test_resume_from_confirmed_place(shop, songs):
     for offset in (0, 39_999, 40_001, len(data)):
         r = put(shop, url, b"inne dane", offset)
         assert r.status_code == 409 and r.json()["received"] == 40_000, offset
+    # Odrzuconą część serwer czyta do końca: odpowiedzi wysłanej wcześniej przeglądarka mogłaby nie zobaczyć.
+    left = [b"x" * 1000] * 20
+    r = shop.put(url, params={"offset": 0}, content=(left.pop() for _ in range(20)), headers={"Content-Length": "20000"})
+    assert r.status_code == 409 and not left
     r = shop.post(f"{url}/finish")
     assert r.status_code == 409 and r.json()["received"] == 40_000
     again = TestClient(main.create_app(shop.app_settings, background=False), cookies=shop.cookies)   # usługa wystartowała od nowa

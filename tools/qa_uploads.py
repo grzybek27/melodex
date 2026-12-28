@@ -197,6 +197,7 @@ def _trouble(page, q, name):
     # Brak miejsca dotyczy jednego pliku i można go ponowić
     _add(page, q, "Kłopot - pełny.mp3", "Kłopot - mały.mp3")
     expect(_rows(page, q, "added")).to_have_count(4); expect(tid("upload-error")).to_contain_text("Na dysku brakuje miejsca")
+    _look(page, q, name, "można ponowić", "5-ponow")
     tid("upload-retry").click(); expect(_rows(page, q, "added")).to_have_count(5); expect(tid("upload-failed")).to_be_hidden()
     _add(page, q, _file("Kłopot - za duży.mp3", 1)); expect(_rows(page, q, "added")).to_have_count(6)
 
