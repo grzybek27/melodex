@@ -54,7 +54,8 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/me/watches")
     def get_watches(user=Depends(require_user), conn=Depends(get_conn)):
-        return JSONResponse({"items": watches.summaries(conn, user["id"])}, headers={"Cache-Control": "no-store"})
+        until = watches.newest(conn) or None  # przed liczeniem: to, co dojdzie w trakcie, zostanie nowe po oznaczeniu wszystkich
+        return JSONResponse({"items": watches.summaries(conn, user["id"]), "until": until}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/me/watches")
     def add_watch(body: NewWatch, user=Depends(require_user), conn=Depends(get_conn)):

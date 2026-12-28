@@ -102,6 +102,10 @@ def test_new_since_saving(shop, ola):
     assert [(w["id"], w["new"]) for w in mine(ola)] == [(words["id"], 2), (genre["id"], 0)]  # najpierw te z nowościami
     arrive(shop, ("n4", "Inni", "Hip-Hop"), at=ago(5))
     assert new(ola, genre) == ["n4"]
+    until = ola.get(URL).json()["until"]
+    arrive(shop, ("n5", "Kapela", "Hip-Hop"), at=ago(2))
+    seen(ola, until=until)
+    assert [w["new"] for w in mine(ola)] == [1, 1] and new(ola, genre) == ["n5"]  # doszedł, zanim ktoś oznaczył wszystkie
     seen(ola)
     assert [w["new"] for w in mine(ola)] == [0, 0] and new(ola, genre) == []
 
@@ -246,6 +250,8 @@ def test_no_search_until_the_library_changes(shop, ola, clock, monkeypatch):
     assert searches() == 3 and searches() == 0
     run(shop, "DELETE FROM tracks WHERE title = 'n1'")
     assert searches() == 3 and searches() == 0 and mine(ola)[0]["new"] == 1
+    run(shop, "DELETE FROM tracks WHERE added_at = ?", OLD)
+    assert searches() == 0  # o nowych nic to nie zmienia
     seen(ola)
     assert searches() == 0
 

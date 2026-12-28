@@ -82,10 +82,12 @@ def total(conn: sqlite3.Connection, rule: dict) -> int:
 def added_after(conn: sqlite3.Connection, rule: dict, after: str) -> list[int]:
     """Pasujące dodane po podanej chwili, najnowsze pierwsze."""
     found = _search(conn, rule)
-    if found is None:
+    first = conn.execute("SELECT MIN(id) FROM tracks WHERE added_at > ?", (after,)).fetchone()[0]
+    if found is None or first is None:
         return []
-    found.where.append("t.added_at > ?")
-    found.params.append(after)
+    # Bez tego numeru indeks oddawałby po kolei wszystkie pasujące utwory z całej biblioteki, a nowych jest zwykle garść.
+    found.where += ["t.added_at > ?", f"{'search_fts.rowid' if found.positive else 't.id'} >= ?"]
+    found.params += [after, first]
     return found.by_column(conn, SORTS["new"], -1, 0)
 
 

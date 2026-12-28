@@ -2,7 +2,7 @@
 
 Szuka ta sama wyszukiwarka co w katalogu (live_rules.py). Nowe są utwory dodane po `seen`, czyli po najnowszym, który ta osoba już widziała.
 Nic nie działa w tle, liczy się przy odczycie. Strona pyta o nowości co minutę, więc wynik zostaje przy obserwowaniu razem ze stanem biblioteki,
-dla którego powstał, i dopóki ten stan się nie zmieni, nikt nie szuka ponownie.
+dla którego powstał (_added), i dopóki ten stan się nie zmieni, nikt nie szuka ponownie.
 """
 from __future__ import annotations
 
@@ -52,7 +52,8 @@ def _key(row) -> tuple[str, str]:
     return row["category"] or "", " ".join(t.raw if t.is_operator else fold(t.raw) for t in search.tokenize(row["q"]))
 
 
-def _newest(conn: sqlite3.Connection) -> str:
+def newest(conn: sqlite3.Connection) -> str:
+    """Kiedy doszedł ostatni utwór; '' = biblioteka jest pusta."""
     return conn.execute("SELECT MAX(added_at) FROM tracks").fetchone()[0] or ""
 
 
@@ -73,7 +74,7 @@ def add(conn: sqlite3.Connection, user_id: int, q: str, category: str | None, be
             raise Full(f"Limit obserwowanych gatunków, kolekcji i wyszukiwań to {limit} na konto. Zrezygnuj z któregoś w „Mojej muzyce”, w zakładce „Dla Ciebie”")
         now, name = utcnow(), rule["category"] and (live_rules.category_name(conn, rule["category"]) or before.get("category_name"))
         # Najnowszy utwór zamiast „teraz”: to, co trwający skan dopisze za chwilę, będzie już nowe.
-        seen = min(before.get("seen") or _newest(conn) or now, now)
+        seen = min(before.get("seen") or newest(conn) or now, now)
         return conn.execute("INSERT INTO watches(user_id, q, category, category_name, since, seen) VALUES(?, ?, ?, ?, ?, ?)",
                             (user_id, rule["q"], rule["category"] or "", name or "", min(before.get("since") or now, now), seen)).lastrowid, True
 
@@ -100,11 +101,11 @@ def new_ids(conn: sqlite3.Connection, watch: sqlite3.Row | dict, after: str | No
     return live_rules.added_after(conn, {"q": watch["q"], "category": watch["category"]}, after or watch["seen"])
 
 
-def _library(conn: sqlite3.Connection) -> tuple[str, str]:
-    """(stan biblioteki, kiedy doszedł ostatni utwór). Stan zmienia się, gdy coś doszło albo zniknęło, a poza tym co RECHECK:
+def _added(conn: sqlite3.Connection, after: str) -> str:
+    """Stan tego, co doszło po podanej chwili; '' = nic. Zmienia się, gdy coś przybyło albo zniknęło, a poza tym co RECHECK:
     gatunek z Navidrome, tempo i tekst nowy utwór dostaje dopiero jakiś czas po dodaniu, więc wtedy zaczyna pasować."""
-    count, last, newest = conn.execute("SELECT (SELECT COUNT(*) FROM tracks), (SELECT MAX(id) FROM tracks), (SELECT MAX(added_at) FROM tracks)").fetchone()
-    return f"{count}/{last}/{newest}/{int(time.time() // RECHECK)}", newest or ""
+    count, last, newest = conn.execute("SELECT COUNT(*), MAX(id), MAX(added_at) FROM tracks WHERE added_at > ?", (after,)).fetchone()
+    return f"{count}/{last}/{newest}/{int(time.time() // RECHECK)}" if count else ""
 
 
 def unseen(conn: sqlite3.Connection, user_id: int) -> list[dict]:
@@ -112,15 +113,13 @@ def unseen(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     if not settings(conn)["on"]:
         return []
     rows = [dict(r) for r in conn.execute("SELECT * FROM watches WHERE user_id = ?", (user_id,))]
-    if not rows:
-        return []
-    state, newest = _library(conn)
-    rows = [w for w in rows if w["seen"] < newest]  # w pozostałych nic nowego być nie może
-    stale = [w for w in rows if w["state"] != state]
+    states = {seen: _added(conn, seen) for seen in {w["seen"] for w in rows}}
+    rows = [w for w in rows if states[w["seen"]]]  # w pozostałych nic nowego być nie może
+    stale = [w for w in rows if w["state"] != states[w["seen"]]]
     for w in stale:
         ids = new_ids(conn, w)
         last = conn.execute("SELECT added_at FROM tracks WHERE id = ?", (ids[0],)).fetchone() if ids else None
-        w.update(state=state, fresh=len(ids) if last else 0, newest=last and last[0])
+        w.update(state=states[w["seen"]], fresh=len(ids) if last else 0, newest=last and last[0])
     if stale:
         _remember(conn, stale)
     return sorted((w for w in rows if w["fresh"]), key=lambda w: (w["newest"], w["id"]), reverse=True)
@@ -144,9 +143,9 @@ def unseen_count(conn: sqlite3.Connection, user_id: int) -> int:
 
 def mark_seen(conn: sqlite3.Connection, user_id: int, watch_id: int | None = None, until: str | None = None) -> None:
     """Bez `watch_id`: wszystkie. `until`: data najnowszego obejrzanego utworu; dodane po niej dalej są nowe."""
-    newest = _newest(conn)
+    last = newest(conn)
     conn.execute("UPDATE watches SET seen = ?1, state = '' WHERE user_id = ?2 AND (?3 IS NULL OR id = ?3) AND seen < ?1",
-                 (min(until or newest, newest), user_id, watch_id))
+                 (min(until or last, last), user_id, watch_id))
 
 
 # --- do pokazania --------------------------------------------------------------------------
