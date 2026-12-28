@@ -284,9 +284,12 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px var(--glow); }
   .request-main .request-actions select.field { flex: 1 1 100%; }
   .request summary { padding: 11px 0; }
   .wanted li { grid-template-columns: minmax(0, 1fr) auto; }
+  .wanted .link-btn { min-height: 44px; }
+  [data-testid="pick-dialog"] .field { height: 44px; font-size: 16px; }
   .wanted-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (max-width: 379px) { .tabs { display: grid; grid-template-columns: repeat(3, 1fr); } } /* sześć zakładek w dwóch rzędach */
+@media (max-width: 379px) { .desk-tabs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; } } /* cztery w jednym */
 @media (max-width: 519px) { .tabs:has(> :nth-child(7)) { display: grid; grid-template-columns: repeat(4, 1fr); } }
 
 /* ---------- Nowości, ostatnio szukane, podpowiedź przy literówce ---------- */

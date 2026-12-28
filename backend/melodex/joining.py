@@ -81,8 +81,9 @@ def withdraw(conn: sqlite3.Connection, user_id: int) -> None:
 _OPEN = f"FROM access_requests r JOIN users u ON u.id = r.user_id WHERE r.status = 'open' AND NOT u.blocked AND NOT {access.FULL_SQL}"
 
 
-def waiting(conn: sqlite3.Connection) -> int:
-    return conn.execute(f"SELECT COUNT(*) {_OPEN}", {"today": access.today()}).fetchone()[0]
+def waiting(conn: sqlite3.Connection, but: int = 0) -> int:
+    """`but`: bez prośby tego konta."""
+    return conn.execute(f"SELECT COUNT(*) {_OPEN} AND u.id != :but", {"today": access.today(), "but": but}).fetchone()[0]
 
 
 def open_requests(conn: sqlite3.Connection, limit: int = 200) -> list[sqlite3.Row]:

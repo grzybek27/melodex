@@ -10,7 +10,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, db, joining, mail, users
+from . import access, accounts, auth, db, groups, groups_api, helpers, joining, mail, users
 from .accounts_api import DownloadLimit
 from .users_api import Access, RowId, columns
 
@@ -86,16 +86,22 @@ def code_out(c: sqlite3.Row) -> dict:
 
 
 def register(app: FastAPI) -> None:
-    from .main import current_user, get_conn, require_admin, require_user  # main importuje ten moduł
+    from .main import current_user, get_conn, require_admin, require_staff, require_user  # main importuje ten moduł
 
-    admin = [Depends(require_admin)]
+    admin, staff_only = [Depends(require_admin)], Depends(require_staff("access"))
     limiter = app.state.code_limiter = auth.LoginLimiter(limit=10, window=600)  # na konto; dobry kod się nie liczy
 
-    def acting(request: Request, checked: None = Depends(require_admin), conn=Depends(get_conn)) -> sqlite3.Row:
+    def signed_in(request: Request, conn) -> sqlite3.Row:
         user = current_user(request, conn)
         if user is None:
             raise HTTPException(409, "Najpierw załóż konto administratora")
         return user
+
+    def acting(request: Request, checked: None = Depends(require_admin), conn=Depends(get_conn)) -> sqlite3.Row:
+        return signed_in(request, conn)
+
+    def staff(request: Request, checked: None = staff_only, conn=Depends(get_conn)) -> sqlite3.Row:
+        return signed_in(request, conn)
 
     def private(content: dict, status: int = 200) -> JSONResponse:
         return JSONResponse(content, status_code=status, headers={"Cache-Control": "no-store"})
@@ -140,7 +146,7 @@ def register(app: FastAPI) -> None:
         limiter.release(who)
         return private(out)
 
-    # --- administrator ---
+    # --- administrator; na prośby odpowiadają też pomocnicy z tym działem ---
 
     def settings_out(conn) -> dict:
         return {**joining.options(conn), "waiting": joining.waiting(conn)}
@@ -155,14 +161,17 @@ def register(app: FastAPI) -> None:
             db.set_setting(conn, joining.SETTING, {**joining.options(conn), **body.model_dump(exclude_unset=True)})
         return private(settings_out(conn))
 
-    def requests_out(conn) -> dict:
-        return {"total": joining.waiting(conn), "items": [
-            {"user": {"id": r["id"], "name": r["name"], "email": r["email"], "created_at": r["created_at"], "access_until": r["access_until"]},
+    def requests_out(conn, viewer: sqlite3.Row | None) -> dict:
+        """`groups`: do których można przypisać tę osobę. Pomocnik nie ma dostępu do grup, więc dostaje tu ich zasady, bez notatek administratora."""
+        emails = helpers.sees_emails(conn, viewer)
+        full = [{k: v for k, v in groups_api.out(g).items() if k not in ("note", "members", "visible")} for g in groups.every(conn) if g["can_download"]]
+        return {"total": joining.waiting(conn), "groups": full, "items": [
+            {"user": {"id": r["id"], "name": r["name"], "email": r["email"] if emails else None, "created_at": r["created_at"], "access_until": r["access_until"]},
              "note": r["note"], "created_at": r["asked_at"]} for r in joining.open_requests(conn)]}
 
-    @app.get("/api/settings/joining/requests", dependencies=admin)
-    def get_requests(conn=Depends(get_conn)):
-        return private(requests_out(conn))
+    @app.get("/api/settings/joining/requests", dependencies=[staff_only])
+    def get_requests(request: Request, conn=Depends(get_conn)):
+        return private(requests_out(conn, current_user(request, conn)))
 
     def tell(cfg: dict, shop: str, user: dict, granted: bool, answer: str) -> None:
         text = (f"Cześć {user['name']},\n\n" + (f"masz już pełny dostęp do utworów w serwisie {shop}.\n" if granted else f"na razie nie możemy dać Ci pełnego dostępu w serwisie {shop}.\n")
@@ -173,7 +182,9 @@ def register(app: FastAPI) -> None:
             log.warning("Nie wysłano odpowiedzi na prośbę o dostęp: %s", exc)
 
     @app.post("/api/settings/joining/requests/{user_id}")
-    def decide(user_id: RowId, body: Decision, later: BackgroundTasks, actor=Depends(acting), conn=Depends(get_conn)):
+    def decide(user_id: RowId, body: Decision, later: BackgroundTasks, actor=Depends(staff), conn=Depends(get_conn)):
+        if user_id == actor["id"]:
+            raise HTTPException(409, helpers.OWN_REQUEST)
         given = columns(body)
         for name in ("decision", "answer"):
             given.pop(name, None)
@@ -190,7 +201,7 @@ def register(app: FastAPI) -> None:
             raise HTTPException(404, "Ta prośba już nie czeka. Odśwież listę.")
         if mail.enabled(conn) and not user["blocked"]:
             later.add_task(tell, mail.config(conn), mail.shop_name(conn), {"name": user["name"], "email": user["email"]}, given is not None, joining.note(body.answer))
-        return JSONResponse(requests_out(conn), headers={"Cache-Control": "no-store"}, background=later)
+        return JSONResponse(requests_out(conn, actor), headers={"Cache-Control": "no-store"}, background=later)
 
     @app.get("/api/settings/joining/codes", dependencies=admin)
     def get_codes(limit: Annotated[int, Query(ge=1, le=1000)] = 20, offset: Annotated[int, Query(ge=0, le=2**53)] = 0, conn=Depends(get_conn)):

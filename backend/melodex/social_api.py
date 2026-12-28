@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, auth, lists, social
+from . import accounts, auth, db, lists, social, users
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Limit, Offset = Annotated[int, Query(ge=1, le=100)], Annotated[int, Query(ge=0, le=2**53)]
@@ -24,7 +24,9 @@ class NewComment(BaseModel):
 
 
 def register(app: FastAPI) -> None:
-    from .main import current_user, get_conn, is_admin, require_admin, require_user  # main importuje ten moduł
+    from .main import current_user, get_conn, is_staff, require_staff, require_user  # main importuje ten moduł
+
+    staff = [Depends(require_staff("comments"))]
 
     limiter = app.state.comment_limiter = auth.LoginLimiter(limit=5, window=60)  # na konto, nie na adres
 
@@ -61,16 +63,16 @@ def register(app: FastAPI) -> None:
             raise HTTPException(404, NO_LIST)
         return "list_id", list_id
 
-    def comment_out(r: sqlite3.Row, viewer: int | None, admin: bool) -> dict:
+    def comment_out(r: sqlite3.Row, viewer: int | None, moderator: bool) -> dict:
         return {"id": r["id"], "author": {"id": r["user_id"], "name": r["author_name"], "avatar_url": accounts.avatar_url(r["user_id"], r["avatar"])},
                 "text": r["text"], "created_at": r["created_at"], "reported": bool(r["reported"]),
-                "can_delete": admin or (viewer is not None and viewer in (r["user_id"], r["list_owner"]))}
+                "can_delete": moderator or (viewer is not None and viewer in (r["user_id"], r["list_owner"]))}
 
     def comments(request: Request, conn, target: tuple[str, int], limit: int, offset: int) -> JSONResponse:
-        user, admin = current_user(request, conn), is_admin(request, conn)
+        user, moderator = current_user(request, conn), is_staff(request, conn, "comments")
         viewer = user and user["id"]
         total, rows = social.page(conn, *target, viewer, limit, offset)
-        return JSONResponse({"total": total, "items": [comment_out(r, viewer, admin) for r in rows]}, headers={"Cache-Control": "no-store"})
+        return JSONResponse({"total": total, "items": [comment_out(r, viewer, moderator) for r in rows]}, headers={"Cache-Control": "no-store"})
 
     def add_comment(request: Request, conn, target: tuple[str, int], user, body: NewComment) -> JSONResponse:
         text = social.clean_text(body.text)
@@ -84,7 +86,7 @@ def register(app: FastAPI) -> None:
         row = social.get(conn, comment_id, user["id"])
         if row is None:  # konto zablokowane w tej samej chwili
             raise HTTPException(404, NO_COMMENT)
-        return JSONResponse(comment_out(row, user["id"], is_admin(request, conn)), status_code=201)
+        return JSONResponse(comment_out(row, user["id"], is_staff(request, conn, "comments")), status_code=201)
 
     @app.get("/api/tracks/{track_id}/comments", dependencies=[Depends(enabled)])
     def track_comments(request: Request, target=Depends(track_target), limit: Limit = 20, offset: Offset = 0, conn=Depends(get_conn)):
@@ -102,9 +104,9 @@ def register(app: FastAPI) -> None:
     def comment_list(request: Request, body: NewComment, user=Depends(require_user), target=Depends(list_target), conn=Depends(get_conn)):
         return add_comment(request, conn, target, user, body)
 
-    # --- moderacja: działa także po wyłączeniu komentarzy -----------------------------------
+    # --- moderacja (administrator i pomocnicy z tym działem): działa także po wyłączeniu komentarzy ---
 
-    @app.get("/api/comments/reported", dependencies=[Depends(require_admin)])
+    @app.get("/api/comments/reported", dependencies=staff)
     def reported(request: Request, limit: Limit = 50, offset: Offset = 0, conn=Depends(get_conn)):
         user = current_user(request, conn)
         total, rows = social.reported(conn, user and user["id"], limit, offset)
@@ -119,7 +121,7 @@ def register(app: FastAPI) -> None:
             items.append({**comment_out(r, user and user["id"], True), "reports": r["reports"], "target": target})
         return JSONResponse({"total": total, "items": items}, headers={"Cache-Control": "no-store"})
 
-    @app.post("/api/comments/{comment_id}/dismiss", status_code=204, dependencies=[Depends(require_admin)])
+    @app.post("/api/comments/{comment_id}/dismiss", status_code=204, dependencies=staff)
     def dismiss(comment_id: RowId, conn=Depends(get_conn)):
         social.dismiss(conn, comment_id)
         return Response(status_code=204)
@@ -129,9 +131,12 @@ def register(app: FastAPI) -> None:
         row = social.get(conn, comment_id, user["id"])
         if row is None:
             raise HTTPException(404, NO_COMMENT)
-        if not comment_out(row, user["id"], is_admin(request, conn))["can_delete"]:
+        if not comment_out(row, user["id"], is_staff(request, conn, "comments"))["can_delete"]:
             raise HTTPException(403, "Możesz usunąć tylko swój komentarz")
-        social.delete(conn, comment_id)
+        with db.transaction(conn):
+            social.delete(conn, comment_id)
+            if user["id"] not in (row["user_id"], row["list_owner"]):
+                users.log(conn, user, "comment_deleted", row["author_name"], f"„{social.excerpt(row['text'])}”")
         return Response(status_code=204)
 
     @app.post("/api/comments/{comment_id}/report", status_code=204, dependencies=[Depends(enabled)])

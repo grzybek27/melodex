@@ -558,6 +558,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _add_columns(conn, "requests", {"spotify_id": "TEXT",     # v30: link do utworu w Spotify (spotify.py)
                                     "spotify_title": "TEXT",  # tytuł, który podało Spotify
                                     "spotify_state": "TEXT"})  # ok | unknown (nie odpowiedziało) | missing (nie ma takiego utworu)
+    _add_columns(conn, "users", {"helper": "INTEGER NOT NULL DEFAULT 0"})          # v33: pomocnik (helpers.py); rola zostaje 'user'
+    _add_columns(conn, "support_messages", {"author_id": "INTEGER", "author": "TEXT"})  # v33: kto z obsługi napisał; NULL = klient albo wpis sprzed v33
     conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
 
 

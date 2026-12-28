@@ -34,7 +34,7 @@ export function account(body, signal) {
   });
   const u = session.user;
   body.append(
-    h('section.card-panel.row', h('div', h('h2', { text: u.name }), h('p.muted', { text: `${u.email} · ${u.role === 'admin' ? 'administrator' : 'użytkownik'} · konto od ${fmtDate(u.created_at)}` }),
+    h('section.card-panel.row', h('div', h('h2', { text: u.name }), h('p.muted', { text: `${u.email} · ${u.role === 'admin' ? 'administrator' : u.helper ? 'pomocnik' : 'użytkownik'} · konto od ${fmtDate(u.created_at)}` }),
       accessInfo(u)), out),
     themeCard(signal), ...(session.features.has('clean') ? [cleanCard()] : []), ...(session.features.has('prefs') ? [prefsCard()] : []), ...(['inbox', 'digest'].some((f) => session.features.has(f)) ? [notifyCard()] : []), ...(session.features.has('support') ? [supportCard()] : []), ...(rich ? [profile(), email()] : []), password(), ...(rich ? [devices(signal), removal()] : []));
 }
@@ -115,7 +115,7 @@ function email() {
     send: async () => { session.setUser(await accounts.changeEmail(mail.value.trim(), pass.value)); toast('E-mail zmieniony. Od teraz logujesz się nowym adresem.', { type: 'ok', timeout: 6000 }); render(); },
     onError: (e) => (e.status === 409 ? [mail, 'Ten adres ma już konto.'] : wrong(e)),
   });
-  return h('section.card-panel', h('h2', { text: 'Zmiana adresu e-mail' }), h('p.muted', { text: 'Adres służy do logowania. Widzisz go tylko Ty i administrator.' }), form);
+  return h('section.card-panel', h('h2', { text: 'Zmiana adresu e-mail' }), h('p.muted', { text: 'Adres służy do logowania. Widzisz go tylko Ty i obsługa sklepu.' }), form);
 }
 
 function password() {

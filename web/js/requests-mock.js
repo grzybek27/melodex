@@ -1,5 +1,6 @@
 // Atrapa zgłoszeń brakujących utworów. Woła ją panel-mock.js.
 import { fold } from './util.js';
+import { logStaff, staff } from './helpers-mock.js';
 
 const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
 const STATUSES = ['new', 'talks', 'added', 'rejected'];
@@ -80,7 +81,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     return done(empty());
   }
 
-  if (u.role !== 'admin') return err(403, 'Tylko administrator');
+  if (!staff(db, u, 'requests')) return err(403, 'Tylko administrator');
   if (at('GET', '/api/requests')) {
     const all = s.items.filter(visible), q = fold(p.get('q') || '').split(/\s+/).filter(Boolean), status = p.get('status');
     const found = all.filter((x) => (!status || x.status === status) && q.every((w) => fold(`${x.title} ${x.artist}`).includes(w)))
@@ -96,7 +97,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     for (const x of s.items) if (x.artist && ['new', 'talks'].includes(x.status) && votes(x)) { const a = by[norm(x.artist)] ||= { artist: x.artist, who: new Set(), requests: 0 }; a.requests++; Object.keys(x.votes).filter(live).forEach((id) => a.who.add(id)); }
     return json({ items: Object.values(by).map((a) => ({ artist: a.artist, people: a.who.size, requests: a.requests })).sort((a, b) => b.people - a.people || b.requests - a.requests).slice(0, +(p.get('limit') || 10)) });
   }
-  if (method === 'DELETE' && m) { s.items = s.items.filter((x) => x !== r); return done(empty()); }
+  if (method === 'DELETE' && m) { if (r) logStaff(db, u, 'request_deleted', r.artist ? `${r.artist} – ${r.title}` : r.title); s.items = s.items.filter((x) => x !== r); return done(empty()); }
   if (!r) return err(404, 'Nie znaleziono zgłoszenia');
   if (m[2] === 'merge') {
     const to = s.items.find((x) => x.id === body.into && x !== r);

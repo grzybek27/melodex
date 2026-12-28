@@ -91,7 +91,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `inbox` (KONTA.md, „Powiadomienia”), `quota` i `group` (nazwa grupy, jeśli administrator pozwolił ją pokazać, inaczej `null`). `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, a administrator `server_alert` (patrz „Stan serwera”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
+| GET | `/api/auth/me` | `{"user": User\|null, "setup": null\|"new"\|"claim", "registration": true, "mail": false, "features": ["list-order", …], "access": "full"\|"demo"}`. Zalogowany dostaje też `inbox` (KONTA.md, „Powiadomienia”), `quota` i `group` (nazwa grupy, jeśli administrator pozwolił ją pokazać, inaczej `null`). `features` = funkcje, które ten serwer obsługuje, a dla zalogowanego także `demo-keys`, `demo-instrumental` i `demo-vocals`, czyli wersje dema, które wolno mu zamawiać; `mail`: poczta jest włączona. Zalogowany dostaje też `news: {"followed": 2, "requests": 1}`: nowe utwory obserwowanych i nieobejrzane odpowiedzi na zgłoszenia, administrator `server_alert` (patrz „Stan serwera”), a pomocnik `desk` (KONTA.md, „Pomocnik”). `new` = świeża instalacja, `claim` = jest tylko dawne hasło administratora |
 | POST | `/api/auth/setup` | `{email, name, password}` -> `201` User i sesja administratora. Przy `claim` hasło musi być dotychczasowe: `403` przy złym, `429` wspólnie z logowaniem. `409`, gdy administrator ma już konto |
 | POST | `/api/auth/register` | `{email, name, password}` -> `201` User i sesja; `403` rejestracja wyłączona albo nie ma jeszcze administratora, `409` zajęty adres, `429` po 10 próbach w 10 min |
 | POST | `/api/auth/login` | `{email, password}` -> `200` User; `401` zły e-mail lub hasło, `403` konto zablokowane, `429` po 5 błędach/min |
@@ -100,9 +100,9 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
 | GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
-`User = {id, name, email, role: "user"|"admin", can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `clean`: odtwarzaj bez wybranych treści, `clean_kinds`: których (`["vulgar"]`, gdy wyłączone); `avatar_url` to gotowy adres obrazu albo `null`.
+`User = {id, name, email, role: "user"|"admin", helper, can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `helper`: pomocnik, zawsze `false` u administratora; `clean`: odtwarzaj bez wybranych treści, `clean_kinds`: których (`["vulgar"]`, gdy wyłączone); `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
-Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator.
+Nazwa ma 1–40 znaków, hasło 6–512. E-mail widzi tylko właściciel konta i administrator, a pomocnik wtedy, gdy administrator na to pozwoli.
 
 ### Zarządzanie kontami 🔒
 
@@ -111,16 +111,16 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/users?q=&role=&access=&blocked=&activity=&group=&sort=oldest&limit=50&offset=0` | `{"total": 2, "items": [AdminUser]}`. `q`: nazwa i e-mail, bez polskich znaków; `role`: `user`, `admin`; `access`: `full` (także każdy administrator), `demo`; `blocked`: `true`, `false`; `activity`: `active` (ostatnie 30 dni), `inactive` (dawniej), `never`; `group`: numer grupy, `0` = bez grupy; `sort`: `oldest`, `newest`, `name`, `active`; `limit` do 1000 |
+| GET | `/api/users?q=&role=&access=&blocked=&activity=&group=&sort=oldest&limit=50&offset=0` | `{"total": 2, "items": [AdminUser]}`. `q`: nazwa i e-mail, bez polskich znaków; `role`: `user` (bez pomocników), `helper`, `admin`; `access`: `full` (także każdy administrator), `demo`; `blocked`: `true`, `false`; `activity`: `active` (ostatnie 30 dni), `inactive` (dawniej), `never`; `group`: numer grupy, `0` = bez grupy; `sort`: `oldest`, `newest`, `name`, `active`; `limit` do 1000 |
 | GET | `/api/users/summary` | `{total, new, active, full, blocked}`; `new` i `active` z ostatnich 30 dni, `full` jak filtr `access=full` |
-| POST | `/api/users` | `{email, name, role?, group_id?}` albo `{…, can_download?, access_until?, download_limit?}` -> `201` `{"user": AdminUser, "link": ResetLink}`. Działa też przy wyłączonej rejestracji. Hasła nie przyjmuje ani nie zwraca (`422`): ustawia je właściciel konta linkiem. Pominięty dostęp i limit bierze z `new_access`. `409` zajęty adres |
+| POST | `/api/users` | `{email, name, role?, helper?, group_id?}` albo `{…, can_download?, access_until?, download_limit?}` -> `201` `{"user": AdminUser, "link": ResetLink}`. Działa też przy wyłączonej rejestracji. Hasła nie przyjmuje ani nie zwraca (`422`): ustawia je właściciel konta linkiem. Pominięty dostęp i limit bierze z `new_access`. `409` zajęty adres |
 | GET | `/api/users/{id}` | AdminUser + `quota`, `counts: {favorites, lists, comments, requests}` i `sessions` jak w `GET /api/me/sessions`. Tylko liczby: treści list i historii słuchania administrator nie dostaje |
-| PATCH | `/api/users/{id}` | dowolny podzbiór `{role, blocked, can_download, access_until, download_limit}` albo `group_id` zamiast dostępu i limitu -> AdminUser. Działa od razu, blokada kończy sesje. `access_until` tylko razem z `can_download: true`; samo `can_download: true` znaczy dostęp bez końca. `422`: dzień, który już minął. `409`: termin albo limit dla administratora, własna rola lub blokada albo nie zostałby żaden aktywny administrator |
+| PATCH | `/api/users/{id}` | dowolny podzbiór `{role, helper, blocked, can_download, access_until, download_limit}` albo `group_id` zamiast dostępu i limitu -> AdminUser. Nadanie roli administratora odbiera rolę pomocnika; `409`: `helper` dla administratora. Działa od razu, blokada kończy sesje. `access_until` tylko razem z `can_download: true`; samo `can_download: true` znaczy dostęp bez końca. `422`: dzień, który już minął. `409`: termin albo limit dla administratora, własna rola lub blokada albo nie zostałby żaden aktywny administrator |
 | DELETE | `/api/users/{id}` | `204`, usuwa też listy i ulubione konta; `409` jak wyżej (własne konto usuwa się przez `DELETE /api/me`) |
 | DELETE | `/api/users/{id}/sessions` | wylogowuje ze wszystkich urządzeń, `204`; na własnym koncie poza bieżącym |
 | POST | `/api/users/{id}/reset-link` | `ResetLink = {token, path: "#/reset/<token>", expires_at}`; ważny 24 h, nowy unieważnia poprzedni |
 | POST | `/api/users/bulk` | `{ids: [1–500], can_download, access_until?}`, `{ids, download_limit}`, `{ids, group_id}` albo `{ids, blocked}` -> `{changed, unchanged, failed: [{id, name, reason}]}`. Odmowa (własne konto, zabranie dostępu administratorowi, nieistniejące konto) nie zatrzymuje pozostałych. Rola i usuwanie tylko pojedynczo |
-| GET | `/api/users/log?limit=20&offset=0` | `{total, items: [{id, at, actor, action, target, detail}]}`, najnowsze pierwsze. `actor` i `target` to nazwy z chwili zmiany. `action`: `created`, `role_admin`, `role_user`, `access_on`, `access_off`, `limit_on`, `limit_off`, `group_on`, `group_off`, `group_created`, `group_changed`, `group_deleted` (w `target` nazwa grupy), `blocked`, `unblocked`, `reset_link`, `sessions_ended`, `deleted`. `detail`: dopisek dla człowieka, np. `do 31.12.2026` albo `10 na dzień`, zwykle `null` |
+| GET | `/api/users/log?limit=20&offset=0` | `{total, items: [{id, at, actor, action, target, detail}]}`, najnowsze pierwsze. `actor` i `target` to nazwy z chwili zmiany. `action`: `created`, `role_admin`, `role_user`, `helper_on`, `helper_off`, `access_on`, `access_off`, `limit_on`, `limit_off`, `group_on`, `group_off`, `group_created`, `group_changed`, `group_deleted` (w `target` nazwa grupy), `blocked`, `unblocked`, `reset_link`, `sessions_ended`, `deleted`, `request_deleted` (usunięte zgłoszenie utworu, w `target` „Wykonawca – Tytuł”), `comment_deleted` (cudzy komentarz usunięty przez obsługę; w `target` autor, w `detail` początek treści). `detail`: dopisek dla człowieka, np. `do 31.12.2026` albo `10 na dzień`, zwykle `null` |
 
 - Aktywny administrator to taki, który nie jest zablokowany i choć raz się zalogował.
 - Dziennik trzyma 1000 ostatnich wpisów, bez adresów e-mail, IP, haseł i linków. Zmiana, która już obowiązywała, nie dodaje wpisu.
@@ -153,8 +153,8 @@ Administrator włącza osobno prośby i kody. Zwykłe konto widzi wtedy w `featu
 | DELETE | `/api/me/access-request` | wycofuje czekającą prośbę, `204` |
 | POST | `/api/me/code` | `{code, check}` -> `{access_until, download_limit, group}`. `check: true` tylko mówi, co daje kod. `404`: nie ma takiego kodu; `409`: kod nie działa, jest już użyty albo dałby mniej niż obecny dostęp (wtedy zostaje do wykorzystania); `429`: za dużo złych kodów |
 | GET, PUT 🔒 | `/api/settings/joining` | `{requests, codes, waiting}`; PUT przyjmuje podzbiór `{requests, codes}` |
-| GET 🔒 | `/api/settings/joining/requests` | `{total, items: [{user: {id, name, email, created_at, access_until}, note, created_at}]}`, najstarsze pierwsze |
-| POST 🔒 | `/api/settings/joining/requests/{user_id}` | `{decision: "grant"\|"decline", answer?}` i przy zgodzie `group_id` albo `can_download, access_until?, download_limit?` -> jak GET. `404`: prośba już nie czeka |
+| GET 🔑 | `/api/settings/joining/requests` | `{total, groups: [Group], items: [{user: {id, name, email, created_at, access_until}, note, created_at}]}`, najstarsze pierwsze. `groups`: grupy z pełnym dostępem, do których można przypisać osobę, bez `note`, `members` i `visible` |
+| POST 🔑 | `/api/settings/joining/requests/{user_id}` | `{decision: "grant"\|"decline", answer?}` i przy zgodzie `group_id` albo `can_download, access_until?, download_limit?` -> jak GET. `404`: prośba już nie czeka, `409`: własna prośba |
 | GET 🔒 | `/api/settings/joining/codes?limit&offset` | `{total, items: [Code]}`, najnowsze pierwsze |
 | POST 🔒 | `/api/settings/joining/codes` | `{note?, count?: 1–200, code?, group_id? \| days?, download_limit?, max_uses?, valid_until?}` -> `201` `{items: [Code]}`. `max_uses`: domyślnie 1, `null` = bez ograniczeń; `days: null` = bez końca |
 | PATCH, DELETE 🔒 | `/api/settings/joining/codes/{id}` | `{active}` albo usunięcie, `204`. Przyznany już dostęp zostaje |
@@ -174,12 +174,12 @@ Rozmowy klientów z obsługą. Zwykłe konto widzi `support` w `features` i licz
 | GET | `/api/me/support/{id}` | Thread + `messages: [{id, staff, text, at}]`, najstarsze pierwsze |
 | POST | `/api/me/support/{id}` | `{text}` dopisuje -> jak GET. Zamknięta rozmowa otwiera się ponownie |
 | POST | `/api/me/support/{id}/seen` | odpowiedź przeczytana, `204`; gasi też wpis pod dzwonkiem |
-| GET, PUT 🔒 | `/api/settings/support` | `{on, bell, mail, waiting}`; PUT przyjmuje `{on}`. `bell`: czy dzwonek pokazuje odpowiedzi, `waiting`: ile otwartych rozmów czeka na odpowiedź (bez zablokowanych kont) |
-| GET 🔒 | `/api/settings/support/threads?state=open\|closed&limit&offset` | `{total, waiting, items: [Thread]}`, czekające na odpowiedź pierwsze |
-| GET, PATCH, DELETE 🔒 | `/api/settings/support/threads/{id}` | cała rozmowa; `{closed}` -> jak GET; usunięcie także u klienta, `204` |
-| POST 🔒 | `/api/settings/support/threads/{id}` | `{text, close?}` -> jak GET. Odpowiedź trafia do rozmowy, pod dzwonek i, gdy działa poczta, na e-mail |
+| GET 🔑, PUT 🔒 | `/api/settings/support` | `{on, bell, mail, waiting}`; PUT przyjmuje `{on}`. `bell`: czy dzwonek pokazuje odpowiedzi, `waiting`: ile otwartych rozmów czeka na odpowiedź (bez zablokowanych kont) |
+| GET 🔑 | `/api/settings/support/threads?state=open\|closed&limit&offset` | `{total, waiting, items: [Thread]}`, czekające na odpowiedź pierwsze |
+| GET, PATCH 🔑, DELETE 🔒 | `/api/settings/support/threads/{id}` | cała rozmowa; `{closed}` -> jak GET; usunięcie także u klienta, `204` |
+| POST 🔑 | `/api/settings/support/threads/{id}` | `{text, close?}` -> jak GET. Odpowiedź trafia do rozmowy, pod dzwonek i, gdy działa poczta, na e-mail |
 
-`Thread = {id, subject, track: {id|null, name}|null, closed, waiting, created_at, updated_at, last: {staff, text}}`, u klienta także `news`, u administratora `user: {id, name, email, blocked}`.
+`Thread = {id, subject, track: {id|null, name}|null, closed, waiting, created_at, updated_at, last: {staff, text}}`, u klienta także `news`, u obsługi `user: {id, name, email, blocked}`, a przy odpowiedziach `author`: kto odpisał. Klient tego nie dostaje, widzi „Obsługa sklepu”.
 Po wyłączeniu nikt nie pisze ani nie odpowiada, a rozmowy zostają. Wyłączony dzwonek niczego nie zatrzymuje: odpowiedź jest w rozmowie, a pod dzwonkiem pojawi się po jego włączeniu.
 
 Wiadomość administratora do klientów, tylko pod dzwonek:
@@ -273,15 +273,15 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 | PUT, DELETE | `/api/requests/{id}/vote` | dołączenie do zgłoszenia i wycofanie głosu, `204` |
 | GET | `/api/me/requests` | `{"items": [Request + "note", "voted_at", "news"]}`; `news`: nowy status, utwór albo odpowiedź, których ta osoba jeszcze nie widziała |
 | POST | `/api/me/requests/seen` | `204`, wszystkie odpowiedzi obejrzane |
-| GET 🔒 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. `voters`: do 50 osób `{name, note, at}` |
-| GET 🔒 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
-| PATCH 🔒 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply, spotify}` (pusty `spotify` usuwa link) -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
-| POST 🔒 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
-| DELETE 🔒 | `/api/requests/{id}` | `204` |
+| GET 🔑 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. `voters`: do 50 osób `{name, note, at}` |
+| GET 🔑 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
+| PATCH 🔑 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply, spotify}` (pusty `spotify` usuwa link) -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
+| POST 🔑 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
+| DELETE 🔑 | `/api/requests/{id}` | `204` |
 
 `Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, spotify: Spotify|null, reply, created_at, updated_at}`.
 `Spotify = {url, title, state: "ok"|"unknown"|"missing", same: true|false|null}`: `title` podało Spotify, `same` mówi, czy pasuje do tytułu zgłoszenia. `unknown`: Spotify nie odpowiedziało, link sprawdzi się ponownie przy otwarciu listy przez administratora. Zgłoszenie trzyma pierwszy działający link. Wyłącznik: `request_links` w `/api/settings/accounts`, w `features` jako `request-links`.
-Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko administrator. Głosy zablokowanych kont się nie liczą.
+Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko obsługa. Głosy zablokowanych kont się nie liczą.
 
 ### Udostępnianie list
 
@@ -302,7 +302,7 @@ Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazw
 
 ### Administracja i ustawienia (wymagają zalogowania administratora)
 
-Endpointy 🔒 zwracają `401` bez sesji i `403` zwykłemu kontu. Poniższe logowanie samym hasłem działa tylko do założenia konta administratora
+Endpointy 🔒 zwracają `401` bez sesji i `403` zwykłemu kontu. 🔑 wpuszcza też pomocnika, któremu administrator włączył ten dział (KONTA.md, „Pomocnik”). Poniższe logowanie samym hasłem działa tylko do założenia konta administratora
 (`/api/auth/setup`); potem `setup`, `login` i `password` zwracają `409`, a `me` i `logout` dotyczą sesji konta.
 
 Hasło administratora ustawia się na stronie przy pierwszym wejściu (`/api/admin/setup`) albo podaje instalatorowi
