@@ -12,13 +12,14 @@ import threading
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 from . import db
 from .metadata import UNKNOWN_ARTIST
 
 log = logging.getLogger("melodex")
 
-PERIODS = {"7": 7, "30": 30, "90": 90, "12m": None}  # None = dwanaście miesięcy kalendarzowych razem z bieżącym
+PERIODS = {"7": 7, "30": 30, "90": 90, "12m": None}  # None = dwanaście miesięcy kalendarzowych razem z bieżącym; poza nimi okresem jest miesiąc, np. "2026-11"
 KEEP = (12, 24, 60, None)                            # miesiące; None = bez końca
 DEFAULTS = {"enabled": True, "keep_months": 24}
 KINDS = ("plays", "demos", "downloads")              # demos to część plays
@@ -124,8 +125,16 @@ class Ticker:
 
 # --- odczyt ---------------------------------------------------------------------
 
+class Span(NamedTuple):
+    """Okres i ten, z którym go porównujemy."""
+    start: date
+    end: date
+    before: date
+    before_end: date
+
+
 def _month(day: date, back: int) -> date:
-    """Pierwszy dzień miesiąca sprzed `back` miesięcy."""
+    """Pierwszy dzień miesiąca sprzed `back` miesięcy (ujemne: następnego)."""
     at = day.year * 12 + day.month - 1 - back
     return date(at // 12, at % 12 + 1, 1)
 
@@ -134,13 +143,23 @@ def _year_before(day: date) -> date:
     return day.replace(year=day.year - 1, day=28) if (day.month, day.day) == (2, 29) else day.replace(year=day.year - 1)
 
 
-def _ranges(period: str, end: date) -> tuple[date, date, date]:
-    """Początek okresu oraz początek i koniec poprzedniego. Poprzedni rok kończy się tego samego dnia rok wcześniej, bo bieżący miesiąc jeszcze trwa."""
+def span(period: str) -> Span:
+    """Rok i miesiąc, które jeszcze trwają, porównujemy z tymi samymi dniami poprzedniego."""
+    now = today()
+    if period not in PERIODS:
+        start = date.fromisoformat(f"{period}-01")
+        before, last, before_last = _month(start, 1), _month(start, -1) - timedelta(days=1), start - timedelta(days=1)
+        return Span(start, last, before, before_last) if last <= now else Span(start, now, before, min(before + (now - start), before_last))
     if days := PERIODS[period]:
-        start = end - timedelta(days=days - 1)
-        return start, start - timedelta(days=days), start - timedelta(days=1)
-    start = _month(end, 11)
-    return start, _year_before(start), _year_before(end)
+        start = now - timedelta(days=days - 1)
+        return Span(start, now, start - timedelta(days=days), start - timedelta(days=1))
+    start = _month(now, 11)
+    return Span(start, now, _year_before(start), _year_before(now))
+
+
+def months(conn: sqlite3.Connection) -> list[str]:
+    """Miesiące, z których są jakieś dane, od najnowszego."""
+    return [r[0] for r in conn.execute("SELECT DISTINCT substr(day, 1, 7) FROM daily_totals ORDER BY 1 DESC")]
 
 
 def _dates(start: date, end: date) -> list[date]:
@@ -181,12 +200,11 @@ def _sum(daily: dict[str, dict], days: list[date], kind: str) -> tuple[float | i
 
 
 def report(conn: sqlite3.Connection, period: str) -> dict:
-    end = today()
-    start, before, before_end = _ranges(period, end)
+    start, end, before, before_end = span(period)
     cleared = _cleared(conn)
     daily = {**_daily(conn, before, before_end, cleared), **_daily(conn, start, end, cleared)}
     now, earlier = _dates(start, end), _dates(before, before_end)
-    if PERIODS[period]:
+    if period != "12m":
         groups = [[d] for d in now]
     else:
         groups = [[d for d in now if (d.year, d.month) == (m.year, m.month)] for m in (_month(end, n) for n in range(11, -1, -1))]
@@ -196,9 +214,9 @@ def report(conn: sqlite3.Connection, period: str) -> dict:
         previous, had = _sum(daily, earlier, kind)
         fair = have >= ENOUGH * len(now) and had >= ENOUGH * len(earlier)
         totals[kind] = {"value": value, "previous": previous if fair else None}
-    since = conn.execute("SELECT MIN(day) FROM daily_totals").fetchone()[0] or (end.isoformat() if settings(conn)["enabled"] else None)
+    since = conn.execute("SELECT MIN(day) FROM daily_totals").fetchone()[0] or (today().isoformat() if settings(conn)["enabled"] else None)
     return {
-        "period": period, "from": start.isoformat(), "to": end.isoformat(), "since": since, "enabled": settings(conn)["enabled"],
+        "period": period, "from": start.isoformat(), "to": end.isoformat(), "since": since, "enabled": settings(conn)["enabled"], "months": months(conn),
         "days": len(now), "days_with_data": sum(d.isoformat() in daily for d in now),
         "cleared": cleared if cleared and cleared["day"] > start.isoformat() else None,
         "series": [{"from": g[0].isoformat(), "to": g[-1].isoformat(), "days_with_data": sum(d.isoformat() in daily for d in g), **{k: _sum(daily, g, k)[0] for k in KINDS + ACCOUNTS}} for g in groups],
@@ -213,13 +231,13 @@ _FROM = ("FROM daily_tracks d LEFT JOIN tracks t ON t.id = d.track_id LEFT JOIN 
 
 def tracks(conn: sqlite3.Connection, period: str, kind: str, limit: int = -1) -> list[dict]:
     """Utwory według `kind` (plays | downloads). Usunięty z biblioteki zachowuje nazwę, ale ma available: false."""
-    end = today()
+    start, end = span(period)[:2]
     order = {"plays": "plays DESC, downloads DESC", "downloads": "downloads DESC, plays DESC"}[kind]
     having = f"SUM(d.{kind}) > 0" if limit > 0 else "SUM(d.plays) + SUM(d.downloads) > 0"
     rows = conn.execute(
         "SELECT d.track_id AS id, t.id IS NOT NULL AS available, COALESCE(t.title, g.title) AS title, COALESCE(t.artist, g.artist) AS artist, "
         f"SUM(d.plays) AS plays, SUM(d.demos) AS demos, SUM(d.downloads) AS downloads {_FROM} GROUP BY d.track_id HAVING {having} "
-        f"ORDER BY {order}, d.track_id LIMIT ?", (_ranges(period, end)[0].isoformat(), end.isoformat(), limit))
+        f"ORDER BY {order}, d.track_id LIMIT ?", (start.isoformat(), end.isoformat(), limit))
     return [{**dict(r), "available": bool(r["available"])} for r in rows]
 
 
@@ -233,7 +251,6 @@ def _artists(conn: sqlite3.Connection, start: date, end: date, kind: str) -> lis
 
 def days(conn: sqlite3.Connection, period: str) -> list[tuple[str, dict]]:
     """Dzień po dniu do arkusza, także przy dwunastu miesiącach; pusty słownik = brak danych."""
-    end = today()
-    start = _ranges(period, end)[0]
+    start, end = span(period)[:2]
     daily = _daily(conn, start, end, _cleared(conn))
     return [(d.isoformat(), daily.get(d.isoformat(), {})) for d in _dates(start, end)]

@@ -55,7 +55,7 @@ export function cleanPlaces(t, signal, onChange) {
     bindForm(form, ok, {
       check: () => {
         const a = parseTime(from.value), b = parseTime(to.value);
-        return [[from, !Number.isFinite(a) ? 'Wpisz czas, np. 1:05,20.' : t.duration && a >= t.duration && 'To już po końcu utworu.'], [to, !Number.isFinite(b) ? 'Wpisz czas, np. 1:05,80.' : b <= a && 'Koniec musi być po początku.']];
+        return [[from, !Number.isFinite(a) ? 'Wpisz czas, np. 1:05,20.' : a >= (info.length || t.duration || Infinity) && 'To już po końcu utworu.'], [to, !Number.isFinite(b) ? 'Wpisz czas, np. 1:05,80.' : b <= a && 'Koniec musi być po początku.']];
       },
       send: async () => {
         const base = place ? without(place) : {};

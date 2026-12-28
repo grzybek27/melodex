@@ -14,7 +14,7 @@ from typing import Callable, Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
-from . import asr, db, media, processing, search, stems
+from . import asr, clean, db, media, processing, search, stems
 from .text import fold
 
 PAGE_MAX = 100
@@ -61,6 +61,12 @@ def is_fragment(key: str) -> bool:
     return int(key.split("_")[1]) >= FRAGMENT
 
 
+def forget_orders(service: clean.CleanService, conn, kind: str, key: str) -> None:
+    """Usunięte z kolejki rozdzielanie nie wróci do niej ze zlecenia wersji bez wybranych treści. Rozpoznawanie pilnuje tego w AsrService.cancel."""
+    if kind == "stems" and not is_fragment(key):
+        service.drop(conn, lambda track_id: track_id == id_of(key), "stems")
+
+
 def work(kind: str, key: str, model: str | None) -> str:
     """Rodzaj pracy o wspólnym tempie. Krótkie fragmenty osobno, bo przeważa w nich wczytywanie modelu."""
     return f"lyrics:{model or asr.DEFAULT_MODEL}" if kind == "lyrics" else "fragment" if is_fragment(key) else "stems" if model in (None, BASIC) else f"stems:{model}"
@@ -98,6 +104,7 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
     W: stems.StemsClient = app.state.stems
     A: asr.AsrService = app.state.asr
     P: processing.ProcessingService = app.state.processing
+    C: clean.CleanService = app.state.clean
     ADMIN = [Depends(require_admin)]
     cached: dict = {"at": 0.0, "info": None}
 
@@ -269,6 +276,7 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
             conn.execute("UPDATE asr_jobs SET state='done', manual=0, demand=0 WHERE track_id=? AND state='error'", (r["id"],))
         elif r is not None and in_library_run(conn, r["id"]):
             A.skip(conn, r["id"])
+        forget_orders(C, conn, ref.kind, ref.key)
         drop(ref.kind, ref.key)
         return True
 
@@ -335,7 +343,7 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
         if is_fragment(ref.key):
             return app.state.demo_variants.retry(r["id"])       # ponawia usługa, która czeka na wynik
         failed = next((j for j in worker_queue()["jobs"] if j["kind"] == "stems" and j["key"] == ref.key), {})
-        W.order(r, failed.get("model"), again=True)     # nieudane ponowne rozdzielanie zostawia poprzedni wynik
+        C.redo(conn, r["id"], W.order(r, failed.get("model"), again=True))     # nieudane ponowne rozdzielanie zostawia poprzedni wynik
         if W.key(r) != ref.key:         # plik zmienił się od błędu
             drop("stems", ref.key)
         return True

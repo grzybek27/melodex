@@ -106,6 +106,8 @@ def register(app: FastAPI) -> None:
         if (body.model or body.again) and not is_admin(request, conn):
             raise HTTPException(403, "Model wybiera administrator")
         job = W.order(edits.in_file(conn, r), body.model, body.again)
+        if job["status"] != "ready":
+            app.state.clean.redo(conn, track_id, job)
         return JSONResponse(job_out(r, job), status_code=200 if job["status"] == "ready" else 202)
 
     @app.get("/api/tracks/{track_id}/stems")
@@ -118,7 +120,9 @@ def register(app: FastAPI) -> None:
 
     @app.delete("/api/tracks/{track_id}/stems", status_code=204, dependencies=[Depends(require_admin)])
     def cancel(track_id: int, conn=Depends(get_conn)):
-        W.cancel(load_track(conn, track_id, S))
+        r = load_track(conn, track_id, S)
+        app.state.clean.drop(conn, lambda i: i == track_id, "stems")
+        W.cancel(r)
         return Response(status_code=204)
 
     def stem_name(r, stem: str, media_type: str | None) -> str:

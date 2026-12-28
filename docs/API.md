@@ -516,7 +516,7 @@ PitchJob = {
 
 - Format wyniku: FLAC/WAV → FLAC (bezstratnie), reszta → MP3 o bitrate źródła (128–320 kb/s); okładka i tagi zachowane.
 - Renderowanie: jedno naraz, w tle; czas ≈ **5 s na minutę nagrania** (4 min → ~18 s, set 86 min → ~7,5 min na 2 rdzeniach).
-  Pliki > 3 h → `422`. Wyniki zostają na dysku; po przekroczeniu limitu nowe zastępują najdawniej używane (odsłuch i pobranie odnawiają plik).
+  Pliki > 3 h → `422`. Wyniki zostają na dysku; po przekroczeniu limitu nowe zastępują najdawniej używane (odsłuch i pobranie odnawiają plik). Wersje bez wybranych treści znikają jako ostatnie, dopóki zajmują najwyżej połowę limitu.
 - UI: po `202` odpytuj GET co 0,5–1 s aż do `ready`/`error`.
 
 ### Tonacja utworu
@@ -1029,7 +1029,7 @@ Dzienne liczniki całego sklepu, bez powiązania z kontem. Dzień liczy się w s
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET 🔒 | `/api/settings/trends?period=7\|30\|90\|12m` | Trends, domyślnie `30` |
+| GET 🔒 | `/api/settings/trends?period=7\|30\|90\|12m\|RRRR-MM` | Trends, domyślnie `30`. `2026-11` to jeden miesiąc kalendarzowy; miesiąc z przyszłości: `422` |
 | GET 🔒 | `/api/settings/trends/csv?kind=days\|tracks&period=…` | plik CSV: dzień po dniu albo wszystkie utwory z okresu |
 | GET 🔒 | `/api/settings/trends/settings` | `{"enabled": true, "keep_months": 24}` |
 | PUT 🔒 | `/api/settings/trends/settings` | pominięte pola zostają; `keep_months`: 12, 24, 60 albo null (bez końca). Skrócenie od razu usuwa starsze dni |
@@ -1038,6 +1038,7 @@ Dzienne liczniki całego sklepu, bez powiązania z kontem. Dzień liczy się w s
 Trends = {
   "period": "30", "from": "2026-11-28", "to": "2026-12-27", "enabled": true,
   "since": "2026-10-01",                      // pierwszy dzień z danymi; null = nic jeszcze nie zebrano
+  "months": ["2026-12", "2026-11", "2026-10"],// miesiące, z których są dane, od najnowszego
   "days": 30, "days_with_data": 30,
   "cleared": null,                            // {"at", "day", "plays": bool, "downloads": bool}, gdy czyszczenie wypada w tym okresie
   "series": [{"from": "2026-11-28", "to": "2026-11-28", "days_with_data": 1, "plays": 12, "demos": 9, "downloads": 1, "new_accounts": 0, "active_accounts": 4}],
@@ -1049,7 +1050,8 @@ Trends = {
 
 - `null` w liczbach znaczy brak danych (zbieranie wyłączone, serwer nie działał albo statystyki wyczyszczono), a nie zero.
 - `demos` to część `plays`. `active_accounts` to liczba kont z danego dnia, a w miesiącu i w `totals` średnia dzienna.
-- `12m` to miesiące kalendarzowe razem z bieżącym, porównane z tymi samymi dniami rok wcześniej. `previous` jest null, gdy któryś z okresów
+- `12m` to miesiące kalendarzowe razem z bieżącym, porównane z tymi samymi dniami rok wcześniej. Wybrany miesiąc jest porównany z poprzednim,
+  a trwający z tymi samymi dniami poprzedniego. `previous` jest null, gdy któryś z okresów
   ma dane z mniej niż 90% dni.
 - `available: false`: utworu nie ma już w bibliotece.
 
@@ -1246,14 +1248,14 @@ Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku 
 
 Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,25 s przed i 0,05 s po), pozostałe rodzaje jako cały wers.
 Miejsca pochodzą ze słów rozpoznanych w nagraniu i z tekstu utworu ułożonego obok nich; tekst z pliku zostaje nietknięty. Wynik nigdy nie jest obietnicą, że utwór jest czysty: `unplaced` mówi, ile znalezionych treści nie dało się umiejscowić (więc je słychać), a automat mógł coś przeoczyć.
-Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words` w jego stanie). Ze starszym wystarczą czasy wersów, a bez nich odpowiedź prosi o aktualizację kontenera.
+Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words` w jego stanie). Ze starszym wystarczą czasy wersów, a bez nich odpowiedź prosi o aktualizację kontenera. Kontener bez `mix` w stanie nie umie zrobić pliku, więc prosimy o jego aktualizację, zanim zacznie rozdzielać.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/api/tracks/{id}/clean?kinds=vulgar&kinds=sex&semitones=0&mixer=false&levelled=false` | Clean. Dla każdego, bez cytatów; adresy plików tylko z pełnym dostępem. `403`, gdy funkcja jest wyłączona |
 | POST | `/api/tracks/{id}/clean` | `{"kinds":["vulgar"],"semitones":0,"mixer":false,"levelled":false}`; `levelled`: plik miksera z wyrównanym podkładem. Jedno zlecenie robi po kolei to, czego brakuje: czasy słów, rozdzielenie, plik. Gdy rozpoznanie nic nie znajdzie, kończy się bez rozdzielania. `200` gotowe, `202` w toku, `403` bez prawa do separacji (sam brakujący plik może zlecić każdy z pełnym dostępem), `409` z powodem, `429`. Czasy słów i rozdzielenie są wspólne dla utworu: gdy trwają dla innych rodzajów, każdy dostaje `202` z ich postępem |
-| GET 🔒 | `/api/tracks/{id}/clean/places` | `{"checked":true,"timed":true,"places":[Place],"skipped":[Place],"unplaced":[{"kind":"vulgar","text":"…"}],"edits":Edits}`; Place = `{start, end, kind, text, source: "word"\|"line"\|"manual"}` |
-| PUT 🔒 | `/api/tracks/{id}/clean/places` | Edits: `{"add":[{"start":12.3,"end":12.8,"kind":"vulgar"}],"skip":[…],"done":[{"kind":"vulgar","text":"…"}]}`, zawsze całość. Zostają po ponownym rozpoznaniu, a przestają obowiązywać po podmianie nagrania |
+| GET 🔒 | `/api/tracks/{id}/clean/places` | `{"checked":true,"timed":true,"length":212.4,"places":[Place],"skipped":[Place],"unplaced":[{"kind":"vulgar","text":"…"}],"edits":Edits}`; Place = `{start, end, kind, text, source: "word"\|"line"\|"manual"}`. `length`: ile trwa nagranie według tagów, rozpoznania i analizy dema (najdłuższe z nich, bo tagi bywają zaniżone); `0` = nie wiadomo |
+| PUT 🔒 | `/api/tracks/{id}/clean/places` | Edits: `{"add":[{"start":12.3,"end":12.8,"kind":"vulgar"}],"skip":[…],"done":[{"kind":"vulgar","text":"…"}]}`, zawsze całość. Zostają po ponownym rozpoznaniu, a przestają obowiązywać po podmianie nagrania. `422`, gdy dodane miejsce zaczyna się po `length` |
 | GET | `/api/tracks/{id}/mixes/{name}/stream` | odtwarzanie gotowej wersji z Range; nie liczy się do pobrań |
 
 ```json
@@ -1272,6 +1274,9 @@ Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words
 `POST /api/tracks/{id}/mixes` przyjmuje też `"remove": ["vulgar"]` i łączy wyciszenia z głośnością i tonacją; `409`, gdy brakuje czasów słów lub ścieżek, także w trakcie ich przygotowywania. Nazwa pliku ma wtedy końcówkę `c<rodzaje>`, a pierwsza odpowiedź mówi, ile treści nie dało się umiejscowić (`unplaced`).
 `name` i `label` wymieniają tylko rodzaje, które mają w utworze swoje miejsce: zaznaczenie pozostałych niczego nie wycisza i nie robi osobnego pliku.
 Nieudany krok wspólny (`error`) widzi przy każdym wyborze rodzajów ten, kto może go ponowić.
+Zlecenie, które czeka na coś innego niż swoja kolej, zostaje w `queued` i ma w `message` powód: wstrzymana kolejka kontenera, brak miejsca albo modelu, kontener wyłączony. Powody inne niż wstrzymanie kolejki po 30 minutach kończą zlecenie błędem z tą samą treścią. Sam plik serwer próbuje zrobić 3 razy, co minutę.
+Gdy kontener zgubi rozdzielanie (np. po restarcie), Melodex wysyła utwór jeszcze raz, razem najwyżej 3 razy. Usunięcie z kolejki, „Wyczyść kolejkę” i `DELETE /api/tracks/{id}/stems` kończą też zlecenia, które na to czekały, więc usunięta praca nie wraca.
+Po zleceniu z drogimi krokami powstaje przy okazji wersja, w której milkną same wulgaryzmy: o nią domyślnie prosi odtwarzacz i demo. Gotowy plik wystarcza do zrobienia innej tonacji, gdy kontener nie ma już ścieżek. Po ponownym rozdzieleniu pliki i dema z wyciszeniami powstają z nowych ścieżek; do końca pracy grają poprzednie.
 Demo: `/demo?clean=true&kinds=vulgar&kinds=sex` i tak samo `/demo/info`; bez `kinds` chodzi o wulgaryzmy. Info ma dodatkowo `muted` i `unplaced` (dla samego fragmentu i całego utworu), `version` (zmienia się razem z wyciszeniami fragmentu, więc nadaje się do adresu), `message`, `present` jak wyżej i status `refused`, gdy nie wiadomo, co wyciszyć, albo brakuje czasów słów lub ścieżek (`409` przy pliku).
 Powstaje sam fragment, więc dowolny wybór rodzajów u gości nie zajmuje kolejki ani miejsca pełnych plików. Leży w pamięci dem i liczy się do jej limitu, a gdy w toku jest już 8 takich fragmentów, odpowiedź to `429`. Wybory różniące się dopiero poza fragmentem mają wspólny plik.
 Włączniki: `clean` (odtwarzanie bez dowolnych rodzajów, także dla gości; nie wymaga pobierania) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze. Gość nie dostaje `clean` w `features`, gdy sekcja `clean` jest ukryta na stronie utworu: tylko tam mógłby to wyłączyć.

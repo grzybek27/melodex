@@ -3,7 +3,8 @@
 analyse() ustala, gdzie są niechciane treści. Szuka ich w słowach rozpoznanych ze śpiewu (te mają czasy) i w tekście utworu,
 który układa obok rozpoznania, żeby znaleźć jego miejsce w nagraniu. Czego nie da się umiejscowić, trafia do `lost`, nigdy nie znika po cichu.
 CleanService przygotowuje plik: najpierw czasy słów, bo gdy nic nie znajdzie, nie trzeba kilkunastu minut rozdzielania, potem ścieżki i miks (mixes.py).
-Zlecenia leżą w tabeli `clean_jobs`, więc restart ich nie gubi.
+Zlecenia leżą w tabeli `clean_jobs`, więc restart ich nie gubi. Kontener separacji po swoim restarcie nie pamięta kolejki, dlatego
+zgubioną pracę zlecamy jeszcze raz. Tego, co administrator sam usunął z kolejki, już nie (drop).
 """
 from __future__ import annotations
 
@@ -13,11 +14,12 @@ import sqlite3
 import threading
 import time
 from collections import Counter
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from . import asr, content_rules as rules, db, demo, edits, mixes, pitch, stems
 from .scanner import utcnow
@@ -28,6 +30,7 @@ log = logging.getLogger(__name__)
 VULGAR = rules.BITS["vulgar"]
 BEFORE, AFTER = 0.25, 0.05   # zapas wokół słowa: rozpoznanie podaje czasy zwykle o 0,1 s za późno (tools/content/CZASY.md)
 JOIN = 0.3                   # krótszej przerwy między wyciszeniami nie warto odsłaniać
+NO_LENGTH, GUESS = 0.05, 0.3   # słowo krótsze niż NO_LENGTH ma źle zmierzony koniec, więc przyjmujemy GUESS
 WORD_GAP = 6.0               # w takiej najwyżej przerwie szukamy słowa, którego rozpoznanie nie usłyszało
 SHORT_GAP = 0.25             # w krótszej przerwie żadne słowo się nie mieści
 LINE_MAX = 15.0              # dłuższy „wers” to źle ułożone teksty
@@ -36,6 +39,9 @@ MAX_SAME = 200_000           # tyle par jednakowych słów difflib porównuje je
 SAME = 0.5                   # tyle wspólnego czasu i to jest to samo miejsce
 POLL, IDLE = 3.0, 60.0
 OFFLINE_LIMIT = 30 * 60
+STEM_TRIES = 3               # tyle razy wysyłamy utwór do rozdzielenia, gdy kontener go gubi
+MIX_TRIES, MIX_PAUSE = 3, 60.0   # tyle razy i nie częściej robimy sam plik, zanim uznamy, że się nie da
+REDO = "clean_redo"          # ustawienie: utwory rozdzielane od nowa (id: kiedy powstały dotychczasowe ścieżki), których pliki z wyciszeniami trzeba potem zrobić jeszcze raz
 
 
 class Place(NamedTuple):
@@ -55,6 +61,7 @@ class Analysis:
     places: tuple[Place, ...] = ()
     skipped: tuple[Place, ...] = ()
     lost: tuple[tuple[str, str], ...] = ()
+    length: float = 0.0      # ile trwa nagranie; 0 = nie wiadomo
 
     def found(self, mask: int) -> list[str]:
         have = {p.kind for p in self.places} | {kind for kind, _ in self.lost}
@@ -63,14 +70,11 @@ class Analysis:
     def unplaced(self, mask: int) -> int:
         return sum(bool(mask & rules.BITS[kind]) for kind, _ in self.lost)
 
-    def spans(self, mask: int, duration: float | None) -> tuple[tuple[float, float], ...]:
-        """Kiedy wokal ma milczeć: z zapasem, po kolei i bez zachodzenia na siebie."""
+    def spans(self, mask: int) -> tuple[tuple[float, float], ...]:
+        """Kiedy wokal ma milczeć: z zapasem, po kolei i bez zachodzenia na siebie. Tekst z dłuższej wersji utworu może mieć miejsca po końcu nagrania."""
         out: list[list[float]] = []
-        for p in sorted(p for p in self.places if mask & rules.BITS[p.kind]):
+        for p in sorted(p for p in self.places if mask & rules.BITS[p.kind] and not 0 < self.length < p.start):
             a, b = max(0.0, p.start - BEFORE), p.end + AFTER
-            b = min(b, duration) if duration else b
-            if b <= a:
-                continue
             if out and a - out[-1][1] < JOIN:
                 out[-1][1] = max(out[-1][1], b)
             else:
@@ -155,6 +159,7 @@ def analyse(text: str, language: str | None, lines_json: str | None, words_json:
     places: list[Place] = []
 
     def add(start: float, end: float, kind: str, quote: str, source: str) -> None:
+        end = start + GUESS if end - start < NO_LENGTH else end
         if not any(p.kind == kind and _same(p.start, p.end, start, end) for p in places):
             places.append(Place(start, end, kind, quote, source))
 
@@ -198,7 +203,8 @@ def analyse(text: str, language: str | None, lines_json: str | None, words_json:
 
     sung = text or "\n".join(heard_lines)
     checked = manual is not None or bool(places or left) or bool(sung) and (bool(kinds) or rules.known_language(sung, language))
-    return Analysis(checked, None if checked else "language" if sung else "no_text", words_json is not None, tuple(sorted(places)), tuple(sorted(skipped)), tuple(left))
+    return Analysis(checked, None if checked else "language" if sung else "no_text", words_json is not None, tuple(sorted(places)), tuple(sorted(skipped)), tuple(left),
+                    max((line[-1][1] for line in heard), default=0.0))
 
 
 # --- przygotowywanie pliku -------------------------------------------------------------------
@@ -208,6 +214,8 @@ OLD_STEMS = "Kontener separacji nie podaje czasów słów. Zaktualizuj go w Usta
 NO_PLACE = "W tekście są takie treści, ale nie wiadomo, w którym miejscu nagrania."
 OFFLINE = "Kontener separacji jest niedostępny."
 GONE = "Kontener separacji był zbyt długo niedostępny."
+PAUSED = "Kolejka kontenera separacji jest wstrzymana."
+REMOVED = "Usunięto z kolejki."
 NO_LEVEL = "Ten utwór nie ma wyrównanego podkładu. Wybierz oryginalny albo rozdziel go ponownie."
 
 
@@ -231,6 +239,11 @@ class CleanService:
         self._wake, self._stop = threading.Event(), threading.Event()
         self._steps: dict[tuple[int, str], dict] = {}      # postęp zleceń do pokazania; odtwarza się sam po restarcie
         self._offline: dict[tuple[int, str], float] = {}
+        self._tries: dict[tuple[int, str], tuple[int, float]] = {}      # ile razy robiliśmy sam plik i od kiedy wolno znowu
+        self._status: dict | None = None                   # stan kontenera, czytany najwyżej raz na obieg pętli
+        self.on_redo = lambda track: None                  # utwór ma nowe ścieżki: demo_api.py usuwa wtedy dema zrobione z poprzednich
+        lyrics.on_cancel = lambda conn, track_id: self.drop(conn, lambda i: i == track_id, "words")
+        files.precious = mixes.MUTED
         self._cuts: dict[str, str] = {}                    # wycinane fragmenty demo: processing | error
         self._lock, self._cutting = threading.Lock(), threading.Lock()
 
@@ -245,12 +258,15 @@ class CleanService:
     def analysis(self, conn: sqlite3.Connection, track) -> Analysis:
         text = conn.execute("SELECT text, lines, language FROM lyrics WHERE track_id = ?", (track["id"],)).fetchone()
         manual = conn.execute("SELECT kinds FROM content_manual WHERE track_id = ?", (track["id"],)).fetchone()
-        return analyse(text["text"] if text else "", text["language"] if text else None, text["lines"] if text else None,
-                       self._marked(conn, "track_words", "lines", track), manual[0] if manual else None, self._marked(conn, "clean_edits", "places", track))
+        a = analyse(text["text"] if text else "", text["language"] if text else None, text["lines"] if text else None,
+                    self._marked(conn, "track_words", "lines", track), manual[0] if manual else None, self._marked(conn, "clean_edits", "places", track))
+        # Długość z tagów bywa zaniżona (MP3 o zmiennym bitrate bez nagłówka), a wtedy słowa z końca utworu zostałyby słyszalne.
+        measured = conn.execute("SELECT seconds FROM track_demos WHERE track_id = ? AND mtime = ?", (track["id"], track["mtime"])).fetchone()
+        return replace(a, length=max(track["duration"], a.length, measured and measured[0] or 0) if track["duration"] else 0.0)
 
     def spec(self, conn: sqlite3.Connection, track, spec: mixes.Spec) -> mixes.Spec:
         a = self.analysis(conn, track)
-        return replace(narrow(a, spec), spans=a.spans(spec.clean, track["duration"]))
+        return replace(narrow(a, spec), spans=a.spans(spec.clean))
 
     def edits(self, conn: sqlite3.Connection, track) -> dict:
         return {"add": [], "skip": [], "done": [], **json.loads(self._marked(conn, "clean_edits", "places", track) or "{}")}
@@ -284,7 +300,10 @@ class CleanService:
         cfg = self.settings(conn)
         if not cfg["enabled"]:
             raise Problem("Separacja jest wyłączona.")
-        out, spans = [], a.spans(spec.clean, track["duration"])
+        out, spans = [], a.spans(spec.clean)
+        if self._base(track, replace(narrow(a, spec), spans=spans)):
+            return out
+        worker = self.worker.status()
         if not a.timed:
             why = self._words_problem(conn, track)
             if why is None:
@@ -293,16 +312,21 @@ class CleanService:
                 raise Problem(why)
         elif not spans:
             raise Problem(NO_PLACE if a.checked else unknown(a))
-        job = self.worker.job(track)
-        if job is None or job["status"] != "ready":
-            if not track["duration"] or track["duration"] > cfg["max_minutes"] * 60:
-                raise Problem(f"Separacja działa dla utworów do {cfg['max_minutes']} min.")
-            out.append("stems")
-        elif not self.worker.status().get("mix"):
+        if not worker.get("mix"):       # zanim zacznie rozdzielać, bo bez tego nie zrobimy pliku
             raise Problem("Kontener separacji wymaga aktualizacji.")
-        else:
+        job = self.worker.job(track)
+        if stems.usable(job):
             self._backing(job, spec)
+        elif not track["duration"] or track["duration"] > cfg["max_minutes"] * 60:
+            raise Problem(f"Separacja działa dla utworów do {cfg['max_minutes']} min.")
+        else:
+            out.append("stems")
         return out
+
+    def _base(self, track, spec: mixes.Spec) -> Path | None:
+        """Gotowy plik w oryginalnej tonacji. Inną da się zrobić z niego, gdy kontener usunął już ścieżki albo jest wyłączony."""
+        file = mixes.status(self.files, track, replace(spec, semitones=0), None) if spec.semitones and spec.spans else None
+        return file.out_path if file and file.status == "ready" else None
 
     def _backing(self, job: dict, spec: mixes.Spec) -> None:
         if spec.levelled and not (spec.backing in job["files"] and self.worker.status().get("mix_level")):
@@ -314,7 +338,7 @@ class CleanService:
         """status: unchecked | clean (nic nie znaleziono) | none | queued | processing | ready | error.
         Czasy słów i rozdzielenie są wspólne dla całego utworu, więc bez `shared=False` widać też postęp zlecenia innego wyboru rodzajów."""
         a, mask, name = self.analysis(conn, track), spec.clean, spec.name
-        spec = replace(narrow(a, spec), spans=a.spans(mask, track["duration"]))    # zlecenie zostaje pod nazwą, pod którą je złożono (name)
+        spec = replace(narrow(a, spec), spans=a.spans(mask))    # zlecenie zostaje pod nazwą, pod którą je złożono (name)
         out = {"name": spec.name, "label": spec.label, "status": "none", "step": None, "progress": 0, "queue_position": 0, "found": a.found(mask), "present": a.found(rules.ALL),
                "muted": len(spec.spans), "unplaced": a.unplaced(mask), "missing": [], "can_order": False, "message": None}
         file = mixes.status(self.files, track, spec, None) if spec.spans else None
@@ -335,18 +359,16 @@ class CleanService:
             out["message"] = unknown(a)
         try:
             out["missing"] = self.missing(conn, track, a, spec)
-            out["can_order"] = may_order or not out["missing"]
-            if a.checked:
-                out["message"] = "Wersja z wyciszonymi słowami nie jest jeszcze przygotowana." + ("" if out["can_order"] else " Może ją przygotować administrator.")
         except (Problem, stems.Offline, stems.WorkerError) as exc:
             why = str(exc) if isinstance(exc, Problem) else OFFLINE
-            out["message"] = f"{out['message']} {why}" if out["message"] and out["message"] != why else why
-        # Niepowodzenie ma znaczenie, dopóki tego kroku brakuje. Drogie kroki są wspólne, więc cudze widzi ten, kto może je ponowić.
-        errors = [orders.get(name), *(orders.values() if may_order else ())] if out["missing"] else ()
+            return {**out, "message": f"{out['message']} {why}" if out["message"] and out["message"] != why else why}
+        out["can_order"] = may_order or not out["missing"]
+        if a.checked:
+            out["message"] = "Wersja z wyciszonymi słowami nie jest jeszcze przygotowana." + ("" if out["can_order"] else " Może ją przygotować administrator.")
+        # Niepowodzenie ma znaczenie, dopóki brakuje tego, co się nie udało. Drogie kroki są wspólne, więc cudze widzi ten, kto może je ponowić.
+        errors = [orders.get(name), *(orders.values() if may_order else ())] if out["missing"] else [file and file.error]
         failed = next(filter(None, errors), None)
-        if file or failed:
-            return {**out, "status": "error", "message": file.error if file else failed}
-        return out
+        return {**out, "status": "error", "message": failed} if failed else out
 
     def running(self, conn: sqlite3.Connection, track_id: int) -> dict | None:
         """Postęp drogiego kroku (words | stems) z dowolnego zlecenia tego utworu."""
@@ -370,13 +392,33 @@ class CleanService:
             self._mix(conn, track, spec)
             self._finished(conn, track["id"], spec.name)
             return
-        self._steps.pop((track["id"], spec.name), None)
+        self._forget((track["id"], spec.name))
         conn.execute("INSERT INTO clean_jobs(track_id, name) VALUES(?, ?) ON CONFLICT DO UPDATE SET error = NULL, asked_words = 0, asked_stems = 0 "
                      "WHERE error IS NOT NULL", (track["id"], spec.name))
         self._wake.set()
 
     def _mix(self, conn: sqlite3.Connection, track, spec: mixes.Spec) -> pitch.Job:
-        return mixes.request(self.files, self.worker, edits.in_file(conn, track), self.spec(conn, track, spec), None)
+        whole = self.spec(conn, track, spec)
+        return mixes.request(self.files, self.worker, edits.in_file(conn, track), whole, None, self._base(track, whole))
+
+    def _default(self, conn: sqlite3.Connection, track) -> None:
+        """O same wulgaryzmy proszą słuchacze bez własnych ustawień i goście. Kontener kiedyś usunie ścieżki, więc ta wersja powstaje, póki są."""
+        spec = mixes.Spec(0, (100, 100), VULGAR)
+        if self.spec(conn, track, spec).spans:
+            with suppress(pitch.TooBusy):
+                self._mix(conn, track, spec)
+
+    def drop(self, conn: sqlite3.Connection, which: Callable[[int], bool], *steps: str) -> None:
+        """Administrator usuwa z kolejki te kroki (words | stems) podanych utworów, więc zlecenia, które na nie czekają, nie mogą wysłać ich od nowa."""
+        for key in [tuple(row) for row in conn.execute("SELECT track_id, name FROM clean_jobs WHERE error IS NULL")]:
+            if which(key[0]) and self._steps.get(key, {"step": steps[0]})["step"] in steps:
+                self._fail(conn, key, REMOVED)
+
+    def redo(self, conn: sqlite3.Connection, track_id: int, job: dict) -> None:
+        """Ktoś zlecił rozdzielenie (`job`). Gotowe pliki z wyciszeniami powstały z poprzednich ścieżek: grają do końca pracy, a potem trzeba je zrobić od nowa."""
+        with db.transaction(conn):
+            db.set_setting(conn, REDO, {**db.get_setting(conn, REDO, {}), str(track_id): job.get("created")})
+        self._wake.set()
 
     # --- pętla --------------------------------------------------------------------------------
 
@@ -400,7 +442,8 @@ class CleanService:
 
     def step(self, conn: sqlite3.Connection) -> bool:
         """Jeden obieg po wszystkich zleceniach; True, gdy jest na co czekać."""
-        rows = conn.execute("SELECT * FROM clean_jobs WHERE error IS NULL").fetchall()
+        redone = self._redone(conn)
+        rows, self._status = conn.execute("SELECT * FROM clean_jobs WHERE error IS NULL").fetchall(), None
         for row in rows:
             key = (row["track_id"], row["name"])
             try:
@@ -408,32 +451,74 @@ class CleanService:
                 self._offline.pop(key, None)
                 if done:
                     self._finished(conn, *key)
-                    self._steps.pop(key, None)
+                    self._forget(key)
             except stems.WorkerError as exc:
                 if exc.status == 429:                   # pełna kolejka: czeka, aż się zwolni
                     self._offline.pop(key, None)
                 elif exc.status not in (503, 507) or self._too_long(key):
                     self._fail(conn, key, exc.detail)
+                else:
+                    self._hold(key, exc.detail)
             except stems.Offline:
                 if self._too_long(key):
                     self._fail(conn, key, GONE)
+                else:
+                    self._hold(key, OFFLINE)
             except pitch.TooBusy:
                 pass
             except Problem as exc:
                 self._fail(conn, key, str(exc))
+            except OSError as exc:
+                log.warning("Wersja z wyciszeniami %s/%s: nie można odczytać utworu: %s", *key, exc)
+                self._fail(conn, key, "Nie udało się odczytać pliku utworu.")
             except Exception as exc:
                 log.warning("Wersja z wyciszeniami %s/%s nieudana: %s", *key, exc)
                 self._fail(conn, key, "Nie udało się przygotować tej wersji.")
-        return bool(rows)
+        return bool(rows) or redone
+
+    def _redone(self, conn: sqlite3.Connection) -> bool:
+        """Usuwa pliki z wyciszeniami utworów, które mają już nowe ścieżki. True, gdy na któreś jeszcze czekamy."""
+        waiting = False
+        for track_id, before in db.get_setting(conn, REDO, {}).items():
+            track = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+            try:
+                job = self.worker.job(track) if track else None
+            except (stems.Offline, stems.WorkerError):
+                waiting = True
+                continue
+            if job and job["status"] in ("queued", "processing"):
+                waiting = True
+                continue
+            with db.transaction(conn):
+                db.set_setting(conn, REDO, {i: made for i, made in db.get_setting(conn, REDO, {}).items() if i != track_id})
+            # Bez ścieżek nie byłoby z czego zrobić plików, a po nieudanym rozdzielaniu kontener oddaje poprzednie, z tą samą datą.
+            if stems.usable(job) and (job.get("created") is None or job["created"] != before):
+                self.on_redo(track)
+                if self.files.discard(track, mixes.MUTED):
+                    self._default(conn, track)
+        return waiting
 
     def _too_long(self, key: tuple[int, str]) -> bool:
         """Czy kontener nie działa już od OFFLINE_LIMIT."""
         return time.monotonic() - self._offline.setdefault(key, time.monotonic()) > OFFLINE_LIMIT
 
+    def _hold(self, key: tuple[int, str], why: str) -> None:
+        """Zlecenie czeka na coś innego niż kolej: postęp zostaje, a obok widać powód."""
+        step = self._steps.get(key) or {"step": "words", "status": "queued", "progress": 0.0, "queue_position": 0}
+        self._steps[key] = {**step, "message": f"{why.rstrip('.')}. Próbuję dalej."}
+
+    def _forget(self, key: tuple[int, str]) -> None:
+        for known in (self._steps, self._offline, self._tries):
+            known.pop(key, None)
+
     def _fail(self, conn: sqlite3.Connection, key: tuple[int, str], message: str) -> None:
-        conn.execute("UPDATE clean_jobs SET error = ? WHERE track_id = ? AND name = ?", (message, *key))
-        self._steps.pop(key, None)
-        self._offline.pop(key, None)
+        conn.execute("UPDATE clean_jobs SET error = ? WHERE track_id = ? AND name = ? AND error IS NULL", (message, *key))
+        self._forget(key)
+
+    def _worker_status(self) -> dict:
+        if self._status is None:
+            self._status = self.worker.status()
+        return self._status
 
     def _advance(self, conn: sqlite3.Connection, row) -> bool:
         track, spec, key = conn.execute("SELECT * FROM tracks WHERE id = ?", (row["track_id"],)).fetchone(), mixes.parse(row["name"]), (row["track_id"], row["name"])
@@ -443,47 +528,69 @@ class CleanService:
             raise Problem("Separacja jest wyłączona.")
 
         def show(step: str, job) -> bool:
-            self._steps[key] = {"step": step, "status": "processing" if job["status"] == "processing" else "queued",
-                                "progress": round(job["progress"], 3), "queue_position": job["queue_position"]}
+            queued = job["status"] != "processing"
+            self._steps[key] = {"step": step, "status": "queued" if queued else "processing", "progress": round(job["progress"], 3), "queue_position": job["queue_position"],
+                                **({"message": PAUSED} if queued and (self._worker_status().get("config") or {}).get("paused") else {})}
             return False
 
-        def asked(column: str) -> None:
-            conn.execute(f"UPDATE clean_jobs SET {column} = 1 WHERE track_id = ? AND name = ?", key)
+        def asked(column: str, times: int) -> None:
+            conn.execute(f"UPDATE clean_jobs SET {column} = ? WHERE track_id = ? AND name = ?", (times, *key))
 
         waiting = {"status": "queued", "progress": 0.0, "queue_position": 0}
-        spans = a.spans(spec.clean, track["duration"])
+        spans = a.spans(spec.clean)
         if not a.timed and (not a.checked or a.found(spec.clean)):
-            why = None if row["asked_words"] else self._words_problem(conn, track)
+            self._worker_status()       # wyłączony kontener: Offline i OFFLINE_LIMIT, a nie od razu błąd ani czekanie bez końca
+            sent = row["asked_words"] and self._marked(conn, "asr_jobs", "state", track) is not None    # plik podmieniony w trakcie: poprzednie rozpoznanie go nie dotyczy
+            why = None if sent else self._words_problem(conn, track)
             if words["status"] in ("queued", "processing") and asr.config(conn)["enabled"]:
-                self.worker.status()        # wyłączony kontener: Offline i OFFLINE_LIMIT, inaczej zlecenie czekałoby bez końca
+                if refused := self.lyrics.refusal(track["id"]):
+                    raise refused
                 conn.execute("UPDATE asr_jobs SET manual = MAX(manual, 1) WHERE track_id = ? AND state = 'waiting'", (track["id"],))   # nie czeka za biblioteką
+                if not sent:
+                    asked("asked_words", 1)     # zlecone wcześniej przez kogoś innego: niepowodzenie dotyczy też tego zlecenia
                 return show("words", words)
-            if row["asked_words"]:
+            if sent:
                 why = "Nie udało się rozpoznać czasów słów."
             if why is None:
                 self.lyrics.order_words(conn, track)
-                asked("asked_words")
+                asked("asked_words", 1)
                 return show("words", waiting)
             if not spans:
                 raise Problem(why)
         if not spans:
             return True             # nie ma czego wyciszać albo nie wiadomo gdzie; powód podaje na bieżąco state()
-        job = self.worker.job(track)
+        job, tries = self.worker.job(track), row["asked_stems"]
         if job is None or job["status"] == "error":
-            if row["asked_stems"]:
+            # Błąd to wynik pracy, a brak zadania znaczy tylko, że kontener się zrestartował i zgubił kolejkę.
+            if job and tries or tries >= STEM_TRIES:
                 raise Problem((job or {}).get("error") or "Rozdzielanie zostało przerwane.")
             show("stems", waiting)  # zanim kontener przyjmie utwór, bo kolejka bywa pełna
-            self.worker.order(edits.in_file(conn, track))
-            asked("asked_stems")
+            if conn.execute("SELECT 1 FROM clean_jobs WHERE track_id = ? AND name = ? AND error IS NULL", key).fetchone():      # przed chwilą mogło zniknąć z kolejki
+                self.worker.order(edits.in_file(conn, track))
+                asked("asked_stems", tries + 1)
             return False
-        if job["status"] != "ready":
+        if not stems.usable(job):
+            if not tries:
+                asked("asked_stems", 1)
             return show("stems", job)
         self._backing(job, spec)
+        last, (tries, again) = mixes.status(self.files, track, self.spec(conn, track, spec), None), self._tries.get(key, (0, 0.0))
+        if last and last.status == "error":     # brak miejsca czy przerwa w pracy kontenera mija po chwili, a reszta powtarzałaby się bez końca
+            if tries >= MIX_TRIES:
+                raise Problem(last.error)
+            if time.monotonic() < again:
+                self._steps[key] = {"step": "mix", **waiting}
+                self._hold(key, last.error)
+                return False
+            last = None
         file = self._mix(conn, track, spec)
-        if file.status == "error":
-            raise Problem(file.error)
-        self._steps[key] = {"step": "mix", "status": file.status, "progress": round(file.progress, 3), "queue_position": 0}
-        return file.status == "ready"
+        if last is None:
+            self._tries[key] = tries + 1, time.monotonic() + MIX_PAUSE
+        self._steps[key] = {"step": "mix", "status": "processing" if file.status == "processing" else "queued", "progress": round(file.progress, 3), "queue_position": 0}
+        if file.status != "ready":
+            return False
+        self._default(conn, track)
+        return True
 
     # --- demo -----------------------------------------------------------------------------------
 
@@ -491,7 +598,7 @@ class CleanService:
         """Fragment demo bez wybranych treści. (status, plik, {muted, unplaced, message, version}); plain = zwykłe demo jest w porządku, refused = nie wiadomo, co wyciszyć.
         Dema słucha się bez konta, a rodzajów można zaznaczyć dowolnie dużo, więc powstaje sam fragment, nigdy plik całego utworu."""
         a = self.analysis(conn, track)
-        spans, lost = a.spans(mask, track["duration"]), a.unplaced(mask)
+        spans, lost = a.spans(mask), a.unplaced(mask)
         inside = tuple(s for s in spans if s[1] > plan.start and s[0] < plan.start + plan.duration)
         info = {"muted": len(inside), "unplaced": lost, "message": None}
         if a.checked and not lost and not inside:

@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import csv
 import io
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool
 
@@ -13,7 +13,7 @@ from . import db, trends
 from .quality_api import cell
 
 URL = "/api/settings/trends"
-Period = Literal["7", "30", "90", "12m"]
+Period = Annotated[str, Query(pattern=r"^(7|30|90|12m|20\d\d-(0[1-9]|1[0-2]))$")]   # liczba dni, dwanaście miesięcy albo wybrany miesiąc
 
 
 class TrendSettings(BaseModel):
@@ -31,12 +31,17 @@ def register(app: FastAPI) -> None:
     def private(content: dict) -> JSONResponse:
         return JSONResponse(content, headers={"Cache-Control": "no-store"})
 
+    def started(period: Period = "30") -> str:
+        if period not in trends.PERIODS and period > trends.today().isoformat()[:7]:
+            raise HTTPException(422, "Ten miesiąc jeszcze się nie zaczął")
+        return period
+
     @app.get(URL, dependencies=admin)
-    def get_trends(period: Period = "30", conn=Depends(get_conn)):
+    def get_trends(period: str = Depends(started), conn=Depends(get_conn)):
         return private(trends.report(conn, period))
 
     @app.get(f"{URL}/csv", dependencies=admin)
-    def export(kind: Literal["days", "tracks"], period: Period = "30", conn=Depends(get_conn)):
+    def export(kind: Literal["days", "tracks"], period: str = Depends(started), conn=Depends(get_conn)):
         if kind == "days":
             keys = trends.KINDS + trends.ACCOUNTS
             table = [["Dzień", "Odsłuchy", "W tym dema", "Pobrania", "Nowe konta", "Aktywne konta"]]

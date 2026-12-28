@@ -1017,6 +1017,12 @@ class DemoService:
         files = self._files()
         return {"files": len(files), "used_bytes": sum(st.st_size for _, st in files)}
 
+    def discard_variants(self, track_id: int) -> None:
+        """Dema z podkładu, wokalu i z wyciszeniami powstały z poprzednich ścieżek utworu. Następny odsłuch zrobi je z nowych."""
+        for p, _ in self._files():
+            if int(FILE_RE.fullmatch(p.name)[2]) == track_id and re.search("_[a-z]", p.name):
+                p.unlink(missing_ok=True)
+
     def set_limit(self, mb: int) -> None:
         self.cache_limit = mb * 1024 * 1024
         self._cleanup()

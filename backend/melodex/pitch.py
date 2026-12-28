@@ -90,6 +90,7 @@ class PitchService:
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.cache_limit = cache_limit_mb * 1024 * 1024
+        self.precious: re.Pattern | None = None     # pliki, których ponowne zrobienie bywa drogie, po nazwie
         self.rubberband = _has_rubberband()
         _drop_temp(self.cache_dir)
         self._jobs: dict[str, Job] = {}
@@ -163,7 +164,8 @@ class PitchService:
                 self._cleanup(keep=job.out_path)
             except Exception as exc:
                 log.warning("Transpozycja %s nieudana: %s", job.key, exc)
-                job.status, job.error = "error", "Nie udało się przetworzyć utworu"
+                job.error = str(exc) if isinstance(exc, Failed) else "Nie udało się przetworzyć utworu"
+                job.status = "error"
                 tmp.unlink(missing_ok=True)
             finally:
                 with self._lock:  # gotowe zadania nie muszą wisieć w pamięci — plik jest w cache
@@ -254,6 +256,11 @@ class PitchService:
             self._jobs.clear()  # zostały tylko nieudane zadania ze ścieżkami w starym folderze
         self.adopt(old)
 
+    def discard(self, track: dict, name: re.Pattern) -> bool:
+        """Usuwa gotowe pliki tego utworu, których nazwa pasuje do `name`. Następny odsłuch zrobi je od nowa. True, gdy jakieś były."""
+        start = self._key(track, 0).removesuffix("+0")
+        return any([_discard(p) for p, _ in self._files(self.cache_dir) if p.name.startswith(start) and name.search(p.name)])
+
     def adopt(self, old: Path) -> None:
         """Przenosi w tle pliki z poprzedniego folderu (także dokończenie po restarcie usługi)."""
         if old == self.cache_dir or not old.is_dir():
@@ -290,10 +297,14 @@ class PitchService:
             self._cleanup()
 
     def _cleanup(self, keep: Path | None = None) -> None:
-        """Usuwa najdawniej używane pliki, gdy cache przekroczy limit. `keep` (świeży render) zostaje zawsze."""
+        """Usuwa najdawniej używane pliki, gdy cache przekroczy limit. `keep` (świeży render) zostaje zawsze.
+        Pliki `precious` idą na koniec, dopóki zajmują najwyżej połowę limitu: inaczej wypchnęłyby każdą zwykłą tonację."""
         files = self._files(self.cache_dir)
-        total = sum(st.st_size for _, st in files)
-        for p, st in files:
+        total, room, last = sum(st.st_size for _, st in files), self.cache_limit / 2, set()
+        for p, st in reversed(files):
+            if self.precious and self.precious.search(p.name) and (room := room - st.st_size) >= 0:
+                last.add(p)
+        for p, st in sorted(files, key=lambda f: f[0] in last):
             if total <= self.cache_limit:
                 break
             if p != keep and _discard(p):
@@ -336,6 +347,10 @@ def check_writable(folder: Path) -> None:
     probe = folder / ".melodex-zapis"
     probe.write_bytes(b"ok")
     probe.unlink()
+
+
+class Failed(Exception):
+    """Nieudany render z powodem, który można pokazać człowiekowi."""
 
 
 class Busy(Exception):

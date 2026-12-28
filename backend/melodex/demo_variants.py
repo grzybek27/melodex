@@ -244,7 +244,7 @@ class StemDemos:
     def _source(self, job: Job, track: dict, plan: demo.Plan) -> tuple[str, float] | None:
         """(klucz gotowej ścieżki, gdzie w niej zaczyna się demo) albo None, gdy trzeba poczekać."""
         whole = self.client.job(track)
-        if whole and whole["status"] == "ready":
+        if stems.usable(whole):
             return self.client.key(track), plan.start
         if whole and whole["status"] in ("queued", "processing"):  # cały utwór i tak zaraz będzie rozdzielony
             job.status, job.fragment = whole["status"], None

@@ -30,6 +30,36 @@ class WorkerError(Exception):
         self.status, self.detail = status, detail
 
 
+class Unreadable(OSError):
+    """Nie da się odczytać wysyłanego pliku, np. zniknął folder sieciowy. Kontener separacji działa."""
+
+
+class _Upload:
+    """Wysyłany plik. Bez tego błąd odczytu wyglądałby jak zerwane połączenie z kontenerem."""
+
+    def __init__(self, file):
+        self._file = file
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            return self._file.read(size)
+        except OSError as exc:
+            raise Unreadable(*exc.args) from exc
+
+
+def usable(job: dict | None) -> bool:
+    """Czy ścieżki da się już wziąć. Podczas ponownego rozdzielania kontener dalej oddaje poprzednie."""
+    return bool(job and job["files"])
+
+
+def _reason(raw: bytes) -> str:
+    try:
+        detail = json.loads(raw)["detail"]
+    except (ValueError, TypeError, KeyError):
+        detail = None
+    return detail if isinstance(detail, str) else "Błąd usługi separacji"
+
+
 class _UnixConnection(http.client.HTTPConnection):
     def __init__(self, path: str, timeout: float):
         super().__init__("melodex-stems", timeout=timeout)
@@ -64,10 +94,13 @@ class StemsClient:
             raise Offline() from exc
         try:
             try:
-                conn.request(method, url, body=body, headers=headers or {})
+                conn.request(method, url, body=_Upload(body) if hasattr(body, "read") else body, headers=headers or {})
             except (BrokenPipeError, ConnectionResetError):
                 pass  # usługa odrzuciła przesyłany plik przed końcem — odpowiedź (np. 429) czeka w gnieździe
             return conn, conn.getresponse()
+        except Unreadable:
+            conn.close()
+            raise
         except (OSError, http.client.HTTPException) as exc:
             conn.close()
             raise Offline() from exc
@@ -80,14 +113,12 @@ class StemsClient:
             raise Offline() from exc
         finally:
             conn.close()
-        try:
-            data = json.loads(raw) if raw else None
-        except ValueError:
-            data = None
         if resp.status >= 400:
-            detail = data.get("detail") if isinstance(data, dict) else None
-            raise WorkerError(resp.status, detail if isinstance(detail, str) else "Błąd usługi separacji")
-        return data
+            raise WorkerError(resp.status, _reason(raw))
+        try:
+            return json.loads(raw) if raw else None
+        except ValueError:
+            return None
 
     # --- operacje -------------------------------------------------------------------
 
@@ -153,9 +184,9 @@ class StemsClient:
         # Plik miksera powstaje przy pierwszym użyciu, więc odpowiedź może przyjść po kilku sekundach.
         conn, resp = self._open(method, f"/jobs/{key}/{stem}", headers=headers, timeout=300 if stem.startswith("mix") else 30)
         if resp.status >= 400 and resp.status != 416:
-            resp.read()
+            raw = resp.read()
             conn.close()
-            raise WorkerError(resp.status, "Ta ścieżka nie jest jeszcze gotowa")
+            raise WorkerError(resp.status, "Ta ścieżka nie jest jeszcze gotowa" if resp.status == 404 else _reason(raw))
         out = {k: v for k, v in resp.getheaders() if k.lower() in _PASS_HEADERS}
 
         def chunks() -> Iterator[bytes]:

@@ -89,6 +89,7 @@ export const SETTINGS = [
   { cat: 'kolejka', section: 'settings-queue-recent', title: 'Ostatnio ukończone zadania', text: 'Kiedy się skończyły i ile trwały.', words: 'historia gotowe czas trwania kolejka separacja teksty' },
 
   { cat: 'statystyki', section: 'settings-trends', title: 'Ruch w sklepie', text: 'Odsłuchy, pobrania i konta dzień po dniu, z porównaniem do poprzedniego okresu.', words: 'statystyki w czasie wykres trend tydzień miesiąc rok aktywne nowe konta popularne najpopularniejsze porównanie' },
+  { cat: 'statystyki', section: 'settings-trends', target: 'trends-month', title: 'Raport z miesiąca', text: 'Odsłuchy, pobrania i najpopularniejsze utwory z wybranego miesiąca.', words: 'miesięczny kalendarzowy styczeń luty marzec kwiecień maj czerwiec lipiec sierpień wrzesień październik listopad grudzień' },
   { cat: 'statystyki', section: 'settings-trends', target: 'trends-csv-days', title: 'Eksport statystyk', text: 'Liczby dzień po dniu albo według utworów, do arkusza.', words: 'csv arkusz pobierz raport' },
   { cat: 'statystyki', section: 'settings-overview', title: 'Statystyki biblioteki', text: 'Rozmiar biblioteki, jakość plików i rankingi utworów.', words: 'wykresy podsumowanie odsłuchy pobrania liczniki najczęściej' },
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-clear', title: 'Wyczyść statystyki', text: 'Zeruje liczniki odsłuchów i pobrań.', words: 'reset resetuj zerowanie wyzeruj czyszczenie kasuj usuń ranking historia' },

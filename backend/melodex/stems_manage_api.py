@@ -109,7 +109,7 @@ def register(app: FastAPI) -> None:
                     if r is None or W.key(r) != key:
                         message = "Od nowa można rozdzielić tylko całe utwory, które nadal są w bibliotece."
                         continue
-                    W.order(edits.in_file(conn, r), body.model, again=True)
+                    app.state.clean.redo(conn, r["id"], W.order(edits.in_file(conn, r), body.model, again=True))
                 done += 1
             except stems.WorkerError as exc:
                 if exc.status == 404:

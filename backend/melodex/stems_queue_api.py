@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Path
 from pydantic import BaseModel
 
-from . import asr, stems, stems_queue_view
+from . import asr, clean, stems, stems_queue_view
 
 LIMIT = 200     # tyle pozycji pokazuje panel; `total` podaje wszystkie
 Key = Path(pattern=r"^\d{1,18}_\d{1,18}$")
@@ -65,6 +65,7 @@ def register(app: FastAPI) -> None:
 
     W: stems.StemsClient = app.state.stems
     A: asr.AsrService = app.state.asr
+    C: clean.CleanService = app.state.clean
     ADMIN = [Depends(require_admin)]
 
     def lyrics_track(conn, key: str):
@@ -115,6 +116,7 @@ def register(app: FastAPI) -> None:
         if r is not None:
             A.cancel(conn, r, only_job=True)
         else:
+            stems_queue_view.forget_orders(C, conn, kind, key)
             drop(kind, key)
         return queue_out(conn)
 
@@ -131,6 +133,8 @@ def register(app: FastAPI) -> None:
         jobs = worker_queue(W)["jobs"]
         running = [r["id"] for j in jobs if j["kind"] == "lyrics" and j["status"] == "processing" and (r := lyrics_track(conn, j["key"])) is not None]
         kept = json.dumps(running)
+        busy = {stems_queue_view.id_of(j["key"]) for j in jobs if j["status"] == "processing" and not stems_queue_view.is_fragment(j["key"])}
+        C.drop(conn, lambda track_id: track_id not in busy, "words", "stems")      # także te, na które w kontenerze nie było jeszcze miejsca
         # Bieżący utwór z biblioteki przestaje do niej należeć, bo koniec przebiegu by go przerwał.
         conn.execute("UPDATE asr_jobs SET demand=1 WHERE state='waiting' AND manual=0 AND track_id IN (SELECT value FROM json_each(?))", (kept,))
         app.state.processing.drop_task(conn, "lyrics")

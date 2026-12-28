@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from melodex import db, stems
+from melodex import clean, db, stems
 from test_api import library, login, tracks  # noqa: F401 — fixture library
 from test_stems import env  # noqa: F401
 
@@ -108,6 +108,8 @@ def test_batch(q):
     assert (r["done"], r["skipped"]) == (1, 1) and "nadal są w bibliotece" in r["message"]
     method, path, query = [x for x in w.asked if x[0] == "POST"][-1]
     assert path == f"/jobs/{keys[0]}" and (query["model"], query["again"]) == ("drugi", "true")
+    with db.closing(db.connect(c.app.state.settings.db_path)) as conn:
+        assert db.get_setting(conn, clean.REDO) == {str(items[0]["id"]): None}     # wersje z wyciszeniami powstaną z nowych ścieżek
     w.places = 1
     r = c.post(f"{URL}/results/batch", json={"action": "again", "keys": keys[:3]}).json()
     assert (r["done"], r["skipped"]) == (1, 2) and "Zlecono 1 z 3" in r["message"]
