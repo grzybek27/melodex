@@ -8,9 +8,16 @@ import { UNDO_MS } from './list-tools.js';
 import { navigate, parseHash, render } from '../router.js';
 import { session } from '../session.js';
 
-const LISTS = '#/me/listy', TRASH = '#/me/kosz';
+const LISTS = '#/me/listy';
 const NAMED = 3;
 const people = (names) => names.slice(0, NAMED).join(', ') + (names.length > NAMED ? ` i ${plural(names.length - NAMED, 'inna osoba', 'inne osoby', 'innych osób')}` : '');
+
+let shown = null;
+/** Jeden komunikat o koszu naraz: starszy mówiłby już nieprawdę, a na telefonie zasłaniałby listy. Bez tekstu tylko zamyka poprzedni. */
+export function tell(text, opts) {
+  shown?.close();
+  shown = text ? toast(text, { type: 'ok', ...opts }) : null;
+}
 
 /** Pytanie mówi, co się naprawdę stanie, także ze współtwórcami, więc najpierw ich wczytuje. `opener`: przycisk, do którego wraca fokus. */
 export async function deleteListDialog(list, opener) {
@@ -31,8 +38,8 @@ export async function deleteListDialog(list, opener) {
         throw e;
       });
       navigate(LISTS, { replace: true });
-      if (done?.trash_id) toast(`Lista „${list.name}” jest w koszu`, { type: 'ok', timeout: UNDO_MS, action: { label: 'Cofnij', run: () => undo(done.trash_id) } });
-      else toast(`Usunięto listę „${list.name}”`, { type: 'ok' });
+      if (done?.trash_id) tell(`Lista „${list.name}” jest w koszu`, { timeout: UNDO_MS, action: { label: 'Cofnij', run: () => undo(done.trash_id) } });
+      else tell(`Usunięto listę „${list.name}”`);
     },
   });
 }
@@ -41,13 +48,13 @@ async function undo(id) {
   let list;
   try { list = await accounts.restoreList(id); } catch (e) { actionFailed(e, 'Nie udało się przywrócić'); return; }
   await listRestored(list);
-  if (![LISTS, TRASH].includes(`#${parseHash().path}`)) return;
+  if (`#${parseHash().path}` !== LISTS) return;
   await render();
-  document.querySelector(`#view [href="${listHref(list)}"], #view h2`)?.focus();
+  document.querySelector(`#view [href="${listHref(list)}"]`)?.focus();
 }
 
 /** Menu z listami jest od razu aktualne, a komunikat prowadzi do listy, bo mogła dostać nowy adres. */
 export async function listRestored(list) {
-  toast(`Przywrócono listę „${list.name}”`, { type: 'ok', timeout: UNDO_MS, action: { label: 'Otwórz', run: () => navigate(listHref(list)) } });
+  tell(`Przywrócono listę „${list.name}”`, { timeout: 6000, action: { label: 'Otwórz', run: () => navigate(listHref(list)) } });
   await session.refreshLibrary().catch(() => {});
 }

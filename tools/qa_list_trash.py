@@ -11,6 +11,11 @@ FOCUS = "document.activeElement.getAttribute('aria-label') || document.activeEle
 CROWD = """([id, n]) => { const k = 'melodex-mock-accounts', db = JSON.parse(sessionStorage.getItem(k));
     db.lists = db.lists.filter((l) => l.id < 5000).concat(Array.from({ length: n }, (_, i) => ({ id: 5000 + i, owner: 3, name: `Obca ${i}`, description: '', updated_at: '2026-01-01T00:00:00Z', items: [], members: [id] })));
     sessionStorage.setItem(k, JSON.stringify(db)); }"""
+# Kosz Oli z `n` listami, każda następna usunięta dzień wcześniej, po miesiącu od nowa.
+FILL = """(n) => { const k = 'melodex-mock-accounts', db = JSON.parse(sessionStorage.getItem(k));
+    db.trash = Array.from({ length: n }, (_, i) => ({ id: 9000 + i, owner: 2, track_count: i, deleted_at: new Date(Date.now() - (i % 30) * 864e5 - 36e5).toISOString(), comments: [],
+      list: { id: 7000 + i, owner: 2, name: `Lista ${i + 1}`, description: '', updated_at: '2026-01-01T00:00:00Z', items: [] } }));
+    sessionStorage.setItem(k, JSON.stringify(db)); }"""
 
 
 def list_trash(browser, q, mobile=False):
@@ -19,7 +24,7 @@ def list_trash(browser, q, mobile=False):
     name = "telefon" if mobile else "komputer"
     q.go(page, "/?mock=1#/", 400)
     _as(page, OLA)
-    for step in (_undo, _whole, _trash, _keyboard, _limits, _gone, _clear, _switch):
+    for step in (_undo, _whole, _trash, _keyboard, _limits, _gone, _clear, _many, _switch):
         step(page, q, name)
     ctx.close()
 
@@ -125,7 +130,9 @@ def _trash(page, q, name):
         _question(page, q, text); _yes(page, q)
     q.check(tid("list-card").count() == 0 and tid("trash-link").inner_text().strip() == "Usunięte listy (3)", f"{name}: wejście do kosza jest także wtedy, gdy nie ma już żadnej listy")
     _look(page, q, name, "listy", True, ".actions .btn")
-    tid("trash-link").click(); expect(tid("trash-list")).to_have_count(3); page.wait_for_timeout(300)
+    q.check(tid("toast").count() == 1, f"{name}: po kilku usunięciach zostaje jeden komunikat")
+    tid("trash-link").click(); expect(tid("trash-list")).to_have_count(3); page.wait_for_timeout(400)
+    q.check(tid("toast").count() == 0, f"{name}: w koszu komunikat z „Cofnij” nie zasłania list")
     rows = tid("trash-list").all_inner_texts()
     q.check([n[:12] for n in _names(page, q)] == ["Najnowsze ta", "Na imprezę", "Do śpiewania"] and "Sama się uzupełnia" in rows[0] and "Wspólna" in rows[1], f"{name}: ostatnio usunięte są pierwsze, z oznaczeniami")
     q.check("25 utworów" in rows[0] and "usunięta przed chwilą" in rows[0] and "zniknie za 30 dni" in rows[0], f"{name}: widać liczbę utworów, kiedy lista została usunięta i ile dni zostało {rows[0]!r}")
@@ -158,7 +165,7 @@ def _limits(page, q, name):
 
     page.evaluate(CROWD, [1, 200]); page.reload(wait_until="networkidle"); page.wait_for_timeout(500)
     tid("trash-restore").last.click(); expect(tid("confirm-dialog")).to_be_visible()
-    q.check("Anna" in tid("confirm-dialog").inner_text() and "bez niej" in tid("confirm-dialog").inner_text(), f"{name}: gdy współtwórczyni ma komplet list, strona pyta, czy przywrócić bez niej")
+    q.check("Anna współtworzy już 200 list" in tid("confirm-dialog").inner_text() and "bez tej osoby" in tid("confirm-dialog").inner_text(), f"{name}: gdy współtwórczyni ma komplet list, strona pyta, czy przywrócić bez niej")
     _look(page, q, name, "bez-osoby")
     _yes(page, q)
     q.check(_api(page, "GET", "/api/lists/10/share")["members"] == [] and len(_api(page, "GET", "/api/lists/10")["items"]) == 5, f"{name}: lista wraca bez niej, z kompletem utworów")
@@ -186,6 +193,15 @@ def _clear(page, q, name):
     q.check(tid("trash-list").count() == 0 and not tid("trash-clear").is_visible() and page.evaluate(FOCUS) == "Usunięte listy", f"{name}: kosz jest pusty, fokus na nagłówku")
     page.locator('[data-testid="empty-state"] .btn').click(); expect(tid("me-listy")).to_be_visible()
     q.check(tid("trash-link").count() == 0, f"{name}: „Listy” nie mówią już o koszu")
+
+
+def _many(page, q, name):
+    tid = _tools(page, q)
+    page.evaluate(FILL, 170); page.reload(wait_until="networkidle"); q.go(page, "/?mock=1#/me/kosz", 600)
+    q.check("prawie pełny" in tid("trash-full").inner_text() and tid("trash-list").count() == 170, f"{name}: prawie pełny kosz uprzedza, że najstarsze listy mogą zniknąć wcześniej")
+    q.check("1 utwór · usunięta wczoraj · zniknie za 29 dni" in tid("trash-list").nth(1).inner_text() and "zniknie za 1 dzień" in tid("trash-list").nth(29).inner_text(), f"{name}: opisy są odmienione {tid('trash-list').nth(29).inner_text()!r}")
+    _look(page, q, name, "pelny")
+    tid("trash-clear").click(); _yes(page, q); expect(tid("empty-state")).to_be_visible()
 
 
 def _switch(page, q, name):

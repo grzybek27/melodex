@@ -37,8 +37,9 @@ export function trashFetch({ path, method, body, u, db, done, json, err, empty, 
   if (l.rule && own.filter((x) => x.rule).length >= limit) return err(422, `Limit list, które same się uzupełniają, to ${limit} na konto. Usuń jedną z nich albo zamień ją na zwykłą listę i spróbuj ponownie. Ta poczeka w koszu.`);
   const members = db.users.filter((x) => l.members?.includes(x.id)), full = members.filter((x) => db.lists.filter((y) => y.members?.includes(x.id)).length >= MAX_LISTS);
   if (full.length && !body?.without_full) {
-    const alone = full.length === 1;
-    return err(409, `${alone ? 'Ta osoba współtworzy już' : 'Te osoby współtworzą już po'} ${MAX_LISTS} list, a więcej nie można: ${full.map((x) => x.name).join(', ')}. Przywróć listę bez ${alone ? 'niej' : 'nich'} albo poproś, żeby ${alone ? 'opuściła' : 'opuściły'} jedną z innych list.`);
+    const names = full.map((x) => x.name).join(', '), most = `${MAX_LISTS} list, czyli tyle, ile można`;
+    return err(409, full.length === 1 ? `${names} współtworzy już ${most}. Przywróć listę bez tej osoby albo poproś ją, żeby opuściła jedną z innych list.`
+      : `Te osoby współtworzą już po ${most}: ${names}. Przywróć listę bez nich albo poproś je, żeby opuściły jedną z innych list.`);
   }
   l.members = members.filter((x) => !full.includes(x)).map((x) => x.id);
   db.lists.push(l);

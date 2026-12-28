@@ -128,9 +128,9 @@ def restore(conn: sqlite3.Connection, user_id: int, trash_id: int, without_full:
         reports = [json.loads(c.pop("reports")) for c in comments]
         full = _check_limits(conn, user_id, lst, members)
         if full and not without_full:
-            one = len(full) == 1
-            raise Crowded(f"{'Ta osoba współtworzy już' if one else 'Te osoby współtworzą już po'} {lists.MAX_LISTS} list, a więcej nie można: {', '.join(full.values())}. "
-                          f"Przywróć listę bez {'niej' if one else 'nich'} albo poproś, żeby {'opuściła' if one else 'opuściły'} jedną z innych list.")
+            names, most = ", ".join(full.values()), f"{lists.MAX_LISTS} list, czyli tyle, ile można"
+            raise Crowded(f"{names} współtworzy już {most}. Przywróć listę bez tej osoby albo poproś ją, żeby opuściła jedną z innych list." if len(full) == 1
+                          else f"Te osoby współtworzą już po {most}: {names}. Przywróć listę bez nich albo poproś je, żeby opuściły jedną z innych list.")
         people = _present(conn, "users", [i["added_by"] for i in items] + [m["user_id"] for m in members] + sum(reports, []))
 
         list_id = _insert(conn, "lists", _own_ids(conn, "lists", [lst]))

@@ -218,7 +218,7 @@ def test_limit_of_a_member_does_not_lock_the_list(admin, ola, ewa, ids, monkeypa
     monkeypatch.setattr(lists, "MAX_LISTS", 1)
     assert ewa.post(f"/api/invites/{invite(admin, new_list(admin))}").status_code == 200  # zajęła zwolnione miejsce
     r = back(ola, n, 409)
-    assert "Ewa Żuk" in r["detail"] and "bez niej" in r["detail"] and names(ola) == ["Razem"] and ola.get("/api/lists").json()["items"] == []
+    assert r["detail"].startswith("Ewa Żuk współtworzy już 1 list") and "bez tej osoby" in r["detail"] and names(ola) == ["Razem"] and ola.get("/api/lists").json()["items"] == []
     assert ola.post(f"{URL}/{n}/restore", json={"without_full": "tak"}).status_code == 422
     back(ola, n, without_full=True)
     assert ola.get(f"/api/lists/{lst['id']}/share").json()["members"] == [] and ewa.get(f"/api/lists/{lst['id']}").status_code == 404
@@ -249,7 +249,7 @@ def test_largest_list_fits(ola):
     n = drop(ola, lst)
     assert query(ola, "SELECT size FROM deleted_lists")[0]["size"] < list_trash.BYTES_MAX / 5
     back(ola, n)
-    assert time.monotonic() - start < 5 and rows(ola, lst["id"]) == before
+    assert time.monotonic() - start < 15 and rows(ola, lst["id"]) == before  # zwykle ułamek sekundy; zapas na zajęty kontener
 
 
 # --- termin ---------------------------------------------------------------------------

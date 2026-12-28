@@ -3,15 +3,15 @@ import { accounts } from '../accounts-api.js';
 import { h, fmtAgo, fmtDate, nTracks, plural } from '../util.js';
 import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
-import { toast } from '../components/toast.js';
 import { confirmDialog } from '../components/lists.js';
-import { listRestored } from '../components/list-trash.js';
+import { listRestored, tell } from '../components/list-trash.js';
 import { actionFailed } from '../components/track-actions.js';
 
 const note = (testid, text) => h('p.note', { testid }, icon('info'), text);
 
 export async function trash(body, signal) {
   let { on, days, items, nearly_full: full } = await accounts.deletedLists(signal);
+  tell(null); // „Cofnij” sprzed chwili jest tu zbędne
   const title = h('h2', { tabindex: '-1', text: 'Usunięte listy' }), rest = h('div'), rows = h('ul.requests', { testid: 'trash-lists' });
   const clear = h('button.btn.sm.ghost', { type: 'button', testid: 'trash-clear', on: { click: clearAll } }, icon('trash'), 'Opróżnij kosz');
 
@@ -56,19 +56,18 @@ export async function trash(body, signal) {
     }
   }
   const withoutFull = (l, text) => confirmDialog({
-    title: 'Nie wszyscy mogą wrócić', text, label: 'Przywróć bez nich', fields: [],
+    title: 'Nie wszyscy mogą wrócić', text, label: 'Przywróć mimo to', fields: [],
     run: async () => { const list = await accounts.restoreList(l.id, true); closed(() => { drop(l); listRestored(list); }); },
   });
   const purge = (l) => confirmDialog({
     title: 'Usunąć na stałe?', text: `Listy „${l.name}” nie da się potem przywrócić. Utwory zostaną w bibliotece.`, label: 'Usuń na stałe',
-    run: async () => { await accounts.purgeList(l.id); closed(() => { drop(l); toast(`Usunięto na stałe listę „${l.name}”`, { type: 'ok' }); }); },
+    run: async () => { await accounts.purgeList(l.id); closed(() => { drop(l); tell(`Usunięto na stałe listę „${l.name}”`); }); },
   });
   function clearAll() {
-    const one = items.length === 1;
+    const [what, them] = items.length === 1 ? [`Lista „${items[0].name}” zniknie`, 'jej'] : [`Wszystkie listy z kosza (${items.length}) znikną`, 'ich'];
     confirmDialog({
-      title: 'Opróżnić kosz?', label: 'Opróżnij kosz',
-      text: `${one ? `Lista „${items[0].name}” zniknie` : `Wszystkie listy z kosza (${items.length}) znikną`} na stałe i nie da się ${one ? 'jej' : 'ich'} przywrócić. Utwory zostaną w bibliotece.`,
-      run: async () => { await accounts.emptyTrash(); closed(() => { items = []; draw(); title.focus(); toast('Kosz jest pusty', { type: 'ok' }); }); },
+      title: 'Opróżnić kosz?', label: 'Opróżnij kosz', text: `${what} na stałe i nie da się ${them} przywrócić. Utwory zostaną w bibliotece.`,
+      run: async () => { await accounts.emptyTrash(); closed(() => { items = []; draw(); title.focus(); tell('Kosz jest pusty'); }); },
     });
   }
   async function reload() {
