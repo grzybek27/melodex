@@ -49,6 +49,7 @@ export function packsSettings(signal, onUnauthorized) {
     body.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
   });
   load();
+  addEventListener('melodex:visibility', load, { signal });
   return h('section.card-panel', { testid: 'settings-packs' }, h('h2', { text: 'Paczki utworów' }), h('p.muted', { text: 'Gotowe zestawy na stronie głównej i pod własnym linkiem. Pobieranie działa jak zwykle: z pełnym dostępem i w ramach limitu.' }),
     h('label.check-row', on, h('span', h('b', { text: 'Paczki w sklepie' }), h('span.muted', { text: 'Po wyłączeniu znikają ze sklepu, a ich zawartość zostaje tutaj.' }))), body);
 }

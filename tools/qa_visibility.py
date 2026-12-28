@@ -239,7 +239,7 @@ def _card(page, q, name):
 
     interval = tid("scan-interval")
     was = interval.input_value(); interval.select_option("15"); expect(tid("settings-save")).to_be_visible()
-    tid("select-edit").click(); tid("bulk-year-on").check(); tid("bulk-year").fill("1999"); tid("bulk-next").click(); tid("bulk-save").click()
+    tid("select-edit").click(); tid("bulk-year-on").check(); tid("bulk-year-value").fill("1999"); tid("bulk-next").click(); tid("bulk-save").click()
     _toast(page, "Poprawiono opis: 2 utwory"); expect(tid("select-bar")).to_have_count(0)
     q.check(was != "15" and interval.input_value() == "15" and tid("settings-save").is_visible(), f"{name}: „Popraw opisy” z karty nie gubi niezapisanych pól w Ustawieniach")
     interval.select_option(was)
@@ -285,9 +285,13 @@ def _requests(page, q, name):
     """Zgłoszenie oznaczone ukrytym utworem: administrator widzi znak, a klient dostaje odpowiedź dopiero razem z utworem."""
     tid = lambda t: q.tid(page, t)  # noqa: E731
     _set(page, [5], "hidden")
-    q.go(page, "/?mock=1#/settings/zgloszenia", 700)
-    row = tid("request").filter(has_text="Szklane góry")
-    expect(q.tid(row, "hidden-badge")).to_have_text("Ukryty")
+    q.go(page, "/?mock=1#/settings/zgloszenia", 100); page.reload(wait_until="networkidle")
+    row = tid("request").filter(has_text="Szklane góry"); badge = q.tid(row, "hidden-badge")
+    expect(badge).to_have_text("Ukryty")
+    _open(page, "settings/biblioteka"); q.tid(tid("settings-visibility"), "visibility-show").click()
+    _open(page, "settings/zgloszenia"); expect(badge).to_have_count(0)
+    page.locator(".toast", has_text="Widoczny dla wszystkich").locator("button").click(); expect(badge).to_have_text("Ukryty")
+    q.check(True, f"{name}: lista zgłoszeń sama zauważa zmianę z karty „Ukryte i premiery”")
     expect(q.tid(row, "request-later")).to_have_text("Kto na niego czeka, dowie się, gdy utwór pojawi się w katalogu.")
     row.scroll_into_view_if_needed()
     _both(page, q, name, "zgłoszenie z ukrytym utworem", "12-zgloszenie", "[data-testid=request-later]")
@@ -346,10 +350,10 @@ def _logout(page, q, name):
     _set(page, [song["id"]], "hidden")
     page.reload(wait_until="networkidle")
     link, count = page.locator("#side-list a").filter(has=page.get_by_text(only, exact=True)), page.locator("#library-status .lib-count")
-    seen, before = link.count(), count.text_content()
+    expect(link).to_have_count(1); expect(count).to_contain_text("utw"); before = count.text_content()
     page.evaluate(LOGOUT)
     expect(link).to_have_count(0); expect(count).not_to_have_text(before)
-    q.check(seen == 1 and page.locator("#library-status a").count() == 0, f"{name}: wylogowanie od razu zabiera ukrytych z listy wykonawców ({only}: {seen} → 0) i z licznika ({before} → {count.text_content()})")
+    q.check(page.locator("#library-status a").count() == 0, f"{name}: wylogowanie od razu zabiera ukrytych z listy wykonawców ({only}) i z licznika ({before} → {count.text_content()})")
 
 
 def _desk(page, q, name):
@@ -362,8 +366,8 @@ def _desk(page, q, name):
     title = _call(page, "GET", f"/api/tracks/{SONG}")["title"]
     _set(page, [5, SONG], "hidden")
     _call(page, "POST", "/api/auth/login", kasia)
-    q.go(page, "/?mock=1#/obsluga/zgloszenia", 300)
     page.reload(wait_until="networkidle")
+    q.go(page, "/?mock=1#/obsluga/zgloszenia", 500)
     row = tid("request").filter(has_text="Szklane góry")
     expect(q.tid(row, "request-status")).to_have_text("Dodane")
     expect(q.tid(row, "request-later")).to_have_text("Kto na niego czeka, dowie się, gdy utwór pojawi się w katalogu.")
@@ -390,6 +394,7 @@ def _uploaded(page, q, name):
     expect(tid("visibility-count")).to_have_text("Ukryte: 2 utwory.")
     expect(waiting.first).to_contain_text("nowy plik, czeka na decyzję")
     _both(page, q, name, "wgrane pliki czekają na decyzję", "14-wgrane", "[data-testid=upload-added]")
+    q.check(page.evaluate("[...document.querySelectorAll('[data-testid=visibility-list] .t-sub')].every((e) => e.scrollWidth <= e.clientWidth)"), f"{name}: dopisek przy nowym pliku widać w całości")
     q.tid(waiting.first, "visibility-show").click()
     expect(q.tid(rows, "hidden-badge")).to_have_count(1)
     left = rows.filter(has=page.locator("[data-testid=hidden-badge]"))
