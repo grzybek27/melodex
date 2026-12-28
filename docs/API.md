@@ -1023,7 +1023,7 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 |---|---|---|
 | GET | `/api/stems` | `{"available":true,"can_order":false,"max_minutes":15}`. `available=false` → UI nie pokazuje sekcji |
 | POST | `/api/tracks/{id}/stems` | zleca separację. Administrator może dodać `{"model":"duality","again":true}`: inny model niż w ustawieniach i rozdzielenie gotowego utworu od nowa (dotychczasowe ścieżki zostają do końca pracy). `200` gotowe z cache, `202` przyjęte/w toku, `401` tylko dla administratora, `422` za długi, `429` kolejka pełna, `503` kontener niedostępny lub model niepobrany, `507` brak miejsca |
-| GET | `/api/tracks/{id}/stems` | StemsJob (`status:"none"`, gdy nikt jeszcze nie zlecił); `404` funkcja wyłączona, `503` |
+| GET | `/api/tracks/{id}/stems` | StemsJob (`status:"none"`, gdy nikt jeszcze nie zlecił); podczas rozdzielania od nowa `stems` i adresy miksera dotyczą nadal dotychczasowych ścieżek; `404` funkcja wyłączona, `503` |
 | DELETE 🔒 | `/api/tracks/{id}/stems` | przerywa zadanie lub usuwa gotowy wynik, `204` |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
 | GET | `/api/tracks/{id}/stems/mix/stream` | wokal i podkład w jednym pliku FLAC z 4 kanałami (0–1 wokal, 2–3 podkład), Range jak w `/stream`. Pierwsze użycie trwa kilka sekund. `403`, gdy `mixer` i `karaoke` są wyłączone |
