@@ -35,6 +35,7 @@ import { contentLine } from '../components/content-mark.js';
 import { loadContentPanel } from '../components/content-panel.js';
 import { cleanPanel } from '../components/clean-panel.js';
 import { matchingSection } from '../components/matching.js';
+import { labelLinks, labelsButton } from '../components/labels.js';
 import { shownSections } from '../track-page.js';
 
 export async function productView(root, { params, signal }) {
@@ -87,6 +88,7 @@ function hero(t, bpm) {
       h('h1', { text: t.title, testid: 'product-title' }),
       h('a.ph-artist', { href: artistHref(t), text: t.artist, testid: 'product-artist' }),
       facts ? h('div.ph-facts', { text: facts }) : null,
+      labelLinks(t),
       hiddenNote(t),
       h('div.ph-tech', qualityBadge(t), h('span', { text: techLine(t) })),
       bpm,
@@ -94,7 +96,7 @@ function hero(t, bpm) {
       session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
-        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null, session.isAdmin ? visibilityButton([t]) : null),
+        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null, session.isAdmin ? labelsButton(t) : null, session.isAdmin ? visibilityButton([t]) : null),
       h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' }),
       session.features.has('track-reports') ? mistakeButton(t, session.features.has('support') ? reportLink(t, 'Napisz do sklepu') : null) : session.features.has('support') ? reportLink(t) : null));
   applyGradient(el, t.artist);

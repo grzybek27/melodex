@@ -141,11 +141,11 @@ export function appendProducts(grid, tracks, opts) {
 }
 
 // ---------- kafel kategorii ----------
-const KIND_LABEL = { featured: 'Polecane', collection: 'Kolekcja', genre: 'Gatunek', decade: 'Dekada' };
+const KIND_LABEL = { featured: 'Polecane', collection: 'Kolekcja', genre: 'Gatunek', decade: 'Dekada', label: 'Etykieta' };
 const FEATURED_ICON = { new: 'clock', popular: 'download', remix: 'refresh', extended: 'expand', sets: 'wave', hifi: 'bars' };
 export const kindLabel = (k) => KIND_LABEL[k] || 'Kategoria';
 export const categoryHref = (c) => `#/c/${encodeURIComponent(typeof c === 'string' ? c : c.id)}`;
-export const categoryIcon = (c) => FEATURED_ICON[c.id] || (c.kind === 'collection' ? 'folder' : c.kind === 'decade' ? 'clock' : 'note');
+export const categoryIcon = (c) => FEATURED_ICON[c.id] || (c.kind === 'collection' ? 'folder' : c.kind === 'label' ? 'tag' : c.kind === 'decade' ? 'clock' : 'note');
 
 export function categoryTile(c) {
   const ids = (c.cover_ids || []).slice(0, 3);

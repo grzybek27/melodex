@@ -141,6 +141,8 @@ function filterPanel({ host, btn, get, set }) {
   }
 
   const genre = select('genre', 'Gatunek', [['', 'Dowolny']]);
+  const label = select('label', 'Etykieta', [['', 'Dowolna']]);
+  label.el.hidden = true; // pokazuje się, gdy sklep ma jakieś etykiety
   const has = h('input', { type: 'checkbox', testid: 'filter-hasLyrics' });
   has.addEventListener('change', () => now('hasLyrics', has.checked));
   syncs.push((q) => { has.checked = readField(q, 'hasLyrics'); });
@@ -153,7 +155,7 @@ function filterPanel({ host, btn, get, set }) {
     h('header.fp-head', h('h2', { id: 'filter-title', text: 'Filtry' }), closeBtn),
     h('div.fp-body',
       h('div.fp-grid',
-        text('artist', 'Wykonawca'), text('title', 'Tytuł'), text('album', 'Album'), genre.el,
+        text('artist', 'Wykonawca'), text('title', 'Tytuł'), text('album', 'Album'), genre.el, label.el,
         text('lyrics', 'Słowa z tekstu piosenki', 'np. miłość'), text('exclude', 'Bez słów', 'np. remix live'),
         range('year', 'Rok', '', { inputmode: 'numeric' }), range('duration', 'Długość', ' (minuty)'),
         select('bitrate', 'Jakość', QUALITY).el, select('format', 'Format', FORMATS).el, marks ? select('content', 'Treść', CONTENT).el : null,
@@ -180,6 +182,11 @@ function filterPanel({ host, btn, get, set }) {
     (matchMedia('(pointer: coarse)').matches ? closeBtn : el.querySelector('.field')).focus({ preventScroll: true });
     document.addEventListener('pointerdown', outside);
     api.genres().then((r) => genre.fill([['', 'Dowolny'], ...r.items.map((g) => [g.name, `${g.name} (${fmtNum(g.track_count)})`])])).catch(() => {});
+    api.categories().then((r) => {
+      const own = r.items.filter((c) => c.kind === 'label');
+      label.el.hidden = !own.length;
+      label.fill([['', 'Dowolna'], ...own.map((c) => [c.name, `${c.name} (${fmtNum(c.track_count)})`])]);
+    }).catch(() => {});
     api.health().then(({ tracks, with_lyrics: n }) => {
       lyricsNote.textContent = !tracks || n * 2 >= tracks ? ''
         : `Tekst ma ${fmtNum(n)} z ${fmtNum(tracks)} utworów. Więcej: połóż obok utworu plik .lrc lub .txt o tej samej nazwie.`;

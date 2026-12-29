@@ -1,7 +1,7 @@
 // Układ strony głównej i ogłoszenie (docs/API.md, /api/home).
 import { api } from './api.js';
 
-export const HOME_DEFAULT = { sections: ['featured', 'new', 'recent', 'foryou', 'collection', 'genre', 'decade'], picked: null, notice: null };
+export const HOME_DEFAULT = { sections: ['featured', 'new', 'recent', 'foryou', 'label', 'collection', 'genre', 'decade'], picked: null, notice: null };
 /** [nazwa, opis dla administratora, opis dla klienta układającego własną stronę] */
 export const HOME_SECTIONS = {
   featured: ['Polecane', 'Kafle „Nowości”, „Najczęściej pobierane” i „Hi-Fi”', 'Szybkie przejście do nowości, najczęściej pobieranych i Hi-Fi'],
@@ -13,6 +13,7 @@ export const HOME_SECTIONS = {
   foryou: ['Dla Ciebie', 'Tylko dla zalogowanych, gdy Melodex wie już, co lubią', 'Dobrane do tego, czego słuchasz i co lubisz'],
   mygenres: ['Twoje gatunki', 'Nowości z gatunków, które zalogowany wybrał w personalizacji', 'Nowości z gatunków wybranych wyżej'],
   followed: ['Nowe u obserwowanych', 'Tylko dla zalogowanych, którzy kogoś obserwują', 'Nowe utwory wykonawców, których obserwujesz'],
+  label: ['Etykiety', 'Kafle etykiet nadanych w Ustawieniach; dopóki żadnej nie ma, sekcji nie ma', 'Kafle utworów dobranych przez sklep, np. na okazje'],
   collection: ['Kolekcje', 'Kafle kolekcji z folderów i rodzajów nagrań', 'Kafle kolekcji utworów'],
   genre: ['Gatunki', 'Kafle gatunków', 'Kafle wszystkich gatunków'],
   decade: ['Dekady', 'Kafle dekad', 'Kafle z latami nagrań'],

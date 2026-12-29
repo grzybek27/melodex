@@ -14,7 +14,7 @@ export const canMakeLive = () => !!session.user && session.features.has('live-li
 
 const SORTS = { new: ['Najnowsze', 'najnowsze pierwsze'], title: ['Według tytułu', 'według tytułu'], artist: ['Według wykonawcy', 'według wykonawcy'], popular: ['Najczęściej pobierane', 'najczęściej pobierane pierwsze'] };
 const LIMITS = [25, 50, 100, 200, 500];
-const KINDS = { featured: 'Polecane', collection: 'Kolekcje', genre: 'Gatunki', decade: 'Dekady' };
+const KINDS = { featured: 'Polecane', label: 'Etykiety', collection: 'Kolekcje', genre: 'Gatunki', decade: 'Dekady' };
 const GONE = 'Kategoria, której nie ma już w katalogu';
 const EMPTY = { q: '', category: null, sort: 'new', limit: 100 };
 

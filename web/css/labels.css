@@ -1,0 +1,13 @@
+/* Etykiety utworów: znaczki na stronie utworu, okno nadawania i lista w Ustawieniach. */
+.ph-labels { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.ph-labels li { min-width: 0; max-width: 100%; }
+.ph-labels .chip { color: var(--text); text-decoration: none; }
+.ph-labels .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label-picks { max-height: 40vh; margin: var(--s-3) 0; overflow-y: auto; }
+.label-picks .check-line > span { min-width: 0; overflow-wrap: anywhere; }
+.label-picks input { flex: none; }
+.label-new { display: flex; align-items: end; gap: var(--s-3); }
+.label-new .form-field { flex: 1 1 0; min-width: 0; }
+.label-new :is(.field, .btn) { min-height: 44px; }
+.label-list .t-title { overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 767px) { .label-list .row-handle { width: 44px; height: 44px; } }

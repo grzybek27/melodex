@@ -13,6 +13,7 @@ import { pitchSettings } from './pitch-settings.js';
 import { uploadSettings } from './upload-settings.js';
 import { keysSettings } from './keys-settings.js';
 import { qualitySettings } from './quality-settings.js';
+import { labelsSettings } from './labels-settings.js';
 import { artistMergesSettings } from './artist-merges-settings.js';
 import { stemsCards } from './stems-control.js';
 import { queueSettings } from './stems-queue.js';
@@ -197,6 +198,7 @@ async function adminPanel(root, signal, cat) {
     ...(session.features.has('navidrome') ? [navidromeSettings(signal, expired)] : []),
     visibilitySettings(signal, expired),
     editsSettings(signal, expired),
+    labelsSettings(signal, expired),
     artistMergesSettings(signal, expired),
     qualitySettings(signal, expired), // na końcu: lista wczytuje się później i zsunęłaby kartę pod sobą
     saveBar,

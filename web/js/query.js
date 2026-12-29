@@ -16,6 +16,7 @@ export const FIELDS = {
   has: { label: 'Ma', names: ['ma', 'has'] },
   content: { label: 'Treść', names: ['treść', 'content'] },
   bpm: { label: 'Tempo', names: ['bpm', 'tempo'], unit: ' BPM' },
+  label: { label: 'Etykieta', names: ['etykieta', 'label'] },
 };
 const ALIASES = new Map(Object.entries(FIELDS).flatMap(([key, f]) => f.names.map((n) => [fold(n), key])));
 const isOp = (t) => (t.value === 'LUB' || t.value === 'OR') && !t.field && !t.neg && !t.quoted;
@@ -140,7 +141,7 @@ const listed = (ts) => ts.map((t) => (t.quoted ? `"${t.value}"` : t.value)).join
 /** Każde pole panelu: które człony do niego należą, jak je odczytać i zapisać. */
 const PANEL = {
   artist: single('artist'), title: single('title'), album: single('album'), genre: single('genre'),
-  bitrate: single('bitrate'), format: single('format'), content: single('content'),
+  bitrate: single('bitrate'), format: single('format'), content: single('content'), label: single('label'),
   year: ranged('year'), duration: ranged('duration'), bpm: ranged('bpm'),
   lyrics: { mine: (t) => t.field === 'lyrics' && !t.neg, read: listed, write: (v) => each(v, (x) => field('lyrics', x)) },
   exclude: { mine: (t) => t.neg && !t.field, read: listed, write: (v) => each(v, (x) => `-${x}`) },

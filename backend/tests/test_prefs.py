@@ -60,7 +60,7 @@ def test_own_layout_only_for_me(admin, ola):
     mine = sections("genre", "followed", "new", off=("featured", "decade"))
     p = put(ola, sections=mine)
     assert p["custom"] and p["sections"][:5] == mine
-    assert shop(ola)["sections"] == ["genre", "followed", "new", "recent", "foryou", "collection"]  # pominięte zostają na końcu
+    assert shop(ola)["sections"] == ["genre", "followed", "new", "recent", "foryou", "label", "collection"]  # pominięte zostają na końcu
     assert shop(admin)["sections"] == shop(other(admin))["sections"] == SHOP
     assert put(ola, sections=None)["custom"] is False and shop(ola)["sections"] == SHOP
 

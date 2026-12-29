@@ -41,6 +41,7 @@ import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-m
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix, reviewFetch } from './clean-mock.js';
 import { bpmFetch, beatsOf, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { mergesFetch, qualityFetch } from './quality-mock.js';
+import { labelsFetch, labelsOf, labelRule, labelWhere, labelCategories } from './labels-mock.js';
 import { artistMergesFetch } from './artist-merges-mock.js';
 import { matchesOf } from './matching-mock.js';
 import { trackVoice } from './voice-mock.js';
@@ -236,6 +237,7 @@ function hasPhrase(text, words, prefix) {
 /** Człon -> {neg, words, where(t)} albo {note} albo null (pole bez wartości). */
 function compile(k) {
   const v = fold(k.value).trim();
+  if (k.field === 'label') return v ? { where: offered('labels') ? labelWhere(v) : () => false } : null;
   if (k.field in HINTS) {
     if (!v) return null;
     const note = { note: `Pominięto „${k.raw}”: ${HINTS[k.field]}` };
@@ -447,6 +449,7 @@ function categoryRule(id) {
   if (id === COLLECTION.id || id === COLLECTION.old) return { sort: 'title', order: 'asc', pick: (l) => l.filter(inCollection) };
   const f = FEATURED.find((c) => c.id === id);
   if (f) return f;
+  if (offered('labels') && labelRule(id)) return labelRule(id);
   let m;
   if ((m = /^genre:(.+)$/.exec(id))) return { sort: 'title', order: 'asc', pick: (l) => l.filter((t) => t.genre === m[1]) };
   if ((m = /^decade:(\d{4})$/.exec(id))) {
@@ -460,11 +463,12 @@ function listCategories() {
   const all = visibleTracks();
   const out = [];
   const add = (c, kind, list) => {
-    if (list.length < 3) return;
+    if (list.length < (kind === 'label' ? 1 : 3)) return;
     out.push({ id: c.id, kind, name: c.name, description: c.description || null, track_count: list.length,
       cover_ids: list.filter((t) => t.cover_url && t.cover_url.startsWith('data:')).slice(0, 4).map((t) => t.id) });
   };
   for (const c of FEATURED) add(c, 'featured', c.pick(all));
+  if (offered('labels')) for (const c of labelCategories()) add(c, 'label', labelRule(c.id).pick(all));
   add(COLLECTION, 'collection', all.filter(inCollection));
   for (const g of [...new Set(all.map((t) => t.genre).filter(Boolean))].sort()) {
     add({ id: `genre:${g}`, name: g }, 'genre', all.filter((t) => t.genre === g));
@@ -571,7 +575,7 @@ export async function mockFetch(input, init = {}) {
   if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
   const forAccounts = accountsFetch(u, method, body, { json, err, empty, unseen, getTrack: (id) => { const t = known(id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
     keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')),
-    find: (p) => listTracks(p, (x) => x), categoryName: (id) => [...FEATURED, COLLECTION].find((c) => c.id === id)?.name || (/^genre:/.test(id) ? id.slice(6) : /^decade:/.test(id) ? `Lata ${id.slice(7)}.` : null) });
+    find: (p) => listTracks(p, (x) => x), categoryName: (id) => [...FEATURED, COLLECTION].find((c) => c.id === id)?.name || (offered('labels') && labelRule(id)?.name) || (/^genre:/.test(id) ? id.slice(6) : /^decade:/.test(id) ? `Lata ${id.slice(7)}.` : null) });
   if (forAccounts) return forAccounts;
   if (path === '/api/download/zip' && !canDownload()) return err(403, 'Pobieranie wymaga zgody administratora');
   if (method === 'HEAD' && /\/(download|file)$/.test(path)) { const why = takeDownloads([path], true); return why ? err(429, why) : empty(200); }
@@ -804,6 +808,7 @@ export async function mockFetch(input, init = {}) {
   if (path === '/api/tracks' && method === 'GET') return listTracks(u.searchParams);
   if (path === '/api/suggest') return json({ suggestion: suggest(u.searchParams.get('q') || '') });
   if (path === '/api/categories') return json({ items: listCategories() });
+  if (/^\/api\/(settings\/)?labels(\/|$)/.test(path)) return needAuth() || labelsFetch({ path, method, body, json, err, empty, tracks: visibleTracks() });
   if (path === '/api/visibility' || path === '/api/settings/visibility') return needAuth() || visibilityFetch({ path, method, body, params: u.searchParams, json, err, tracks: visibleTracks(), pub });
   const edited = editsFetch(u, path, method, body, { json, err, denied: needAuth(), pub });
   if (edited) return edited;
@@ -867,7 +872,7 @@ export async function mockFetch(input, init = {}) {
     const sub = m[2];
     if (!sub) {
       const n = visibleTracks().filter(inCollection).length;
-      return json({ ...pub(t), sections: trackSections(), collection: inCollection(t) && n >= 3 ? { id: COLLECTION.id, name: COLLECTION.name, track_count: n } : null });
+      return json({ ...pub(t), labels: offered('labels') ? labelsOf(t.id) : [], sections: trackSections(), collection: inCollection(t) && n >= 3 ? { id: COLLECTION.id, name: COLLECTION.name, track_count: n } : null });
     }
     if (sub === 'versions') {
       const k = songKey(t.title);

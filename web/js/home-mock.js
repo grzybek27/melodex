@@ -5,7 +5,7 @@ import { shopPacks } from './packs-mock.js';
 import { TRACK_SECTIONS } from './track-page.js';
 
 const KEY = 'melodex-mock-home';
-const ON = { featured: true, picked: false, packs: true, new: true, popular: false, recent: true, foryou: true, mygenres: false, followed: false, collection: true, genre: true, decade: true };
+const ON = { featured: true, picked: false, packs: true, new: true, popular: false, recent: true, foryou: true, mygenres: false, followed: false, label: true, collection: true, genre: true, decade: true };
 let saved = JSON.parse(sessionStorage.getItem(KEY) || 'null') || { sections: Object.entries(ON).map(([id, on]) => ({ id, on })), list_id: null, title: 'Wybrane przez nas', notice: null, items: [], href: null };
 const set = (next) => { saved = { ...saved, ...next }; sessionStorage.setItem(KEY, JSON.stringify(saved)); };
 const today = () => new Date().toLocaleDateString('sv'); // RRRR-MM-DD

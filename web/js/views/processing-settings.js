@@ -16,6 +16,7 @@ const FEATURES = [
   ['content', 'Oznaczanie treści', 'Rodzaj treści na kafelkach i stronie utworu, znak „E” na listach i filtry. Po wyłączeniu znikają ze strony, a teksty nadal sprawdzają się w tle.'],
   ['bpm', 'Tempo utworów (BPM)', 'Rozpoznaje w tle, ile uderzeń na minutę ma utwór: na stronie utworu, w wyszukiwarce i na liście na występ. Po wyłączeniu nic się nie liczy, a wyniki zostają.'],
   ['matching', 'Co pasuje do tego utworu', 'Podpowiedzi na stronie utworu, co zagrać następne: zgodna tonacja i podobne tempo. Dla wszystkich, także bez konta.'],
+  ['labels', 'Etykiety', 'Własne oznaczenia utworów, np. „wesele”: kafelki na stronie głównej, filtr i znaczki na stronie utworu. Dla wszystkich, także bez konta. Po wyłączeniu widzisz je tylko Ty, a układasz je w Bibliotece.'],
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
   ['metronome', 'Metronom i odliczanie dla użytkowników', 'Stukanie w rytm utworu i takt odliczania przed startem. Rytm liczy się dopiero przy pierwszym użyciu, około minuty na utwór.'],
   ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],

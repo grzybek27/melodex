@@ -83,13 +83,13 @@ def test_live_list_follows_labels(admin, ola):
     assert titles(opened(ola, lst)) == []
 
 
-def test_switched_off_label_is_nowhere(admin, ola, other):
+def test_switched_off_label_is_nowhere(admin, ola):
     one, *_ = all_ids(admin)
     x = new(admin, "Tajna")
     give(admin, x, [one])
     lst = live(ola, category=f"label:{x}")
     assert admin.put("/api/settings/processing", json={"features": {"labels": False}}).json()["features"]["labels"] is False
-    for c in (ola, other):
+    for c in (ola, other(admin)):
         assert tiles(c) == [] and c.get(f"/api/tracks/{one}").json()["labels"] == []
         assert c.get("/api/tracks", params={"q": "etykieta:tajna"}).json()["total"] == 0 and c.get(f"/api/tracks?category=label:{x}").status_code == 422
     assert opened(ola, lst)["items"] == [] and "Tajna" not in ola.get(f"/api/lists/{lst['id']}").text.replace(lst["name"], "")
@@ -114,7 +114,7 @@ def test_merged_copy_gives_its_labels(shop):  # noqa: F811
     merge(shop, a, b)
     assert shop.get(f"/api/tracks/{a}").json()["labels"] == [{"id": x, "name": "Wesele"}] and tiles(shop)[0][2] == 1
     shop.delete(f"/api/settings/merges/{b}")
-    assert query(shop, "SELECT track_id FROM track_labels") == [{"track_id": b}] or [tuple(r) for r in query(shop, "SELECT track_id FROM track_labels")] == [(b,)]
+    assert [tuple(r) for r in query(shop, "SELECT track_id FROM track_labels")] == [(b,)]
 
 
 def test_returned_file_keeps_labels(admin):

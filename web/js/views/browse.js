@@ -26,7 +26,7 @@ import { WHY } from './me-foryou.js';
 import { prefsHint, PREFS_HREF } from './me-prefs.js';
 
 export const PAGE = SEARCH_PAGE;
-const GROUPS = { featured: 'Polecane', collection: 'Kolekcje', genre: 'Gatunki', decade: 'Dekady' };
+const GROUPS = { featured: 'Polecane', label: 'Etykiety', collection: 'Kolekcje', genre: 'Gatunki', decade: 'Dekady' };
 
 export async function browseView(root, ctx) {
   const q = (ctx.query.get('q') || '').trim();
