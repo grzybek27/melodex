@@ -129,6 +129,28 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
     log('created', x, x.helper ? 'jako pomocnik' : null);
     return done(json({ user: out(x), link: link(x) }, 201));
   }
+  const importing = /^\/api\/users\/import(\/check)?$/.exec(path);
+  if (importing && method === 'POST') {
+    const seen = new Set();
+    const rows = body.rows.map((r) => {
+      const email = r.email.trim().toLowerCase(), name = r.name.trim(), g = r.group && (db.groups || []).find((x) => fold(x.name) === fold(r.group));
+      const error = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Nieprawidłowy adres e-mail' : !name || name.length > 40 ? 'Nazwa musi mieć od 1 do 40 znaków' : seen.has(email) ? 'Ten adres jest w pliku wcześniej'
+        : db.users.some((x) => x.email === email) ? 'Ten adres ma już konto' : r.group && !g ? `Nie ma grupy „${r.group}”` : null;
+      if (!error) seen.add(email);
+      return { name, email, group: g ? g.name : r.group || null, error, g };
+    });
+    if (importing[1]) return json({ items: rows.map(({ g, ...r }) => r) });
+    if (rows.some((r) => r.error)) return err(409, 'Coś zmieniło się od podglądu. Wybierz plik jeszcze raz.');
+    const made = rows.map((r) => {
+      const x = { id: db.nextId++, email: r.email, name: r.name, role: 'user', helper: false, can_download: !!db.newAccess?.can_download, access_until: null, download_limit: null, password: null, blocked: false, created_at: ago(0), last_active: null };
+      if (r.g) joinGroup(x, r.g);
+      db.users.push(x);
+      const l = link(x);
+      return { id: x.id, name: x.name, email: x.email, group: r.group, path: l.path, expires_at: l.expires_at };
+    });
+    log('created', { name: made.length === 1 ? made[0].name : `${made.length} kont` }, 'z pliku');
+    return done(json({ items: made }, 201));
+  }
   if (at('POST', '/api/users/bulk')) {
     const { ids, ...d } = body, r = { changed: 0, unchanged: 0, failed: [] };
     for (const id of new Set(ids)) {

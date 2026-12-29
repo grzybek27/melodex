@@ -13,6 +13,7 @@ import { session } from '../session.js';
 import { accessName, accessNotes, daysField, limitField, limitName, untilField, valid } from '../components/access-fields.js';
 import { bindForm } from '../components/form.js';
 import { createDialog, manageDialog, roleName } from './user-dialog.js';
+import { importUsersDialog } from './users-import.js';
 import { groupField, groupsCard } from './groups.js';
 import { helpersCard } from './helpers-settings.js';
 import { joiningSettings } from './joining-settings.js';
@@ -279,6 +280,7 @@ function listCard(signal, failed, onExpired, refreshOthers) {
     } catch (e) { failed(e, 'Nie udało się przygotować pliku'); } finally { exportBtn.disabled = false; }
   });
   const add = h('button.btn.primary', { type: 'button', testid: 'user-create', on: { click: () => createDialog({ onChange: refresh, onExpired }) } }, icon('plus'), 'Dodaj konto');
+  const many = h('button.btn', { type: 'button', testid: 'users-import-open', on: { click: () => importUsersDialog({ onChange: refresh, onExpired }) } }, icon('upload'), 'Dodaj z pliku');
   const clear = h('button.btn.ghost', { type: 'button', testid: 'users-clear', text: 'Wyczyść filtry', hidden: true, on: { click: () => { search.value = ''; Object.values(filters).forEach((f) => { f.value = ''; }); restart(); search.focus(); } } });
 
   search.addEventListener('input', debounce(restart, 250));
@@ -286,7 +288,7 @@ function listCard(signal, failed, onExpired, refreshOthers) {
   sort.addEventListener('change', () => { offset = 0; load(); });
   load();
   const el = h('section.card-panel', { testid: 'settings-users' },
-    h('div.panel-head', h('h2', { text: 'Konta' }), h('div.actions-inline', exportBtn, add)),
+    h('div.panel-head', h('h2', { text: 'Konta' }), h('div.actions-inline', exportBtn, many, add)),
     h('label.label', { for: 'users-search', text: 'Szukaj konta' }), search,
     h('div.users-filters', { role: 'group', 'aria-label': 'Filtry i kolejność' }, Object.values(filters), sort, clear),
     result, count, allRow, state, h('div.users-box', table), bar, pager);

@@ -278,3 +278,47 @@ def test_migration_from_v12(admin, ola, ewa):
         created = dict(conn.execute("SELECT id, created_at FROM users"))
     assert active == {admin.user["id"]: None, ola.user["id"]: "2026-12-01T00:00:00Z", ewa.user["id"]: created[ewa.user["id"]]}  # drugi start niczego nie nadpisuje
     assert me(ola)["user"]["name"] == "Ola" and admin.get("/api/users/log").json() == {"total": 0, "items": []}
+
+
+# --- konta z pliku ------------------------------------------------------------------
+
+def row(email, name="Klient", group=""):
+    return {"email": email, "name": name, "group": group}
+
+
+def test_import_checks_every_row_and_saves_nothing(admin, ola):
+    admin.post("/api/groups", json={"name": "Żółta sala", "can_download": True})
+    rows = [row("a@example.com"), row("A@example.com "), row(OLA["email"]), row("zły"), row("b@example.com", " "), row("c@example.com", group="zolta SALA"), row("d@example.com", group="Nie ma")]
+    got = admin.post("/api/users/import/check", json={"rows": rows}).json()["items"]
+    assert [bool(x["error"]) for x in got] == [False, True, True, True, True, False, True]
+    assert "wcześniej" in got[1]["error"] and "ma już konto" in got[2]["error"] and "Nie ma grupy" in got[6]["error"] and got[5]["group"] == "Żółta sala"
+    assert admin.post("/api/users/import", json={"rows": rows}).status_code == 409 and len(query(admin, "SELECT 1 FROM users")) == 2
+    for wrong in ([], [row("x@example.com")] * 501, [{**row("x@example.com"), "role": "admin"}]):
+        assert admin.post("/api/users/import", json={"rows": wrong}).status_code == 422
+
+
+def test_import_adds_all_with_own_links(admin):
+    admin.post("/api/groups", json={"name": "Firmy", "can_download": True})
+    r = admin.post("/api/users/import", json={"rows": [row("a@example.com", "Ala"), row("b@example.com", "Bartek", "firmy"), row("c@example.com", "Celina")]})
+    assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
+    made = r.json()["items"]
+    found = {u["name"]: u for u in admin.get("/api/users").json()["items"]}
+    assert found["Bartek"]["group"]["name"] == "Firmy" and found["Bartek"]["can_download"] and not found["Ala"]["can_download"] and found["Ala"]["group"] is None
+    assert ("Szef", "created", "3 konta") in log(admin) and len({x["path"] for x in made}) == 3
+    ala = other(admin)
+    assert ala.post("/api/auth/login", json={"email": "a@example.com", "password": ""}).status_code == 401
+    token = made[0]["path"].removeprefix("#/reset/")
+    assert ala.post("/api/auth/reset", json={"token": token, "new_password": "haslo-ali"}).status_code == 204
+    assert ala.post("/api/auth/login", json={"email": "a@example.com", "password": "haslo-ali"}).status_code == 200
+    assert other(admin).post("/api/auth/login", json={"email": "c@example.com", "password": "haslo-ali"}).status_code == 401
+
+
+def test_import_is_only_for_admin(admin, ola):
+    for path in ("/api/users/import", "/api/users/import/check"):
+        assert ola.post(path, json={"rows": [row("a@example.com")]}).status_code == 403 and other(admin).post(path, json={"rows": [row("a@example.com")]}).status_code == 401
+
+
+def test_big_file_is_quick(admin):
+    started = time.monotonic()
+    assert admin.post("/api/users/import", json={"rows": [row(f"k{i}@example.com") for i in range(500)]}).status_code == 201
+    assert time.monotonic() - started < 20 and admin.get("/api/users/summary").json()["total"] == 501

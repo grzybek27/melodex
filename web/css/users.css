@@ -102,3 +102,21 @@
   .user-account .btn, .new-done .btn { min-height: 44px; }
 }
 @media (max-width: 379px) { .users-pager .ico { display: none; } }
+
+/* Konta z pliku (views/users-import.js) */
+.import-table { max-height: min(46vh, 420px); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.import-table table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.import-table th { position: sticky; top: 0; padding: var(--s-2) var(--s-3); background: var(--surface); color: var(--text-2); font-size: 13px; text-align: left; }
+.import-table td { padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line); overflow-wrap: anywhere; vertical-align: top; }
+.import-table .field-error { margin: 0; }
+[data-testid="users-import-result"] > .actions-inline { margin: var(--s-4) 0; }
+[data-testid="users-import"] .import-pick .btn { margin-top: var(--s-2); }
+@media (max-width: 767px) {
+  .import-table { max-height: none; overflow: visible; border: 0; }
+  .import-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .import-table table, .import-table tbody, .import-table tr { display: block; }
+  .import-table tr { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+  .import-table td { display: flex; gap: var(--s-2); padding: 2px 0; border: 0; }
+  .import-table td::before { content: attr(data-label); flex: 0 0 64px; color: var(--text-2); font-size: 13px; }
+  [data-testid="users-import"] .btn { min-height: 44px; }
+}

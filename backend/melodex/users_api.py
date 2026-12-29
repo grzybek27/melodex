@@ -47,6 +47,18 @@ class BulkUpdate(Access):
     blocked: StrictBool = False
 
 
+class ImportRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field("", max_length=1000)
+    email: str = Field("", max_length=1000)
+    group: str = Field("", max_length=1000)
+
+
+class Import(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rows: list[ImportRow] = Field(min_length=1, max_length=users.BULK_MAX)
+
+
 def columns(body: Access) -> dict:
     """Podane pola jako kolumny `users`. Dostęp i jego termin zawsze razem."""
     changes = body.model_dump(exclude_unset=True, exclude={"ids", "email", "name"})
@@ -152,6 +164,19 @@ def register(app: FastAPI) -> None:
         if len(body.model_fields_set - {"ids", "access_until"}) != 1:
             raise HTTPException(422, "Podaj jedną zmianę: blocked, group_id, can_download albo download_limit")
         return private(users.update_many(conn, body.ids, columns(body), actor))
+
+    @app.post("/api/users/import/check", dependencies=[Depends(require_admin)])
+    def check_import(body: Import, conn=Depends(get_conn)):
+        """Podgląd pliku: co da się dodać, a co nie i dlaczego. Niczego nie zapisuje."""
+        rows = users.check_import(conn, body.model_dump()["rows"])
+        return private({"items": [{k: r[k] for k in ("name", "email", "group", "error")} for r in rows]})
+
+    @app.post("/api/users/import")
+    def import_users(body: Import, actor=Depends(acting), conn=Depends(get_conn)):
+        made = users.create_many(conn, body.model_dump()["rows"], actor)
+        if made is None:
+            raise HTTPException(409, "Coś zmieniło się od podglądu. Wybierz plik jeszcze raz.")
+        return private({"items": [{**{k: r[k] for k in ("id", "name", "email", "group")}, "path": f"#/reset/{r['token']}", "expires_at": accounts.iso(r["expires_at"])} for r in made]}, 201)
 
     @app.get("/api/users/{user_id}", dependencies=[Depends(require_admin)])
     def get_user(request: Request, user_id: RowId, conn=Depends(get_conn)):

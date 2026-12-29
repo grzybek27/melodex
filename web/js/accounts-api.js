@@ -177,6 +177,10 @@ export const accounts = {
   usersLog: ({ limit = 10, offset = 0 } = {}, signal) => req(`/api/users/log?${new URLSearchParams({ limit, offset })}`, { signal }),
   user: (id) => req(`/api/users/${id}`),
   /** Zwraca {user, link}; hasło ustawia sobie właściciel konta. */
+  /** rows: [{name, email, group}] → {items: [{name, email, group, error}]}; niczego nie dodaje. */
+  checkUsers: (rows) => req('/api/users/import/check', json('POST', { rows })),
+  /** Wszystkie albo żadne → {items: [{id, name, email, group, path, expires_at}]}. */
+  importUsers: (rows) => req('/api/users/import', json('POST', { rows })),
   createUser: (d) => req('/api/users', json('POST', d)),
   /** change: {can_download} albo {blocked}. Zwraca {changed, unchanged, failed: [{id, name, reason}]}. */
   updateUsers: (ids, change) => req('/api/users/bulk', json('POST', { ids, ...change })),

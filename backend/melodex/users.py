@@ -12,6 +12,7 @@ from . import access, accounts, auth, db, groups
 from .text import fold
 
 ACTIVE_DAYS, LOG_MAX, BULK_MAX = 30, 1000, 500
+IMPORT_LINK_TTL = 7 * 24 * 3600  # rozesłanie wielu linków trwa dłużej niż jednego
 NO_USER = "Nie znaleziono konta"
 OWN = "To Twoje konto. Rolę, blokadę i usunięcie może zmienić tylko inny administrator."
 ALWAYS_FULL = "Administrator zawsze ma pełny dostęp"
@@ -195,6 +196,47 @@ def create(conn: sqlite3.Connection, email: str, name: str, role: str, grant: di
             return user, *accounts.make_reset(conn, user_id)
     except sqlite3.IntegrityError:
         return None
+
+
+def check_import(conn: sqlite3.Connection, rows: list[dict]) -> list[dict]:
+    """Konta z arkusza po kolei: {email, name, group, group_id, error}. Grupa jest po nazwie, bez wielkości liter i polskich znaków."""
+    known = {fold(name): (group_id, name) for group_id, name in groups.names(conn).items()}
+    seen, out = set(), []
+    for r in rows:
+        email, name, asked = accounts.normalize_email(r["email"]), accounts.clean(r["name"]) or "", r["group"].strip()
+        group_id, group = known.get(fold(asked), (None, asked or None)) if asked else (None, None)
+        error = accounts.profile_error(email, name)
+        if not error and email in seen:
+            error = "Ten adres jest w pliku wcześniej"
+        if not error and accounts.by_email(conn, email):
+            error = "Ten adres ma już konto"
+        if not error and asked and group_id is None:
+            error = f"Nie ma grupy „{asked}”"
+        if not error:
+            seen.add(email)
+        out.append({"email": email, "name": name, "group": group, "group_id": group_id, "error": error})
+    return out
+
+
+def create_many(conn: sqlite3.Connection, rows: list[dict], actor: sqlite3.Row) -> list[dict] | None:
+    """Wszystkie konta albo żadne: None, gdy któregoś nie da się już dodać. Hasło każdy ustawia sobie sam, swoim linkiem.
+
+    Do tego czasu jest nim losowy ciąg, którego nikt nie zna, więc jeden skrót wystarczy dla całego pliku. Osobne liczyłyby się minutę.
+    """
+    hashed = auth.hash_password(secrets.token_urlsafe(32))
+    with db.transaction(conn):
+        checked = check_import(conn, rows)
+        if any(r["error"] for r in checked):
+            return None
+        made, usual = [], access.new_account(conn)
+        for r in checked:
+            user_id = accounts.insert(conn, r["email"], r["name"], hashed, "user")
+            accounts.set_columns(conn, user_id, groups.join(conn, r["group_id"]) if r["group_id"] else usual)
+            token, expires_at = accounts.make_reset(conn, user_id, IMPORT_LINK_TTL)
+            made.append({"id": user_id, "name": r["name"], "email": r["email"], "group": r["group"], "token": token, "expires_at": expires_at})
+        n = len(made)
+        log(conn, actor, "created", made[0]["name"] if n == 1 else f"{n} {'konta' if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else 'kont'}", "z pliku")
+        return made
 
 
 def reset_link(conn: sqlite3.Connection, user_id: int, actor: sqlite3.Row) -> tuple[str, int] | None:

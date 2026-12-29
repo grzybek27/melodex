@@ -14,7 +14,7 @@ def users(browser, q, mobile=False):
     q.go(page, "/?mock=1&users=60#/login?next=" + quote("#/settings/uzytkownicy", safe=""), 300)
     q.fill_login(page, "admin@example.com", "admin")
     expect(q.tid(page, "user-row")).to_have_count(25)
-    for step in (_list, _account, _bulk, _csv, _create):
+    for step in (_list, _account, _bulk, _csv, _import, _create):
         step(page, q, name)
     ctx.close()
 
@@ -148,6 +148,31 @@ def _csv(page, q, name):
     q.check(data.startswith(b"\xef\xbb\xbf") and lines[0].startswith('"Nazwa";"E-mail";"Rola"'), f"{name}: CSV w UTF-8 z BOM: {lines[0]}")
     q.check(len(lines) == 65 and lines[-1] == "" and d.value.suggested_filename.endswith(".csv"), f"{name}: CSV ma wszystkie konta, nie tylko stronę ({len(lines)} wierszy)")
     q.check(any(x.startswith("\"'=1+1;\"\"x\"\"\";\"wzor@example.com\"") for x in lines), f"{name}: formuła w nazwie jest zwykłym tekstem")
+
+
+def _import(page, q, name):
+    """Konta z pliku: złe kolumny, podgląd z błędami, windows-1250 i średniki, dodanie wszystkich, linki tylko raz."""
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    put = lambda text, enc="utf-8-sig": tid("users-file").set_input_files({"name": "klienci.csv", "mimeType": "text/csv", "buffer": text.encode(enc)})  # noqa: E731
+    tid("users-import-open").click(); expect(tid("users-file")).to_be_focused()
+    put("Imię;Telefon\nAla;1"); expect(tid("users-file-error")).to_contain_text("Nie rozpoznano kolumn")
+    put("Nazwa,E-mail\n"); expect(tid("users-file-error")).to_contain_text("nie ma żadnych kont")
+    put("Nazwa;E-mail\n" + "".join(f"K{i};k{i}@example.com\n" for i in range(501))); expect(tid("users-file-error")).to_contain_text("najwyżej 500")
+    put("E-mail;Nazwa;Grupa\r\nzolw@example.com;\"Żółw; spółka\";\r\n\r\nola@example.com;Ola;\r\nźle;Ktoś;\r\nzolw@example.com;Drugi;\r\ninny@example.com;Inny;Nie ma takiej\r\nbob@example.com;Bob;\r\n", "cp1250")
+    expect(tid("users-import-count")).to_contain_text("2 konta"); expect(tid("import-row")).to_have_count(6)
+    text = tid("users-import-result").inner_text()
+    q.check(all(t in text for t in ("Z błędem: 4", "Żółw; spółka", "ma już konto", "Nieprawidłowy adres", "wcześniej", "Nie ma grupy")) and tid("import-row").nth(3).inner_text().split()[-1] != "dodania", f"{name}: podgląd mówi, co jest nie tak, i zna polskie znaki z Windows")
+    _look(page, q, name, "konta z pliku", "8-plik", "[data-testid=users-import]")
+    q.check(page.evaluate("document.querySelector('[data-testid=import-row] td').textContent") == "4", f"{name}: numer wiersza jak w arkuszu, mimo pustych wierszy")
+    tid("users-import-save").click(); expect(tid("users-import-done")).to_contain_text("2 konta")
+    tid("users-import-close").click(); expect(tid("users-links-note")).to_contain_text("nie są jeszcze pobrane")
+    with page.expect_download() as d:
+        tid("users-links").click()
+    lines = Path(d.value.path()).read_bytes().decode("utf-8-sig").strip().split("\r\n")
+    q.check(len(lines) == 3 and "#/reset/" in lines[1] and lines[1].startswith('"Żółw; spółka"') and lines[1] != lines[2], f"{name}: każda osoba ma własny link w pliku")
+    _look(page, q, name, "linki", "9-linki", "[data-testid=users-import-done]")
+    tid("users-import-close").click(); expect(tid("users-import-done")).to_have_count(0)
+    expect(tid("users-log-row").first).to_contain_text("z pliku"); tid("users-search").fill("bob@"); expect(tid("user-row")).to_have_count(1); tid("users-search").fill("")
 
 
 def _create(page, q, name):

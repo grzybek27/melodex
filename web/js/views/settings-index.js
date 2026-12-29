@@ -130,6 +130,7 @@ export const SETTINGS = [
   { cat: 'uzytkownicy', section: 'settings-helpers', target: 'helper-add', title: 'Pomocnicy', text: 'Kto odpowiada klientom za Ciebie i czym się zajmuje.', words: 'pomocnik moderator obsługa pracownik rola uprawnienia wiadomości zgłoszenia prośby komentarze włącz wyłącz' },
   { cat: 'uzytkownicy', section: 'settings-helpers', target: 'helpers-emails', title: 'Adresy e-mail dla pomocników', text: 'Czy pomocnik widzi adresy klientów, czy tylko nazwy kont.', words: 'pomocnik prywatność rodo dane mail' },
   { cat: 'uzytkownicy', section: 'settings-users', target: 'user-create', title: 'Dodaj konto', text: 'Zakłada konto komuś innemu; hasło ustawia on sam linkiem.', words: 'nowy użytkownik utwórz zaproś zaproszenie' },
+  { cat: 'uzytkownicy', section: 'settings-users', target: 'users-import-open', title: 'Dodaj konta z pliku', text: 'Wiele kont naraz z arkusza CSV, z podglądem błędów.', words: 'import excel lista klientów hurtowo masowo wiele grupa' },
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-export', title: 'Eksport kont do CSV', text: 'Lista kont jako plik do arkusza.', words: 'excel pobierz użytkownicy kopia' },
   { cat: 'uzytkownicy', section: 'settings-users-log', title: 'Dziennik zmian', text: 'Kto komu zmienił rolę lub dostęp, zablokował konto albo usunął komentarz.', words: 'historia log administrator pomocnik zdarzenia użytkownicy zmiany na kontach' },
 

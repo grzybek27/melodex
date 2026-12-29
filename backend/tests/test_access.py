@@ -64,7 +64,7 @@ ROUTES = {
               f"PUT {T}/demo", f"DELETE {T}/demo", "GET /api/settings/demo", "PUT /api/settings/demo",
               "GET /api/settings/demo/variants", "PUT /api/settings/demo/variants", "GET /api/settings/processing", "PUT /api/settings/processing",
               "POST /api/settings/processing/run", "DELETE /api/settings/processing/run", "GET /api/users", "POST /api/users", "GET /api/users/summary",
-              "GET /api/users/log", "POST /api/users/bulk", "GET /api/users/{user_id}", "DELETE /api/users/{user_id}/sessions", "PATCH /api/users/{user_id}",
+              "GET /api/users/log", "POST /api/users/bulk", "POST /api/users/import/check", "POST /api/users/import", "GET /api/users/{user_id}", "DELETE /api/users/{user_id}/sessions", "PATCH /api/users/{user_id}",
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
               "GET /api/settings/status",
               "GET /api/settings/first-steps", "PUT /api/settings/first-steps",

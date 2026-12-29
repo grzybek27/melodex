@@ -1,6 +1,7 @@
 // Import i eksport list. Pliki czyta i zapisuje przeglądarka; serwer tylko dopasowuje pozycje do biblioteki.
 import { accounts } from '../accounts-api.js';
-import { h, fmtTime, nTracks, fold } from '../util.js';
+import { h, fmtTime, nTracks } from '../util.js';
+import { decode, readCsv } from '../csv.js';
 import { icon } from './icons.js';
 import { openModal } from './modal.js';
 import { spinner } from './ui.js';
@@ -49,10 +50,6 @@ export function exportDialog(name, items) {
 }
 
 // ---------- import ----------
-function decode(buf) {
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('windows-1250').decode(buf); } // starsze pliki z Windows
-}
-
 function parseM3u(text) {
   const out = [];
   let label = null;
@@ -68,41 +65,19 @@ function parseM3u(text) {
   return out;
 }
 
-function csvRows(text, sep) {
-  const rows = [];
-  let row = [], cur = '', quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c !== '"') cur += c;
-      else if (text[i + 1] === '"') { cur += '"'; i++; } else quoted = false;
-    } else if (c === '"' && !cur) quoted = true;
-    else if (c === sep) { row.push(cur); cur = ''; }
-    else if (c === '\n') { row.push(cur.replace(/\r$/, '')); rows.push(row); row = []; cur = ''; }
-    else cur += c;
-  }
-  if (cur || row.length) { row.push(cur.replace(/\r$/, '')); rows.push(row); }
-  return rows;
-}
-
 const HEADS = { artist: ['wykonawca', 'artysta', 'artist', 'artist name', 'artist name(s)', 'artists'], title: ['tytul', 'utwor', 'title', 'track name', 'track', 'name', 'song'], path: ['sciezka', 'plik', 'path', 'file', 'location'], note: ['notatka'], semitones: ['poltony'] };
 
 function parseCsv(text) {
-  const first = text.split('\n', 1)[0];
-  const sep = [';', ',', '\t'].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
-  const [head = [], ...rows] = csvRows(text, sep);
-  const names = head.map((x) => fold(x.trim()));
-  const at = Object.fromEntries(Object.entries(HEADS).map(([k, list]) => [k, names.findIndex((n) => list.includes(n))]));
-  if (at.title < 0 && at.path < 0) throw new Error('Nie rozpoznano kolumn. Pierwszy wiersz musi zawierać nagłówki, np. „Wykonawca” i „Tytuł”.');
-  const get = (r, k) => (at[k] < 0 ? '' : (r[at[k]] || '').trim().replace(/^'(?=[=+\-@])/, ''));
+  const { has, rows } = readCsv(text, HEADS);
+  if (!has('title') && !has('path')) throw new Error('Nie rozpoznano kolumn. Pierwszy wiersz musi zawierać nagłówki, np. „Wykonawca” i „Tytuł”.');
   const shift = (v) => (/^[+-]?\d{1,2}$/.test(v) && Math.abs(v) <= 12 ? Number(v) : null);
   const note = (v) => [...v.replace(/\p{C}/gu, ' ').trim().replace(/\s+/g, ' ')].slice(0, 200).join('').trim() || null;
-  return rows.map((r) => ({ path: get(r, 'path'), artist: get(r, 'artist'), title: get(r, 'title'), note: note(get(r, 'note')), semitones: shift(get(r, 'semitones')) })).filter((e) => e.title || e.path);
+  return rows.map((r) => ({ path: r.path, artist: r.artist, title: r.title, note: note(r.note), semitones: shift(r.semitones) })).filter((e) => e.title || e.path);
 }
 
 /** Treść pliku → [{path, artist, title}]; rzuca Error z opisem dla użytkownika. */
 export function parseListFile(name, buf) {
-  const text = decode(buf).replace(/^\ufeff/, '');
+  const text = decode(buf);
   const list = /\.m3u8?$/i.test(name) || text.startsWith('#EXTM3U') ? parseM3u(text) : parseCsv(text);
   if (!list.length) throw new Error('W tym pliku nie ma żadnych utworów.');
   if (list.length > MAX_ITEMS) throw new Error(`Lista może mieć najwyżej ${MAX_ITEMS} utworów, a w pliku jest ${list.length}.`);
