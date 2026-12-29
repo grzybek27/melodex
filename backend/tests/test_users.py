@@ -120,7 +120,7 @@ def test_details_have_only_counts(admin, ola, ids):
     ola.post(f"/api/tracks/{ids[0]}/play")
     r = admin.get(url(ola))
     got = r.json()
-    assert set(got) == USER | {"counts", "sessions", "quota"} and got["counts"] == {"favorites": 2, "lists": 1, "comments": 1, "requests": 1}
+    assert set(got) == USER | {"counts", "sessions", "quota", "consents"} and got["counts"] == {"favorites": 2, "lists": 1, "comments": 1, "requests": 1}
     assert got["sessions"] == [{**s, "current": False} for s in ola.get("/api/me/sessions").json()["items"]]
     assert "tajn" not in r.text.lower() and "history" not in r.text and "password" not in r.text and "token" not in r.text
     assert admin.get(url(admin)).json()["sessions"][0]["current"] is True
