@@ -35,6 +35,7 @@ export function artistMergesSettings(signal, onUnauthorized) {
   function changed(r) {
     draw(r.items);
     api.invalidate();
+    window.dispatchEvent(new Event('melodex:catalogue'));
     loadNames();
   }
   async function loadNames() {

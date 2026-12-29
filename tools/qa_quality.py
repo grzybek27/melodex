@@ -126,6 +126,8 @@ def _artists(page, q, name):
     source.fill("Nie ma takiego"); target.fill(b); save.click(); expect(error).to_contain_text("Nie ma wykonawcy")
     source.fill(a); save.click(); expect(q.tid(page, "artist-merge-row")).to_have_count(1)
     after = artists()
+    if name == "komputer":
+        expect(page.locator("#side-list")).not_to_contain_text(a); q.check(True, f"{name}: boczna lista wykonawców odświeża się sama")
     q.check(a not in after and after[b] == before[a] + before[b] and source.input_value() == "" and error.inner_text() == "", f"{name}: {a} i {b} to teraz jeden wykonawca")
     for w in ((390, 320) if name == "telefon" else (1440,)):
         page.set_viewport_size({"width": w, "height": 844}); page.wait_for_timeout(150)

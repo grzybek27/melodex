@@ -1102,7 +1102,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .quality-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2) var(--s-3); }
 .quality-pick { display: inline-flex; align-items: center; gap: var(--s-2); min-height: 44px; cursor: pointer; }
 .quality-pick input { width: 20px; height: 20px; accent-color: var(--accent); }
-.quality-copy-mark { display: grid; place-items: center; width: 40px; color: var(--text-2); }
+.quality-copy-mark { display: grid; place-items: center; width: 36px; color: var(--text-2); }
 .artist-merge-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3); margin-top: var(--s-3); }
 .artist-merge-form .form-field { flex: 1 1 220px; min-width: 0; }
 .artist-merge-form :is(.field, .btn) { min-height: 44px; }

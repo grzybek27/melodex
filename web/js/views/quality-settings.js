@@ -7,6 +7,7 @@ import { toast, toastError } from '../components/toast.js';
 import { copyText } from '../components/copy-field.js';
 import { playButton, productHref } from '../components/product.js';
 import { createEta, withEta } from '../eta.js';
+import { session } from '../session.js';
 import { confirmDialog } from '../components/lists.js';
 import { UNDO_MS } from '../components/list-tools.js';
 
@@ -93,6 +94,8 @@ export function qualitySettings(signal, onUnauthorized) {
   }
   async function redraw() {
     api.invalidate(); // liczby utworów i wykonawców na innych stronach
+    window.dispatchEvent(new Event('melodex:catalogue'));
+    session.refreshLibrary().catch(() => {}); // ulubione i oceny mogły przejść na inny utwór
     try {
       summary = { ...await api.qualitySummary(below.value, signal), check: summary.check };
       if (!signal.aborted) await load(false, Math.max(shown, PAGE));
