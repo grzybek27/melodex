@@ -33,6 +33,7 @@ class Features(BaseModel):
     clean_smooth: bool | None = None
     matching: bool | None = None
     voice: bool | None = None
+    labels: bool | None = None
 
 
 class Schedule(BaseModel):

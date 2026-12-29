@@ -26,7 +26,7 @@ def run(c, sql, *args):
 def dump(c):
     """Wszystko, co scalenie przenosi, bez kolejności wierszy."""
     out = {}
-    for table in ("favorites", "list_items", "ratings", "user_keys", "pack_items", "history", "comments", "requests", "support_threads", "track_reports", "daily_tracks", "track_merges", "artist_merges", "follows"):
+    for table in ("favorites", "list_items", "ratings", "user_keys", "pack_items", "history", "comments", "requests", "support_threads", "track_reports", "track_labels", "daily_tracks", "track_merges", "artist_merges", "follows"):
         out[table] = sorted(map(repr, (tuple(r) for r in query(c, f"SELECT * FROM {table}"))))
     out["tracks"] = [tuple(r) for r in query(c, "SELECT id, artist, main_artist, own_artist, sort_artist, plays, downloads, rating_count, rating_avg, rating_score FROM tracks ORDER BY id")]
     return out

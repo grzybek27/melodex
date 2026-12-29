@@ -5,6 +5,7 @@ Id kategorii (stabilne, do URL-i):
   folder:<skrót ścieżki>                            — kolekcja = podfolder biblioteki
   genre:<nazwa>                                     — tag gatunku
   decade:<rok>                                      — np. decade:2010
+  label:<id>                                        — własna etykieta sklepu (labels.py)
 """
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ import os
 import re
 import sqlite3
 from dataclasses import dataclass
+
+from . import labels
 
 MIN_TRACKS = 3          # kolekcje/gatunki/dekady z mniejszą liczbą utworów nie są pokazywane
 NEW_LIMIT = 50          # „Nowości” = 50 ostatnio dodanych
@@ -74,6 +77,9 @@ def register_functions(conn: sqlite3.Connection) -> None:
     conn.create_function("regexp", 2, regexp, deterministic=True)
 
 
+_LABELLED = "t.id IN (SELECT track_id FROM track_labels WHERE label_id = ?)"
+
+
 class UnknownCategory(ValueError):
     pass
 
@@ -95,6 +101,8 @@ def resolve(conn: sqlite3.Connection, cat_id: str) -> tuple[str, list, str | Non
     if kind == "decade" and value.isdigit():
         y = int(value)
         return "t.year BETWEEN ? AND ?", [y, y + 9], "title", "asc"
+    if kind == "label" and labels.name_of(conn, value) is not None:
+        return _LABELLED, [int(value)], "title", "asc"
     raise UnknownCategory(cat_id)
 
 
@@ -116,6 +124,10 @@ def list_all(conn: sqlite3.Connection, library_dirs: list[str]) -> list[dict]:
         n = conn.execute(f"SELECT COUNT(*) FROM tracks t WHERE {s.where}").fetchone()[0]
         if n:
             add(s.id, "featured", s.name, s.description, s.where, [], n)
+
+    for x in labels.every(conn):      # także te z jednym utworem: ktoś je nadał celowo
+        if x["track_count"]:
+            add(f"label:{x['id']}", "label", x["name"], f"Etykieta · {_tracks(x['track_count'])}", _LABELLED, [x["id"]], x["track_count"])
 
     roots = {os.path.normpath(d) for d in library_dirs}
     for folder, n in conn.execute(

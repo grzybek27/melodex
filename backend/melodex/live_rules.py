@@ -9,7 +9,7 @@ import os
 import sqlite3
 import time
 
-from . import categories, search, visibility
+from . import categories, labels, search, visibility
 
 SORTS = {
     "new": "t.added_at DESC, t.id DESC",
@@ -41,6 +41,8 @@ def category_name(conn: sqlite3.Connection, cat_id: str) -> str | None:
     if kind == "folder":
         folders = conn.execute("SELECT DISTINCT folder FROM tracks WHERE folder IS NOT NULL")
         return next((os.path.basename(f) for (f,) in folders if categories.folder_id(f) == cat_id), None)
+    if kind == "label":
+        return labels.name_of(conn, value)
     if kind == "genre":
         return value if conn.execute("SELECT 1 FROM tracks WHERE genre = ? LIMIT 1", (value,)).fetchone() else None
     return f"Lata {value}." if kind == "decade" and value.isascii() and value.isdigit() and len(value) == 4 else None
@@ -99,8 +101,8 @@ def digest(conn: sqlite3.Connection, ids: list[int]) -> dict:
 
 
 def _library(conn: sqlite3.Connection) -> tuple:
-    """Zmienia się po dodaniu, usunięciu, ukryciu i pokazaniu utworu. Administrator i słuchacz mają osobne wpisy."""
-    return (conn.execute("PRAGMA database_list").fetchone()["file"], *conn.execute("SELECT COUNT(*), MAX(id) FROM tracks").fetchone(), visibility.stamp(conn))
+    """Zmienia się po dodaniu, usunięciu, ukryciu i pokazaniu utworu oraz po zmianie etykiet. Administrator i słuchacz mają osobne wpisy."""
+    return (conn.execute("PRAGMA database_list").fetchone()["file"], *conn.execute("SELECT COUNT(*), MAX(id) FROM tracks").fetchone(), visibility.stamp(conn), *labels.stamp(conn))
 
 
 def fill(conn: sqlite3.Connection, viewer: int | None, rows: list[sqlite3.Row], out: list[dict]) -> list[dict]:

@@ -11,7 +11,7 @@ from test_api import client, library, tracks  # noqa: F401 — fixtures
 from test_panel import EWA
 
 URL, NOTICE = "/api/settings/home", "/api/settings/notice"
-DEFAULT = ["featured", "new", "recent", "foryou", "collection", "genre", "decade"]
+DEFAULT = ["featured", "new", "recent", "foryou", "label", "collection", "genre", "decade"]
 
 
 def shop(c) -> dict:

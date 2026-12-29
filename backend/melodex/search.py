@@ -56,6 +56,7 @@ FIELDS = {
     "has": ("Ma", ("ma", "has")),
     "content": ("Treść", ("tresc", "content")),
     "bpm": ("Tempo", ("bpm", "tempo")),
+    "label": ("Etykieta", ("etykieta", "label")),
 }
 _ALIASES = {name: key for key, (_, names) in FIELDS.items() for name in names}
 
@@ -312,7 +313,9 @@ _CONTENT = {
     **{f"bez-{name}": f"{_CHECKED} AND t.content & {BITS[kind]} = 0" for name, kind in [*_KINDS.items(), ("wulgaryzmow", "vulgar")]},
 }
 _BPM = {"pewne": "t.bpm_state > 0", "niepewne": "t.bpm IS NOT NULL AND t.bpm_state = 0", "brak": "t.bpm IS NULL"}
+_LABELLED = "t.id IN (SELECT x.track_id FROM track_labels x JOIN labels l ON l.id = x.label_id WHERE l.key = ?)"
 _CONDITIONS = {
+    "label": lambda v: (_LABELLED, " ".join(v.split())),
     "year": lambda v: _numeric("t.year", v, _whole),
     "duration": lambda v: _numeric("t.duration", v, _minutes),
     "bitrate": lambda v: _numeric("t.bitrate", v, _bitrate),

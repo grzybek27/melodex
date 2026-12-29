@@ -23,14 +23,15 @@ log = logging.getLogger(__name__)
 TASKS = ("lyrics", "key", "demo", "clean")
 DEFAULT_TASKS = TASKS[:3]     # clean: kilka minut pracy kontenera separacji i kilka MB na utwór, więc tylko na wyraźne życzenie
 NEEDS = {"lyrics": ("lyrics",), "key": ("pitch",), "demo": ("demo",), "clean": ("stems", "lyrics")}      # praca -> funkcje, które muszą być włączone
-FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "metronome", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice")
+FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "metronome", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice", "labels")
 LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "metronome": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
             "stage": True, "stage_text": False,
             "clean": True, "cleanmix": True,      # clean: odtwarzanie bez niepożądanych treści, cleanmix: pobieranie bez niepożądanych treści
             "matching": True,                     # „Co pasuje do tego utworu”
+            "labels": True,                       # własne etykiety; bez nich słuchacz nie zobaczy ich nigdzie (labels.hide_all)
             "voice": True}                        # Tonacja do mojego głosu; bez zmiany tonacji nie ma czego dopasować
 ANY_ACCOUNT = {"stage"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu
-EVERYONE = {"clean", "matching", "voice"}     # z LISTENER: także bez konta. clean dotyczy też dema, matching to tylko lista utworów, a voice dwie liczby
+EVERYONE = {"clean", "matching", "voice", "labels"}     # z LISTENER: także bez konta. clean dotyczy też dema, matching to tylko lista utworów, a voice dwie liczby
 SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(DEFAULT_TASKS)}
 TICK = 15.0
 SAMPLES = 40                  # z tylu ostatnich utworów liczymy średni czas

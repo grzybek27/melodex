@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 39
+SCHEMA_VERSION = 40
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -584,6 +584,20 @@ CREATE TABLE IF NOT EXISTS track_beats (
     sure     REAL NOT NULL,               -- o ile początki taktów odstają od reszty uderzeń
     at       TEXT NOT NULL
 );
+
+-- v40: własne etykiety sklepu (labels.py). Bez klucza do utworów: plik, który wróci po skanie, odzyskuje swoje etykiety.
+CREATE TABLE IF NOT EXISTS labels (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    name     TEXT NOT NULL,
+    key      TEXT NOT NULL UNIQUE,        -- nazwa po fold: „Kolęda” i „koleda” to jedna etykieta
+    position INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS track_labels (
+    label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+    track_id INTEGER NOT NULL,
+    PRIMARY KEY (label_id, track_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_track_labels_track ON track_labels(track_id);
 """
 
 

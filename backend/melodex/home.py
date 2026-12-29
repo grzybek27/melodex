@@ -11,7 +11,7 @@ from . import db, groups, lists, live_rules
 SETTING = "home"
 # Domyślna kolejność; False = sekcja istnieje, ale administrator musi ją włączyć.
 SECTIONS = {"featured": True, "picked": False, "packs": True, "new": True, "popular": False, "recent": True, "foryou": True,
-            "mygenres": False, "followed": False, "collection": True, "genre": True, "decade": True}
+            "mygenres": False, "followed": False, "label": True, "collection": True, "genre": True, "decade": True}
 TRACK_SETTING, TRACK_HIDDEN = "track_page", "track_page_hidden"      # nazwy sekcji po kolei i te, których sklep nie pokazuje
 # Sekcje strony utworu w domyślnej kolejności; nagłówek z okładką i przyciskami zawsze jest pierwszy.
 TRACK_SECTIONS = ("listen", "demo_versions", "clean", "pitch", "stems", "lyrics", "content", "versions", "artist", "matching", "similar", "collection", "comments")

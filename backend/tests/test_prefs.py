@@ -10,7 +10,7 @@ from test_lists import ola  # noqa: F401 — fixtures
 from test_panel import EWA, add_tracks, run
 
 URL, SET = "/api/me/prefs", "/api/settings/personal"
-SHOP = ["featured", "new", "recent", "foryou", "collection", "genre", "decade"]
+SHOP = ["featured", "new", "recent", "foryou", "label", "collection", "genre", "decade"]
 
 
 def get(c) -> dict:

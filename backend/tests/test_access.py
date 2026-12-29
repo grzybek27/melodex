@@ -100,6 +100,8 @@ ROUTES = {
               "POST /api/visibility", "GET /api/settings/visibility", "PUT /api/settings/visibility",
               "GET /api/settings/merges", "POST /api/settings/merges", "POST /api/settings/merges/identical", "DELETE /api/settings/merges/{track_id}",
               "GET /api/settings/artist-merges", "POST /api/settings/artist-merges", "DELETE /api/settings/artist-merges",
+              "GET /api/settings/labels", "POST /api/settings/labels", "PUT /api/settings/labels/order", "PATCH /api/settings/labels/{label_id}", "DELETE /api/settings/labels/{label_id}",
+              "POST /api/labels/of", "POST /api/labels/tracks",
               "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",
               "GET /api/settings/quality/csv", "GET /api/settings/quality/check", "POST /api/settings/quality/check", "DELETE /api/settings/quality/check",
               "GET /api/settings/uploads", "PUT /api/settings/uploads", "POST /api/settings/uploads/check", "GET /api/uploads", "POST /api/uploads", "GET /api/uploads/{upload_id}",
@@ -160,7 +162,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, label_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 

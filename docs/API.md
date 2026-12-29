@@ -430,6 +430,7 @@ Odpowiedź: `{"total": 621, "limit": 50, "offset": 0, "items": [Track, …]}`
 | `rok:1999` `rok:1990-1999` `rok:>2005` | zakres; tak samo `czas:<4:00` (`3:30` albo minuty) i `bitrate:>=256` (`year` `time` `bitrate`) |
 | `format:flac` | rodzaj pliku, kilka po przecinku |
 | `bpm:120-130` `bpm:>=140` | tempo zaokrąglone do całości (`tempo:`); także `bpm:pewne` `bpm:niepewne` `bpm:brak` |
+| `etykieta:wesele` `etykieta:"pierwszy taniec"` | cała nazwa etykiety (`label:`) |
 | `ma:tekst` `ma:okładka` | (`has:lyrics` `has:cover`) |
 | `treść:przemoc` | wykryty rodzaj: `wulgaryzmy` `seks` `przemoc` `narkotyki` `alkohol` `nienawiść` `samobójstwo` (`content:`) |
 | `treść:bez-wulgaryzmów` | tylko utwory sprawdzone, w których danego rodzaju nie znaleziono; tak samo `bez-seks` itd. Samo wykluczenie `-treść:wulgaryzmy` zostawia też niesprawdzone |
@@ -476,7 +477,7 @@ Przy `q` odpowiedź ma dodatkowo:
 ```json
 Category = {
   "id": "remix",                 // stabilne; do URL-a koduj encodeURIComponent. folder:… to skrót ścieżki, bo sama ścieżka nie jest publiczna
-  "kind": "featured",            // featured | collection | genre | decade
+  "kind": "featured",            // featured | collection | genre | decade | label
   "name": "Remiksy",
   "description": "Remiksy, bootlegi i nowe wersje znanych utworów",
   "track_count": 109,
@@ -495,6 +496,7 @@ Category = {
 | `folder:<skrót>` | nazwa folderu | podfolder biblioteki z ≥ 3 utworami (korzeń biblioteki się nie liczy) | title asc |
 | `genre:<nazwa>` | gatunek | tag gatunku, ≥ 3 utwory, bez „Other/Unknown” | title asc |
 | `decade:<rok>` | „Lata 2010.” | tag roku, ≥ 3 utwory | title asc |
+| `label:<id>` | „Wesele” | etykieta nadana przez administratora, ≥ 1 utwór | title asc |
 
 `genre` w całym API to gatunek obowiązujący: z Navidrome, gdy jest połączony i zna utwór, a w pozostałych przypadkach z tagu pliku.
 Dawne id kolekcji z pełną ścieżką (`folder:/music/…`) nadal działa w `?category=`, ale API go nie zwraca.
@@ -676,7 +678,7 @@ Nazwa, logo, kolor i powitanie wspólne dla wszystkich odwiedzających. Jasnoś�
 | PUT 🔒 | `/api/settings/notice` | `{text, kind: info \| important, audience: all \| guests \| users \| limited \| group, group_id, link, label, until: "RRRR-MM-DD" \| null}` -> jak GET. `422`: pusta treść lub ponad 300 znaków, adres inny niż `http(s)://…` i `#/…`, miniona data |
 | DELETE 🔒 | `/api/settings/notice` | -> jak GET |
 
-- Sekcje: `featured`, `picked`, `packs`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
+- Sekcje: `featured`, `picked`, `packs`, `new`, `popular`, `recent`, `foryou`, `mygenres`, `followed`, `label`, `collection`, `genre`, `decade`. `picked`, `popular`, `mygenres` i `followed` są domyślnie wyłączone.
 - Sekcje strony utworu: `listen`, `demo_versions`, `clean`, `pitch`, `stems`, `lyrics`, `content`, `versions`, `artist`, `matching`, `similar`, `collection`, `comments`. `GET /api/tracks/{id}` podaje tylko te, których administrator nie ukrył, jednakowo dla wszystkich; strona pokazuje z nich te, do których osoba ma prawo i które mają treść. Nagłówek z okładką jest stale na górze.
 - `packs` (12 pierwszych paczek) jest włączona, ale w `GET /api/home` pojawia się dopiero, gdy sklep ma widoczną paczkę.
 - `picked` to 12 pierwszych utworów z listy, które są w bibliotece. Nazwa i autor listy nie wychodzą na zewnątrz, a `href` jest tylko przy liście publicznej.
@@ -1076,6 +1078,23 @@ QualityCheck = {
   jeden wątek, najniższy priorytet, tylko na polecenie. Po restarcie usługi trzeba je wznowić, ale wyniki zostają (`sprawdzone-pliki.json` w folderze danych).
 - MP3 bez nagłówka z długością i surowe AAC mają długość tylko szacowaną, więc przy nich nie zgłaszamy ucięcia. Uszkodzeń w WAV, które nie skracają pliku, nie da się wykryć.
 
+### Etykiety
+
+Własne oznaczenia sklepu, np. „wesele” albo „kolęda”. Układa je i nadaje administrator, a klienci widzą kafelek na stronie głównej (`kind: "label"` w `/api/categories`), etykiety na stronie utworu (`labels` w `GET /api/tracks/{id}`),
+filtr `etykieta:wesele` i kategorię w listach, które same się uzupełniają. Pliki się nie zmieniają. Po wyłączeniu funkcji `labels` (Ustawienia → Funkcje) widzi je tylko administrator, a zapisane etykiety zostają.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/labels` | `{items: [{id, name, track_count}], max}` po kolei |
+| POST 🔒 | `/api/settings/labels` | `{"name": "Wesele"}` → `201 {id, items, max}`; do 40 znaków i 100 etykiet, `422` z opisem, także gdy taka już jest (bez względu na wielkość liter i polskie znaki). Cudzysłowy znikają |
+| PATCH 🔒 | `/api/settings/labels/{id}` | nowa nazwa; adres kategorii się nie zmienia. `404`, `422` |
+| DELETE 🔒 | `/api/settings/labels/{id}` | usuwa etykietę, utwory zostają. `204`, `404` |
+| PUT 🔒 | `/api/settings/labels/order` | `{"ids": [2, 1]}`: wszystkie etykiety w nowej kolejności, `409` gdy lista jest nieaktualna |
+| POST 🔒 | `/api/labels/of` | `{"ids": [1, 2]}` → `{total, items: [{id, name, used}]}`; `used`: ile z tych utworów ma etykietę |
+| POST 🔒 | `/api/labels/tracks` | `{"changes": [{"label_id": 1, "add": [5], "remove": [7]}]}` → `{changes}` tylko z tym, co się zmieniło; zamiana `add` z `remove` to cofnięcie. `409`, gdy etykiety albo utworu już nie ma |
+
+Etykiety scalonej kopii przechodzą na utwór, który zostaje, a po rozdzieleniu wracają. Plik, który zniknął i wrócił, odzyskuje swoje.
+
 ### Scalanie utworów
 
 To samo nagranie w kilku plikach może być w sklepie jednym utworem. Zmienia się tylko baza, a scalenie zawsze da się cofnąć.
@@ -1425,8 +1444,8 @@ Kończy się, gdy zajęte jest 95% `kept_limit_mb` albo na dysku zostaje mniej n
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true, "metronome": true,
-               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true},
-               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean, matching i voice także gości
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true, "labels": true},
+               // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean, matching, voice i labels także gości
                // (administrator ma je zawsze, a voice, gdy działa pitch); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
                "at": "01:00", "until": "06:00", "day": 0, "date": null,   // czas serwera; day: 0 = poniedziałek; until: null = do skutku
