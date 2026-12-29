@@ -202,5 +202,5 @@ def _consents(page, q, name):
     tid("page-versions").click(); expect(tid("version-row")).to_have_count(3)
     q.check("Wersja 3" in tid("version-row").first.inner_text() and "0 zgód" in tid("version-row").first.inner_text() and "2 zgody" in tid("version-row").last.inner_text(), f"{name}: administrator widzi wersje i liczbę zgód {tid('version-row').all_inner_texts()}")
     tid("version-open").last.click(); expect(tid("version-text")).to_contain_text("Punkt 1 regulaminu"); page.keyboard.press("Escape"); page.keyboard.press("Escape")
-    _go(page, q, "/?mock=1#/settings/uzytkownicy", 800); page.get_by_role("button", name="Zarządzaj: Ola").first.click(); expect(tid("user-dialog").locator("[data-testid=consent-row]")).to_have_count(1)
+    _go(page, q, "/?mock=1#/settings/uzytkownicy", 800); page.get_by_role("button", name="Zarządzaj kontem: Ola").first.click(); expect(tid("user-dialog").locator("[data-testid=consent-row]")).to_have_count(1)
     q.check("Regulamin" in tid("consent-row").inner_text() and "wersja 1" in tid("consent-row").inner_text(), f"{name}: w oknie konta widać, na co i kiedy ta osoba się zgodziła")
