@@ -288,7 +288,7 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px var(--glow); }
   .spotify-queue { padding: var(--s-3); }
   .spotify-queue .request-actions { flex-wrap: nowrap; }
   .spotify-queue .request-actions .btn { flex: 1 1 auto; justify-content: center; padding-inline: var(--s-2); }
-  .spotify-queue .request-actions .btn svg { display: none; }
+  .spotify-queue .request-actions .btn > :first-child { display: none; }
   .request-tools input { grid-column: 1 / -1; }
   .request:not(:has(.request-votes)) { flex-wrap: wrap; }
   .request:not(:has(.request-votes)) .request-main { flex-basis: 100%; }
