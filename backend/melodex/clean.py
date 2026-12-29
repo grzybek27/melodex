@@ -43,7 +43,7 @@ STEM_TRIES = 3               # tyle razy wysyłamy utwór do rozdzielenia, gdy k
 MIX_TRIES, MIX_PAUSE = 3, 60.0   # tyle razy i nie częściej robimy sam plik, zanim uznamy, że się nie da
 REFUSAL_PAUSE = 20.0         # tyle nie wysyłamy następnych utworów, gdy kontener odmówił przyjęcia
 SPARE = 99                   # w asked_stems: wersja robiona przy okazji. Nikt o nią nie prosił, więc drogich kroków nie zaczyna
-PREPARED = mixes.Spec(0, (100, 100), VULGAR)      # tę wersję robimy na zapas: o nią proszą goście i konta bez własnych ustawień
+PREPARED = mixes.Spec(0, (100, 100), rules.ALL)   # tę wersję robimy na zapas: o nią proszą goście i konta bez własnych ustawień
 FULL = 0.95                  # tak wypełniony limit miejsca kończy pracę na zapas; dalej nowe pliki wypychałyby dopiero co zrobione
 MIN_FREE = 1024 ** 3         # tyle na dysku zostawiamy dla reszty Melodexa
 SURVEY = 0.3                 # s; tyle najwyżej jedno pytanie „ile zostało” czyta teksty, resztę sprawdzą następne
@@ -260,7 +260,7 @@ class CleanService:
         self.on_done = lambda track, seconds, ok: None
         self._begun: dict[int, float] = {}                 # utwory zaczęte na zapas i kiedy
         self._seen: tuple[str, set[int]] = ("", set())     # przebieg i utwory, które już w nim były: nieudanych nie powtarza bez końca
-        self._wanted: dict[int, tuple[str, str | None]] = {}      # z czego wynika potrzebny plik i jego version(); None = nie ma czego wyciszać
+        self._wanted: dict[int, tuple[str, str | None]] = {}      # z czego wynika potrzebny plik i jego mixes.muted(); None = nie ma czego wyciszać
         self._cuts: dict[str, str] = {}                    # wycinane fragmenty demo: processing | error
         self._lock, self._cutting = threading.Lock(), threading.Lock()
 
@@ -364,8 +364,10 @@ class CleanService:
         if file and file.status in ("queued", "processing"):
             return {**out, "status": file.status, "step": "mix", "progress": round(file.progress, 3)}
         orders = dict(conn.execute("SELECT name, error FROM clean_jobs WHERE track_id = ?", (track["id"],)).fetchall())
-        if name in orders and orders[name] is None:
-            return {**out, "status": "queued", **self._steps.get((track["id"], name), {})}
+        # Zlecenie innego wyboru rodzajów, z którego wyjdzie ten sam plik, jest też tym zleceniem.
+        same = [n for n, error in orders.items() if error is None and (n == name or (p := mixes.parse(n)) and narrow(a, p) == replace(spec, spans=()))]
+        if same:
+            return {**out, "status": "queued", **self._steps.get((track["id"], name if name in same else same[0]), {})}
         if a.checked and not out["found"]:
             return {**out, "status": "clean"}
         # Są czasy słów, a miejsca nie ma: trwające zlecenie tego nie zmieni, więc od razu widać powód. Tonacja z gotowego pliku też na nie nie czeka.
@@ -422,7 +424,7 @@ class CleanService:
         return mixes.request(self.files, self.worker, edits.in_file(conn, track), whole, None, self._base(track, whole))
 
     def _default(self, conn: sqlite3.Connection, track) -> None:
-        """O same wulgaryzmy proszą słuchacze bez własnych ustawień i goście. Kontener kiedyś usunie ścieżki, więc ta wersja powstaje, póki są."""
+        """O wersję bez wszystkich rodzajów proszą słuchacze bez własnych ustawień i goście. Kontener kiedyś usunie ścieżki, więc ta wersja powstaje, póki są."""
         spec = PREPARED
         whole, key = self.spec(conn, track, spec), (track["id"], spec.name)
         file = mixes.status(self.files, track, whole, None) if whole.spans else None
@@ -457,7 +459,7 @@ class CleanService:
     # --- na zapas (processing.py mówi, kiedy) ----------------------------------------------------
 
     def _waiting(self, conn: sqlite3.Connection) -> list[sqlite3.Row]:
-        """Utwory z wulgaryzmami bez gotowej wersji, od najczęściej słuchanych. Nieudane czekają, aż ktoś ponowi je ręcznie."""
+        """Utwory z niepożądanymi treściami bez gotowej wersji, od najczęściej słuchanych. Nieudane czekają, aż ktoś ponowi je ręcznie."""
         files: dict[tuple[int, int], set[str]] = {}
         for path, _ in self.files._files(self.files.cache_dir):
             if m := mixes.PREPARED.match(path.name):
@@ -468,7 +470,7 @@ class CleanService:
             "FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id LEFT JOIN track_words w ON w.track_id = t.id LEFT JOIN clean_edits e ON e.track_id = t.id "
             "LEFT JOIN content_manual m ON m.track_id = t.id LEFT JOIN track_demos d ON d.track_id = t.id "
             "WHERE t.content & ? AND NOT EXISTS (SELECT 1 FROM clean_jobs j WHERE j.track_id = t.id AND j.name = ? AND j.error IS NOT NULL) ORDER BY t.plays DESC, t.id",
-            (VULGAR, PREPARED.name)).fetchall()
+            (rules.ALL, PREPARED.name)).fetchall()
         busy = {r[0] for r in conn.execute("SELECT track_id FROM clean_jobs WHERE name = ? AND error IS NULL", (PREPARED.name,))}
         scope, out, until = self.run(conn), [], time.monotonic() + SURVEY
         done = self._seen[1] - busy if scope and self._seen[0] == scope.id else set()
@@ -486,13 +488,13 @@ class CleanService:
 
     def _version(self, conn: sqlite3.Connection, track) -> str | None:
         a = self.analysis(conn, track)
-        spans = a.spans(VULGAR)
+        spans = a.spans(rules.ALL)
         if not spans:
-            return None if a.timed or not a.found(VULGAR) else ""       # bez czasów słów dopiero rozpoznanie powie, gdzie są
-        return mixes.version(replace(PREPARED, spans=spans))
+            return None if a.timed or not a.found(rules.ALL) else ""       # bez czasów słów dopiero rozpoznanie powie, gdzie są
+        return mixes.muted(replace(narrow(a, PREPARED), spans=spans))
 
     def left(self, conn: sqlite3.Connection, since: str = "") -> int:
-        """Zawsze z całej biblioteki, bo wulgaryzmy znajdują się też w dawno dodanych utworach."""
+        """Zawsze z całej biblioteki, bo takie treści są też w dawno dodanych utworach."""
         return len(self._waiting(conn))
 
     def space(self, conn: sqlite3.Connection) -> dict:

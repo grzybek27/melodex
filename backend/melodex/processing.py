@@ -1,4 +1,4 @@
-"""Przygotowywanie na zapas: teksty, tonacje, dema i wersje bez wulgaryzmów całej biblioteki, na polecenie albo według harmonogramu.
+"""Przygotowywanie na zapas: teksty, tonacje, dema i wersje bez niepożądanych treści całej biblioteki, na polecenie albo według harmonogramu.
 
 Domyślnie nic nie liczy się z góry: demo, tonacja i tekst powstają, gdy ktoś po nie sięgnie. Tutaj jest tylko decyzja,
 czy i dla których utworów wolno pracować na zapas; samą pracę wykonują AsrService, KeyService, DemoService i CleanService (`run`).
@@ -26,7 +26,7 @@ NEEDS = {"lyrics": ("lyrics",), "key": ("pitch",), "demo": ("demo",), "clean": (
 FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice")
 LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
             "stage": True, "stage_text": False,
-            "clean": True, "cleanmix": True,      # clean: odtwarzanie bez wulgaryzmów, cleanmix: pobieranie bez niepożądanych treści
+            "clean": True, "cleanmix": True,      # clean: odtwarzanie bez niepożądanych treści, cleanmix: pobieranie bez niepożądanych treści
             "matching": True,                     # „Co pasuje do tego utworu”
             "voice": True}                        # Tonacja do mojego głosu; bez zmiany tonacji nie ma czego dopasować
 ANY_ACCOUNT = {"stage"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu
@@ -58,7 +58,7 @@ def able(on: dict[str, bool], task: str) -> bool:
 
 
 def heavy(conn) -> bool:
-    """Czy trwa przygotowywanie, które potrzebuje procesora tego kontenera. Wersje bez wulgaryzmów liczy głównie kontener separacji i zajmują wiele nocy, więc nic na nie nie czeka."""
+    """Czy trwa przygotowywanie, które potrzebuje procesora tego kontenera. Wersje bez niepożądanych treści liczy głównie kontener separacji i zajmują wiele nocy, więc nic na nie nie czeka."""
     run = db.get_setting(conn, "processing_run")
     return bool(run and set(run["tasks"]) - {"clean"})
 

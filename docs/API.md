@@ -611,7 +611,7 @@ PitchSettings = {
   "path": "/opt/melodex/data/cache/pitch",           // gdzie pliki są zapisywane teraz
   "default_path": "/opt/melodex/data/cache/pitch",
   "files": 14, "used_bytes": 152000000, "free_bytes": 6900000000,
-  "kept_files": 9, "kept_bytes": 74000000, "kept_limit_mb": 4096,   // wersje bez wulgaryzmów (całe utwory w oryginalnej tonacji) mają osobny limit; `files` i `used_bytes` ich nie liczą
+  "kept_files": 9, "kept_bytes": 74000000, "kept_limit_mb": 4096,   // wersje bez niepożądanych treści (całe utwory w oryginalnej tonacji) mają osobny limit; `files` i `used_bytes` ich nie liczą
   "moving": false,                                   // trwa przenoszenie do nowego folderu (w tle)
   "warning": null                                    // np. wybrany dysk był niedostępny przy starcie usługi
 }
@@ -1319,7 +1319,7 @@ Najstarsze wyniki znikają po przekroczeniu `cache_mb` oraz wtedy, gdy na dysku 
 
 ## Bez niepożądanych treści
 
-Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Wulgaryzm znika jako słowo (z zapasem 0,25 s przed i 0,05 s po), pozostałe rodzaje jako cały wers.
+Na czas niechcianych słów cichnie sam wokal, a podkład gra bez zmian. Znika samo słowo albo wyrażenie (z zapasem 0,25 s przed i 0,05 s po), a cały wers tylko wtedy, gdy nie wiadomo, w którym jego miejscu ono pada.
 Miejsca pochodzą ze słów rozpoznanych w nagraniu i z tekstu utworu ułożonego obok nich; tekst z pliku zostaje nietknięty. Wynik nigdy nie jest obietnicą, że utwór jest czysty: `unplaced` mówi, ile znalezionych treści nie dało się umiejscowić (więc je słychać), a automat mógł coś przeoczyć.
 Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words` w jego stanie). Ze starszym wystarczą czasy wersów, a bez nich odpowiedź prosi o aktualizację kontenera. Kontener bez `mix` w stanie nie umie zrobić pliku, więc prosimy o jego aktualizację, zanim zacznie rozdzielać.
 
@@ -1349,7 +1349,7 @@ Potrzebny jest kontener Melodex Stems, który podaje czasy słów (`lyrics_words
 Nieudany krok wspólny (`error`) widzi przy każdym wyborze rodzajów ten, kto może go ponowić. Nieudane zlecenie rusza też samo, gdy administrator zleci rozdzielenie w panelu ścieżek albo ponowi nieudaną pracę w kolejce. Nowe rozpoznanie tekstu tylko zdejmuje stary błąd.
 Zlecenie, które czeka na coś innego niż swoja kolej, zostaje w `queued` i ma w `message` powód: wstrzymana kolejka kontenera, brak miejsca albo modelu, kontener wyłączony. Powody inne niż wstrzymanie kolejki po 30 minutach kończą zlecenie błędem z tą samą treścią. Sam plik serwer próbuje zrobić 3 razy, co minutę. Po odmowie przyjęcia utworu do rozdzielenia następne wysyła dopiero po 20 s.
 Gdy kontener zgubi rozdzielanie (np. po restarcie), Melodex wysyła utwór jeszcze raz, razem najwyżej 3 razy. Usunięcie z kolejki, „Wyczyść kolejkę” i `DELETE /api/tracks/{id}/stems` kończą też zlecenia, które na to czekały, więc usunięta praca nie wraca. Usunięcie starego błędu z listy „Nieudane” ich nie rusza. Gdy ktoś usunie ścieżki, zanim powstał plik, zlecenie kończy się błędem z tym powodem.
-Po zleceniu z drogimi krokami powstaje przy okazji wersja, w której milkną same wulgaryzmy: o nią domyślnie prosi odtwarzacz i demo. Gotowy plik wystarcza do zrobienia innej tonacji, gdy kontener nie ma już ścieżek. Po ponownym rozdzieleniu pliki i dema z wyciszeniami powstają z nowych ścieżek; do końca pracy grają poprzednie. Zamówione przez słuchaczy dema podkładu i wokalu serwer robi wtedy od nowa sam, a pierwsze rozdzielenie ich nie rusza.
+Po zleceniu z drogimi krokami powstaje przy okazji wersja bez wszystkich znalezionych rodzajów: o nią prosi odtwarzacz, dopóki ktoś nie wybierze inaczej. Gotowy plik wystarcza do zrobienia innej tonacji, gdy kontener nie ma już ścieżek. Po ponownym rozdzieleniu pliki i dema z wyciszeniami powstają z nowych ścieżek; do końca pracy grają poprzednie. Zamówione przez słuchaczy dema podkładu i wokalu serwer robi wtedy od nowa sam, a pierwsze rozdzielenie ich nie rusza.
 Demo: `/demo?clean=true&kinds=vulgar&kinds=sex` i tak samo `/demo/info`; bez `kinds` chodzi o wulgaryzmy. Info ma dodatkowo `muted` i `unplaced` (dla samego fragmentu i całego utworu), `version` (zmienia się razem z wyciszeniami fragmentu, więc nadaje się do adresu), `message`, `present` jak wyżej i status `refused`, gdy nie wiadomo, co wyciszyć, albo brakuje czasów słów lub ścieżek (`409` przy pliku).
 Powstaje sam fragment, więc dowolny wybór rodzajów u gości nie zajmuje kolejki ani miejsca pełnych plików. Leży w pamięci dem i liczy się do jej limitu, a gdy w toku jest już 8 takich fragmentów, odpowiedź to `429`. Wybory różniące się dopiero poza fragmentem mają wspólny plik.
 Włączniki: `clean` (odtwarzanie bez dowolnych rodzajów, także dla gości; nie wymaga pobierania) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze. Gość nie dostaje `clean` w `features`, gdy sekcja `clean` jest ukryta na stronie utworu: tylko tam mógłby to wyłączyć.
@@ -1362,10 +1362,10 @@ Domyślnie nic nie jest liczone z góry: demo, tonacja i tekst powstają, gdy kt
 |---|---|---|
 | GET 🔒 | `/api/settings/processing` | Processing |
 | PUT 🔒 | `/api/settings/processing` | `{"features":{"demo":false}}` i/lub `{"schedule":{…}}` → Processing; `422` zły termin |
-| POST 🔒 | `/api/settings/processing/run` | `{"tasks":["lyrics","key","demo","clean"]}` cała biblioteka od razu (bez `tasks` pierwsze trzy), `202` Processing; `409` już trwa albo funkcje wyłączone, `503` same teksty lub wersje bez wulgaryzmów, gdy kontener separacji nie może ich zrobić |
-| DELETE 🔒 | `/api/settings/processing/run` | zatrzymuje przebieg, `204`. Zaczęta wersja bez wulgaryzmów skończy się mimo to |
+| POST 🔒 | `/api/settings/processing/run` | `{"tasks":["lyrics","key","demo","clean"]}` cała biblioteka od razu (bez `tasks` pierwsze trzy), `202` Processing; `409` już trwa albo funkcje wyłączone, `503` same teksty lub wersje bez niepożądanych treści, gdy kontener separacji nie może ich zrobić |
+| DELETE 🔒 | `/api/settings/processing/run` | zatrzymuje przebieg, `204`. Zaczęta wersja bez niepożądanych treści skończy się mimo to |
 
-Praca `clean` robi po kolei wersje bez wulgaryzmów (`0v100i100c1`) wszystkich utworów, które mają je w tekście, od najczęściej słuchanych. `scope` jej nie dotyczy, bo zawsze obejmuje całą bibliotekę.
+Praca `clean` robi po kolei wersje bez niepożądanych treści (`0v100i100c127`) wszystkich utworów, które mają je w tekście, od najczęściej słuchanych. Gdy w utworze są same wulgaryzmy, to ten sam plik co `0v100i100c1`. `scope` jej nie dotyczy, bo zawsze obejmuje całą bibliotekę.
 Wymaga funkcji `stems` i `lyrics` oraz `clean` albo `cleanmix`. Następny utwór zaczyna dopiero, gdy nikt nie czeka na swoją wersję, więc słuchacze mają pierwszeństwo. Restart usługi i kontenera separacji jej nie szkodzi.
 Kończy się, gdy zajęte jest 95% `kept_limit_mb` albo na dysku zostaje mniej niż 1 GB (`reason: "space"`). Nieudane utwory wracają po kliknięciu „Przygotuj całą bibliotekę teraz”, a te, którym przeszkodził wyłączony kontener albo odłączony dysk, w następnym przebiegu. Usunięte z kolejki nie wracają.
 
@@ -1385,7 +1385,7 @@ Processing = {
           "seconds": 3100, "finish": "2026-12-26T14:57"},   // całość (prace idą równolegle), czas serwera; null, dopóki nie wiadomo
   "last": {"started": "…Z", "finished": "…Z", "source": "schedule", "reason": "done", "done": {"lyrics": 52}, "failed": {"lyrics": 1}},   // done | stopped | time | offline | space; albo null
   "library": {"total": 621, "lyrics_ready": true, "left": {"lyrics": 31, "key": 40, "demo": 22, "clean": 12}, "lyrics_seconds": 9400, "lyrics_pace": 1.4, "matchable": 480, "voiced": 35,
-              "clean_ready": true, "clean_space": {"files": 9, "used_bytes": 74000000, "limit_bytes": 4294967296, "needs_bytes": 96000000},   // clean_ready: kontener umie zrobić wersje bez wulgaryzmów; needs_bytes: ile mniej więcej zajmie reszta
+              "clean_ready": true, "clean_space": {"files": 9, "used_bytes": 74000000, "limit_bytes": 4294967296, "needs_bytes": 96000000},   // clean_ready: kontener umie zrobić wersje bez niepożądanych treści; needs_bytes: ile mniej więcej zajmie reszta
               // matchable: utwory z pewną tonacją i pewnym tempem; voiced: utwory ze znaną skalą melodii
               "estimate": {"lyrics": {"average": 268.4, "seconds": 13160}, "key": {…}, "demo": {"average": null, "seconds": null}}}   // null: jeszcze nie zmierzono
 }

@@ -13,7 +13,7 @@ export function pitchSettings(signal, onUnauthorized, pickFolder) {
   const body = h('div', spinner('Wczytywanie…'));
   const root = h('section.card-panel', { testid: 'settings-pitch' },
     h('h2', { text: 'Pliki zmienionych tonacji' }),
-    h('p.muted', { text: 'Gotowe tonacje i wersje bez wulgaryzmów czekają na dysku, żeby kolejne odtworzenie i pobranie było natychmiastowe.' }),
+    h('p.muted', { text: 'Gotowe tonacje i wersje bez niepożądanych treści czekają na dysku, żeby kolejne odtworzenie i pobranie było natychmiastowe.' }),
     body);
   let timer = 0;
   signal.addEventListener('abort', () => clearTimeout(timer));
@@ -27,7 +27,7 @@ export function pitchSettings(signal, onUnauthorized, pickFolder) {
     status.replaceChildren(
       tile('Pliki tonacji', fmtNum(s.files)),
       tile('Tonacje zajmują', `${fmtSize(s.used_bytes)} z ${fmtNum(toGb(s.limit_mb))} GB`),
-      tile('Wersje bez wulgaryzmów', fmtNum(s.kept_files)),
+      tile('Wersje bez niepożądanych treści', fmtNum(s.kept_files)),
       tile('Te wersje zajmują', `${fmtSize(s.kept_bytes)} z ${fmtNum(toGb(s.kept_limit_mb))} GB`),
       tile('Wolne na dysku', s.free_bytes == null ? '—' : fmtSize(s.free_bytes)),
       ...(s.moving ? [tile('Stan', 'Przenoszenie plików…')] : []));
@@ -60,7 +60,7 @@ export function pitchSettings(signal, onUnauthorized, pickFolder) {
         h('label.label', { for: 'pitch-limit', text: 'Limit na tonacje (GB)' }), limit,
         h('p.muted', { id: 'pitch-limit-hint', text: 'Po przekroczeniu nowe pliki zastępują te najdawniej używane, a pliki z innymi wyciszeniami znikają na końcu, dopóki zajmują najwyżej połowę limitu.' })),
       h('div.set-field',
-        h('label.label', { for: 'pitch-kept-limit', text: 'Limit na wersje bez wulgaryzmów (GB)' }), kept,
+        h('label.label', { for: 'pitch-kept-limit', text: 'Limit na wersje bez niepożądanych treści (GB)' }), kept,
         h('p.muted', { id: 'pitch-kept-limit-hint', text: 'Osobne miejsce, więc tonacje ich nie wypychają. Gdy się skończy, przygotowywanie na zapas przestaje robić nowe.' }))),
       h('h3.set-h3', { text: 'Folder zapisu' }),
       h('div.dir-item.pitch-dir', icon('folder'), where, choose, reset),
