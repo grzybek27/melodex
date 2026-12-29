@@ -10,7 +10,7 @@ import { field, bindForm, required } from './form.js';
 import { openModal } from './modal.js';
 import { toast } from './toast.js';
 import { trackCover } from './cover.js';
-import { spotifyField } from './spotify-link.js';
+import { spotifyField, isPlaylist } from './spotify-link.js';
 import { productHref } from './product.js';
 import { loginHref, actionFailed } from './track-actions.js';
 
@@ -44,7 +44,9 @@ export function requestDialog({ title = '', artist = '' } = {}, { onSent = null 
   const t = field('request-title', 'Tytuł', { value: title, maxlength: 200, autocomplete: 'off' });
   const a = field('request-artist', 'Wykonawca', { value: artist, maxlength: 200, autocomplete: 'off', hint: 'Nie znasz? Zostaw puste.' });
   const n = field('request-note', 'Uwagi (opcjonalnie)', { multiline: true, maxlength: 500, placeholder: 'np. wersja koncertowa, rok, album' });
-  const link = spotifyField('request-spotify-url', { title: () => t.value, onFound: (name) => { if (!t.value.trim()) { t.input.value = name; t.setError(''); look(); } } });
+  const link = spotifyField('request-spotify-url', { title: () => t.value, onFound: (name) => { if (!t.value.trim()) { t.input.value = name; t.setError(''); look(); } },
+    onKind: (list) => { if (t.el.hidden === list) return; t.el.hidden = a.el.hidden = list; t.setError(''); look(); } });
+  const whole = () => !!link && isPlaylist(link.value);
   const hints = h('div', { testid: 'request-hints', 'aria-live': 'polite' });
   const btn = h('button.btn.primary', { type: 'submit', testid: 'request-send', text: 'Zgłoś' });
   const form = h('form.dialog-form', { testid: 'request-form', novalidate: true }, t.el, a.el, link?.el, hints, n.el, btn);
@@ -74,7 +76,7 @@ export function requestDialog({ title = '', artist = '' } = {}, { onSent = null 
     ctrl = new AbortController();
     const { signal } = ctrl;
     const title_ = t.value.trim(), artist_ = a.value.trim();
-    if (title_.length < 2) { hints.replaceChildren(); return; }
+    if (whole() || title_.length < 2) { hints.replaceChildren(); return; }
     const find = (q) => api.tracks({ q, limit: 3 }, signal).then((r) => r.items);
     const [tracks, same] = await Promise.all([
       find(plainText(`${artist_} ${title_}`)).then((x) => (x.length || !artist_ ? x : find(plainText(title_)))),
@@ -91,15 +93,15 @@ export function requestDialog({ title = '', artist = '' } = {}, { onSent = null 
   a.input.addEventListener('input', soon);
 
   bindForm(form, btn, {
-    check: () => [required(t, 'Wpisz tytuł utworu.')],
+    check: () => (whole() ? [] : [required(t, 'Wpisz tytuł utworu.')]),
     send: async () => {
-      const r = await accounts.requestTrack({ title: t.value.trim(), artist: a.value.trim(), note: n.value.trim(), ...(link?.value ? { spotify: link.value } : {}) });
+      const r = await accounts.requestTrack({ ...(whole() ? {} : { title: t.value.trim(), artist: a.value.trim() }), note: n.value.trim(), ...(link?.value ? { spotify: link.value } : {}) });
       sent(r.created ? 'Zgłoszono. Dziękujemy!' : `To już było zgłoszone, więc dopisaliśmy Cię. Razem: ${nVotes(r.votes)}.`);
     },
     onError: (e) => { if (e.status === 401) failed(e); if (link && e.status === 422 && /link|Spotify/i.test(e.message)) return [link, e.message]; return e.status === 409 ? [t, `${e.message}. Poszukaj go w wyszukiwarce.`] : null; },
   });
   if (!title) t.input.autofocus = true; else (artist ? n : a).input.autofocus = true;
   const m = openModal({ title: 'Zgłoś brakujący utwór', testid: 'request-dialog', onClose: () => ctrl?.abort(),
-    body: [h('p.muted', { text: 'Zgłoszenia pokazują, na co czekacie. Nie możemy obiecać, że każdy utwór się pojawi.' }), form] });
+    body: [h('p.muted', { text: 'Zgłoszenia pokazują, na co czekacie. Nie możemy obiecać, że każdy utwór się pojawi.' }), link && h('p.muted', { text: 'Chcesz zgłosić całą playlistę? Wystarczy wkleić link do niej ze Spotify.' }), form] });
   look();
 }

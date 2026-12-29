@@ -5,7 +5,7 @@ import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
 import { confirmDialog } from '../components/lists.js';
 import { requestDialog, requestName, statusBadge, nVotes } from '../components/request-track.js';
-import { spotifyLine } from '../components/spotify-link.js';
+import { spotifyLine, playlistBadge } from '../components/spotify-link.js';
 import { actionFailed } from '../components/track-actions.js';
 import { productHref } from '../components/product.js';
 import { session } from '../session.js';
@@ -22,7 +22,7 @@ export async function requests(body, signal) {
     try { ({ items } = await accounts.myRequests(signal)); draw(); seen(); } catch (e) { if (e.name !== 'AbortError') actionFailed(e, 'Nie udało się wczytać zgłoszeń'); }
   }
   const row = (r) => h('li.request', { testid: 'my-request' },
-    h('div.request-main', h('div.request-name', h('b', { text: r.title }), statusBadge(r.status), r.news ? h('span.badge.new', { testid: 'request-news', text: 'Nowa odpowiedź' }) : null), r.artist ? h('div', { text: r.artist }) : null,
+    h('div.request-main', h('div.request-name', h('b', { text: r.title }), playlistBadge(r), statusBadge(r.status), r.news ? h('span.badge.new', { testid: 'request-news', text: 'Nowa odpowiedź' }) : null), r.artist ? h('div', { text: r.artist }) : null,
       h('div.muted', { title: fmtDate(r.voted_at, true), text: `${['new', 'talks'].includes(r.status) ? `${nVotes(r.votes)} · ` : ''}zgłoszone ${fmtAgo(r.voted_at)}` }),
       spotifyLine(r),
       r.note ? h('p.muted', { text: `Twoja uwaga: ${r.note}` }) : null,

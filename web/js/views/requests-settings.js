@@ -8,7 +8,7 @@ import { field, bindForm, required } from '../components/form.js';
 import { confirmDialog } from '../components/lists.js';
 import { pickDialog } from '../components/pick-dialog.js';
 import { STATUS, requestName, statusBadge, nVotes } from '../components/request-track.js';
-import { spotifyField, spotifyLine } from '../components/spotify-link.js';
+import { spotifyField, spotifyLine, playlistBadge } from '../components/spotify-link.js';
 import { productHref } from '../components/product.js';
 import { hiddenBadge } from '../components/visibility.js';
 import { session } from '../session.js';
@@ -21,7 +21,7 @@ export function requestsSettings(signal, onUnauthorized) {
   const { wanted, list } = requestsList(signal, failed);
   const on = h('input', { type: 'checkbox', id: 'requests-enabled', testid: 'requests-enabled', disabled: true });
   const links = h('input', { type: 'checkbox', testid: 'request-links', disabled: true });
-  const linksRow = h('label.check-row', links, h('span', h('b', { text: 'Pole na link do Spotify' }), h('span.muted', { text: 'Serwer pyta Spotify, czy utwór z linku istnieje i jaki ma tytuł. Wysyła tylko numer utworu z linku.' })));
+  const linksRow = h('label.check-row', links, h('span', h('b', { text: 'Pole na link do Spotify' }), h('span.muted', { text: 'Do utworu albo całej playlisty. Serwer pyta Spotify, czy link działa i jak się nazywa to, do czego prowadzi. Wysyła tylko numer z linku.' })));
   links.addEventListener('change', async () => {
     links.disabled = true;
     try {
@@ -109,12 +109,12 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
     run: async (id) => { await accounts.mergeRequest(r.id, id); toast('Połączono', { type: 'ok' }); await refresh(); } });
   function edit(r) {
     const t = field('edit-title', 'Tytuł', { value: r.title, maxlength: 200 }), a = field('edit-artist', 'Wykonawca', { value: r.artist, maxlength: 200 });
-    const reply = field('edit-reply', 'Odpowiedź', { multiline: true, maxlength: 500, hint: 'Zobaczą ją osoby, które czekają na ten utwór.' });
+    const reply = field('edit-reply', 'Odpowiedź', { multiline: true, maxlength: 500, hint: 'Zobaczą ją osoby, które na to czekają.' });
     reply.input.value = r.reply || '';
     const link = spotifyField('edit-spotify', { value: r.spotify?.url || '', title: () => t.value, always: true });
     const btn = h('button.btn.primary', { type: 'submit', testid: 'edit-save', text: 'Zapisz' });
     const form = h('form.dialog-form', { testid: 'request-edit', novalidate: true }, t.el, a.el, link.el, reply.el, btn);
-    bindForm(form, btn, { check: () => [required(t, 'Wpisz tytuł utworu.')],
+    bindForm(form, btn, { check: () => [required(t, 'Wpisz tytuł.')],
       send: async () => { await save(r, { title: t.value.trim(), artist: a.value.trim(), reply: reply.value.trim(), ...(link.value !== (r.spotify?.url || '') ? { spotify: link.value } : {}) }); m.close(); },
       onError: (e) => (e.status === 422 && /link|Spotify/i.test(e.message) ? [link, e.message] : null) });
     const m = openModal({ title: 'Edytuj zgłoszenie', body: form, testid: 'request-edit-dialog' });
@@ -125,7 +125,7 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
     state.value = r.status;
     state.addEventListener('change', async () => {
       const next = state.value;
-      if (next === 'added') { state.value = r.status; pickTrack(r); return; }
+      if (next === 'added' && r.spotify?.kind !== 'playlist') { state.value = r.status; pickTrack(r); return; }
       state.disabled = true;
       try { await save(r, { status: next }); } catch (e) { state.value = r.status; failed(e, 'Nie udało się zapisać'); } finally { state.disabled = false; }
     });
@@ -136,7 +136,7 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
       h('button.btn.sm', { type: 'button', testid: 'request-accept', text: 'To ten utwór', on: { click: async (e) => { e.target.disabled = true; try { await save(r, { status: 'added', track_id: r.candidate.id }, 'Oznaczono jako dodane'); } catch (x) { e.target.disabled = false; failed(x, 'Nie udało się zapisać'); } } } }));
     return h('li.request', { testid: 'request' },
       h('div.request-votes', { title: nVotes(r.votes) }, h('b', { text: fmtNum(r.votes) }), h('span', { text: plural(r.votes, 'osoba', 'osoby', 'osób').replace(/^\S+\s/, '') })),
-      h('div.request-main', h('div.request-name', h('b', { text: r.title }), statusBadge(r.status)), r.artist ? h('div', { text: r.artist }) : null,
+      h('div.request-main', h('div.request-name', h('b', { text: r.title }), playlistBadge(r), statusBadge(r.status)), r.artist ? h('div', { text: r.artist }) : null,
         h('div.muted', { title: fmtDate(r.created_at, true), text: `zgłoszone ${fmtAgo(r.created_at)}` }),
         r.track ? h('div', song('Utwór: ', r.track)) : null,
         spotifyLine(r),

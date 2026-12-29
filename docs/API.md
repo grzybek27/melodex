@@ -286,8 +286,8 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST | `/api/requests/link` | `{url, title?}` -> `Spotify`: sprawdza link przed wysłaniem. `422`: to nie jest link do utworu albo Spotify go nie zna, `403`: linki wyłączone, `429`: ponad 20 na minutę |
-| POST | `/api/requests` | `{title, artist?, note?, spotify?}` -> `Request` + `created`; `201` nowe, `200` głos na istniejące, `409` utwór jest już w katalogu, `422` złe dane albo ponad 200 zgłoszeń konta, `429` ponad 10 na minutę |
+| POST | `/api/requests/link` | `{url, title?}` -> `Spotify`: sprawdza link przed wysłaniem. `422`: to nie jest link do utworu ani playlisty albo Spotify go nie zna (także playlista prywatna), `403`: linki wyłączone, `429`: ponad 20 na minutę |
+| POST | `/api/requests` | `{title, artist?, note?, spotify?}` -> `Request` + `created`; przy linku do playlisty `title` i `artist` są zbędne i pomijane; `201` nowe, `200` głos na istniejące, `409` utwór jest już w katalogu, `422` złe dane albo ponad 200 zgłoszeń konta, `429` ponad 10 na minutę |
 | GET | `/api/requests/matches?title=&artist=` | `{"items": [Request]}`: do 5 podobnych, bez odrzuconych |
 | PUT, DELETE | `/api/requests/{id}/vote` | dołączenie do zgłoszenia i wycofanie głosu, `204` |
 | GET | `/api/me/requests` | `{"items": [Request + "note", "voted_at", "news"]}`; `news`: nowy status, utwór albo odpowiedź, których ta osoba jeszcze nie widziała |
@@ -299,7 +299,7 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 | DELETE 🔑 | `/api/requests/{id}` | `204` |
 
 `Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, spotify: Spotify|null, reply, created_at, updated_at}`.
-`Spotify = {url, title, state: "ok"|"unknown"|"missing", same: true|false|null}`: `title` podało Spotify, `same` mówi, czy pasuje do tytułu zgłoszenia. `unknown`: Spotify nie odpowiedziało, link sprawdzi się ponownie przy otwarciu listy przez administratora. Zgłoszenie trzyma pierwszy działający link. Wyłącznik: `request_links` w `/api/settings/accounts`, w `features` jako `request-links`.
+`Spotify = {url, kind: "track"|"playlist", title, state: "ok"|"unknown"|"missing", same: true|false|null}`: `title` podało Spotify, `same` mówi, czy pasuje do tytułu zgłoszenia. `unknown`: Spotify nie odpowiedziało, link sprawdzi się ponownie przy otwarciu listy przez administratora. Zgłoszenie trzyma pierwszy działający link. Zgłoszenie playlisty nazywa się tak jak ona w Spotify (albo „Playlista ze Spotify”, dopóki Spotify nie odpowie), nie ma wykonawcy, `candidate` ani `same`, nie trafia do `matches`, a tę samą playlistę poznajemy po numerze. Wyłącznik: `request_links` w `/api/settings/accounts`, w `features` jako `request-links`.
 Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko obsługa. Głosy zablokowanych kont się nie liczą.
 
 ### Udostępnianie list

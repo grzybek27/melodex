@@ -22,21 +22,31 @@ def links_on(conn: sqlite3.Connection) -> bool:
 
 def look_up(text: str) -> tuple[str, str | None, str]:
     """(numer, tytuł, stan) do zapisania. ValueError z komunikatem, gdy link jest zły albo nie ma takiego utworu."""
-    track = spotify.track_id(text)
+    ref = spotify.reference(text)
     try:
-        title = spotify.title(track)
+        title = spotify.title(ref)
     except spotify.Unavailable:
-        return track, None, "unknown"
+        return ref, None, "unknown"
+    if title is None and spotify.is_playlist(ref):
+        raise spotify.Bad("Spotify nie pokazuje takiej playlisty. Sprawdź link i to, czy playlista nie jest prywatna.")
     if title is None:
         raise spotify.Bad("W Spotify nie ma takiego utworu. Skopiuj link jeszcze raz.")
-    return track, title, "ok"
+    return ref, title, "ok"
 
 
 def set_link(conn: sqlite3.Connection, request_id: int, link: tuple[str, str | None, str] | None, *, replace: bool = False) -> None:
     """Pierwszy działający link zostaje; `replace` to decyzja administratora."""
     conn.execute(f"UPDATE requests SET spotify_id = ?, spotify_title = ?, spotify_state = ? WHERE id = ?{'' if replace else SPARE}", (*(link or (None, None, None)), request_id))
+    if link and link[1] and spotify.is_playlist(link[0]):
+        _name(conn, request_id, link[1])
 
 
+def _name(conn: sqlite3.Connection, request_id: int, title: str) -> None:
+    """Playlista zgłoszona, gdy Spotify milczało, dostaje swoją nazwę."""
+    conn.execute("UPDATE requests SET title = ? WHERE id = ? AND title = ?", (title[:NAME_MAX], request_id, PLAYLIST))
+
+
+PLAYLIST = "Playlista ze Spotify"   # nazwa, dopóki Spotify nie poda prawdziwej
 SPARE = " AND (spotify_id IS NULL OR spotify_state <> 'ok')"
 
 
@@ -51,6 +61,8 @@ def recheck(db_path, limit: int = 5) -> None:
             except spotify.Unavailable:
                 return
             conn.execute("UPDATE requests SET spotify_title = ?, spotify_state = ? WHERE id = ? AND spotify_id = ?", (title, "ok" if title else "missing", r["id"], r["spotify_id"]))
+            if title and spotify.is_playlist(r["spotify_id"]):
+                _name(conn, r["id"], title)
 
 
 def key_of(title: str, artist: str) -> str:
@@ -94,9 +106,9 @@ def _vote(conn: sqlite3.Connection, row: sqlite3.Row, user_id: int, note: str | 
                  "ON CONFLICT(request_id, user_id) DO UPDATE SET note = COALESCE(excluded.note, note)", (row["id"], user_id, note, accounts.utcnow(), row["waits"]))
 
 
-def submit(conn: sqlite3.Connection, user_id: int, title: str, artist: str, note: str | None) -> tuple[int, bool]:
-    """(id, czy powstało nowe). Istniejące zgłoszenie dostaje głos."""
-    key, now = key_of(title, artist), accounts.utcnow()
+def submit(conn: sqlite3.Connection, user_id: int, title: str, artist: str, note: str | None, playlist: str | None = None) -> tuple[int, bool]:
+    """(id, czy powstało nowe). Istniejące zgłoszenie dostaje głos. Playlistę (`playlist`: jej „playlist:<numer>”) poznajemy po numerze, a nie po nazwie."""
+    key, now = playlist or key_of(title, artist), accounts.utcnow()
     with db.transaction(conn):
         row, created = by_key(conn, key, user_id), False
         if row is None:
@@ -125,7 +137,7 @@ def matches(conn: sqlite3.Connection, viewer: int, title: str, artist: str, limi
     if not core:
         return []
     who, found = _key(main_artist(artist)) if artist else "", []
-    for r in conn.execute(f"SELECT * FROM ({_SELECT}) WHERE {_VISIBLE} AND status <> 'rejected'", {"viewer": viewer}):
+    for r in conn.execute(f"SELECT * FROM ({_SELECT}) WHERE {_VISIBLE} AND status <> 'rejected' AND key NOT LIKE '{spotify.LIST}%'", {"viewer": viewer}):
         same = (song_key(r["title"]) or _key(r["title"])) == core
         common = len(words & set(fold(r["title"]).split())) / len(words)
         if same or common >= 0.5:
@@ -176,7 +188,7 @@ def voters(conn: sqlite3.Connection, request_id: int) -> list[sqlite3.Row]:
 def candidate(conn: sqlite3.Connection, row: sqlite3.Row) -> sqlite3.Row | None:
     """Utwór z katalogu, który wygląda na zgłoszony: ten sam rdzeń tytułu i wykonawca."""
     core = song_key(row["title"])
-    if not core or row["status"] == "added":
+    if spotify.is_playlist(row["spotify_id"]) or not core or row["status"] == "added":
         return None
     who = _key(main_artist(row["artist"])) if row["artist"] else ""
     for t in conn.execute("SELECT id, title, artist, main_artist FROM tracks WHERE song_key = ? ORDER BY id LIMIT 200", (core,)):
@@ -202,8 +214,11 @@ class Taken(Exception):
     """Takie zgłoszenie już jest; `args[0]` to jego id."""
 
 
-def update(conn: sqlite3.Connection, request_id: int, changes: dict, admin_id: int | None = None) -> bool:
-    """`changes`: dowolne z title, artist, status, track_id, reply. Utwór ma tylko zgłoszenie „dodane”.
+KEEP = object()
+
+
+def update(conn: sqlite3.Connection, request_id: int, changes: dict, admin_id: int | None = None, link=KEEP) -> bool:
+    """`changes`: dowolne z title, artist, status, track_id, reply. Utwór ma tylko zgłoszenie „dodane”. `link`: wynik look_up() albo None = usuń.
     Nowy status, utwór albo odpowiedź to nowość dla czekających (poza tym, kto ją wpisał); poprawka nazwy nie."""
     with db.transaction(conn):
         row = conn.execute("SELECT * FROM requests WHERE id = ?", (request_id,)).fetchone()
@@ -212,11 +227,14 @@ def update(conn: sqlite3.Connection, request_id: int, changes: dict, admin_id: i
         new = {**{k: row[k] for k in ("title", "artist", "status", "track_id", "reply")}, **changes}
         if new["status"] != "added":
             new["track_id"] = None
-        key = key_of(new["title"], new["artist"])
+        ref = row["spotify_id"] if link is KEEP else link and link[0]
+        key = ref if spotify.is_playlist(ref) else key_of(new["title"], new["artist"])
         if other := conn.execute("SELECT id FROM requests WHERE key = ? AND id <> ?", (key, request_id)).fetchone():
             raise Taken(other["id"])
         conn.execute("UPDATE requests SET title = ?, artist = ?, status = ?, track_id = ?, reply = ?, key = ?, updated_at = ? WHERE id = ?",
                      (new["title"], new["artist"], new["status"], new["track_id"], new["reply"], key, accounts.utcnow(), request_id))
+        if link is not KEEP:
+            set_link(conn, request_id, link, replace=True)
         if any(new[k] != row[k] for k in ("status", "track_id", "reply")):
             conn.execute("UPDATE request_votes SET news = 1 WHERE request_id = ? AND user_id IS NOT ?", (request_id, admin_id))
         return True
@@ -230,7 +248,8 @@ def merge(conn: sqlite3.Connection, source: int, target: int) -> bool:
         conn.execute("INSERT INTO request_votes(request_id, user_id, note, created_at, news) SELECT ?, user_id, note, created_at, news FROM request_votes WHERE request_id = ? "
                      "ON CONFLICT(request_id, user_id) DO UPDATE SET note = COALESCE(note, excluded.note), news = MAX(news, excluded.news)", (target, source))
         old = conn.execute("SELECT spotify_id, spotify_title, spotify_state FROM requests WHERE id = ?", (source,)).fetchone()
-        if old["spotify_id"] and old["spotify_state"] != "missing":
+        lists = [spotify.is_playlist(r[0]) for r in conn.execute("SELECT spotify_id FROM requests WHERE id IN (?, ?)", (source, target))]
+        if old["spotify_id"] and old["spotify_state"] != "missing" and not any(lists):      # playlista ma swój numer w kluczu, więc jej link się nie zmienia
             conn.execute(f"UPDATE requests SET spotify_id = ?, spotify_title = ?, spotify_state = ? WHERE id = ?{SPARE}", (*old, target))
         conn.execute("DELETE FROM requests WHERE id = ?", (source,))
         conn.execute("UPDATE requests SET updated_at = ? WHERE id = ?", (accounts.utcnow(), target))

@@ -105,7 +105,7 @@ export const SETTINGS = [
   { cat: 'statystyki', section: 'settings-stats', target: 'stats-undo', title: 'Cofnij czyszczenie statystyk', text: 'Przywraca liczniki sprzed ostatniego czyszczenia.', words: 'odzyskaj kopia' },
 
   { cat: 'zgloszenia', section: 'settings-requests', target: 'requests-enabled', needs: 'ratings', title: 'Zgłaszanie brakujących utworów', text: 'Czy użytkownicy mogą zgłaszać utwory, których nie znaleźli.', words: 'prośby życzenia zamówienia propozycje wyłącz' },
-  { cat: 'zgloszenia', section: 'settings-requests', target: 'request-links', needs: 'ratings', title: 'Linki do Spotify w zgłoszeniach', text: 'Pole na link i sprawdzanie, czy utwór istnieje.', words: 'spotify link adres sprawdzanie włącz wyłącz' },
+  { cat: 'zgloszenia', section: 'settings-requests', target: 'request-links', needs: 'ratings', title: 'Linki do Spotify w zgłoszeniach', text: 'Pole na link do utworu albo playlisty i sprawdzanie, czy działa.', words: 'spotify playlista link adres sprawdzanie włącz wyłącz' },
   { cat: 'zgloszenia', section: 'settings-requests-list', target: 'requests-search', needs: 'ratings', title: 'Zgłoszone utwory', text: 'Na co i na jakich wykonawców czeka najwięcej osób.', words: 'brakujące głosy popyt status odrzuć połącz duplikaty rozmowy' },
 
   { cat: 'uzytkownicy', section: 'settings-users', target: 'users-search', title: 'Użytkownicy', text: 'Konta, role, blokowanie i dostęp do pełnych utworów.', words: 'konto użytkownik rejestracja administrator rola zablokuj usuń hasło reset link demo pobieranie urządzenia wyloguj' },

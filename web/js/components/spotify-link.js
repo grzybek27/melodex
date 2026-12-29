@@ -1,4 +1,4 @@
-// Link do utworu w Spotify przy zgłoszeniu: pole, które od razu sprawdza link, i wiersz z wynikiem. Sprawdza serwer.
+// Link do utworu albo playlisty w Spotify przy zgłoszeniu: pole, które od razu sprawdza link, i wiersz z wynikiem. Sprawdza serwer.
 import { accounts } from '../accounts-api.js';
 import { h, debounce } from '../util.js';
 import { session } from '../session.js';
@@ -6,10 +6,15 @@ import { field } from './form.js';
 
 const DIFFERENT = (title) => `Uwaga: link prowadzi do „${title}”. Sprawdź, czy to ten utwór.`;
 
-/** Pole linku; null, gdy administrator je wyłączył. `title()` zwraca wpisany tytuł, `onFound(tytuł)` dostaje tytuł ze Spotify. */
-export function spotifyField(id, { value = '', title, onFound = () => {}, always = false } = {}) {
+/** Czy wklejony tekst to link do playlisty: wtedy tytuł i wykonawca są zbędne. */
+export const isPlaylist = (url) => /spotify[.:].*\bplaylist[/:]/i.test(url);
+/** Znaczek przy zgłoszeniu całej playlisty; null przy utworze. */
+export const playlistBadge = (r) => (r.spotify?.kind === 'playlist' ? h('span.badge', { testid: 'request-playlist', text: 'Playlista' }) : null);
+
+/** Pole linku; null, gdy administrator je wyłączył. `title()` zwraca wpisany tytuł, `onFound(tytuł)` dostaje tytuł ze Spotify, a `onKind(playlista?)` woła się przy każdej zmianie. */
+export function spotifyField(id, { value = '', title, onFound = () => {}, onKind = () => {}, always = false } = {}) {
   if (!always && !session.features.has('request-links')) return null;
-  const f = field(id, 'Link do Spotify (opcjonalnie)', { value, type: 'url', inputmode: 'url', maxlength: 2000, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'https://open.spotify.com/track/…', hint: 'W Spotify wybierz przy utworze Udostępnij, potem Kopiuj link do utworu.' });
+  const f = field(id, 'Link do Spotify (opcjonalnie)', { value, type: 'url', inputmode: 'url', maxlength: 2000, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'https://open.spotify.com/…', hint: 'Do utworu albo całej playlisty. W Spotify wybierz Udostępnij, a potem skopiuj link.' });
   const info = h('p.spotify-info', { role: 'status', testid: `${id}-info` });
   f.el.append(info);
   let turn = 0;
@@ -22,6 +27,7 @@ export function spotifyField(id, { value = '', title, onFound = () => {}, always
       const r = await accounts.checkLink(url, title().trim());
       if (my !== turn) return;
       if (r.state !== 'ok') { say('Spotify teraz nie odpowiada. Zapiszemy link i sprawdzimy go później.', 'warn'); return; }
+      if (r.kind === 'playlist') { say(`Playlista: „${r.title}”.`, 'ok'); return; }
       if (r.same === false) say(DIFFERENT(r.title), 'warn'); else say(`Link działa: „${r.title}”.`, 'ok');
       onFound(r.title);
     } catch (e) {
@@ -31,7 +37,7 @@ export function spotifyField(id, { value = '', title, onFound = () => {}, always
     }
   }
   const soon = debounce(check, 500);
-  f.input.addEventListener('input', () => { turn++; say(''); soon(); });
+  f.input.addEventListener('input', () => { turn++; say(''); onKind(isPlaylist(f.value)); soon(); });
   return { ...f, get value() { return f.value.trim(); }, recheck: () => { if (info.dataset.state) soon(); } };
 }
 

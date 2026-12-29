@@ -19,24 +19,25 @@ export const seedRequests = () => ({
   ],
 });
 
-/** Zmyślone utwory Spotify: numer kończący się na X nie istnieje, na U nie odpowiada, a zaczynający się od L to „Latarnie”. */
+/** Zmyślone utwory Spotify: numer kończący się na X nie istnieje, na U nie odpowiada, a zaczynający się od L to „Latarnie”. Playlisty tak samo. */
 function spotifyOf(text) {
   const m = /^https:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist)\/([0-9A-Za-z]{22})(?:\?.*)?$/.exec(text.trim());
-  if (!m) return { error: 'To nie jest link do Spotify. Powinien zaczynać się od https://open.spotify.com/track/.' };
-  if (m[1] !== 'track') return { error: `To link do ${m[1] === 'album' ? 'albumu' : 'playlisty'}, a potrzebny jest link do jednego utworu.` };
-  if (m[2].endsWith('X')) return { error: 'W Spotify nie ma takiego utworu. Skopiuj link jeszcze raz.' };
-  const url = `https://open.spotify.com/track/${m[2]}`;
-  return m[2].endsWith('U') ? { url, title: null, state: 'unknown' } : { url, title: m[2][0] === 'L' ? 'Latarnie' : 'Zupełnie inny utwór', state: 'ok' };
+  if (!m) return { error: 'To nie jest link do Spotify. Powinien zaczynać się od https://open.spotify.com/.' };
+  if (m[1] === 'album') return { error: 'To link do albumu, a potrzebny jest link do utworu albo playlisty.' };
+  const kind = m[1];
+  if (m[2].endsWith('X')) return kind === 'playlist' ? { error: 'Spotify nie pokazuje takiej playlisty. Sprawdź link i to, czy playlista nie jest prywatna.' } : { error: 'W Spotify nie ma takiego utworu. Skopiuj link jeszcze raz.' };
+  const url = `https://open.spotify.com/${kind}/${m[2]}`;
+  return m[2].endsWith('U') ? { url, title: null, state: 'unknown', kind } : { url, title: kind === 'playlist' ? 'Letnie wieczory' : m[2][0] === 'L' ? 'Latarnie' : 'Zupełnie inny utwór', state: 'ok', kind };
 }
 const unseen = (r) => !!r.track && isHidden(r.track);
 /** Odpowiedź czeka na pokazanie utworu. */
 const waitsFor = (r, u) => u.role !== 'admin' && unseen(r);
 /** Zgłoszenia z odpowiedzią, której ta osoba jeszcze nie widziała. */
 export const requestNews = (panel, u) => (panel.requests?.news?.[u.id] || []).map((id) => panel.requests.items.find((r) => r.id === id)).filter((r) => r && !waitsFor(r, u));
-const withSame = (s, title) => s && { ...s, same: s.title && title ? norm(s.title).includes(norm(title)) || norm(title).includes(norm(s.title)) : null };
+const withSame = (s, title) => s && { ...s, same: s.kind !== 'playlist' && s.title && title ? norm(s.title).includes(norm(title)) || norm(title).includes(norm(s.title)) : null };
 
 const norm = (s) => fold(s).replace(/[^\p{L}\p{N}]/gu, '');
-const keyOf = (title, artist) => `${norm(title)}|${norm(artist)}`;
+const keyOf = (title, artist, link) => (link?.kind === 'playlist' ? link.url : `${norm(title)}|${norm(artist)}`);
 
 export function requestsFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack, allTracks }) {
   const s = db.panel.requests ||= seedRequests();
@@ -50,7 +51,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
   const out = (r, real = false) => ({ id: r.id, title: r.title, artist: r.artist, status: waits(r) && !real ? 'talks' : r.status, votes: votes(r), voted: u.id in r.votes, track: track(r.track), reply: waits(r) && !real ? null : r.reply, spotify: withSame(r.spotify, r.title) || null, created_at: r.created_at, updated_at: r.updated_at });
   const at = (m, x) => method === m && path === x;
   const p = url.searchParams;
-  const same = (title, artist, but) => s.items.find((r) => r !== but && keyOf(r.title, r.artist) === keyOf(title, artist));
+  const same = (title, artist, link, but) => s.items.find((r) => r !== but && keyOf(r.title, r.artist, r.spotify) === keyOf(title, artist, link));
   const off = () => err(403, 'Zgłaszanie utworów jest wyłączone');
 
   if (at('GET', '/api/me/requests')) return json({ items: s.items.filter((r) => u.id in r.votes).sort((a, b) => b.id - a.id).map((r) => ({ ...out(r), note: r.votes[u.id], voted_at: r.created_at, news: !waits(r) && (s.news[u.id] || []).includes(r.id) })) });
@@ -59,7 +60,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     if (!s.on) return off();
     const words = fold(p.get('title') || '').split(/\s+/).filter(Boolean);
     const hit = (r) => words.length && words.filter((w) => fold(r.title).split(/\s+/).includes(w)).length / words.length >= 0.5;
-    return json({ items: s.items.filter((r) => visible(r) && r.status !== 'rejected' && hit(r)).slice(0, 5).map((r) => out(r)) });
+    return json({ items: s.items.filter((r) => visible(r) && r.status !== 'rejected' && r.spotify?.kind !== 'playlist' && hit(r)).slice(0, 5).map((r) => out(r)) });
   }
   if (at('POST', '/api/requests/link')) {
     const x = spotifyOf(body.url);
@@ -69,9 +70,10 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     if (!s.on) return off();
     const link = body.spotify ? spotifyOf(body.spotify) : null;
     if (link?.error) return err(422, link.error);
-    const title = String(body.title || '').trim(), artist = String(body.artist || '').trim(), note = String(body.note || '').trim() || null;
+    const whole = link?.kind === 'playlist';
+    const title = whole ? link.title || 'Playlista ze Spotify' : String(body.title || '').trim(), artist = whole ? '' : String(body.artist || '').trim(), note = String(body.note || '').trim() || null;
     if (!title || title.length > 200) return err(422, 'Tytuł musi mieć od 1 do 200 znaków, bez znaków sterujących');
-    let r = same(title, artist);
+    let r = same(title, artist, link);
     const created = !r;
     if (r?.status === 'added' && track(r.track)) return err(409, 'Ten utwór jest już w katalogu');
     if (!r) { r = { id: db.nextId++ + 1000, title, artist, status: 'new', track: null, reply: null, created_at: ago(0), updated_at: ago(0), votes: {} }; s.items.push(r); }
@@ -97,7 +99,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     const o = +(p.get('offset') || 0);
     return json({ total: found.length, counts: Object.fromEntries(STATUSES.map((x) => [x, all.filter((y) => y.status === x).length])),
       items: found.slice(o, o + +(p.get('limit') || 30)).map((x) => ({ ...out(x, true), waits: unseen(x),
-        candidate: x.status === 'added' ? null : track(allTracks().find((t) => norm(t.title) === norm(x.title))?.id),
+        candidate: x.status === 'added' || x.spotify?.kind === 'playlist' ? null : track(allTracks().find((t) => norm(t.title) === norm(x.title))?.id),
         voters: Object.entries(x.votes).filter(([id]) => live(id)).map(([id, note]) => ({ name: live(id).name, note, at: x.created_at })).sort((a, b) => !a.note - !b.note) })) });
   }
   if (at('GET', '/api/requests/artists')) {
@@ -111,14 +113,14 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     const to = s.items.find((x) => x.id === body.into && x !== r);
     if (!to) return err(404, 'Nie znaleziono zgłoszenia');
     for (const [id, note] of Object.entries(r.votes)) to.votes[id] = to.votes[id] || note;
-    to.spotify ||= r.spotify;
+    if (r.spotify?.kind !== 'playlist') to.spotify ||= r.spotify;
     s.items = s.items.filter((x) => x !== r);
     return done(empty());
   }
   if (method === 'PATCH') {
-    if (same(body.title ?? r.title, body.artist ?? r.artist, r)) return err(409, 'Takie zgłoszenie już jest. Połącz oba zamiast zmieniać nazwę.');
     const { track_id, spotify, ...rest } = body, link = spotify ? spotifyOf(spotify) : null;
     if (link?.error) return err(422, link.error);
+    if (same(body.title ?? r.title, body.artist ?? r.artist, spotify === undefined ? r.spotify : link, r)) return err(409, 'Takie zgłoszenie już jest. Połącz oba zamiast zmieniać nazwę.');
     if (spotify !== undefined) r.spotify = link;
     const was = JSON.stringify([r.status, r.track, r.reply]);
     Object.assign(r, rest, { updated_at: ago(0) });

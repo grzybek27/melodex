@@ -259,7 +259,7 @@ def spot(monkeypatch):
         state["asked"].append(track)
         if state["down"]:
             raise OSError("brak sieci")
-        titles = {REAL: "Zażółć gęślą jaźń - Remastered 2011", OTHER: "Zupełnie inna piosenka"}
+        titles = {REAL: "Zażółć gęślą jaźń - Remastered 2011", OTHER: "Zupełnie inna piosenka", f"playlist:{REAL}": "Lato  2026"}
         return (200, json.dumps({"title": titles[track]}).encode()) if track in titles else (404, b"")
     monkeypatch.setattr(spotify, "_get", get)
     spotify._known.clear()
@@ -270,19 +270,23 @@ def spot(monkeypatch):
 def test_link_forms():
     from melodex import spotify
     for good in (f"https://open.spotify.com/track/{REAL}", f" https://open.spotify.com/intl-pl/track/{REAL}?si=abc&utm=x ", f"open.spotify.com/track/{REAL}/", f"spotify:track:{REAL}", f"https://open.spotify.com/embed/track/{REAL}"):
-        assert spotify.track_id(good) == REAL, good
-    for bad, why in ((f"https://open.spotify.com/album/{REAL}", "albumu"), (f"spotify:playlist:{REAL}", "playlisty"), ("https://spotify.link/abc", "skrócony"), (f"https://open.spotify.com.zly.pl/track/{REAL}", "nie jest"),
+        assert spotify.reference(good) == REAL, good
+    for bad, why in ((f"https://open.spotify.com/album/{REAL}", "albumu"), (f"https://open.spotify.com/artist/{REAL}", "wykonawcy"), ("spotify:playlist:krotki", "niepełny"), ("https://spotify.link/abc", "skrócony"), (f"https://open.spotify.com.zly.pl/track/{REAL}", "nie jest"),
                      (f"https://zly.pl/open.spotify.com/track/{REAL}", "nie jest"), (f"https://a@zly.pl/track/{REAL}", "nie jest"), (f"javascript:alert(1)//open.spotify.com/track/{REAL}", "nie jest"),
                      ("https://open.spotify.com/track/krotki", "niepełny"), (f"https://open.spotify.com/track/{REAL}%0d%0aX", "niepełny"), ("https://[zle", "nie jest"), ("cokolwiek", "nie jest")):
         with pytest.raises(spotify.Bad, match=why):
-            spotify.track_id(bad)
+            spotify.reference(bad)
+
+    for good in (f"https://open.spotify.com/playlist/{REAL}?si=1", f"https://open.spotify.com/intl-pl/playlist/{REAL}", f"spotify:playlist:{REAL}", f"spotify:user:ktos:playlist:{REAL}", f"https://open.spotify.com/user/ktos/playlist/{REAL}"):
+        assert spotify.reference(good) == f"playlist:{REAL}", good
+    assert spotify._path(f"playlist:{REAL}") == f"playlist/{REAL}" and spotify._path(REAL) == f"track/{REAL}"
 
 
 def test_link_is_checked(admin, ola, ewa, spot):
     look = lambda url, title="": ola.post("/api/requests/link", json={"url": url, "title": title})  # noqa: E731
     r = look(f"https://open.spotify.com/track/{REAL}?si=1", SONG["title"])
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
-    assert r.json() == {"url": f"https://open.spotify.com/track/{REAL}", "title": "Zażółć gęślą jaźń - Remastered 2011", "state": "ok", "same": True}
+    assert r.json() == {"url": f"https://open.spotify.com/track/{REAL}", "title": "Zażółć gęślą jaźń - Remastered 2011", "state": "ok", "kind": "track", "same": True}
     assert look(f"spotify:track:{OTHER}", SONG["title"]).json()["same"] is False and look(f"spotify:track:{OTHER}").json()["same"] is None
     assert look(f"spotify:track:{GONE}").status_code == 422 and "nie ma takiego utworu" in look(f"spotify:track:{GONE}").json()["detail"]
     assert ola.post("/api/requests", json={**SONG, "spotify": f"spotify:track:{GONE}"}).status_code == 422 and page(admin)["total"] == 0  # zły link nie zostawia zgłoszenia
@@ -295,7 +299,7 @@ def test_link_is_checked(admin, ola, ewa, spot):
 def test_link_when_spotify_is_down(admin, ola, ewa, spot):
     spot["down"] = True
     first, second = ask(ola, spotify=f"spotify:track:{REAL}"), ask(ola, "Inny tytuł", spotify=f"spotify:track:{GONE}")
-    assert first["spotify"] == {"url": f"https://open.spotify.com/track/{REAL}", "title": None, "state": "unknown", "same": None}
+    assert first["spotify"] == {"url": f"https://open.spotify.com/track/{REAL}", "title": None, "state": "unknown", "kind": "track", "same": None}
     page(admin); assert {i["spotify"]["state"] for i in page(admin)["items"]} == {"unknown"}
     spot["down"] = False
     page(admin)  # otwarcie listy sprawdza zaległe
@@ -313,6 +317,44 @@ def test_admin_changes_and_merges_links(admin, ola, spot):
     assert admin.patch(url, json={"spotify": f"spotify:track:{OTHER}"}).status_code == 204 and link()["url"].endswith(OTHER)
     assert admin.patch(url, json={"reply": "Hej"}).status_code == 204 and link() is not None
     assert admin.patch(url, json={"spotify": ""}).status_code == 204 and link() is None
+
+
+
+def test_playlists(admin, ola, ewa, spot):
+    url, page_url = f"https://open.spotify.com/playlist/{REAL}", "/api/requests"
+    assert ola.post("/api/requests/link", json={"url": url + "?si=x"}).json() == {"url": url, "title": "Lato 2026", "state": "ok", "kind": "playlist", "same": None}
+    first = ola.post(page_url, json={"spotify": url, "note": "na wesele"})
+    assert first.status_code == 201 and (first.json()["title"], first.json()["artist"], first.json()["spotify"]["kind"]) == ("Lato 2026", "", "playlist")
+    again = ewa.post(page_url, json={"title": "cokolwiek", "artist": "ktoś", "spotify": f"spotify:playlist:{REAL}"})
+    assert again.status_code == 200 and again.json()["id"] == first.json()["id"] and again.json()["votes"] == 2  # ta sama playlista to głos
+    song = ask(ewa, "Lato 2026")  # utwór o tej samej nazwie to coś innego
+    assert song["id"] != first.json()["id"] and [r["id"] for r in ola.get("/api/requests/matches", params={"title": "Lato 2026"}).json()["items"]] == [song["id"]]
+    assert ola.post(page_url, json={"spotify": f"spotify:playlist:{GONE}"}).status_code == 422
+    assert ola.post(page_url, json={"spotify": f"spotify:track:{REAL}"}).status_code == 422 and ola.post(page_url, json={}).status_code == 422  # utwór dalej potrzebuje tytułu
+    row = {i["id"]: i for i in page(admin)["items"]}[first.json()["id"]]
+    assert row["candidate"] is None and len(row["voters"]) == 2
+    one = f"{page_url}/{row['id']}"
+    assert admin.patch(one, json={"title": "Letnia lista", "status": "added", "reply": "Mamy prawie wszystko."}).status_code == 204
+    assert ola.post(page_url, json={"spotify": url}).json()["title"] == "Letnia lista"  # nazwa od obsługi zostaje, a klucz to dalej numer
+    assert admin.patch(f"{page_url}/{song['id']}", json={"spotify": url}).status_code == 409
+    assert admin.post(f"{one}/merge", json={"into": song["id"]}).status_code == 204
+    assert {i["id"]: i for i in page(admin)["items"]}[song["id"]]["spotify"] is None
+
+
+def test_playlist_gets_its_name_later(admin, ola, ewa, spot):
+    spot["down"] = True
+    a = ola.post("/api/requests", json={"spotify": f"spotify:playlist:{REAL}"}).json()
+    assert a["title"] == "Playlista ze Spotify" and a["spotify"]["state"] == "unknown"
+    spot["down"] = False
+    page(admin)
+    assert page(admin)["items"][0]["title"] == "Lato 2026"
+    spot["down"] = True
+    from melodex import spotify
+    spotify._known.clear()
+    ola.delete(f"/api/requests/{a['id']}/vote"); admin.delete(f"/api/requests/{a['id']}")
+    b = ola.post("/api/requests", json={"spotify": f"spotify:playlist:{REAL}"}).json()
+    spot["down"] = False
+    assert ewa.post("/api/requests", json={"spotify": f"spotify:playlist:{REAL}"}).json()["title"] == "Lato 2026" and b["title"] == "Playlista ze Spotify"
 
 
 def test_links_switch(admin, ola, spot):

@@ -80,7 +80,8 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, str(exc)) from None
 
     def link_out(track: str | None, title: str | None, state: str | None, ours: str) -> dict | None:
-        return {"url": spotify.url(track), "title": title, "state": state, "same": spotify.same_song(ours, title)} if track else None
+        return {"url": spotify.url(track), "title": title, "state": state,
+                "kind": "playlist" if spotify.is_playlist(track) else "track", "same": None if spotify.is_playlist(track) else spotify.same_song(ours, title)} if track else None
 
     def out(r: sqlite3.Row, staff: bool = False) -> dict:
         """Dopóki utwór ze zgłoszenia jest ukryty, klient widzi „w rozmowach”. Obsługa zna prawdziwy stan, bo odpowiada na pytania."""
@@ -116,13 +117,17 @@ def register(app: FastAPI) -> None:
 
     @app.post("/api/requests", status_code=201, dependencies=[Depends(enabled)])
     def submit(body: NewRequest, user=Depends(require_user), conn=Depends(get_conn)):
-        title, artist, note = line(body.title, "Tytuł", True), line(body.artist, "Wykonawca", False), remark(body.note)
-        found = None
+        title, artist, note = line(body.title, "Tytuł", not body.spotify.strip()), line(body.artist, "Wykonawca", False), remark(body.note)
+        found = playlist = None
         if body.spotify.strip():
             if not requests.links_on(conn):
                 raise HTTPException(403, LINKS_OFF)
             found = link(user, body.spotify)
-        request_id, created = guarded(conn, user, lambda: requests.submit(conn, user["id"], title, artist, note))
+            if spotify.is_playlist(found[0]):       # nazwę daje Spotify, a wykonawców jest wielu
+                playlist, title, artist = found[0], (found[1] or requests.PLAYLIST)[:requests.NAME_MAX], ""
+            else:
+                line(title, "Tytuł", True)
+        request_id, created = guarded(conn, user, lambda: requests.submit(conn, user["id"], title, artist, note, playlist))
         if found:
             requests.set_link(conn, request_id, found)
         row = requests.get(conn, request_id, user["id"])
@@ -190,12 +195,10 @@ def register(app: FastAPI) -> None:
         new_link = changes.pop("spotify", None)
         found = link(user, new_link) if new_link and new_link.strip() else None
         try:
-            if not requests.update(conn, request_id, changes, user and user["id"]):
+            if not requests.update(conn, request_id, changes, user and user["id"], requests.KEEP if new_link is None else found):
                 raise HTTPException(404, NOT_FOUND)
         except requests.Taken:
             raise HTTPException(409, "Takie zgłoszenie już jest. Połącz oba zamiast zmieniać nazwę.") from None
-        if new_link is not None:
-            requests.set_link(conn, request_id, found, replace=True)
         return Response(status_code=204)
 
     @app.post("/api/requests/{request_id}/merge", status_code=204, dependencies=staff)

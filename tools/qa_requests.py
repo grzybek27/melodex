@@ -7,6 +7,7 @@ CALL = """async ([method, path, body]) => { const { mockFetch } = await import(n
 
 
 LINK = lambda last, first="A": f"https://open.spotify.com/track/{first}{'b' * 20}{last}"  # noqa: E731
+LIST = lambda last: LINK(last).replace("track", "playlist")  # noqa: E731
 
 
 def requests(browser, q, mobile=False):
@@ -62,6 +63,11 @@ def _user(page, q, name):
     tid("request-title").fill("Zupełnie nowy <b>tytuł</b>"); expect(info).to_contain_text("Uwaga: link prowadzi do „Latarnie”")
     _look(page, q, name, "sprawdzony link", "2-link"); link.scroll_into_view_if_needed(); page.screenshot(path=q.OUT / f"req-{name}-2-link-pole.png")
     link.fill(LINK("X")); tid("request-send").click(); expect(tid("request-spotify-url-error")).to_contain_text("nie ma takiego utworu")
+    link.fill(LIST("X")); expect(tid("request-spotify-url-error")).to_contain_text("nie jest prywatna")
+    link.fill(LIST("A")); expect(info).to_have_text("Playlista: „Letnie wieczory”.")
+    q.check(not tid("request-title").is_visible() and not tid("request-artist").is_visible() and tid("request-same").count() == 0, f"{name}: przy playliście tytuł i wykonawca znikają")
+    _look(page, q, name, "link do playlisty", "2-playlista")
+    link.fill(""); q.check(tid("request-title").is_visible() and "Zupełnie nowy" in tid("request-title").input_value(), f"{name}: bez linku pola wracają z wpisaną treścią")
     q.check(tid("request-dialog").is_visible(), f"{name}: zgłoszenia ze złym linkiem nie da się wysłać")
     link.fill(LINK("A")); expect(info).to_contain_text("Zupełnie inny utwór")
     tid("request-note").fill("rok 1998"); tid("request-send").click()
@@ -82,6 +88,11 @@ def _user(page, q, name):
     page.keyboard.press("Escape")
     tid("request-withdraw").first.click(); tid("confirm-yes").click()
     expect(rows).to_have_count(4)
+    tid("request-new").first.click(); tid("request-spotify-url").fill(LIST("A")); expect(tid("request-spotify-url-info")).to_contain_text("Letnie wieczory")
+    tid("request-send").click(); expect(tid("request-dialog")).to_have_count(0); expect(rows).to_have_count(5)
+    q.check(tid("request-playlist").count() == 1 and "Letnie wieczory" in rows.first.inner_text() and "Inny tytuł" not in rows.first.inner_text(), f"{name}: zgłoszona playlista ma nazwę i znaczek")
+    page.screenshot(path=q.OUT / f"req-{name}-3-playlista.png")
+    tid("request-withdraw").first.click(); tid("confirm-yes").click(); expect(rows).to_have_count(4)
     if name == "telefon":
         for w in (390, 380, 360, 320):
             page.set_viewport_size({"width": w, "height": 844}); page.wait_for_timeout(150)
@@ -118,6 +129,11 @@ def _admin(page, q, name):
     tid("request-state").select_option("added"); tid("pick-search").fill("a"); tid("pick-item").first.click()
     expect(tid("request-status")).to_have_text("Dodane")
     q.check("Utwór:" in rows.first.inner_text(), f"{name}: dodane wskazuje utwór z katalogu")
+    page.evaluate(CALL, ["POST", "/api/requests", {"spotify": LIST("B")}])
+    tid("requests-search").fill("letnie"); expect(rows).to_have_count(1)
+    q.check(tid("request-playlist").count() == 1 and tid("request-candidate").count() == 0, f"{name}: playlista na liście obsługi")
+    tid("request-state").select_option("added"); expect(tid("request-status")).to_have_text("Dodane")
+    q.check(tid("pick-dialog").count() == 0, f"{name}: playlista „dodana” nie pyta o utwór")
     tid("requests-search").fill(""); tid("requests-filter").select_option("rejected"); expect(rows).to_have_count(1); expect(rows.first).to_contain_text("Orkiestra Miejska")
     tid("request-delete").click(); tid("confirm-yes").click(); expect(rows).to_have_count(0)
     sw = tid("request-links"); sw.uncheck(); expect(sw).to_be_enabled()

@@ -1,6 +1,7 @@
-"""Link do utworu w Spotify przy zgłoszeniu: rozpoznanie i sprawdzenie, czy utwór istnieje. Kontrakt: docs/API.md.
+"""Link do utworu albo playlisty w Spotify przy zgłoszeniu: rozpoznanie i sprawdzenie, czy istnieje. Kontrakt: docs/API.md.
 
-Pyta publiczną usługę oEmbed (bez klucza i konta) zawsze pod tym samym adresem, a wysyła tylko 22-znakowy numer utworu.
+Pyta publiczną usługę oEmbed (bez klucza i konta) zawsze pod tym samym adresem, a wysyła tylko rodzaj i 22-znakowy numer.
+Numer utworu zapisujemy sam, a playlisty z przedrostkiem: „playlist:<numer>”.
 """
 from __future__ import annotations
 
@@ -16,7 +17,8 @@ from .text import _key, fold, song_key
 HOST = "open.spotify.com"
 TIMEOUT, MAX_ANSWER, KEEP, KEEP_MAX = 5.0, 65536, 600, 500
 _ID = re.compile(r"[0-9A-Za-z]{22}")
-_KINDS = {"album": "albumu", "artist": "wykonawcy", "playlist": "playlisty", "episode": "podcastu", "show": "podcastu", "user": "profilu"}
+_KINDS = {"album": "albumu", "artist": "wykonawcy", "episode": "podcastu", "show": "podcastu", "user": "profilu"}
+LIST = "playlist:"
 _SHORT = ("spotify.link", "spotify.app.link")
 
 
@@ -28,8 +30,8 @@ class Unavailable(Exception):
     """Spotify nie odpowiedziało, więc nic nie wiemy."""
 
 
-def track_id(text: str) -> str:
-    """Numer utworu z linku albo z „spotify:track:…”."""
+def reference(text: str) -> str:
+    """Numer utworu albo „playlist:<numer>” z linku lub ze „spotify:track:…”."""
     text = text.strip()
     if text.lower().startswith("spotify:"):
         parts = text.split(":")[1:]
@@ -42,29 +44,39 @@ def track_id(text: str) -> str:
         if host in _SHORT:
             raise Bad("To skrócony link. Otwórz go i skopiuj pełny adres, zaczynający się od open.spotify.com.")
         if host != HOST or u.scheme not in ("http", "https"):
-            raise Bad("To nie jest link do Spotify. Powinien zaczynać się od https://open.spotify.com/track/.")
+            raise Bad("To nie jest link do Spotify. Powinien zaczynać się od https://open.spotify.com/.")
         parts = [p for p in u.path.split("/") if p]
         if parts and re.fullmatch(r"intl-[a-z-]{2,10}", parts[0]):
             parts = parts[1:]
         if parts and parts[0] == "embed":
             parts = parts[1:]
+    if len(parts) == 4 and parts[0].lower() == "user" and parts[2].lower() == "playlist":   # dawne adresy playlist
+        parts = parts[2:]
     kind = parts[0].lower() if parts else ""
     if kind in _KINDS:
-        raise Bad(f"To link do {_KINDS[kind]}, a potrzebny jest link do jednego utworu.")
-    if kind != "track" or len(parts) != 2 or not _ID.fullmatch(parts[1]):
-        raise Bad("Ten link jest niepełny. W Spotify wybierz przy utworze Udostępnij, potem Kopiuj link do utworu.")
-    return parts[1]
+        raise Bad(f"To link do {_KINDS[kind]}, a potrzebny jest link do utworu albo playlisty.")
+    if kind not in ("track", "playlist") or len(parts) != 2 or not _ID.fullmatch(parts[1]):
+        raise Bad("Ten link jest niepełny. W Spotify wybierz Udostępnij, a potem skopiuj link.")
+    return parts[1] if kind == "track" else f"{LIST}{parts[1]}"
 
 
-def url(track: str) -> str:
-    return f"https://{HOST}/track/{track}"
+def is_playlist(ref: str | None) -> bool:
+    return bool(ref) and ref.startswith(LIST)
 
 
-def _get(track: str) -> tuple[int, bytes]:
+def _path(ref: str) -> str:
+    return f"playlist/{ref[len(LIST):]}" if is_playlist(ref) else f"track/{ref}"
+
+
+def url(ref: str) -> str:
+    return f"https://{HOST}/{_path(ref)}"
+
+
+def _get(ref: str) -> tuple[int, bytes]:
     # http.client: bez przekierowań, więc zapytanie trafia tylko do Spotify.
     conn = http.client.HTTPSConnection(HOST, timeout=TIMEOUT)
     try:
-        conn.request("GET", f"/oembed?url=https%3A%2F%2F{HOST}%2Ftrack%2F{track}", headers={"Accept": "application/json", "User-Agent": "Melodex", "Connection": "close"})
+        conn.request("GET", f"/oembed?url=https%3A%2F%2F{HOST}%2F{_path(ref).replace('/', '%2F')}", headers={"Accept": "application/json", "User-Agent": "Melodex", "Connection": "close"})
         r = conn.getresponse()
         return r.status, r.read(MAX_ANSWER + 1)
     finally:
@@ -76,7 +88,7 @@ _lock = threading.Lock()
 
 
 def title(track: str) -> str | None:
-    """Tytuł w Spotify albo None, gdy nie ma takiego utworu. Odpowiedź pamiętamy przez kilka minut: sprawdza ją formularz, a zaraz potem zapis."""
+    """Tytuł w Spotify albo None, gdy nie ma takiego utworu lub playlisty (prywatna też wygląda jak brak). Odpowiedź pamiętamy przez kilka minut: sprawdza ją formularz, a zaraz potem zapis."""
     with _lock:
         at, found = _known.get(track, (0.0, None))
     if at and time.monotonic() - at < KEEP:
