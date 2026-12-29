@@ -28,8 +28,8 @@ def shop(tmp_path):
     with db.closing(db.connect(path)) as conn:
         with db.transaction(conn):
             for n, (artist, title) in enumerate(songs, 1):
-                conn.execute("INSERT INTO tracks(id, path, title, artist, main_artist, size, mtime, duration, format, added_at, scanned_at) VALUES(?, ?, ?, ?, ?, 1, 1, 200, 'mp3', '2026', '2026')",
-                             (n, f"/m/{n}.mp3", title, artist, artist))
+                conn.execute("INSERT INTO tracks(id, path, title, artist, sort_title, sort_artist, size, mtime, duration, format, added_at) VALUES(?, ?, ?, ?, ?, ?, 1, 1, 200, 'mp3', '2026')",
+                             (n, f"/m/{n}.mp3", title, artist, title, artist))
         yield conn
 
 

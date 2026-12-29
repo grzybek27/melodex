@@ -31,7 +31,7 @@ def _paste(page, q, name):
     q.check(page.evaluate("document.activeElement.id") == "paste-text", f"{name}: można od razu wkleić")
     tid("paste-search").click()
     expect(tid("paste-text-error")).to_have_text("Wklej przynajmniej jeden tytuł.")
-    _look(page, q, "spis-wklejanie")
+    _look(page, q, name, "wklejanie spisu", "spis-wklejanie", "[data-testid=paste-dialog]")
     tid("paste-text").fill("Do tańca:\n" + "\n".join(f"{i}. {a} – {t}" for i, (a, t) in enumerate(songs, 1)) + "\n4. Zupełnie Nieznani – Piosenka, której nie ma\n5. Chłopcy z Sąsiedztwa – Też nie")
     tid("paste-search").click()
     expect(tid("paste-row")).to_have_count(5)
@@ -41,7 +41,7 @@ def _paste(page, q, name):
         picks.nth(i).select_option(index=1)
     states = [x.get_attribute("data-state") for x in tid("paste-row").all()]
     q.check(states == ["found"] * 3 + ["missing"] * 2, f"{name}: stany wierszy {states}")
-    _look(page, q, "spis-wynik")
+    _look(page, q, name, "wynik spisu", "spis-wynik", "[data-testid=paste-dialog]")
     tid("paste-save").click()
     expect(tid("paste-name-error")).to_have_text("Wpisz nazwę listy.")
     tid("paste-back").click()
@@ -66,7 +66,7 @@ def _gapless(page, q, name):
     q.check(len(playing()) == 1 and rows[1] in tid("gapless-next").inner_text(), f"{name}: gra pierwszy, zapowiada drugi")
     q.check("dema" in tid("gapless-dialog").inner_text(), f"{name}: konto z samym demem wie, że słyszy dema")
     page.wait_for_timeout(300)
-    _look(page, q, "bez-przerw")
+    _look(page, q, name, "granie bez przerw", "bez-przerw", "[data-testid=gapless-dialog]")
     # pod koniec drugi zaczyna, zanim pierwszy skończy
     tid("gapless-fade").select_option("3")
     tid("gapless-seek").evaluate("(e) => { e.value = 800; e.dispatchEvent(new Event('change')); }")

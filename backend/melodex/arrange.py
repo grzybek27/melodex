@@ -1,4 +1,4 @@
-"""Własny układ utworu: te same nagranie złożone z wybranych części, np. bez drugiej zwrotki albo z powtórzonym refrenem.
+"""Własny układ utworu: to samo nagranie złożone z wybranych części, np. bez drugiej zwrotki albo z powtórzonym refrenem.
 
 Kontrakt: docs/API.md, „Własny układ utworu”. Część to para (od, do) w sekundach oryginału. Tam, gdzie części nie idą po sobie, powstaje szew:
 początek następnej części dosuwamy o kilka milisekund tak, żeby uderzenia trafiły w to samo miejsce, i łączymy oba brzegi krótkim przejściem.
@@ -39,7 +39,8 @@ def samples(raw: Path) -> np.ndarray:
 
 def _attacks(x: np.ndarray, at: int, reach: int) -> np.ndarray | None:
     """Narastanie głośności co milisekundę wokół próbki `at`; None, gdy nagranie się tam kończy."""
-    a, b = at - reach - HOP, at + reach
+    pad = 8 * HOP                                                # brzeg wygładzania udawałby uderzenie, więc go odcinamy
+    a, b = at - reach - pad, at + reach + pad
     if a < 0 or b > len(x):
         return None
     mono = x[a:b].astype(np.float32).mean(axis=1)
@@ -47,7 +48,7 @@ def _attacks(x: np.ndarray, at: int, reach: int) -> np.ndarray | None:
     n = len(mono) // HOP
     level = np.log1p(np.sqrt((mono[:n * HOP].reshape(n, HOP) ** 2).mean(axis=1)))
     smooth = np.convolve(level, np.ones(5) / 5, "same")
-    return np.maximum(np.diff(smooth), 0)
+    return np.maximum(np.diff(smooth), 0)[7:-8]
 
 
 def align(x: np.ndarray, end: int, start: int) -> int:

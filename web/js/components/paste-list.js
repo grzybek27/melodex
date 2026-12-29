@@ -59,7 +59,7 @@ export function pasteDialog(onDone) {
     const save = h('button.btn.primary', { type: 'submit', testid: 'paste-save' });
     const canAsk = session.features.has('requests') && missing.length > 0 && !sent;
     const ask = canAsk && h('input', { type: 'checkbox', testid: 'paste-ask' });
-    const askBox = ask && h('label.check', ask, h('span', { text: missing.length > MAX_REQUESTS ? `Zgłoś obsłudze pierwsze ${MAX_REQUESTS} brakujących utworów` : `Zgłoś obsłudze brakujące utwory (${missing.length})` }));
+    const askBox = ask && h('label.check-line', ask, h('span', { text: missing.length > MAX_REQUESTS ? `Zgłoś obsłudze pierwsze ${MAX_REQUESTS} brakujących utworów` : `Zgłoś obsłudze brakujące utwory (${missing.length})` }));
     const again = h('button.btn.ghost', { type: 'button', testid: 'paste-back', text: 'Popraw spis' });
     again.addEventListener('click', () => { turn++; show(1); text.input.focus(); });
     const form = h('form.dialog-form', { testid: 'paste-save-form', novalidate: true }, title.el, askBox || null, save, again);

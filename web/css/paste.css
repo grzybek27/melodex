@@ -32,3 +32,10 @@
 .gapless-queue .row-time { grid-column: 2; grid-row: 1 / 3; align-self: center; }
 .gapless-queue .is-current .t-title { color: var(--accent); font-weight: 700; }
 .gapless-queue .skipped { opacity: .55; }
+[data-testid="paste-ask"] { flex: none; }
+@media (max-width: 700px) {
+  .gapless-time .range { height: 44px; }
+  .gapless-time .range::-webkit-slider-runnable-track { margin: 20px 0; }
+  .gapless-buttons .icon-btn { width: 44px; height: 44px; }
+  .gapless-options .field { height: 44px; font-size: 16px; }
+}
