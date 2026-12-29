@@ -910,7 +910,7 @@ def prepare(browser):
         expect(row("lyrics")).to_contain_text("Brakuje 31 z")
         check("Średnio 4 min 28 s na utwór · razem 2 godz. 19 min" in row("lyrics").inner_text() and "średnio 3,4 s" in row("key").inner_text().lower(), f"{where}: średni czas utworu i czas całości przed startem")
         check("poznamy po pierwszych utworach" in row("demo").inner_text(), f"{where}: bez pomiaru nie zgadujemy")
-        check("Do przygotowania: 12" in row("clean").inner_text() and "Gotowe zajmują" in row("clean").inner_text() and tid(page, "prepare-space-limit").count() == 0, f"{where}: wersje bez wulgaryzmów z liczbą i zajętym miejscem")
+        check("Do przygotowania: 12" in row("clean").inner_text() and "Gotowe zajmują" in row("clean").inner_text() and tid(page, "prepare-space-limit").count() == 0, f"{where}: wersje bez niepożądanych treści z liczbą i zajętym miejscem")
         check(not tid(page, "prepare-clean").is_checked(), f"{where}: droga praca nie jest zaznaczona z góry")
         tid(page, "pitch-kept-limit").fill("0.1"); tid(page, "pitch-save").click(); expect(tid(page, "pitch-cache-status")).to_contain_text("z 0,1 GB")
         tid(page, "prepare-clean").check(); tid(page, "prepare-save").click()

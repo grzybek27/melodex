@@ -27,11 +27,11 @@ const FEATURES = [
 ];
 const TASKS = [
   ['lyrics', 'Teksty piosenek', (f) => f.lyrics], ['key', 'Tonacje', (f) => f.pitch], ['demo', 'Dema z refrenem', (f) => f.demo],
-  ['clean', 'Wersje bez wulgaryzmów', (f) => f.stems && f.lyrics && (f.clean || f.cleanmix), 'Dla wszystkich utworów z wulgaryzmami, także dawno dodanych. Jeden zajmuje kontenerowi separacji kilka minut, więc najlepiej ustawić to na noc.'],
+  ['clean', 'Wersje bez niepożądanych treści', (f) => f.stems && f.lyrics && (f.clean || f.cleanmix), 'Dla wszystkich utworów z wulgaryzmami, seksem, przemocą, narkotykami i innymi takimi treściami, także dawno dodanych. Jeden zajmuje kontenerowi separacji kilka minut, więc najlepiej ustawić to na noc.'],
 ];
 const WHEN = [['off', 'Wyłączony (tylko na żądanie)'], ['scan', 'Po każdym skanowaniu biblioteki'], ['daily', 'Codziennie'], ['weekly', 'Raz w tygodniu'], ['once', 'Jednorazowo']];
 const DAYS = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
-const REASON = { done: 'wszystko gotowe', stopped: 'zatrzymane ręcznie', time: 'minęła godzina zakończenia', offline: 'kontener separacji nie odpowiadał', space: 'skończyło się miejsce na wersje bez wulgaryzmów' };
+const REASON = { done: 'wszystko gotowe', stopped: 'zatrzymane ręcznie', time: 'minęła godzina zakończenia', offline: 'kontener separacji nie odpowiadał', space: 'skończyło się miejsce na wersje bez niepożądanych treści' };
 
 /** „2026-12-27T01:00” to czas serwera, więc nie przeliczamy go na strefę przeglądarki. */
 const serverTime = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}, ${s.slice(11, 16)}`;
@@ -109,7 +109,7 @@ export function processingSettings(signal, onUnauthorized, open) {
       run ? h('div.progress', { role: 'progressbar', 'aria-label': name, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('i', { style: { width: `${pct}%` } })) : null,
       h('div', { text: count }), time ? h('div.muted', { text: time.replace(/^./, (c) => c.toUpperCase()) }) : null, id === 'clean' ? spaceRow(lib.clean_space) : null);
   }
-  /** Wersje bez wulgaryzmów mają własny limit miejsca. Gdy reszta się nie zmieści, prowadzi do niego. */
+  /** Wersje bez niepożądanych treści mają własny limit miejsca. Gdy reszta się nie zmieści, prowadzi do niego. */
   function spaceRow({ files, used_bytes: used, limit_bytes: limit, needs_bytes: needs }) {
     const short = used + needs > limit * 0.95;
     return h('div', { class: short ? 'prepare-space is-short' : 'prepare-space muted', testid: 'prepare-space' },
@@ -149,8 +149,8 @@ export function processingSettings(signal, onUnauthorized, open) {
         : last ? h('p.muted', { testid: 'prepare-last', text: `Ostatnio: ${fmtDate(last.finished, true)}, ${REASON[last.reason] || last.reason}${summary(last) ? `. Przygotowano: ${summary(last)}` : ''}.` }) : '',
       h('div.task-rows', TASKS.filter(([id]) => id in left).map(([id, name]) => taskRow(id, name, run, lib))),
       'lyrics' in left && !lib.lyrics_ready ? h('p.note.warn', { testid: 'prepare-offline' }, icon('info'), h('span', { text: 'Kontener separacji jest niedostępny, więc teksty na razie nie powstaną.' })) : '',
-      'clean' in left && lib.lyrics_ready && !lib.clean_ready ? h('p.note.warn', { testid: 'prepare-clean-offline' }, icon('info'), h('span', { text: 'Kontener separacji wymaga aktualizacji, żeby robić wersje bez wulgaryzmów.' })) : '',
-      run ? '' : h('p.muted', { testid: 'prepare-time', text: 'Czas liczony z ostatnich utworów na tym serwerze, przy pracy bez przerwy. Teksty, tonacje i dema powstają równolegle, a wersje bez wulgaryzmów po jednej.' }),
+      'clean' in left && lib.lyrics_ready && !lib.clean_ready ? h('p.note.warn', { testid: 'prepare-clean-offline' }, icon('info'), h('span', { text: 'Kontener separacji wymaga aktualizacji, żeby robić wersje bez niepożądanych treści.' })) : '',
+      run ? '' : h('p.muted', { testid: 'prepare-time', text: 'Czas liczony z ostatnich utworów na tym serwerze, przy pracy bez przerwy. Teksty, tonacje i dema powstają równolegle, a wersje bez niepożądanych treści po jednej.' }),
       h('div.set-actions', run ? stop : start));
     if (focused) status.querySelector(`[data-testid="${focused}"]`)?.focus({ preventScroll: true });
     if (run) timer = setTimeout(refresh, POLL_MS);

@@ -534,7 +534,8 @@ def test_kinds_volume_and_places(shop):
     shop.post(url, json={"kinds": ["vulgar", "sex"]})
     both = finish(shop, url, kinds=["vulgar", "sex"])
     assert both["muted"] == 2 and both["name"].endswith("c3") and both["label"] == "wyciszone: wulgaryzmy, seks"
-    one = finish(shop, url)                                                    # wersję, o którą proszą słuchacze, serwer robi przy okazji sam
+    shop.post(url, json={})                                                    # przy okazji serwer robi tylko wersję bez wszystkich rodzajów, a tą była już poprzednia
+    one = finish(shop, url)
     assert one["status"] == "ready" and one["name"].endswith("c1") and one["muted"] == 1
     r = shop.post(f"{shop.base}/mixes", json={"semitones": 2, "vocals": 50, "instrumental": 100, "remove": ["vulgar"]})
     assert r.status_code in (200, 202) and r.json()["name"] == "2v50i100c1", r.text
@@ -862,31 +863,31 @@ def test_removed_stems_are_not_made_again(shop):
 
 @pytest.mark.parametrize("gone", (False, True))
 def test_version_for_listeners_comes_by_itself(shop, monkeypatch, gone):
-    """Po każdym zleceniu powstaje też wersja bez samych wulgaryzmów. Przy pełnej kolejce plików czeka na miejsce, a gdy ścieżki zdążą zniknąć, po prostu jej nie ma."""
+    """Po każdym zleceniu powstaje też wersja bez wszystkich rodzajów, domyślna dla słuchaczy. Przy pełnej kolejce plików czeka na miejsce, a gdy ścieżki zdążą zniknąć, po prostu jej nie ma."""
     Handler.state["heard"] = [*HEARD, line(3.2, "seks", step=0.2)]
     write(shop, "")
     Handler.state["ready"] = True
-    url, both = f"{shop.base}/clean", {"kinds": ["vulgar", "sex"]}
+    url, every = f"{shop.base}/clean", {"kinds": EVERY}
     look = lambda **params: [shop.get(url, params=params).json()[k] for k in ("status", "step", "message")]  # noqa: E731
-    shop.post(url, json=both)
+    shop.post(url, json={})
     with monkeypatch.context() as m:
         m.setattr(pitch, "MAX_PENDING", 0)
         turn(shop, 6)
-        assert look(**both) == ["queued", "mix", None]                               # rozdzielanie skończone, brakuje tylko pliku
+        assert look() == ["queued", "mix", None]                                       # rozdzielanie skończone, brakuje tylko pliku
     turn(shop)
-    while look(**both)[0] != "ready":                                                # bez obiegu pętli, więc wersja dla słuchaczy jeszcze nie ruszyła
+    while look()[0] != "ready":                                                        # bez obiegu pętli, więc wersja dla słuchaczy jeszcze nie ruszyła
         time.sleep(0.05)
     with monkeypatch.context() as m:
         m.setattr(pitch, "MAX_PENDING", 0)
         turn(shop, 2)
-        assert look() == ["queued", "mix", None]
+        assert look(**every) == ["queued", "mix", None]
     if gone:
         Handler.state["jobs"].clear()
         turn(shop)
-        j = shop.get(url).json()
+        j = shop.get(url, params=every).json()
         assert (j["status"], j["missing"]) == ("none", ["stems"])
     else:
-        assert finish(shop, url)["status"] == "ready"
+        assert finish(shop, url, **every)["status"] == "ready"
     assert sql(shop, "SELECT * FROM clean_jobs") == [] and Handler.state["sent"] == 1
 
 
@@ -1188,7 +1189,7 @@ def test_muted_files_leave_the_cache_last(shop):
         os.utime(f, (time.time() - age,) * 2)
 
     left = lambda: {f.name.split("_")[0] for f in P.cache_dir.iterdir()}  # noqa: E731
-    for name, age in (("1_7_+0_v100i100c3-0a1b2c3d.mp3", 500), ("2_7_+0_mixc1-0a1b2c3d.flac", 400), ("3_7_+2.mp3", 300), ("4_7_+2_v50i100-0a1b2c3d.mp3", 200)):
+    for name, age in (("1_7_+1_v100i100c3-0a1b2c3d.mp3", 500), ("2_7_+0_mixc1-0a1b2c3d.flac", 400), ("3_7_+2.mp3", 300), ("4_7_+2_v50i100-0a1b2c3d.mp3", 200)):
         put(name, age)
     P.set_limit(1)
     assert left() == {"2", "3", "4"}                                               # drugi plik z wyciszeniami nie mieści się już w połowie, więc liczy się tylko jego wiek
@@ -1198,16 +1199,16 @@ def test_muted_files_leave_the_cache_last(shop):
 
 
 def test_prepared_files_have_their_own_room(shop):
-    """Wersje bez wulgaryzmów i zwykłe tonacje nie wypychają się nawzajem, także zaraz po starcie usługi."""
+    """Wersje bez niepożądanych treści i zwykłe tonacje nie wypychają się nawzajem, także zaraz po starcie usługi."""
     P = shop.app.state.pitch
     for n in range(4):
-        for name in (f"{n}_7_+0_v100i100c1-0a1b2c3d.mp3", f"{n}_7_+2.mp3"):
+        for name in (f"{n}_7_+0_v100i100c{2 * n + 1}-0a1b2c3d.mp3", f"{n}_7_+2.mp3"):
             (P.cache_dir / name).write_bytes(b"x" * 300 * 1024)
             os.utime(P.cache_dir / name, (time.time() - 100 + n,) * 2)
     P.set_limit(1, 10)
     assert P.usage()["files"] == 3 and P.kept_usage()["kept_files"] == 4
     P.set_limit(1, 1)
-    assert P.usage()["files"] == 3 and {f.name[0] for f in P.cache_dir.glob("*c1-*")} == {"1", "2", "3"}
+    assert P.usage()["files"] == 3 and {f.name[0] for f in P.cache_dir.glob("*_v100i100c*")} == {"1", "2", "3"}
     r = shop.put("/api/settings/pitch", json={"kept_limit_mb": 500}).json()
     assert (r["kept_limit_mb"], r["limit_mb"], r["kept_files"]) == (500, 2048, 3)
     again = shop.app.state.pitch.__class__
@@ -1244,7 +1245,8 @@ def rounds(c, until, times=300):
     raise AssertionError(c.get(RUN).json()["run"])
 
 
-def test_prepared_for_the_whole_library(shop):
+def test_prepared_for_the_whole_library(shop, monkeypatch):
+    monkeypatch.setattr(clean, "SURVEY", 60)                                               # na obciążonym komputerze licznik bywa chwilowo niepełny
     ids = real(shop, 3)
     swears(shop, *ids)
     sql(shop, "UPDATE tracks SET plays = 9 WHERE id = ?", ids[2])
@@ -1267,6 +1269,31 @@ def test_prepared_for_the_whole_library(shop):
     place = shop.get(f"/api/tracks/{ids[0]}/clean/places").json()["places"][0]                 # poprawka administratora: potrzebny jest inny plik
     shop.put(f"/api/tracks/{ids[0]}/clean/places", json={"add": [{"start": place["end"] + 1, "end": place["end"] + 1.5, "kind": "vulgar"}]})
     assert shop.get(RUN).json()["library"]["left"]["clean"] == 1
+
+
+def test_prepared_version_has_no_kind_at_all(shop):
+    """Na zapas powstaje plik bez wszystkich rodzajów, o który prosi konto bez własnego wyboru. Gotowy plik bez samych wulgaryzmów wystarcza tylko tam, gdzie nic więcej nie ma."""
+    both, rude, fight = real(shop, 3)
+    swears(shop, both, rude)
+    Handler.state["ready"] = True
+    every = {"kinds": EVERY}
+    for i in (both, rude):
+        shop.post(f"/api/tracks/{i}/clean", json={"kinds": ["vulgar"]})
+        finish(shop, f"/api/tracks/{i}/clean")
+    turn(shop, 3)
+    assert shop.get(RUN).json()["library"]["left"]["clean"] == 0
+    second = {"add": [{"start": 0.3, "end": 0.5, "kind": "violence"}]}
+    for i in (both, fight):
+        shop.put(f"/api/tracks/{i}/clean/places", json=second)
+        sql(shop, "UPDATE tracks SET content = ? WHERE id = ?", clean.rules.BITS["violence"] | (V if i == both else 0), i)
+    assert shop.get(f"/api/tracks/{both}/clean", params=every).json()["status"] == "none" and shop.get(f"/api/tracks/{rude}/clean", params=every).json()["status"] == "ready"
+    assert shop.get(RUN).json()["library"]["left"]["clean"] == 2                               # rude ma już swój plik
+    shop.post(f"{RUN}/run", json={"tasks": ["clean"]})
+    rounds(shop, lambda: shop.get(RUN).json()["run"] is None)
+    last = shop.get(RUN).json()["last"]
+    assert last["done"] == {"clean": 2} and not last["failed"].get("clean")
+    done = {i: shop.get(f"/api/tracks/{i}/clean", params=every).json() for i in (both, rude, fight)}
+    assert {i: (j["status"], j["name"], j["muted"]) for i, j in done.items()} == {both: ("ready", "0v100i100c5", 2), rude: ("ready", "0v100i100c1", 1), fight: ("ready", "0v100i100c5", 2)}      # w fight wulgaryzm słychać dopiero w nagraniu
 
 
 def test_listener_goes_first_and_restart_keeps_the_run(shop):
@@ -1302,7 +1329,7 @@ def test_run_does_not_repeat_failures(shop, monkeypatch):
         C.again(conn, every=True)
         assert C.left(conn) == 1
         for why, back in ((clean.GONE, 1), (clean.UNREADABLE, 1), (clean.REMOVED, 0)):          # wyłączony kontener albo dysk to nie wina utworu
-            conn.execute("INSERT INTO clean_jobs(track_id, name, error) VALUES(?, '0v100i100c1', ?)", (ids[0], why))
+            conn.execute("INSERT INTO clean_jobs(track_id, name, error) VALUES(?, ?, ?)", (ids[0], clean.PREPARED.name, why))
             C.again(conn, every=False)
             assert C.left(conn) == back
 

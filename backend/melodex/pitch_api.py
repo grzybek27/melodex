@@ -20,7 +20,7 @@ MIN_LIMIT_MB, MAX_LIMIT_MB = 100, 1024 * 1024
 class PitchSettingsUpdate(BaseModel):
     """Pola pominięte zostają bez zmian; `location: null` = folder domyślny w kontenerze."""
     limit_mb: int | None = Field(None, ge=MIN_LIMIT_MB, le=MAX_LIMIT_MB)
-    kept_limit_mb: int | None = Field(None, ge=MIN_LIMIT_MB, le=MAX_LIMIT_MB)       # wersje bez wulgaryzmów
+    kept_limit_mb: int | None = Field(None, ge=MIN_LIMIT_MB, le=MAX_LIMIT_MB)       # wersje bez niepożądanych treści
     location: str | None = Field(None, max_length=4096)
 
 

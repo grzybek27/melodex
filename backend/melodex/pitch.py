@@ -92,7 +92,7 @@ class PitchService:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.cache_limit = cache_limit_mb * 1024 * 1024
         self.precious: re.Pattern | None = None     # pliki, których ponowne zrobienie bywa drogie, po nazwie
-        self.kept: re.Pattern | None = None         # pliki z osobnym limitem miejsca (wersje bez wulgaryzmów): ani one, ani zwykłe tonacje nie wypychają się nawzajem
+        self.kept: re.Pattern | None = None         # pliki z osobnym limitem miejsca (wersje bez niepożądanych treści): ani one, ani zwykłe tonacje nie wypychają się nawzajem
         self.kept_limit = KEPT_LIMIT_MB * 1024 * 1024
         self.rubberband = _has_rubberband()
         _drop_temp(self.cache_dir)

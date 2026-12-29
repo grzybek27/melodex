@@ -18,7 +18,7 @@ from . import content_rules, pitch, stems
 
 NAME = re.compile(r"(0|-?[1-9]\d?)(?:v(\d{1,3})i(\d{1,3}))?(w)?(?:c([1-9]\d{0,2}))?")
 MUTED = re.compile(r"_(?:v\d+i\d+|mix)w?c\d+-")     # plik z wyciszeniami po końcówce nazwy z suffix()
-PREPARED = re.compile(r"(\d+)_(-?\d+)_\+0_v100i100c1-([0-9a-f]{8})\.")     # cały utwór bez samych wulgaryzmów: (utwór, mtime, version())
+PREPARED = re.compile(r"(\d+)_(-?\d+)_\+0_v100i100(c\d+-[0-9a-f]{8})\.")     # cały utwór z wyciszeniami: (utwór, mtime, muted())
 STEP = 5   # procent; drobniejsze kroki tylko mnożyłyby prawie takie same pliki
 RATE = 44100         # ścieżki z separacji mają zawsze tyle
 FADE = 0.03          # s; tyle trwa ściszenie i powrót wokalu, żeby nic nie trzasnęło
@@ -83,12 +83,17 @@ def version(spec: Spec) -> str:
     return f"{zlib.crc32(repr((1, FADE, spec.spans)).encode()):08x}"
 
 
+def muted(spec: Spec) -> str:
+    """Które rodzaje i które miejsca milkną w pliku."""
+    return f"c{spec.clean}-{version(spec)}"
+
+
 def suffix(spec: Spec, job: dict | None) -> str:
     """Końcówka nazwy pliku. Ponownie rozdzielony utwór ma inne ścieżki, więc i inną końcówkę.
     Plik z wyciszeniami nie zależy od ścieżek: ma działać także wtedy, gdy kontener separacji już je usunął albo jest wyłączony."""
     kind = ("v%di%d" % spec.levels if spec.levels else "mix") + "w" * spec.levelled
     if spec.clean:
-        return f"_{kind}c{spec.clean}-{version(spec)}"
+        return f"_{kind}{muted(spec)}"
     # Ścieżki MP3 z dwóch modeli mają ten sam rozmiar, więc liczy się też czas ich powstania. Starszy kontener go nie podaje.
     made = ",".join([*(str(job["files"][s]["size"]) for s in ("vocals", spec.backing)), *([str(job["created"])] if job.get("created") else [])])
     return f"_{kind}-{zlib.crc32(made.encode()):08x}"
