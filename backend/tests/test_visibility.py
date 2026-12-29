@@ -1,7 +1,9 @@
 """Ukrywanie i premiery: ukryty utwór nigdzie nie wycieka do słuchacza, premiera otwiera się sama, a nowe pliki mogą czekać na decyzję administratora."""
 from __future__ import annotations
 
+import io
 import re
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -121,7 +123,7 @@ def test_hidden_track_is_nowhere(shop, everywhere, who, state):
     assert set_to(shop, [t], state, **({"groups": [group]} if state == "groups" else {})) == {"changed": 1, "premiere": None}
     c = ola if who == "user" else other(shop) if who == "guest" else make_user(shop, KASIA, helper=True, can_download=True)
     real = {"track_id": t, "list_id": ola.list["id"], "token": ola.token, "pack_id": ola.pack, "user_id": ola.user["id"], "semitones": 2, "stem": "vocals", "name": "0v0i100", "kind": "logo",
-            "slug": "nie-ma", "thread_id": 1, "session_id": 1, "entry_id": 1, "comment_id": 1, "request_id": 1, "item_id": 1, "code_id": 1, "group_id": 1, "page_id": 1, "broadcast_id": 1, "key": "1_1", "watch_id": ola.watch}
+            "slug": "nie-ma", "thread_id": 1, "session_id": 1, "entry_id": 1, "comment_id": 1, "request_id": 1, "item_id": 1, "code_id": 1, "group_id": 1, "page_id": 1, "version": 1, "broadcast_id": 1, "key": "1_1", "watch_id": ola.watch}
     rules = {x: kind for kind, items in ROUTES.items() for x in items}
     asked = 0
     for method, path in all_routes(shop.app):
@@ -132,8 +134,12 @@ def test_hidden_track_is_nowhere(shop, everywhere, who, state):
         for url in urls:
             r = c.get(url, params={"to": shop.rest[0]} if path.endswith("/path") else None)
             asked += 1
-            known = {"widmowy"} if path in ("/api/me/library", "/api/me/following") else set()      # tego wykonawcę ta osoba sama obserwuje, więc zna jego nazwę
-            assert r.status_code < 500 and not set(words_in(r.content)) - known, (url, r.status_code, words_in(r.content))
+            content = r.content
+            if r.content[:2] == b"PK":   # w spakowanym pliku nazw nie widać, dopiero po rozpakowaniu
+                with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+                    content = b"\n".join([n.encode() + b"\n" + z.read(n) for n in z.namelist()])
+            known = {"widmowy"} if path in ("/api/me/library", "/api/me/following", "/api/me/export") else set()      # tego wykonawcę ta osoba sama obserwuje, więc zna jego nazwę
+            assert r.status_code < 500 and not set(words_in(content)) - known, (url, r.status_code, words_in(content))
             assert not words_in(str(dict(r.headers))), url
             if path.startswith("/api/tracks/{track_id}"):
                 assert r.status_code == (401 if who == "guest" and rule == "user" else 403 if who == "guest" and rule == "full" else 404), (url, r.status_code, r.text[:200])
@@ -204,7 +210,8 @@ def test_zip_download_and_plays(shop, everywhere):
 def test_no_listener_route_opens_its_own_connection():
     """Połączenie słuchacza musi iść przez get_conn albo open_conn, bo tylko one zasłaniają ukryte utwory. Nowe miejsce: sprawdź, kto je woła."""
     allowed = {"main.py": 2,          # przygotowanie przy starcie i open_conn
-               "brand_api.py": 1, "demo_api.py": 2, "edits_api.py": 2, "packs_api.py": 1, "pitch_api.py": 1, "profile_api.py": 1, "dashboard_api.py": 1}
+               "brand_api.py": 1, "demo_api.py": 2, "edits_api.py": 2, "packs_api.py": 1, "pitch_api.py": 1, "profile_api.py": 1, "dashboard_api.py": 1,
+               "tv_api.py": 1}           # telewizor nie ma konta: owner() zasłania utwory oczami tego, kto połączył ekran (test_tv.py)
     folder = Path(melodex.__file__).parent
     found = {p.name: p.read_text(encoding="utf-8").count("db.connect(") for p in folder.glob("*.py") if p.name == "main.py" or p.name.endswith("_api.py")}
     assert {k: v for k, v in found.items() if v} == allowed

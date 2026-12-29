@@ -46,3 +46,25 @@
 @media (max-width: 767px) {
   .bulk-changes li { grid-template-columns: 1fr; }
 }
+
+/* Porządki w opisach: dwa wiersze „Teraz” i „Będzie” jeden pod drugim, żeby różnica była widoczna od razu */
+.tidy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.tidy-bar .check-line { margin-right: auto; }
+.tidy-bar .btn, .tidy-skipped .btn { min-height: 44px; }
+.tidy-list > li { flex-wrap: nowrap; }
+.tidy-pick { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-left: -13px; cursor: pointer; }
+.tidy-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-soft); }
+.tidy-line { display: grid; grid-template-columns: 56px 1fr; gap: var(--s-2); overflow-wrap: anywhere; }
+.tidy-line > :last-child { min-width: 0; }
+.tidy-line:first-child { color: var(--text-2); }
+.tidy-line:first-child b { font-weight: 500; }
+.tidy-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-1); font-size: 13px; }
+.tidy-buttons { display: flex; flex: none; gap: var(--s-1); }
+.tidy-skipped { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+@media (max-width: 767px) {
+  .tidy-list > li { flex-wrap: wrap; align-items: flex-start; }
+  .tidy-list .t-text { flex-basis: calc(100% - 60px); }
+  .tidy-note a { display: inline-flex; align-items: center; min-height: 44px; }
+  .tidy-buttons { width: 100%; padding-left: 43px; }
+  .tidy-bar .check-line { flex: 1 0 100%; }
+}

@@ -145,6 +145,11 @@ export const api = {
   saveManyEdits: (d) => req('/api/edits', json('POST', d)),
   undoManyEdits: (id) => req('/api/edits/undo', json('POST', { id })),
   editedTracks: (p, signal) => req(`/api/settings/edits?${qs(p)}`, { signal }),
+  tidy: (p, signal) => req(`/api/settings/tidy?${qs(p)}`, { signal }),
+  approveTidy: (d) => req('/api/settings/tidy', json('POST', d)),
+  undoTidy: (id) => req('/api/settings/tidy/undo', json('POST', { id })),
+  skipTidy: (d) => req('/api/settings/tidy/skips', json('POST', d)),
+  unskipTidy: () => req('/api/settings/tidy/skips', { method: 'DELETE' }),
   /** Kto widzi utwory (administrator). `d`: {ids, state: visible | hidden | premiere, at}; `hide_new`: nowe pliki czekają ukryte. */
   setVisibility: (d) => req('/api/visibility', json('POST', d)),
   hiddenTracks: (p, signal) => req(`/api/settings/visibility?${qs(p)}`, { signal }),
