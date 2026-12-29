@@ -53,7 +53,7 @@ ROUTES = {
              "GET /api/me/requests", "POST /api/me/requests/seen", "POST /api/me/access-request", "DELETE /api/me/access-request", "POST /api/me/code",
              "GET /api/me/support", "POST /api/me/support", "GET /api/me/support/{thread_id}", "POST /api/me/support/{thread_id}", "POST /api/me/support/{thread_id}/seen", f"POST {T}/demo", f"GET {T}/demo/variants"],
     "admin": ["PUT /api/admin/password", "GET /api/settings/dashboard", "GET /api/scan", "POST /api/scan", "GET /api/settings/navidrome", "PUT /api/settings/navidrome",
-              "DELETE /api/settings/navidrome", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
+              "DELETE /api/settings/navidrome", "GET /api/settings/speaker", "PUT /api/settings/speaker", "DELETE /api/settings/speaker", "POST /api/settings/navidrome/sync", "GET /api/settings", "PUT /api/settings", "GET /api/fs", "GET /api/settings/pitch",
               "PUT /api/settings/pitch", f"PUT {T}/key", f"PUT {T}/bpm", "GET /api/settings/bpm", "GET /api/settings/keys", f"DELETE {T}/stems", "GET /api/settings/stems", "PUT /api/settings/stems",
               "DELETE /api/settings/stems/cache", "GET /api/settings/stems/queue", "GET /api/settings/stems/queue/view", "POST /api/settings/stems/queue/batch", "PUT /api/settings/stems/queue", "DELETE /api/settings/stems/queue",
               "POST /api/settings/stems/queue/{kind}/{key}/first", "DELETE /api/settings/stems/queue/{kind}/{key}",
@@ -103,7 +103,7 @@ ROUTES = {
               "GET /api/settings/uploads", "PUT /api/settings/uploads", "POST /api/settings/uploads/check", "GET /api/uploads", "POST /api/uploads", "GET /api/uploads/{upload_id}",
               "PUT /api/uploads/{upload_id}", "POST /api/uploads/{upload_id}/finish", "DELETE /api/uploads/{upload_id}", "DELETE /api/uploads/tracks/{track_id}"],
     "staff:support": ["GET /api/settings/support", "GET /api/settings/support/threads", "GET /api/settings/support/threads/{thread_id}", "POST /api/settings/support/threads/{thread_id}", "PATCH /api/settings/support/threads/{thread_id}"],
-    "staff:requests": ["GET /api/requests", "GET /api/requests/artists", "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
+    "staff:requests": ["GET /api/requests/speaker", "PUT /api/requests/speaker", "POST /api/requests/speaker/{action}", "GET /api/requests", "GET /api/requests/artists", "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
     "staff:access": ["GET /api/settings/joining/requests", "POST /api/settings/joining/requests/{user_id}"],
     "staff:comments": ["GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss"],
 }
@@ -158,7 +158,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 
