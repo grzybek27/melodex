@@ -17,6 +17,7 @@ def _look(page, q, name, shot):
     for w in ((390, 320) if name == "telefon" else (1440,)):
         page.set_viewport_size({"width": w, "height": 844}); page.wait_for_timeout(150)
         q.check(q.overflow(page) <= 1 and not q.unnamed(page), f"{name}: {shot}, {w}px: bez poziomego przewijania, przyciski mają nazwy {q.unnamed(page)}")
+        q.check(page.evaluate("() => { const t = document.querySelector('.quality-tabs'), r = t.parentElement.getBoundingClientRect(); return [t, ...t.children].every(e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= r.right + 1); }"), f"{name}: {shot}, {w}px: zakładki mieszczą się w ramce")
         if name == "telefon":
             small = page.evaluate("""(s) => [...document.querySelectorAll(`${s} button, ${s} select`)].filter(e => e.getClientRects().length)
                 .filter(e => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5; }).map(e => e.dataset.testid || e.textContent)""", AREA)

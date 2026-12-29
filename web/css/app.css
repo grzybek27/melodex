@@ -1109,8 +1109,8 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .quality-detail { color: var(--text-2); font-size: 13px; }
 .quality-text code { color: var(--text-2); font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
 @media (max-width: 767px) {
-  .quality-tabs { display: flex; }
-  .quality-tabs button { flex: 1; min-width: 0; min-height: 44px; padding: 4px var(--s-1); font-size: 13px; line-height: 1.25; }
+  .quality-tabs { display: grid; grid-template-columns: 1fr 1fr; border-radius: var(--radius); }
+  .quality-tabs button { min-width: 0; min-height: 44px; padding: 4px var(--s-1); font-size: 13px; line-height: 1.25; border-radius: var(--radius-sm); }
   .quality-tabs .quality-n { display: block; }
   .quality-name { display: inline-block; padding: var(--s-1) 0; }
   .quality-file { align-items: start; }
