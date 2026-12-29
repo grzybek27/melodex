@@ -28,7 +28,7 @@ export function seedPanel() {
 /** `&similar=0`: Navidrome bez analizy brzmienia. */
 export const noSimilar = new URLSearchParams(location.search).get('similar') === '0';
 export const PANEL_FEATURES = ['history', 'profile', 'follow', 'recommend', 'track-key', 'ratings', 'mail', ...(noSimilar ? [] : ['similar'])];
-export const PANEL_PATHS = /^\/api\/(tracks\/\d+\/(rating|comments)|comments|requests|settings\/mail)(\/|$)/;
+export const PANEL_PATHS = /^\/api\/(tracks\/\d+\/(rating|comments)|comments|requests|settings\/mail|settings\/speaker)(\/|$)/;
 
 export function ratingOf(db, trackId) {
   const v = Object.values(db.panel.ratings[trackId] || {});
