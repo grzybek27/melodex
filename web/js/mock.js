@@ -626,6 +626,13 @@ export async function mockFetch(input, init = {}) {
     if (method === 'POST') { asrJobs.set(t.id, Date.now()); asrModel.set(t.id, u.searchParams.get('model') || 'cohere'); return json(lyricsState(t), 202); }
     if (method === 'DELETE' && u.searchParams.get('only') === 'job') { lyricsState(t); asrJobs.delete(t.id); return new Response(null, { status: 204 }); }
     if (method === 'PUT') {
+      if (typeof body?.text === 'string') {
+        const timed = [...body.text.matchAll(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/gm)].map((x) => ({ start: x[1] * 60 + Number(x[2]), text: x[3].trim() })).filter((x) => x.text);
+        const text = timed.length ? timed.map((x) => x.text).join('\n') : body.text.trim();
+        if (new Set(text.toLowerCase().match(/\p{L}{2,}/gu)).size < 3) return err(422, 'To nie wygląda na tekst piosenki. Wklej co najmniej kilka różnych słów.');
+        asrManual.set(t.id, { source: 'manual', text, lines: timed.map((x, i) => ({ ...x, end: timed[i + 1]?.start ?? x.start + 5 })), model: null, updated_at: new Date().toISOString() });
+        return json(lyricsState(t));
+      }
       const lines = body?.lines?.map((l) => ({ start: l.start, end: l.end, text: String(l.text).trim(), unsure: [] }));
       if (!lines?.length) return err(422, 'Tekst jest pusty');
       asrManual.set(t.id, { source: 'manual', text: lines.map((l) => l.text).join('\n'), lines, model: null, updated_at: new Date().toISOString() });

@@ -195,8 +195,10 @@ class AsrService:
         lyrics.save(conn, track_id, res["text"], source="asr", lines=res["lines"], model=res["model"], language=res["language"])
 
     @staticmethod
-    def edit(conn: sqlite3.Connection, track_id: int, lines: list[dict]) -> bool:
-        """Ręczna poprawka: ma pierwszeństwo przed plikiem i rozpoznaniem, nic jej nie nadpisuje."""
+    def edit(conn: sqlite3.Connection, track_id: int, lines: list[dict] | None, text: str | None = None) -> bool:
+        """Ręczna poprawka: ma pierwszeństwo przed plikiem i rozpoznaniem, nic jej nie nadpisuje. `text`: wklejony w całości, więc może być w innym języku."""
+        if text is not None:
+            return lyrics.save(conn, track_id, text, source="manual", lines=lines)
         old = conn.execute("SELECT language FROM lyrics WHERE track_id=?", (track_id,)).fetchone()
         return lyrics.save(conn, track_id, "\n".join(x["text"] for x in lines), source="manual", lines=lines,
                            language=old["language"] if old else None)

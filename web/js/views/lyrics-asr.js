@@ -6,6 +6,7 @@ import { player } from '../player.js';
 import { icon } from '../components/icons.js';
 import { toast, toastError } from '../components/toast.js';
 import { spinner } from '../components/ui.js';
+import { pasteEditor, timesEditor, toRows } from '../components/lyrics-editor.js';
 
 const POLL_MS = 3000;
 const send = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -19,8 +20,12 @@ const MODEL_HINT = {
   whisper: 'Zna około 100 języków, np. szwedzki. Warto go spróbować, gdy pierwszy model się pomylił albo nic nie znalazł.',
 };
 
+// Niedokończone czasy wersów, do zamknięcia karty: id utworu -> { of: tekst, z którego powstały, rows }.
+const drafts = new Map();
+addEventListener('beforeunload', (e) => { if (drafts.size) e.preventDefault(); });
+
 // ---------- strona produktu ----------
-/** Wypełnia `host` panelem tekstu; gdy rozpoznawanie jest niedostępne i nie ma tekstu, nie pokazuje nic. */
+/** Wypełnia `host` panelem tekstu. Bez rozpoznawania zostaje dodawanie i poprawianie ręczne. */
 export async function loadLyricsPanel(host, t, signal, cleanups) {
   let cfg, job;
   try {
@@ -30,10 +35,11 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
     return;
   }
   const canOrder = cfg.enabled && cfg.ready;
-  if (signal.aborted || (!canOrder && !job.lyrics)) return;
+  if (signal.aborted) return;
   const tooLong = !t.duration || t.duration > cfg.max_minutes * 60;
   let timer = 0, alive = true, seq = 0; // seq: odpowiedź sprzed anulowania lub nowego zlecenia nie nadpisze stanu
-  cleanups.push(() => { alive = false; clearTimeout(timer); });
+  let editor = null; // otwarte ustawianie czasów
+  cleanups.push(() => { alive = false; clearTimeout(timer); editor?.close(); });
   const out = h('div', { 'aria-live': 'polite', testid: 'lyrics-out' });
   const eta = createEta();
   const models = (cfg.models || []).filter((m) => m.ready);
@@ -71,7 +77,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
     } catch (e) { if (alive && e.name !== 'AbortError') { toastError(e, 'Nie udało się anulować'); poll(0); } }
   }
   async function remove(manual) {
-    if (!window.confirm(manual ? 'Usunąć ręczne poprawki? Wróci tekst rozpoznany automatycznie.' : 'Usunąć rozpoznany tekst? Utwór przestanie być znajdowany po słowach.')) return;
+    if (!window.confirm(manual ? 'Usunąć ten tekst? Jeśli utwór ma tekst w pliku albo rozpoznany automatycznie, wróci tamten.' : 'Usunąć rozpoznany tekst? Utwór przestanie być znajdowany po słowach.')) return;
     stopPolling();
     try { await req(trackUrl(t.id), { method: 'DELETE' }); announce(); show(await fetchState()); } catch (e) { if (alive && e.name !== 'AbortError') toastError(e, 'Nie udało się usunąć tekstu'); }
   }
@@ -87,7 +93,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   /** Odtwarza pełny utwór tuż przed początkiem linijki. */
   const listen = (start) => {
     const at = Math.max(0, start - 0.3);
-    if (player.current?.id !== t.id || player.demo || player.preparing || player.audio.error) player.playTrack(t, at, { whole: true });
+    if (player.current?.id !== t.id || player.demo || player.preparing || player.audio.error) player.playTrack(t, at, { whole: true, preview: true });
     else { player.seek(at); player.resume(); }
   };
   const timeButton = (start) => h('button.asr-time', { type: 'button', testid: 'lyrics-play', 'aria-label': `Odtwórz od ${stamp(start)}`, on: { click: () => listen(start) } }, icon('play'), stamp(start));
@@ -105,6 +111,37 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
     return h('details', { testid: 'lyrics-text' }, h('summary', { text: `Pokaż tekst (${plural(lines.length, 'linijka', 'linijki', 'linijek')})` }),
       unsure ? h('p.muted', { testid: 'lyrics-unsure' }, h('mark.unsure', { text: 'Podkreślone' }), ` słowa są niepewne (${fmtNum(unsure)}). Kliknij czas linijki, żeby jej posłuchać.`) : null,
       h('div.asr-lines', lines));
+  };
+
+  // ---------- dodawanie i czasy ----------
+  async function store(body, message) {
+    const saved = await req(trackUrl(t.id), send('PUT', body));
+    drafts.delete(t.id);
+    show(saved);
+    announce();
+    if (alive) toast(message, { type: 'ok' });
+  }
+  function paste(j, text = '') {
+    const p = pasteEditor({ text, back: () => show(j), save: (value) => store({ text: value }, 'Zapisano tekst') });
+    rows = [];
+    out.replaceChildren(p.el);
+    p.focus();
+  }
+  function times(j) {
+    const draft = draftOf(j.lyrics) || { of: textKey(j.lyrics), rows: toRows(j.lyrics) };
+    rows = [];
+    editor = timesEditor({ t, rows: draft.rows, changed: () => drafts.set(t.id, draft), save: (lines) => store({ lines }, 'Zapisano czasy wersów'),
+      back: () => { if (drafts.has(t.id) && !window.confirm('Odrzucić niezapisane czasy?')) return; drafts.delete(t.id); show(j); } });
+    out.replaceChildren(editor.el);
+    editor.focus();
+  }
+  const textKey = (l) => JSON.stringify([l.text, l.updated_at]);
+  /** Tekst zmieniony w międzyczasie unieważnia niedokończone czasy. */
+  const draftOf = (l) => {
+    const d = drafts.get(t.id);
+    if (d && l && d.of === textKey(l)) return d;
+    drafts.delete(t.id);
+    return null;
   };
 
   // ---------- poprawianie ----------
@@ -145,10 +182,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
       if (!lines.length) { err.textContent = 'Tekst jest pusty. Żeby go usunąć, wróć i użyj przycisku usuwania.'; return; }
       err.textContent = '';
       try {
-        const saved = await req(trackUrl(t.id), send('PUT', { lines }));
-        show(saved);
-        announce();
-        if (alive) toast('Zapisano poprawiony tekst', { type: 'ok' });
+        await store({ lines }, 'Zapisano poprawiony tekst');
       } catch (e) { if (alive) err.textContent = e.message; }
     };
     const back = () => { if (!changed || window.confirm('Odrzucić niezapisane poprawki?')) show(j); };
@@ -173,15 +207,18 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   let waited = false;
   function show(j) {
     if (!alive) return;
+    editor?.close();
+    editor = null;
     const l = j.lyrics, busy = isBusy(j);
     if (waited && !busy) announce(); // rozpoznanie właśnie się skończyło
     waited = busy;
     const kids = [], open = out.querySelector('details')?.open || !!out.querySelector('.asr-edit');
     rows = [];
     if (l) {
-      kids.push(h('p.muted', { testid: 'lyrics-source', text: l.source === 'file' ? 'Tekst z pliku.' : l.source === 'manual' ? 'Tekst poprawiony ręcznie.'
+      kids.push(h('p.muted', { testid: 'lyrics-source', text: l.source === 'file' ? 'Tekst z pliku.' : l.source === 'manual' ? 'Tekst dodany albo poprawiony ręcznie.'
         : `Rozpoznany automatycznie, może zawierać błędy.${l.model ? ` Model: ${l.model}.` : ''}` }), text(l));
-    }
+    } else if (!busy) kids.push(h('p.muted', { testid: 'lyrics-none', text: 'Ten utwór nie ma jeszcze tekstu.' }));
+    if (l?.text && !l.lines.length && !busy) kids.push(h('p.muted', { testid: 'lyrics-untimed', text: 'Wersy nie mają czasów, więc tekst nie podąża za muzyką. Ustawisz je, słuchając utworu.' }));
     if (j.status === 'error') kids.push(h('div.pitch-error', { role: 'alert', testid: 'lyrics-error' }, icon('error'), h('span', { text: 'Nie udało się rozpoznać tekstu.' })));
     if (busy) {
       const pct = Math.round(clamp(j.progress || 0, 0, 1) * 100);
@@ -200,9 +237,16 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
         actions.push(button(l ? 'Rozpoznaj ponownie' : j.status === 'error' ? 'Spróbuj ponownie' : 'Rozpoznaj tekst', l ? 'refresh' : 'mic', 'lyrics-order', order, l ? 'btn' : 'btn.primary'));
       }
     }
-    if (!busy && l?.lines.length) actions.push(button('Popraw tekst', 'note', 'lyrics-edit-open', () => edit(j)));
+    if (!busy) {
+      const timed = l?.lines.length > 0;
+      if (l?.text) {
+        actions.push(button('Popraw tekst', 'edit', 'lyrics-edit-open', () => (timed ? edit(j) : paste(j, l.text))),
+          button(draftOf(l) ? 'Dokończ ustawianie czasów' : timed ? 'Popraw czasy' : 'Ustaw czasy wersów', 'clock', 'lyrics-times-open', () => times(j)));
+      }
+      if (!l?.text || timed) actions.push(button(l?.text ? 'Wklej inny tekst' : 'Dodaj tekst', 'plus', 'lyrics-add', () => paste(j)));
+    }
     if (busy) actions.push(button('Anuluj', 'close', 'lyrics-delete', cancel));
-    else if (l && l.source !== 'file') actions.push(button(l.source === 'manual' ? 'Usuń poprawki' : 'Usuń tekst', 'trash', 'lyrics-delete', () => remove(l.source === 'manual')));
+    else if (l && l.source !== 'file') actions.push(button(l.source === 'manual' ? 'Usuń swój tekst' : 'Usuń tekst', 'trash', 'lyrics-delete', () => remove(l.source === 'manual')));
     if (actions.length) kids.push(h('div.set-actions', actions));
     out.replaceChildren(...kids.filter(Boolean));
     if (open && out.querySelector('details')) out.querySelector('details').open = true;

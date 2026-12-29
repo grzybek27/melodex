@@ -270,3 +270,22 @@ def test_old_library_is_filled_once(client):
             conn.execute(f"INSERT INTO {table}({table}) VALUES('integrity-check')")
         search.rebuild(conn)
     assert total(client, "tekst:poranku") == 1
+
+
+def test_admin_adds_text_from_scratch(client):
+    """Wklejony tekst: zwykły bez czasów, LRC z czasami; po usunięciu od razu wraca tekst z pliku."""
+    tid = by_title(client, "Boten Anna")["id"]
+    url = f"/api/tracks/{tid}/lyrics"
+    got = client.put(url, json={"text": "\ufeff" + VERSE + "\n\n\n\nostatni wers"}).json()["lyrics"]
+    assert (got["source"], got["lines"], got["text"]) == ("manual", [], VERSE + "\n\nostatni wers") and total(client, "tekst:poranku") == 1
+    got = client.put(url, json={"text": LRC}).json()["lyrics"]
+    assert [x["start"] for x in got["lines"]] == [1.5, 5.0, 9.0] and got["text"].startswith("Pierwszy wers próbny\nRefren")
+    lines = [{"start": 3.0, "end": 4.0, "text": "jeden dwa trzy"}]
+    assert client.put(url, json={"lines": lines}).json()["lyrics"]["lines"] == lines
+    for bad in ({}, {"text": VERSE, "lines": lines}, {"text": ""}, {"text": "la la la"}, {"text": "raz dwa trzy " * 50}, {"text": "raz dwa trzy\n" * 2001}):
+        assert client.put(url, json=bad).status_code == 422, bad
+    assert rows(client)[0]["text"] == "jeden dwa trzy"
+    beside(client, "Boten Anna", ".txt").write_text(VERSE, encoding="utf-8")
+    assert client.delete(url).status_code == 204
+    assert client.get(url).json()["lyrics"]["source"] == "file" and total(client, "tekst:poranku") == 1
+    assert client.delete(url).status_code == 404      # tekstu z pliku strona nie usuwa

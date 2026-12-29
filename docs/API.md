@@ -1453,8 +1453,8 @@ ręczna poprawka (`manual`), potem plik (`file`), potem rozpoznanie (`asr`). Roz
 |---|---|---|
 | GET 🔒 | `/api/tracks/{id}/lyrics` | LyricsJob |
 | POST 🔒 | `/api/tracks/{id}/lyrics` | zleca rozpoznanie, `202`; `?model=` identyfikator z `models` ustawień (domyślnie `cohere`), ponowne zlecenie innym modelem zastępuje trwające; `409` wyłączone albo utwór ma tekst z pliku lub poprawkę, `422` za długi albo nieznany model, `503` kontener lub model niedostępny |
-| PUT 🔒 | `/api/tracks/{id}/lyrics` | `{"lines":[{"start":1.0,"end":2.5,"text":"…"}]}` zapisuje poprawkę w całości; `409` w trakcie rozpoznawania, `422` pusty tekst |
-| DELETE 🔒 | `/api/tracks/{id}/lyrics` | przerywa zadanie; bez zadania usuwa poprawkę (wraca wcześniejsze rozpoznanie albo, po skanie, tekst z pliku) lub rozpoznany tekst. `?only=job` tylko przerywa. `204`, `404` |
+| PUT 🔒 | `/api/tracks/{id}/lyrics` | `{"lines":[{"start":1.0,"end":2.5,"text":"…"}]}` zapisuje poprawkę w całości albo `{"text":"…"}`: cały tekst, zwykły lub LRC (ze znacznikami `[mm:ss.xx]` powstają czasy wersów); działa też dla utworu bez tekstu. `409` w trakcie rozpoznawania, `422` pusty tekst, za krótki albo za długi (2000 wersów po 500 znaków) |
+| DELETE 🔒 | `/api/tracks/{id}/lyrics` | przerywa zadanie; bez zadania usuwa poprawkę (od razu wraca tekst z pliku albo wcześniejsze rozpoznanie) lub rozpoznany tekst. `?only=job` tylko przerywa. `204`, `404` |
 | GET, PUT 🔒 | `/api/settings/lyrics` | `{"enabled":true,"auto":"demo","max_minutes":15,"ready":true,"models":[{"id":"cohere","name":"…","ready":true,"languages":["pl"]}],"waiting":0,"errors":0,"recognized":0,"left":621,"left_seconds":187374,"pace":1.4}`; zmieniać można trzy pierwsze pola. `auto`: kiedy rozpoznawać bez administratora, `off`, `demo` (ktoś słucha dema) albo `listen` (także całego utworu), zawsze modelem `cohere`; `pace` to zmierzony czas pracy podzielony przez długość nagrania; puste `languages` = około 100 języków |
 
 `LyricsJob = {status: "none"|"queued"|"processing"|"error", progress, queue_position, lyrics: null | {source, text, lines: [{start, end, text, unsure?}], model, updated_at}}`;

@@ -3,14 +3,18 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import asr, db
+from . import asr, db, lyrics
 from .config import Settings
+
+
+MAX_LINES, MAX_LINE = 2000, 500
 
 
 class AsrSettingsUpdate(BaseModel):
@@ -23,7 +27,7 @@ class AsrSettingsUpdate(BaseModel):
 class Line(BaseModel):
     start: float = Field(ge=0, le=86400)
     end: float = Field(ge=0, le=86400)
-    text: str = Field(max_length=500)
+    text: str = Field(max_length=MAX_LINE)
 
     @field_validator("text")
     @classmethod
@@ -38,7 +42,15 @@ class Line(BaseModel):
 
 
 class LyricsEdit(BaseModel):
-    lines: list[Line] = Field(min_length=1, max_length=2000)
+    """Wersy z czasami albo cały wklejony tekst (zwykły lub LRC)."""
+    lines: list[Line] | None = Field(None, min_length=1, max_length=MAX_LINES)
+    text: str | None = Field(None, min_length=1, max_length=lyrics.MAX_CHARS)
+
+    @model_validator(mode="after")
+    def one(self) -> "LyricsEdit":
+        if (self.lines is None) == (self.text is None):
+            raise ValueError("podaj wersy albo cały tekst")
+        return self
 
 
 def register(app: FastAPI) -> None:
@@ -84,19 +96,32 @@ def register(app: FastAPI) -> None:
     def edit(track_id: int, body: LyricsEdit, conn=Depends(get_conn)):
         """Poprawiony tekst w całości. Linijki bez słów znikają."""
         track = load_track(conn, track_id, S)
-        lines = sorted((x.model_dump() for x in body.lines if x.text), key=lambda x: x["start"])
-        if not lines:
-            raise HTTPException(422, "Tekst jest pusty")
+        if body.text is not None:
+            found = lyrics.typed(body.text)
+            if not found:
+                raise HTTPException(422, "To nie wygląda na tekst piosenki. Wklej co najmniej kilka różnych słów.")
+            text, lines = found
+            rows = text.split("\n")
+            if len(rows) > MAX_LINES or max(map(len, rows)) > MAX_LINE:
+                raise HTTPException(422, f"Tekst może mieć do {MAX_LINES} wersów, a wers do {MAX_LINE} znaków.")
+        else:
+            text, lines = None, sorted((x.model_dump() for x in body.lines if x.text), key=lambda x: x["start"])
+            if not lines:
+                raise HTTPException(422, "Tekst jest pusty")
         if service.state(conn, track)["status"] in ("queued", "processing"):
             raise HTTPException(409, "Trwa rozpoznawanie. Anuluj je albo poczekaj na wynik.")
-        service.edit(conn, track_id, lines)
+        service.edit(conn, track_id, lines, text)
         return out(conn, track)
 
     @app.delete("/api/tracks/{track_id}/lyrics", status_code=204, dependencies=admin)
     def delete(track_id: int, only: Literal["job"] | None = None, conn=Depends(get_conn)):
         """`only=job` tylko przerywa zadanie; bez zadania nic nie robi i też zwraca 204."""
-        if not service.cancel(conn, load_track(conn, track_id, S), only == "job") and only is None:
+        track = load_track(conn, track_id, S)
+        manual = conn.execute("SELECT 1 FROM lyrics WHERE track_id = ? AND source = 'manual'", (track_id,)).fetchone()
+        if not service.cancel(conn, track, only == "job") and only is None:
             raise HTTPException(404, "Brak rozpoznanego tekstu")
+        if manual and only is None and not conn.execute("SELECT 1 FROM lyrics WHERE track_id = ? AND source = 'manual'", (track_id,)).fetchone():
+            lyrics.restore(conn, track, [Path(p) for p in db.get_setting(conn, "library_dirs", [])])
         return Response(status_code=204)
 
     def settings_out(conn) -> dict:

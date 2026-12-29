@@ -193,7 +193,7 @@ async function adminPanel(root, signal, cat) {
       h('div.panel-head', h('div', h('h2', { text: 'Skanowanie' }), h('p.muted', { text: 'Melodex wykrywa nowe, zmienione i usunięte pliki.' })), scanBtn),
       h('label.label', { for: 'scan-interval', text: 'Automatyczne skanowanie' }), select, intErr,
       h('div.scan-box', scanText, bar, scanSummary),
-      h('p.note', { testid: 'lyrics-note', tabindex: '-1' }, icon('info'), h('span', { text: 'Aby szukać po słowach piosenki, połóż obok utworu plik .lrc lub .txt o tej samej nazwie i uruchom skanowanie.' }))),
+      h('p.note', { testid: 'lyrics-note', tabindex: '-1' }, icon('info'), h('span', { text: 'Aby szukać po słowach piosenki, połóż obok utworu plik .lrc lub .txt o tej samej nazwie i uruchom skanowanie. Tekst możesz też wkleić na stronie utworu, w części „Tekst piosenki”.' }))),
     ...(session.features.has('navidrome') ? [navidromeSettings(signal, expired)] : []),
     visibilitySettings(signal, expired),
     editsSettings(signal, expired),

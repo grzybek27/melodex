@@ -89,6 +89,19 @@ def delete(conn: sqlite3.Connection, track_id: int, *, source: str) -> bool:
     return True
 
 
+def restore(conn: sqlite3.Connection, track: sqlite3.Row, roots: list[Path]) -> bool:
+    """Po usunięciu poprawki tekst z pliku wraca od razu, bez czekania na skan."""
+    from . import metadata      # metadata importuje ten moduł
+    path = Path(track["path"])
+    try:
+        _, texts = signature([p for p in map(path.with_suffix, SIDECARS) if p.is_file()], roots)
+        found = from_files(texts, lambda: metadata.embedded_lyrics(path))
+    except Exception as exc:    # pliku nie ma albo jest uszkodzony: zajmie się nim skan
+        log.debug("Tekst z pliku %s: %s", path, exc)
+        return False
+    return bool(found) and save(conn, track["id"], found[0], source="file", lines=found[1])
+
+
 def _refresh(conn: sqlite3.Connection, track_id: int, has_lyrics: bool) -> None:
     conn.execute("UPDATE main.tracks SET has_lyrics = ? WHERE id = ?", (int(has_lyrics), track_id))
     search.index_track(conn, track_id)
@@ -149,6 +162,11 @@ def plain(text: str) -> Lyrics | None:
     text = "\n".join(line.strip() for line in _split(text) if not _URL.search(line))
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return (text, None) if _is_lyrics(text) else None
+
+
+def typed(raw: str) -> Lyrics | None:
+    """Tekst wklejony przez administratora: zwykły albo w formacie LRC, z czasami wersów."""
+    return plain(raw.lstrip("\ufeff"))
 
 
 def parse_lrc(raw: str) -> Lyrics | None:
