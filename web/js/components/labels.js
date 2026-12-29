@@ -17,7 +17,7 @@ export const labelLinks = (t) => (t.labels?.length ? h('ul.ph-labels', { 'aria-l
   t.labels.map((l) => h('li', h('a.chip', { href: categoryHref(`label:${l.id}`), testid: 'track-label' }, icon('tag'), h('span', { text: l.name }))))) : null);
 
 export function labelsButton(t) {
-  const b = h('button.btn', { type: 'button', testid: 'labels-open', 'aria-haspopup': 'dialog', 'aria-label': `Etykiety: ${trackLabel(t)}` }, icon('tag'), 'Etykiety');
+  const b = h('button.btn.edit-open', { type: 'button', testid: 'labels-open', 'aria-haspopup': 'dialog', 'aria-label': `Etykiety: ${trackLabel(t)}` }, icon('tag'), 'Etykiety');
   b.addEventListener('click', async () => {
     b.disabled = true;
     await labelsDialog([t], { opener: b, onSaved: () => {}, redraw: async () => { await render(); document.querySelector('[data-testid="labels-open"]')?.focus({ preventScroll: true }); } });
