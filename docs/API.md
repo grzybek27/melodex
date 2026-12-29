@@ -1098,6 +1098,20 @@ filtr `etykieta:wesele` i kategorię w listach, które same się uzupełniają. 
 
 Etykiety scalonej kopii przechodzą na utwór, który zostaje, a po rozdzieleniu wracają. Plik, który zniknął i wrócił, odzyskuje swoje.
 
+### Podgląd jako klient
+
+Administrator ogląda sklep tak, jak widzi go wybrany rodzaj klienta. Wybór zapisuje się przy jego sesji, więc działa we wszystkich kartach tej przeglądarki i obejmuje też dźwięk, okładki i pobieranie; inne jego urządzenia się nie zmieniają.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| PUT 🔒 | `/api/preview` | `{"kind": "guest" \| "demo" \| "full" \| "group", "group_id": 3}`; `group_id` tylko przy `group`. `204`, `404`, gdy grupy już nie ma, `422`. W trakcie podglądu zmienia rodzaj klienta |
+| DELETE 🔒 | `/api/preview` | koniec podglądu, `204` |
+
+- Klient jest zmyślony i nie ma go w bazie: `id` −1, bez list, ulubionych i historii. Prawdziwego konta nie da się wybrać, bo pokazałoby cudze dane. Grupa daje dostęp, termin i limit, jakie dostałby dziś nowy członek.
+- `GET /api/auth/me` ma wtedy `preview: {kind, group: {id, name} | null}`, a pozostałe pola opisują zmyślonego klienta. Endpointy administratora dają `401` albo `403`, jak u klienta.
+- Zmiany kończą się `403` z wyjaśnieniem. Wyjątki to zlecenia, po których zostaje tylko wspólny plik (demo, tonacja, separacja, miks), ZIP i wylogowanie. Odtworzenia, pobrania i wyszukiwania bez wyników się nie liczą.
+- Podgląd trwa do zakończenia albo wylogowania. Odebranie roli administratora też go kończy.
+
 ### Scalanie utworów
 
 To samo nagranie w kilku plikach może być w sklepie jednym utworem. Zmienia się tylko baza, a scalenie zawsze da się cofnąć.

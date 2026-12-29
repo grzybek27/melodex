@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 41
+SCHEMA_VERSION = 42
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -719,7 +719,7 @@ RATING = ("UPDATE tracks SET (rating_count, rating_avg, rating_score) = (SELECT 
 def _migrate_v9(conn: sqlite3.Connection) -> None:
     for table, columns in {
         "users": {"avatar": "TEXT", "history_on": "INTEGER NOT NULL DEFAULT 1"},
-        "sessions": {"user_agent": "TEXT", "ip": "TEXT", "last_seen": "TEXT"},
+        "sessions": {"user_agent": "TEXT", "ip": "TEXT", "last_seen": "TEXT", "preview": "TEXT"},  # v42: podgląd jako klient (preview.py), NULL = nie trwa
         "tracks": {"rating_count": "INTEGER NOT NULL DEFAULT 0", "rating_avg": "REAL", "rating_score": "REAL",  # liczą wyzwalacze
                    "nav_id": "TEXT"},  # v10: id tego utworu w Navidrome
         "request_votes": {"news": "INTEGER NOT NULL DEFAULT 0"},  # v12: administrator odpowiedział, a osoba jeszcze tego nie widziała

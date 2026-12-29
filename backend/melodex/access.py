@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, db, groups
+from . import accounts, db, groups, preview
 
 # 403 bez pełnego dostępu. /api/tracks/{id}/stream nie jest tutaj, bo zamiast całości oddaje demo.
 FULL_ONLY = frozenset({
@@ -47,6 +47,8 @@ async def guard(request: Request) -> None:
     method = "GET" if request.method == "HEAD" else request.method
     if (method, request.scope["route"].path) in FULL_ONLY and not await run_in_threadpool(_allowed, request):
         raise HTTPException(403, NO_ACCESS)
+    if method not in preview.READS:
+        await run_in_threadpool(preview.refuse, request)
 
 
 def _allowed(request: Request) -> bool:
@@ -133,7 +135,7 @@ def charge(request: Request, conn: sqlite3.Connection, items: list[str], *, chec
     from .main import current_user  # main importuje ten moduł
 
     user = current_user(request, conn)
-    if user is None or limit_of(user) is None:  # bez konta można tu dojść tylko przed założeniem konta administratora
+    if user is None or limit_of(user) is None or preview.fake(user):  # bez konta można tu dojść tylko przed założeniem konta administratora
         return
     with db.transaction(conn):
         user = accounts.get(conn, user["id"])  # administrator mógł właśnie coś zmienić

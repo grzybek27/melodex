@@ -10,7 +10,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
-from . import content, content_rules, db, demo, demo_variants, pitch, processing
+from . import content, content_rules, db, demo, demo_variants, pitch, preview, processing
 from .config import Settings
 from .content_api import Kind
 
@@ -103,7 +103,7 @@ def register(app: FastAPI) -> None:
             return D.request(track_id, 0)
         user, kind = current_user(request, conn), "instrumental" if variant else "keys"
         old = V.job(track_id, semitones, variant) if variant else D.job(track_id, semitones)
-        free = user is None or is_admin(request, conn) or (not variant and has_full_access(request, conn))
+        free = user is None or preview.fake(user) or is_admin(request, conn) or (not variant and has_full_access(request, conn))
         entry = None if free else (user["id"], kind, track_id, 0 if variant else semitones)
         paid = False
         try:
@@ -139,7 +139,7 @@ def register(app: FastAPI) -> None:
         found = C.demo(conn, D, track, plan, semitones, mask, order=order and not semitones)
         if order and semitones and found[0] in ("none", "error"):
             user = current_user(request, conn)
-            entry = (user["id"], "keys", track["id"], semitones) if user and not has_full_access(request, conn) else None
+            entry = (user["id"], "keys", track["id"], semitones) if user and not preview.fake(user) and not has_full_access(request, conn) else None
             try:                            # ten sam dzienny limit nowych tonacji co w zwykłym demie
                 paid = bool(entry) and demo_variants.charge(conn, *entry)
             except demo_variants.LimitReached:

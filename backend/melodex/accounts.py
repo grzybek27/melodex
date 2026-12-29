@@ -240,9 +240,14 @@ def close_session(conn: sqlite3.Connection, token: str | None) -> None:
 def session_user(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | None:
     if not token:
         return None
-    return conn.execute("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id "
+    return conn.execute("SELECT u.*, s.preview FROM sessions s JOIN users u ON u.id = s.user_id "
                         "WHERE s.token_hash = ? AND s.expires_at > ? AND u.blocked = 0",
                         (_digest(token), int(time.time()))).fetchone()
+
+
+def mark_session(conn: sqlite3.Connection, token: str | None, preview: str | None) -> None:
+    """Podgląd jako klient (preview.py) trwa tylko w tej jednej sesji."""
+    conn.execute("UPDATE sessions SET preview = ? WHERE token_hash = ?", (preview, _digest(token or "")))
 
 
 def touch_session(conn: sqlite3.Connection, token: str, client: Client) -> None:

@@ -23,7 +23,7 @@ from starlette.staticfiles import NotModifiedResponse
 from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, bpm, bpm_api, brand, brand_api, broadcasts_api, categories, clean, clean_api, content, content_api, dashboard_api, db, digest_api,
                demo_api, edits, edits_api, ending_api, first_steps,
                groups_api, helpers, helpers_api, home, home_api, inbox_api, joining_api, keys_api, labels, labels_api, link_preview, list_trash_api, lists_api, live_lists_api, mail, mail_api, media, merges, merges_api, missing_api, mixes, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, pairing_api, panel,
-               panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, reports_api, requests_api, search, social_api, sonic, speaker_api, stage_api, stats_api,
+               panel_api, pitch, pitch_api, prefs_api, preview, processing, processing_api, profile_api, quality_api, reports_api, requests_api, search, social_api, sonic, speaker_api, stage_api, stats_api,
                status_api, stems, stems_api, stems_manage_api, stems_queue_api, support_api, tagcopy, text, trends, trends_api,
                update_api, uploads, uploads_api, users_api, visibility, visibility_api, voice_api, watches_api)
 from .artists import current as current_artist
@@ -253,6 +253,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     uploads_api.register(app)
     merges_api.register(app)
     labels_api.register(app)
+    preview.register(app)
 
     if settings.web_dir.is_dir():
         app.mount("/", WebFiles(settings.web_dir, lambda: brand.read(settings)), name="web")
@@ -285,6 +286,12 @@ def viewer(request: Request, conn: sqlite3.Connection) -> sqlite3.Row | object |
 
 
 def current_user(request: Request, conn: sqlite3.Connection) -> sqlite3.Row | None:
+    """Czyje to żądanie. Gdy administrator ogląda sklep jako klient, jest to zmyślone konto albo gość (preview.py)."""
+    return preview.shown(conn, real_user(request, conn))
+
+
+def real_user(request: Request, conn: sqlite3.Connection) -> sqlite3.Row | None:
+    """Konto, które się zalogowało, także w trakcie podglądu."""
     token = request.cookies.get(accounts.COOKIE)
     user = accounts.session_user(conn, token)
     if user is not None:
@@ -349,6 +356,8 @@ def client_info(request: Request) -> accounts.Client:
 
 
 def count_downloads(request: Request, conn: sqlite3.Connection, track_ids: list[int]) -> None:
+    if preview.fake(current_user(request, conn)):
+        return
     with db.transaction(conn):
         conn.executemany("UPDATE main.tracks SET downloads = downloads + 1 WHERE id=?", [(i,) for i in track_ids])
         trends.count(conn, track_ids, downloads=1)

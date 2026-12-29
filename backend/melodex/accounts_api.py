@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import (access, accounts, auth, content, db, demo_variants, digest, first_steps, groups, helpers, home, inbox, joining, link_preview, list_trash, live_lists, mail, missing,
-               panel, prefs, processing, reports, requests, social, sonic, support, uploads, watches)
+               panel, prefs, preview, processing, reports, requests, social, sonic, support, uploads, watches)
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -71,7 +71,7 @@ def user_out(u: sqlite3.Row) -> dict:
 
 def register(app: FastAPI) -> None:
     from .main import (  # main importuje ten moduł
-        check_new_password, client_info, client_ip, confirm_password, current_user, get_conn, has_full_access, is_admin, require_admin, require_user, take_attempt)
+        check_new_password, client_info, client_ip, confirm_password, current_user, get_conn, has_full_access, is_admin, real_user, require_admin, require_user, take_attempt)
 
     # Osobne liczniki: zakładanie kont i linki nie blokują logowania.
     register_limiter = app.state.register_limiter = auth.LoginLimiter(limit=10, window=600)
@@ -112,6 +112,7 @@ def register(app: FastAPI) -> None:
             **({"news": {"followed": panel.unseen_count(conn, user["id"]), "watched": watches.unseen_count(conn, user["id"]), "requests": requests.news_count(conn, user["id"]), "support": support.news_count(conn, user["id"])}, "prefs": prefs.look(conn, user["id"])} if user else {}),
             **({"inbox": bell} if (bell := inbox.badge(conn, user) if user else None) else {}),
             **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user), "access_request": joining.mine(conn, user)} if user else {}),
+            **({"preview": shown} if (shown := preview.out(conn, real_user(request, conn))) else {}),
             **({"desk": desk} if (desk := helpers.desk(conn, user)) else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
