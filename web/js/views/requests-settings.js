@@ -10,6 +10,7 @@ import { pickDialog } from '../components/pick-dialog.js';
 import { STATUS, requestName, statusBadge, nVotes } from '../components/request-track.js';
 import { spotifyField, spotifyLine, playlistBadge } from '../components/spotify-link.js';
 import { listenQueue } from '../components/speaker-queue.js';
+import { reportsSettings } from './reports-settings.js';
 import { speakerSettings } from './speaker-settings.js';
 import { productHref } from '../components/product.js';
 import { hiddenBadge } from '../components/visibility.js';
@@ -47,6 +48,7 @@ export function requestsSettings(signal, onUnauthorized) {
     h('section.card-panel', { testid: 'settings-requests' }, h('h2', { text: 'Brakujące utwory' }),
       h('label.check-row', on, h('span', h('b', { text: 'Pozwól zgłaszać brakujące utwory' }), h('span.muted', { text: 'Zalogowani mogą zgłosić utwór, którego nie znaleźli. Po wyłączeniu zebrane zgłoszenia zostają.' }))), linksRow, wanted),
     h('section.card-panel', { testid: 'settings-requests-list' }, h('h2', { text: 'Zgłoszenia' }), list),
+    reportsSettings(signal, onUnauthorized),
     speaker,
   ];
 }

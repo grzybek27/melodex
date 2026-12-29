@@ -23,7 +23,7 @@ from starlette.staticfiles import NotModifiedResponse
 from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backup_api, bpm, bpm_api, brand, brand_api, broadcasts_api, categories, clean, clean_api, content, content_api, dashboard_api, db, digest_api,
                demo_api, edits, edits_api, ending_api, first_steps,
                groups_api, helpers, helpers_api, home, home_api, inbox_api, joining_api, keys_api, link_preview, list_trash_api, lists_api, live_lists_api, mail, mail_api, media, merges, merges_api, missing_api, mixes, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, pairing_api, panel,
-               panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, requests_api, search, social_api, sonic, speaker_api, stage_api, stats_api,
+               panel_api, pitch, pitch_api, prefs_api, processing, processing_api, profile_api, quality_api, reports_api, requests_api, search, social_api, sonic, speaker_api, stage_api, stats_api,
                status_api, stems, stems_api, stems_manage_api, stems_queue_api, support_api, tagcopy, text, trends, trends_api,
                update_api, uploads, uploads_api, users_api, visibility, visibility_api, voice_api, watches_api)
 from .artists import current as current_artist
@@ -241,6 +241,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     broadcasts_api.register(app)
     ending_api.register(app)
     missing_api.register(app)
+    reports_api.register(app)
     prefs_api.register(app)
     dashboard_api.register(app)
     first_steps.register(app)

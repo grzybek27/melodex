@@ -799,6 +799,7 @@ Karta w Ustawienia → Użytkownicy: komu pełny dostęp niedługo minie, komu n
 
 - `kind`: `folders` (niedostępne foldery), `scan_errors` (nieodczytane pliki), `scan`, `update`, `update_stems`, `queue` (nieudane zadania), `processing` (błędy ostatniego
   przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `access` (prośby o dostęp),
+  `reports` (utwory ze zgłoszonymi pomyłkami),
   `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `visibility` (nowe pliki, które czekają ukryte na decyzję), `comments`, `mail` (poczta wyłączona; nie ma jej, dopóki widać pierwsze kroki).
 - `queue` bez zainstalowanego kontenera to `{"state": "not_installed"}`. Na odpowiedź kontenera czeka się razem najwyżej 2 s, potem źródło jest niedostępne.
 - `run` jest `null`, gdy nic nie trwa; `done` i `left` to suma prac, `finish` to czas serwera, a `seconds` i `finish` są `null`, dopóki nie wiadomo.
@@ -1154,6 +1155,18 @@ Trends = {
   a trwający z tymi samymi dniami poprzedniego. `previous` jest null, gdy któryś z okresów
   ma dane z mniej niż 90% dni.
 - `available: false`: utworu nie ma już w bibliotece.
+
+### Zgłaszanie pomyłek
+
+Zalogowany klient zgłasza na stronie utworu, co się nie zgadza. Sprawdza to administrator, samo zgłoszenie niczego w utworze nie zmienia. Klient ma wtedy w `features` (`GET /api/auth/me`) `track-reports`.
+
+- `POST /api/tracks/{id}/reports` (zalogowani) `{"kind": "mute", "at": 65.2, "note": "…"}` → `204`. `kind`: `mute` (wyciszanie), `lyrics`, `key`, `tempo`, `tags` (tytuł, wykonawca, okładka) albo `other`.
+  `at` to sekunda w całym utworze, tylko przy `mute` i `lyrics`, poza nimi pomijana. `note` do 500 znaków, przy `other` wymagana.
+  Ponowne zgłoszenie tego samego rodzaju i miejsca zastępuje poprzednie niezałatwione. `409`: wyłączone, wyłączona funkcja, której dotyczy (`mute` bez `clean`, `key` bez `pitch`, `tempo` bez `bpm`), konto administratora albo 20 zgłoszeń w ciągu doby.
+- `GET /api/settings/reports?limit=20&offset=0` 🔒 → `{"on": true, "total": 2, "items": [{"track": Track, "name": "Wykonawca – Tytuł", "reports": [{"id": 1, "kind": "mute", "at": 65.2, "note": "", "created_at": "…", "user": {"id", "name", "email"}}]}]}`.
+  Tylko niezałatwione, po utworach; `total` i `offset` liczą utwory. Najpierw te, które zgłosiło najwięcej osób. `track: null`: utworu nie ma już w bibliotece.
+- `PUT /api/settings/reports` 🔒 `{"on": false}` wyłącza zgłaszanie, zebrane zostają. `POST /api/settings/reports/done` 🔒 `{"ids": [1, 2], "done": true}` → `204`; `done: false` cofa.
+- Zgłoszenia znikają z kontem, które je wysłało, a załatwione po 30 dniach.
 
 ### Czego szukają klienci
 

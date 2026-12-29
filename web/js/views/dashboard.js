@@ -19,11 +19,12 @@ const TODO = {
   ending: [(n) => `${plural(n, 'osobie', 'osobom', 'osobom')} pełny dostęp kończy się w ciągu 7 dni.`, 'Przedłuż', 'uzytkownicy', 'ending-list'],
   support: [(n) => `${plural(n, 'rozmowa z klientem czeka', 'rozmowy z klientami czekają', 'rozmów z klientami czeka')} na odpowiedź.`, 'Odpowiedz', 'wiadomosci', 'support-threads'],
   requests: [(n) => `${plural(n, 'nowe zgłoszenie utworu', 'nowe zgłoszenia utworów', 'nowych zgłoszeń utworów')} do rozpatrzenia.`, 'Otwórz zgłoszenia', 'zgloszenia', 'requests-search'],
+  reports: [(n) => `${plural(n, 'utwór ma zgłoszoną pomyłkę', 'utwory mają zgłoszone pomyłki', 'utworów ma zgłoszone pomyłki')}.`, 'Zobacz pomyłki', 'zgloszenia', 'reports-count'],
   visibility: [(n) => `${plural(n, 'nowy utwór czeka', 'nowe utwory czekają', 'nowych utworów czeka')} na pokazanie słuchaczom.`, 'Zobacz utwory', 'biblioteka', 'visibility-count'],
   comments: [(n) => `${plural(n, 'zgłoszony komentarz', 'zgłoszone komentarze', 'zgłoszonych komentarzy')} do sprawdzenia.`, 'Otwórz komentarze', 'konto', 'comments-enabled'],
   mail: [() => 'Poczta nie jest ustawiona, więc nikt nie odzyska hasła samodzielnie.', 'Ustaw pocztę', 'konto', 'mail-host'],
 };
-const SOURCES = { accounts: 'konta', access: 'prośby o dostęp', ending: 'kończące się dostępy', support: 'wiadomości od klientów', library: 'biblioteka', requests: 'zgłoszenia utworów', visibility: 'ukryte utwory', comments: 'komentarze', mail: 'poczta', update: 'aktualizacje', update_stems: 'aktualizacje kontenera separacji', queue: 'kolejka separacji', processing: 'przygotowywanie na zapas', server: 'stan serwera', first_steps: 'pierwsze kroki' };
+const SOURCES = { accounts: 'konta', access: 'prośby o dostęp', ending: 'kończące się dostępy', support: 'wiadomości od klientów', library: 'biblioteka', requests: 'zgłoszenia utworów', reports: 'zgłoszone pomyłki', visibility: 'ukryte utwory', comments: 'komentarze', mail: 'poczta', update: 'aktualizacje', update_stems: 'aktualizacje kontenera separacji', queue: 'kolejka separacji', processing: 'przygotowywanie na zapas', server: 'stan serwera', first_steps: 'pierwsze kroki' };
 
 const href = (cat) => `#/settings/${cat}`;
 const percent = (done, all) => (all ? Math.floor((done / all) * 100) : 0);

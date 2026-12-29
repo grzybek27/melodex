@@ -6,7 +6,7 @@ CALL = """async ([method, path, body]) => { const { mockFetch } = await import(n
     const r = await mockFetch(path, { method, body: JSON.stringify(body) }); if (!r.ok) throw new Error(path + ': ' + r.status); }"""
 REFRESH = "document.dispatchEvent(new Event('visibilitychange'))"
 KINDS = {"folders": "add-folder", "scan_errors": "scan-now", "scan": "scan-now", "update": "update-log-toggle", "update_stems": "update-log-toggle",
-         "queue": "queue-retry-all", "processing": "prepare-now", "access": "access-requests", "ending": "ending-list", "support": "support-threads", "requests": "requests-search", "visibility": "visibility-count", "comments": "comments-enabled", "mail": "mail-host"}
+         "queue": "queue-retry-all", "processing": "prepare-now", "access": "access-requests", "ending": "ending-list", "support": "support-threads", "requests": "requests-search", "reports": "reports-count", "visibility": "visibility-count", "comments": "comments-enabled", "mail": "mail-host"}
 
 
 def dashboard(browser, q, mobile=False):
@@ -29,9 +29,9 @@ def _open(page, q, name):
     _load(page, q)
     q.check(q.tid(page, "settings-cat-pulpit").get_attribute("aria-current") == "page" and not q.tid(page, "settings-library").is_visible(), f"{name}: #/settings otwiera pulpit")
     kinds = [k for k in KINDS if q.tid(page, f"todo-{k}").count()]
-    q.check(kinds == ["queue", "requests", "comments", "mail"], f"{name}: tylko sprawy, które wymagają działania {kinds}")
+    q.check(kinds == ["queue", "requests", "reports", "comments", "mail"], f"{name}: tylko sprawy, które wymagają działania {kinds}")
     expect(q.tid(page, "todo-requests")).to_contain_text("nowe zgłoszenia utworów do rozpatrzenia")
-    expect(q.tid(page, "dash-count")).to_contain_text("sprawy wymagają działania")
+    expect(q.tid(page, "dash-count")).to_contain_text("5 spraw wymaga działania")
     expect(q.tid(page, "dash-accounts")).to_contain_text("Nowe w ostatnich 7 dniach: 1")
     expect(q.tid(page, "dash-queue")).to_contain_text("Czeka: 12")
     q.tid(page, "dash-accounts").click(); expect(q.tid(page, "settings-panel-uzytkownicy")).to_be_visible()

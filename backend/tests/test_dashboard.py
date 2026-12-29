@@ -80,6 +80,7 @@ def test_everything_to_do(admin, ola, ids, worker, monkeypatch):  # noqa: F811
     assert ola.post("/api/requests", json={"title": "Czego brakuje", "artist": "Kapela"}).status_code == 201
     c = ola.post(f"/api/tracks/{ids[0]}/comments", json={"text": "x"}).json()
     assert admin.post(f"/api/comments/{c['id']}/report").status_code == 204
+    assert ola.post(f"/api/tracks/{ids[0]}/reports", json={"kind": "tags"}).status_code == 204
     worker.add("stems", "999999_1", "error")
     worker.add("stems", "999998_1", "processing")
     worker.add("lyrics", "999997_1")
@@ -89,7 +90,7 @@ def test_everything_to_do(admin, ola, ids, worker, monkeypatch):  # noqa: F811
     state = admin.app.state.scanner.state
     state.errors, state.last_error = 4, "plik.mp3: x"
     d = get(admin)
-    assert todo(d) == {"scan_errors": 4, "update": 1, "update_stems": 1, "queue": 1, "processing": 3, "requests": 1, "comments": 1, "mail": 1}
+    assert todo(d) == {"scan_errors": 4, "update": 1, "update_stems": 1, "queue": 1, "processing": 3, "requests": 1, "reports": 1, "comments": 1, "mail": 1}
     assert d["queue"]["waiting"] == 1 and [x["title"] for x in d["queue"]["now"]] == ["z kontenera"]
     state.missing = 2
     assert todo(get(admin))["folders"] == 2 and "scan_errors" not in todo(get(admin))

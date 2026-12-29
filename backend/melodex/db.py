@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 36
+SCHEMA_VERSION = 37
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -558,6 +558,21 @@ CREATE TABLE IF NOT EXISTS artist_merges (
     follows TEXT NOT NULL,                -- JSON [[konto, since, seen, czy obserwowało już drugą nazwę]]
     at      TEXT NOT NULL
 );
+
+-- v37: pomyłki w utworach zgłoszone przez klientów (reports.py)
+CREATE TABLE IF NOT EXISTS track_reports (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    track_id   INTEGER NOT NULL,          -- bez klucza obcego: utwór może zniknąć i wrócić z tym samym id
+    track      TEXT NOT NULL,             -- jego opis z chwili zgłoszenia
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,             -- reports.KINDS
+    at_sec     REAL,                      -- miejsce w utworze albo NULL
+    note       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    done_at    TEXT                       -- NULL = czeka na administratora
+);
+CREATE INDEX IF NOT EXISTS ix_track_reports_track ON track_reports(track_id);
+CREATE INDEX IF NOT EXISTS ix_track_reports_user ON track_reports(user_id);
 """
 
 

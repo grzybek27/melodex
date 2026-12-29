@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
-from . import db, ending, first_steps, joining, mail, requests, social, stems, support, update_api, users, visibility
+from . import db, ending, first_steps, joining, mail, reports, requests, social, stems, support, update_api, users, visibility
 from .stems_queue_api import whole_queue
 
 log = logging.getLogger(__name__)
@@ -92,6 +92,7 @@ def register(app: FastAPI) -> None:
         wanted = ask("requests", lambda: requests.page(conn, None, "new", "", "newest", 0, 0)[0])
         asking = ask("access", lambda: joining.waiting(conn))
         writing = ask("support", lambda: support.waiting(conn))
+        mistakes = ask("reports", lambda: reports.waiting(conn))
         expiring = ask("ending", lambda: ending.due(conn))
         unseen = ask("visibility", lambda: visibility.waiting(conn))
         reported = ask("comments", lambda: social.reported(conn, None, 1, 0)[0])
@@ -129,6 +130,7 @@ def register(app: FastAPI) -> None:
         add("ending", expiring)
         add("support", writing)
         add("requests", wanted)
+        add("reports", mistakes)
         add("visibility", unseen)
         add("comments", reported)
         if not (steps and steps["on"]):  # w nowym sklepie ta sama sprawa jest już wśród pierwszych kroków

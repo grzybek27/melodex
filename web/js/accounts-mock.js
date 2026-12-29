@@ -10,6 +10,7 @@ import { newsOf, seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FE
 import { joiningFetch, joiningFeatures, myRequest } from './joining-mock.js';
 import { endingFetch } from './ending-mock.js';
 import { missingFetch, missingFeatures } from './missing-mock.js';
+import { reportsFetch, reportFeatures } from './reports-mock.js';
 import { usersFetch, manyUsers, fullAccess } from './users-mock.js';
 import { deskOf, helpersFetch, isHelper } from './helpers-mock.js';
 import { noticesFetch } from './notices-mock.js';
@@ -83,14 +84,14 @@ export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); }
 export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true };
 const LISTENER = ['tempo', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
 export const offered = (f) => (f !== 'voice' || switches.pitch) && (isAdmin() || ((['clean', 'matching', 'voice'].includes(f) || (f === 'stage' ? signedIn() : canDownload())) && switches[f]));
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? missingFeatures(db, isAdmin()) : [])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? [...missingFeatures(db, isAdmin()), ...reportFeatures(db, me())] : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, helper: isHelper(u), can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar', 'sex', 'violence', 'drugs', 'alcohol', 'hate', 'selfharm'] });
 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id), unseen(id)} z mock.js. */
 export function accountsFetch(url, method, body, { json, err, empty, getTrack, unseen, allTracks, keyOf, textOf, find, categoryName }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/helpers|settings\/joining|settings\/ending|settings\/missing|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path) && !TRASH_PATHS.test(path) && !WATCH_PATHS.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/helpers|settings\/joining|settings\/ending|settings\/missing|settings\/reports|tracks\/\d+\/reports|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path) && !TRASH_PATHS.test(path) && !WATCH_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
@@ -158,7 +159,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
   if (WATCH_PATHS.test(path)) return watchesFetch({ path, method, body, url, u, db, done, json, err, empty, categoryName });
   const forJoining = joiningFetch({ path, method, body, url, u, db, done, json, err, empty, full: fullAccess });
   if (forJoining) return forJoining;
-  const forNew = endingFetch({ path, method, body, url, u, db, done, json, err }) || missingFetch({ path, method, body, url, u, db, done, json, err, empty, find });
+  const forNew = endingFetch({ path, method, body, url, u, db, done, json, err }) || missingFetch({ path, method, body, url, u, db, done, json, err, empty, find }) || reportsFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack });
   if (forNew) return forNew;
   const forPanel = panelFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack, allTracks, pubUser, limited });
   if (forPanel) return forPanel;

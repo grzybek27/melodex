@@ -68,7 +68,7 @@ def _track(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     q.go(page, "/?mock=1#/t/5", 700); title = tid("product-title").inner_text()
     _look(page, q, name, "link przy utworze", "3-utwor", ".product-hero")
-    tid("track-report").click(); expect(tid("chat-track")).to_contain_text(title)
+    tid("mistake-open").click(); tid("track-report").click(); expect(tid("mistake-dialog")).to_have_count(0); expect(tid("chat-track")).to_contain_text(title)
     q.check(tid("support-subject").input_value() == "Problem z utworem", f"{name}: temat już wpisany")
     tid("support-text").fill("Trzeszczy na początku."); tid("support-send").click(); expect(tid("chat-message")).to_have_count(1)
     q.check(tid("chat-track").locator("a").get_attribute("href") == "#/t/5", f"{name}: rozmowa pamięta utwór")

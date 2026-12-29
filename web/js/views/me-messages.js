@@ -94,6 +94,6 @@ async function conversation(body, signal, id) {
 export const supportCard = () => h('section.card-panel.row', { testid: 'support-card' }, h('div', h('h2', { text: 'Pomoc' }), h('p.muted', { text: 'Pytanie albo problem? Napisz do obsługi sklepu.' })),
   h('a.btn', { href: HREF, testid: 'support-card-open' }, icon('message'), 'Wiadomości'));
 /** Link przy utworze. */
-export const reportLink = (track) => h('a.track-report', { href: `${NEW}?utwor=${track.id}`, testid: 'track-report', text: 'Zgłoś problem z utworem' });
+export const reportLink = (track, text = 'Zgłoś problem z utworem') => h('a.track-report', { href: `${NEW}?utwor=${track.id}`, testid: 'track-report', text });
 /** Link w stopce. */
 export const footLink = () => h('a', { href: NEW, testid: 'foot-support', text: 'Napisz do nas' });
