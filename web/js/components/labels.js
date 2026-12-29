@@ -1,6 +1,6 @@
 // Etykiety utworów: znaczki na stronie utworu i okno, w którym administrator je nadaje jednemu albo wielu naraz.
 import { api } from '../api.js';
-import { h, nTracks, trackLabel, plural } from '../util.js';
+import { h, nTracks, trackLabel } from '../util.js';
 import { icon } from './icons.js';
 import { openModal } from './modal.js';
 import { toast, toastError } from './toast.js';
@@ -9,7 +9,6 @@ import { categoryHref } from './product.js';
 import { render } from '../router.js';
 
 export const LABEL_MAX = 40;
-export const nLabels = (n) => plural(n, 'etykieta', 'etykiety', 'etykiet');
 let offer = null; // powiadomienie z „Cofnij”; po następnej zmianie jest nieaktualne
 
 /** Znaczki z linkami do wszystkich utworów z daną etykietą; null, gdy utwór żadnej nie ma. */
