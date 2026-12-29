@@ -1,6 +1,6 @@
 // Dodawanie tekstu piosenki (wklejony albo z pliku) i ustawianie czasów wersów w trakcie słuchania. Używa go panel administratora w lyrics-asr.js.
 import { h } from '../util.js';
-import { player } from '../player.js';
+import { holds, player } from '../player.js';
 import { icon } from './icons.js';
 
 const MAX_FILE = 256 * 1024;
@@ -76,7 +76,7 @@ export function timesEditor({ t, rows, save, back, changed }) {
   const list = h('ol.asr-lines.times-list', { testid: 'lyrics-times' });
   let at = rows.findIndex((r) => r.start == null), history = [];
   if (at < 0) at = rows.length;
-  const mine = () => player.current?.id === t.id && !player.demo && !player.preparing && !player.audio.error && !player.without.length;
+  const mine = () => holds(t) && !player.demo && !player.preparing && !player.audio.error && !player.without.length;
 
   const views = rows.map((r, i) => {
     const time = h('button.asr-time', { type: 'button', testid: 'times-play', on: { click: () => listen(Math.max(0, r.start - 1)) } });

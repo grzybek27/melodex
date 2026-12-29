@@ -13,7 +13,7 @@ SHOWN = """() => [...document.querySelectorAll('.product-page > [data-part]')].f
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(e => e.dataset.part)"""
 GAPS = """() => { const r = [...document.querySelectorAll('.product-page > header, .product-page > [data-part] > *')].map(e => e.getBoundingClientRect()).filter(r => r.height);
     return r.slice(1).map((x, i) => Math.round(x.top - r[i].bottom)); }"""
-DEFAULT = ["listen", "demo_versions", "clean", "pitch", "stems", "lyrics", "content", "versions", "artist", "matching", "similar", "collection", "comments"]
+DEFAULT = ["listen", "demo_versions", "clean", "pitch", "arrange", "stems", "lyrics", "content", "versions", "artist", "matching", "similar", "collection", "comments"]
 
 
 def track_page(browser, q, mobile=False):

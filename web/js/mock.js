@@ -45,6 +45,7 @@ import { tvFetch } from './tv-mock.js';
 import { labelsFetch, labelsOf, labelRule, labelWhere, labelCategories } from './labels-mock.js';
 import { artistMergesFetch } from './artist-merges-mock.js';
 import { tidyFetch } from './tidy-mock.js';
+import { arrangedFetch } from './arrange-mock.js';
 import { matchesOf } from './matching-mock.js';
 import { trackVoice } from './voice-mock.js';
 import { keyName } from './views/pitch.js';
@@ -615,6 +616,7 @@ export async function mockFetch(input, init = {}) {
     return json({ lines: tvLines(Number(m[1])) });
   }
   // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
+  if ((m = /^\/api\/tracks\/(\d+)\/arranged(?:\/(-?\d+-[0-9a-f]{16}))?$/.exec(path))) return offered('arrange') ? arrangedFetch({ id: m[1], name: m[2], method, body, label: (n) => `${n > 0 ? '+' : '−'}${Math.abs(n)} półt.`, json, err }) : err(404, 'Własny układ utworu jest wyłączony');
   if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvicw-]+))?$/.exec(path))) {
     if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
     const quiet = body?.remove?.length ? cleanMix(TRACKS.find((x) => x.id === Number(m[1])), body.remove) : { mask: 0 };
@@ -729,7 +731,7 @@ export async function mockFetch(input, init = {}) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     return t ? cleanFetch({ t, places: !!m[2], method, body, params: u.searchParams, offered, marks: isAdmin() || switches.content, admin: isAdmin(), full: canDownload(), stemJobs, stemKept, everyone: state.stems.access === 'everyone', json, err }) : err(404, 'Nie znaleziono utworu');
   }
-  if ((m = /^\/api\/tracks\/(\d+)\/beats$/.exec(path))) return offered('metronome') ? json(beatsOf(known(Number(m[1])))) : err(403, 'Metronom jest wyłączony');
+  if ((m = /^\/api\/tracks\/(\d+)\/beats$/.exec(path))) return offered('metronome') || offered('arrange') ? json(beatsOf(known(Number(m[1])))) : err(403, 'Metronom jest wyłączony');
   if (/^\/api\/(settings|tracks\/\d+)\/bpm$/.test(path)) {
     return switches.bpm || path.startsWith('/api/settings') ? bpmFetch({ path, method, body, tracks: visibleTracks(), admin: isAdmin(), json, err }) : err(404, 'Tempo utworów jest wyłączone');
   }

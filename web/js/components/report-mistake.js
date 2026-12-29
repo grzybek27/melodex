@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { h, fmtTime } from '../util.js';
 import { session } from '../session.js';
-import { player } from '../player.js';
+import { holds, player } from '../player.js';
 import { icon } from './icons.js';
 import { field, bindForm, required } from './form.js';
 import { openModal } from './modal.js';
@@ -25,7 +25,7 @@ export const mistakeButton = (t, contact) => h('button.track-report', { type: 'b
 
 function mistakeDialog(t, contact) {
   // Demo ma własny czas, więc miejsce znamy tylko przy całym utworze. Zapamiętane przy otwarciu, bo utwór gra dalej.
-  const at = player.current?.id === t.id && !player.demo && player.time > 0 ? Math.round(player.time * 10) / 10 : null;
+  const at = holds(t) && !player.demo && player.time > 0 ? Math.round(player.time * 10) / 10 : null;
   const here = h('input', { type: 'checkbox', testid: 'mistake-here', checked: true });
   const place = at == null ? h('p.hint', { text: 'Napisz w opisie, w której minucie to słychać.' })
     : h('label.check-row', here, h('span', h('b', { text: `Dotyczy chwili ${fmtTime(at)}` }), h('span.muted', { text: 'To miejsce, w którym utwór był przy otwarciu tego okna.' })));

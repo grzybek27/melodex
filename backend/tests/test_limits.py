@@ -16,9 +16,9 @@ from test_users import bulk, log, names, url
 T = "/api/tracks/{track_id}"
 # Każda trasa z access.FULL_ONLY musi być w jednym z tych zbiorów. Nowa trasa z plikiem do pobrania woła access.charge albo main.send_download.
 DOWNLOADS = {("GET", f"{T}/download"), ("POST", "/api/download/zip"), ("GET", f"{T}/pitch/{{semitones}}/download"), ("GET", f"{T}/stems/{{stem}}/download"),
-             ("GET", f"{T}/mixes/{{name}}/file")}
+             ("GET", f"{T}/mixes/{{name}}/file"), ("GET", f"{T}/arranged/{{name}}/file")}
 LISTENING = {("POST", f"{T}/pitch"), ("GET", f"{T}/pitch/{{semitones}}/stream"), ("POST", f"{T}/stems"), ("GET", f"{T}/stems/{{stem}}/stream"),
-             ("GET", f"{T}/stems/mix/stream"), ("GET", f"{T}/stems/mix_level/stream"), ("GET", f"{T}/karaoke"), ("GET", f"{T}/beats"), ("POST", f"{T}/mixes"), ("GET", f"{T}/mixes/{{name}}"),
+             ("GET", f"{T}/stems/mix/stream"), ("GET", f"{T}/stems/mix_level/stream"), ("GET", f"{T}/karaoke"), ("GET", f"{T}/beats"), ("POST", f"{T}/arranged"), ("GET", f"{T}/arranged/{{name}}"), ("GET", f"{T}/arranged/{{name}}/stream"), ("POST", f"{T}/mixes"), ("GET", f"{T}/mixes/{{name}}"),
              ("GET", f"{T}/mixes/{{name}}/stream"), ("POST", f"{T}/clean")}
 RANGES = ({}, {"Range": "bytes=0-"}, {"Range": "bytes=1-"}, {"Range": "bytes=100-200"}, {"Range": "bytes=-300"}, {"Range": "bytes=0-10,20-30"})
 NOON = datetime(2026, 12, 27, 12, 0)

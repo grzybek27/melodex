@@ -56,6 +56,10 @@ export const accounts = {
   emptyTrash: () => req('/api/me/deleted-lists', { method: 'DELETE' }),
   listTrash: (signal) => req('/api/settings/list-trash', { signal }),
   saveListTrash: (on) => req('/api/settings/list-trash', json('PUT', { on })),
+  arrangements: (id, signal) => req(`/api/me/arrangements/${id}`, { signal }),
+  addArrangement: (id, d) => req(`/api/me/arrangements/${id}`, json('POST', d)),
+  changeArrangement: (id, item, d) => req(`/api/me/arrangements/${id}/${item}`, json('PUT', d)),
+  removeArrangement: (id, item) => req(`/api/me/arrangements/${id}/${item}`, { method: 'DELETE' }),
   pasteList: (lines) => req('/api/lists/paste', json('POST', { lines })),
   matchTracks: (entries) => req('/api/lists/match', json('POST', { entries })),
 

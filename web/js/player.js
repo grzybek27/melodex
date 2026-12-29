@@ -6,6 +6,12 @@ import { consentOf, mutedIn, prepareClean, Refused } from './clean.js';
 import { playsDemo, prepareDemo } from './demo.js';
 import { store, clamp } from './util.js';
 
+/** Własny układ utworu ma inny czas niż oryginał, więc nie dotyczą go pętla, metronom, tekst ani wykres na stronie. */
+export const isArranged = (t) => /#arr/.test(t?._key || '');
+/** Gra (albo czeka) utwór `t` w swoim zwykłym czasie. */
+export const holds = (t) => player.current?.id === t.id && !isArranged(player.current);
+const toolsKey = (t) => (isArranged(t) ? t._key : t.id);
+
 const START_MS = 30; // tyle zwykle mija od play() do pierwszego dźwięku
 const MP3_IN_MP4 = 'audio/mp4; codecs="mp3"';
 
@@ -100,7 +106,7 @@ class Player extends EventTarget {
     const clean = this._muted.length ? this._muted : null;
     this.current = t;
     this._startAt = at;
-    if (t.id !== this._toolsId) this._resetTools(t.id);
+    if (toolsKey(t) !== this._toolsId) this._resetTools(toolsKey(t));
     this._whole = whole;
     this.demo = !whole && playsDemo(t);
     this.preparing = this.demo || !!clean;

@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 46
+SCHEMA_VERSION = 47
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -649,6 +649,20 @@ CREATE TABLE IF NOT EXISTS loops (
 );
 CREATE INDEX IF NOT EXISTS ix_loops_user ON loops(user_id, track_id);
 CREATE INDEX IF NOT EXISTS ix_loops_track ON loops(track_id);
+
+-- v47: zapisane własne układy utworów (arrange.py). track_id bez klucza obcego, jak w loops.
+CREATE TABLE IF NOT EXISTS arrangements (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id   INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    parts      TEXT NOT NULL,             -- [[od, do], …] w sekundach oryginału
+    ending     INTEGER NOT NULL DEFAULT 0,
+    semitones  INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_arrangements_user ON arrangements(user_id, track_id);
+CREATE INDEX IF NOT EXISTS ix_arrangements_track ON arrangements(track_id);
 """
 
 

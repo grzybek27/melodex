@@ -13,7 +13,7 @@ import { contentTile } from './content-mark.js';
 import { downloadLock, demoBadge } from './access.js';
 import { session } from '../session.js';
 import { playsDemo } from '../demo.js';
-import { player } from '../player.js';
+import { holds, isArranged, player } from '../player.js';
 import { previewOf, isPreview } from '../demo.js';
 
 // ---------- odsłuch ----------
@@ -24,7 +24,7 @@ export const isCurrent = (t) => !!player.current && keyOf(player.current) === ke
 export function togglePreview(t) {
   if (isCurrent(t)) { player.toggle(); return; }
   // Inna wersja tego samego utworu (tonacja, wokal, mikser) gra dalej od tej samej chwili.
-  const same = player.current?.id === t.id && !player.demo && !playsDemo(t);
+  const same = holds(t) && !isArranged(t) && !player.demo && !playsDemo(t);
   player.playTrack(t, same ? player.position : 0);
 }
 

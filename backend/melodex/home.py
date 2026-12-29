@@ -14,7 +14,7 @@ SECTIONS = {"featured": True, "picked": False, "packs": True, "new": True, "popu
             "mygenres": False, "followed": False, "label": True, "collection": True, "genre": True, "decade": True}
 TRACK_SETTING, TRACK_HIDDEN = "track_page", "track_page_hidden"      # nazwy sekcji po kolei i te, których sklep nie pokazuje
 # Sekcje strony utworu w domyślnej kolejności; nagłówek z okładką i przyciskami zawsze jest pierwszy.
-TRACK_SECTIONS = ("listen", "demo_versions", "clean", "pitch", "stems", "lyrics", "content", "versions", "artist", "matching", "similar", "collection", "comments")
+TRACK_SECTIONS = ("listen", "demo_versions", "clean", "pitch", "arrange", "stems", "lyrics", "content", "versions", "artist", "matching", "similar", "collection", "comments")
 SHELF = 12
 TITLE, TITLE_MAX = "Wybrane przez nas", 60
 TEXT_MAX, LABEL_MAX, LINK_MAX = 300, 30, 500

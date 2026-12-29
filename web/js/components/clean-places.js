@@ -7,7 +7,7 @@ import { actionFailed } from './track-actions.js';
 import { field, bindForm } from './form.js';
 import { parseTime } from './demo-panel.js';
 import { KINDS } from './content-mark.js';
-import { player } from '../player.js';
+import { holds, player } from '../player.js';
 
 export const SOURCE = { word: 'słowo', line: 'cały wers, bo nie wiadomo, kiedy pada samo słowo', manual: 'dodane ręcznie' };
 export const stamp = (sec) => { const n = Math.round(sec * 100), s = (n % 6000) / 100; return `${Math.floor(n / 6000)}:${s < 10 ? '0' : ''}${s.toFixed(2).replace('.', ',')}`; };
@@ -46,7 +46,7 @@ export function cleanPlaces(t, signal, onChange) {
     const from = time('clean-from', 'Od (min:sek)', place?.start), to = time('clean-to', 'Do (min:sek)', place?.end);
     const what = h('select.field', { id: 'clean-what', testid: 'clean-what' }, Object.entries(KINDS).map(([v, text]) => h('option', { value: v, text })));
     what.value = place?.kind || kind;
-    const here = (f) => () => { if (player.current?.id === t.id && !player.demo) { f.input.value = stamp(player.time); f.setError(''); } else f.setError('Najpierw włącz utwór.'); };
+    const here = (f) => () => { if (holds(t) && !player.demo) { f.input.value = stamp(player.time); f.setError(''); } else f.setError('Najpierw włącz utwór.'); };
     const ok = h('button.btn.primary', { type: 'submit', testid: 'clean-place-save', text: 'Zapisz miejsce' });
     const form = h('form.clean-form', { testid: 'clean-form', novalidate: true, on: { keydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } } } },
       from.el, to.el, h('div.form-field', h('label.label', { for: 'clean-what', text: 'Rodzaj' }), what),

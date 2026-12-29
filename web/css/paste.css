@@ -39,3 +39,32 @@
   .gapless-buttons .icon-btn { width: 44px; height: 44px; }
   .gapless-options .field { height: 44px; font-size: 16px; }
 }
+
+/* Własny układ utworu */
+.arrange .loop-chips { margin: var(--s-3) 0; }
+.arrange-editor > * { margin-top: var(--s-3); }
+.arrange-tools, .arrange-options, .arrange-cuts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.arrange-parts { list-style: none; margin-bottom: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.arrange-part { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line); }
+.arrange-part:first-child { border-top: 0; }
+.arrange-part[data-cut="yes"] { border-top: 2px dashed var(--accent); }
+.arrange-part.is-current { background: var(--surface-3); }
+.arrange-no { min-width: 22px; font-variant-numeric: tabular-nums; }
+.arrange-times { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-variant-numeric: tabular-nums; }
+.arrange-times .muted { margin-left: var(--s-2); }
+.arrange-time.field { width: 84px; text-align: center; }
+.arrange-acts { display: flex; }
+.arrange-pitch { display: flex; align-items: center; gap: var(--s-2); }
+.arrange-pitch .label { margin: 0; }
+.arrange-pitch .field { width: 160px; }
+.arrange-options .btn { margin-left: auto; }
+.arrange-result:empty { display: none; }
+.arrange-cuts { margin-top: var(--s-3); font-variant-numeric: tabular-nums; }
+.arrange-save { padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.arrange-save h3 { margin: 0 0 var(--s-2); font-size: 15px; }
+@media (max-width: 700px) {
+  .arrange .btn, .arrange .field, .arrange .chip { min-height: 44px; font-size: 16px; }
+  .arrange .icon-btn { width: 44px; height: 44px; }
+  .arrange-acts { flex: 1 0 100%; justify-content: flex-end; }
+  .arrange-options .btn { flex: 1 0 100%; margin-left: 0; }
+}

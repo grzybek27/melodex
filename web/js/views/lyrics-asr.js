@@ -2,7 +2,7 @@
 import { req } from '../api.js';
 import { h, clamp, fmtNum, plural } from '../util.js';
 import { createEta, withEta } from '../eta.js';
-import { player } from '../player.js';
+import { holds, player } from '../player.js';
 import { icon } from '../components/icons.js';
 import { toast, toastError } from '../components/toast.js';
 import { spinner } from '../components/ui.js';
@@ -46,7 +46,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   let model = models[0]?.id; // wybór zostaje po odświeżeniu panelu
   let rows = []; // linijki na ekranie z czasami, do podświetlania tej, która gra
   const onTime = () => {
-    const now = player.current?.id === t.id && !player.demo ? player.time : -1;
+    const now = holds(t) && !player.demo ? player.time : -1;
     for (const r of rows) r.el.classList.toggle('now', now >= r.start && now < r.end);
   };
   player.addEventListener('time', onTime);
@@ -93,7 +93,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
   /** Odtwarza pełny utwór tuż przed początkiem linijki. */
   const listen = (start) => {
     const at = Math.max(0, start - 0.3);
-    if (player.current?.id !== t.id || player.demo || player.preparing || player.audio.error) player.playTrack(t, at, { whole: true, preview: true });
+    if (!holds(t) || player.demo || player.preparing || player.audio.error) player.playTrack(t, at, { whole: true, preview: true });
     else { player.seek(at); player.resume(); }
   };
   const timeButton = (start) => h('button.asr-time', { type: 'button', testid: 'lyrics-play', 'aria-label': `Odtwórz od ${stamp(start)}`, on: { click: () => listen(start) } }, icon('play'), stamp(start));
@@ -171,7 +171,7 @@ export async function loadLyricsPanel(host, t, signal, cleanups) {
     /** Nowa linijka zajmuje przerwę do następnej; gdy utwór właśnie gra w tej przerwie, zaczyna się od bieżącej chwili. */
     const insert = (row) => {
       const next = rows[rows.indexOf(row) + 1], end = Math.max(row.end, next ? next.start : Math.min(row.end + 4, t.duration));
-      const now = player.current?.id === t.id && !player.demo ? player.time : 0;
+      const now = holds(t) && !player.demo ? player.time : 0;
       changed = true;
       add({ start: now > row.end && now < end ? now : row.end, end, text: '' }, row).input.focus();
     };

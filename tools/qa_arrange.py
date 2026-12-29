@@ -1,0 +1,77 @@
+"""Własny układ utworu na atrapie: podział, wycinanie, powtarzanie, gotowa wersja, zapis i włącznik."""
+from playwright.sync_api import expect
+
+from qa_limits import OLA, _as, _look
+
+MODULE = "const { player } = await import(new URL('player.js', document.querySelector('script[type=module]').src).href);"
+DO = f"async ([what, ...x]) => {{ {MODULE} await player[what](...x); }}"
+STATE = f"async () => {{ {MODULE} return {{ key: player.current?._key || String(player.current?.id || ''), at: player.time, playing: player.playing }}; }}"
+
+
+def arrange(browser, q, mobile=False):
+    ctx = q.new_ctx(browser, mobile)
+    page = ctx.new_page(); q.attach(page)
+    name, tid = "telefon" if mobile else "komputer", lambda t: q.tid(page, t)
+    q.go(page, "/?mock=1#/", 300)
+    _as(page, q, OLA, "#/t/5")
+    q.check(tid("arrange").count() == 0, f"{name}: konto z samym demem nie widzi układu")
+    q.mock_as(page, "full"); q.go(page, "/?mock=1#/t/5", 700)
+    tid("arrange-open").click()
+    expect(tid("arrange-part")).to_have_count(1)
+    q.check(tid("arrange-make").is_disabled(), f"{name}: cały utwór nie wymaga przygotowania")
+    tid("arrange-split").click()
+    expect(page.locator(".toast").last).to_contain_text("Najpierw włącz")
+    page.locator("#toasts").evaluate("e => e.replaceChildren()")
+    expect(tid("arrange-auto")).to_be_visible(timeout=15000)
+    tid("arrange-auto").click()
+    many = tid("arrange-part").count()
+    q.check(3 < many <= 60, f"{name}: podział co 8 taktów daje części ({many})")
+    q.check(tid("arrange-make").is_disabled() and "Cały utwór" in tid("arrange-length").inner_text(), f"{name}: sam podział niczego nie zmienia")
+    tid("arrange-remove").nth(1).click()
+    tid("arrange-repeat").nth(1).click()
+    q.check(tid("arrange-part").count() == many and "Nowa długość" in tid("arrange-length").inner_text(), f"{name}: usunięcie i powtórzenie")
+    q.check(page.evaluate("document.activeElement.dataset.testid") == "arrange-repeat", f"{name}: fokus zostaje przy części")
+    before = [x.input_value() for x in tid("arrange-start").all()]
+    tid("arrange-down").first.click()
+    after = [x.input_value() for x in tid("arrange-start").all()]
+    q.check(after[:2] == before[1::-1] and after[2:] == before[2:], f"{name}: przestawienie części")
+    tid("arrange-reset").click()
+    # podział tam, gdzie gra
+    tid("product-play").click()
+    page.wait_for_timeout(500)
+    page.evaluate(DO, ["seek", 9.7]); page.wait_for_timeout(200)
+    tid("arrange-split").click()
+    expect(tid("arrange-part")).to_have_count(2)
+    page.evaluate(DO, ["pause"])
+    tid("arrange-snap").uncheck()
+    tid("arrange-end").first.fill("0:08,5"); tid("arrange-end").first.press("Tab")
+    q.check(tid("arrange-end").first.input_value() == "0:08,5", f"{name}: czas wpisany ręcznie")
+    tid("arrange-end").first.fill("abc"); tid("arrange-end").first.press("Tab")
+    expect(page.locator(".toast").last).to_contain_text("1:23,5")
+    tid("arrange-end").first.fill("0:08,5"); tid("arrange-end").first.press("Tab")
+    page.locator("#toasts").evaluate("e => e.replaceChildren()")
+    tid("arrange-make").click()
+    expect(tid("arrange-ready")).to_be_visible(timeout=15000)
+    q.check(tid("arrange-cut").count() == 1 and "0:08,5" in tid("arrange-cut").inner_text(), f"{name}: jedno cięcie do posłuchania")
+    _look(page, q, name, "edytor układu", "uklad", "[data-testid=arrange]")
+    tid("arrange-cut").click()
+    page.wait_for_function(f"async () => {{ {MODULE} return player.playing && /#arr/.test(player.current._key); }}", timeout=15000)
+    s = page.evaluate(STATE)
+    q.check(4 <= s["at"] < 7, f"{name}: odsłuch cięcia zaczyna 4 s wcześniej ({s['at']:.1f})")
+    q.check(tid("arrange-download").get_attribute("href").endswith("/file"), f"{name}: pobranie gotowej wersji")
+    tid("arrange-ending").check()
+    page.wait_for_timeout(200)
+    q.check(tid("arrange-ready").count() == 0 and not page.evaluate(STATE)["playing"], f"{name}: zmiana unieważnia gotową wersję")
+    tid("arrange-save").click()
+    expect(page.locator(".toast").last).to_contain_text("Wpisz nazwę")
+    tid("arrange-name").fill("Na wesele"); tid("arrange-save").click()
+    expect(tid("arrange-item")).to_have_text("Na wesele")
+    q.go(page, "/?mock=1#/t/5", 700); page.reload(); page.wait_for_timeout(700)
+    tid("arrange-item").click()
+    expect(tid("arrange-part")).to_have_count(2)
+    q.check(tid("arrange-ending").is_checked() and tid("arrange-end").first.input_value() == "0:08,5", f"{name}: zapisany układ wraca po odświeżeniu")
+    tid("arrange-delete").click()
+    expect(tid("arrange-item")).to_have_count(0)
+    page.locator(".toast button", has_text="Cofnij").click()
+    expect(tid("arrange-item")).to_have_count(1)
+    ctx.close()

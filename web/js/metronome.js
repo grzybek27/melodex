@@ -1,5 +1,5 @@
 // Metronom i odliczanie: stuknięcia równo z uderzeniami utworu (docs/API.md, „Metronom”). Stuka tym samym wyjściem Web Audio, przez które gra odtwarzacz.
-import { player } from './player.js';
+import { holds, player, isArranged } from './player.js';
 import { reducedMotion } from './util.js';
 
 const TICK_MS = 25, AHEAD = 0.12, HIDDEN_AHEAD = 1.6;  // s; w ukrytej karcie przeglądarka budzi nas najwyżej raz na sekundę
@@ -23,7 +23,7 @@ class Metronome extends EventTarget {
     this.id = null; this.beats = null; // [[sekunda, miejsce w takcie]]
     this.on = this.count = false;
     this._plan = null; this._nodes = []; this._marks = [];
-    player.countIn = (t, at) => (this.count && this.beats && t.id === this.id ? countPlan(this.beats, at) : null);
+    player.countIn = (t, at) => (this.count && this.beats && t.id === this.id && !isArranged(t) ? countPlan(this.beats, at) : null);
     player.addEventListener('counting', (e) => { this._plan = e.detail; this._reset(); this._run(); });
     player.addEventListener('state', () => this._run());
     player.addEventListener('track', () => { this._reset(); this._run(); });
@@ -34,7 +34,7 @@ class Metronome extends EventTarget {
   set(change) { Object.assign(this, change); this._reset(); this._run(); }
   clear() { this.on = this.count = false; this.use(null, null); }
 
-  get _active() { return !!this.beats && player.current?.id === this.id && !player.demo && (player.playing || player.counting); }
+  get _active() { return !!this.beats && holds(this) && !player.demo && (player.playing || player.counting); }
 
   _run() {
     if (this._active) { this._timer ||= setInterval(() => this._tick(), TICK_MS); this._tick(); return; }

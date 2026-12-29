@@ -15,7 +15,7 @@ from .accounts import utcnow
 COPIES_MAX = 100
 # Jedna osoba, lista albo paczka ma utwór tylko raz. Gdy ma już główny, wiersz kopii zostaje przy niej, niewidoczny.
 ONCE = {"favorites": "user_id", "list_items": "list_id", "pack_items": "pack_id", "ratings": "user_id", "user_keys": "user_id", "track_labels": "label_id"}
-MANY = ("history", "comments", "requests", "support_threads", "track_reports", "loops")
+MANY = ("history", "comments", "requests", "support_threads", "track_reports", "loops", "arrangements")
 # Kopie, których główny utwór jest w bibliotece.
 ACTIVE = "SELECT m.track_id AS track_id FROM main.track_merges m JOIN main.tracks w ON w.id = m.into_id"
 

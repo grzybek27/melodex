@@ -2,7 +2,7 @@
 import { h, fmtTime } from '../util.js';
 import { icon } from './icons.js';
 import { bpmText } from './bpm.js';
-import { player } from '../player.js';
+import { holds, player } from '../player.js';
 import { savedLoops } from './saved-loops.js';
 
 const MIN = 50, MAX = 150, STEP = 5;
@@ -11,7 +11,7 @@ const MIN_LOOP = 0.5;
 /** practicePanel(t, signal, {onLoop({start, duration}|null), hidden(), saving}) -> {el, refresh(), destroy()}; `saving`: czy ta osoba może zapisywać fragmenty */
 export function practicePanel(t, signal, { onLoop, hidden, saving }) {
   let from = null, to = null;
-  const mine = () => player.current?.id === t.id && !player.demo;
+  const mine = () => holds(t) && !player.demo;
   const button = (label, testid, onClick, props = {}, ...kids) => {
     const b = h('button.btn.sm', { type: 'button', testid, ...props }, ...kids, label);
     b.addEventListener('click', onClick);

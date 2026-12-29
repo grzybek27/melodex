@@ -25,7 +25,7 @@ import { mistakeButton } from '../components/report-mistake.js';
 import { session } from '../session.js';
 import { Waveform } from '../components/waveform.js';
 import { createVisualizer } from '../visualizer.js';
-import { player } from '../player.js';
+import { holds, player } from '../player.js';
 import { setTitle } from '../brand.js';
 import { pitchPanel } from './pitch.js';
 import { loadStemsPanel } from './stems.js';
@@ -33,6 +33,7 @@ import { loadLyricsPanel } from './lyrics-asr.js';
 import { bpmLine } from '../components/bpm.js';
 import { contentLine } from '../components/content-mark.js';
 import { loadContentPanel } from '../components/content-panel.js';
+import { arrangePanel } from '../components/arrange-panel.js';
 import { cleanPanel } from '../components/clean-panel.js';
 import { matchingSection } from '../components/matching.js';
 import { labelLinks, labelsButton } from '../components/labels.js';
@@ -65,6 +66,7 @@ export async function productView(root, { params, signal }) {
   fill('demo_versions', versions, (el) => el.append(versions.el));
   fill('clean', hears && ['clean', 'cleanmix'].some((f) => session.features.has(f)), (el) => el.append(cleanPanel(t, signal, cleanups)));
   fill('pitch', session.canDownload && session.offers('pitch'), (el) => el.append(pitchPanel(t, signal, cleanups)));
+  fill('arrange', session.canDownload && session.features.has('arrange'), (el) => el.append(arrangePanel(t, signal, cleanups)));
   fill('stems', session.canDownload, (el) => loadStemsPanel(el, t, signal, cleanups));
   fill('lyrics', session.isAdmin, (el) => loadLyricsPanel(el, t, signal, cleanups));
   fill('content', session.isAdmin && session.features.has('content'), (el) => loadContentPanel(el, t, signal));
@@ -114,7 +116,7 @@ function listen(t, signal, cleanups, onMode) {
   const viz = h('canvas.product-viz', { 'aria-hidden': 'true', testid: 'visualizer' });
 
   // Waveform obsługuje oryginał i wersję w innej tonacji (ta sama długość).
-  const mine = () => player.current?.id === t.id && !isPreview(player.current); // demo puszczone z kafelka nie należy do tej strony
+  const mine = () => holds(t) && !isPreview(player.current); // demo puszczone z kafelka nie należy do tej strony
   let info = null; // {start, duration} fragmentu demo
   /** Demo ma własny czas, od początku fragmentu. O pasku decyduje to, co gra, a w ciszy wybór „Cały utwór | Demo”. */
   const asDemo = () => (mine() ? player.demo : playsDemo(t));

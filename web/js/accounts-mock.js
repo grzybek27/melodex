@@ -23,6 +23,7 @@ import { liveFetch, liveEntries, liveOptions, liveRefusal, LIVE_PATHS } from './
 import { deleteToTrash, trashFetch, trashOn, TRASH_PATHS } from './list-trash-mock.js';
 import { watchesFetch, watchCount, watchLibrary, watchOptions, WATCH_PATHS } from './watches-mock.js';
 import { fold } from './util.js';
+import { ARRANGE_PATHS, arrangementsFetch } from './arrange-mock.js';
 import { LOOP_PATHS, loopsFetch } from './loops-mock.js';
 import { myVoice } from './voice-mock.js';
 import { previewFetch, previewOut, shownAs } from './preview-mock.js';
@@ -227,6 +228,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
 
   if (at('GET', '/api/me/library')) return json({ favorites: fav.filter((i) => getTrack(i.track_id)).map((i) => i.track_id), lists: mine().map(summary), ...(STAGE < 4 ? {} : { ...libraryExtras(db, u), watches: watchLibrary(db, u.id), voice: db.voices?.[u.id] || null }) });
   if (path === '/api/me/voice') return done(myVoice({ method, body, voices: db.voices ||= {}, user: u.id, allowed: offered('voice'), json, err, empty }));
+  if (ARRANGE_PATHS.test(path)) return done(arrangementsFetch({ path, method, body, all: db.arrangements ||= [], user: u.id, allowed: offered('arrange'), getTrack, newId: () => db.nextId++, json, err, empty }));
   if (LOOP_PATHS.test(path)) return done(loopsFetch({ path, method, body, all: db.loops ||= [], user: u.id, allowed: offered('loops'), getTrack, newId: () => db.nextId++, json, err, empty }));
   if (at('GET', '/api/me/favorites')) return json({ items: fav.filter((i) => !unseen(i.track_id)).map(outItem), unavailable: away(fav) });
   if ((m = match('PUT', /^\/api\/me\/favorites\/(\d+)$/))) {

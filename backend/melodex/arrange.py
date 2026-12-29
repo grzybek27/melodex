@@ -5,11 +5,19 @@ początek następnej części dosuwamy o kilka milisekund tak, żeby uderzenia t
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import re
+import sqlite3
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
 import numpy as np
+
+from . import db, pitch
+from .accounts import utcnow
 
 RATE, CHANNELS = 44100, 2
 FRAME = CHANNELS * 2              # bajtów na próbkę (s16le)
@@ -120,3 +128,144 @@ def render(x: np.ndarray, parts: list[tuple[int, int]], ending: bool = False) ->
             n = parts[i + 1][0]
             old, new = x[stop:stop + fade].astype(np.float32), x[n - lead - fade:n - lead].astype(np.float32)
             yield shaped(old * down + new * up)
+
+
+# --- zamówienia: kolejka, limit miejsca i sprzątanie są wspólne z plikami zmienionych tonacji (pitch.PitchService) ---------------
+
+MAX_SOURCE, MAX_TOTAL, MAX_PARTS = 20 * 60, 30 * 60, 60       # s, s, sztuk
+SHORTEST = 0.5
+VERSION = 1                                                   # podbij przy zmianie składania: gotowe pliki powstaną od nowa
+NAME = re.compile(r"(0|-?[1-9]\d?)-([0-9a-f]{16})")
+LABEL = "własny układ"
+
+
+@dataclass(frozen=True)
+class Spec:
+    parts: tuple[Part, ...]
+    ending: bool = False
+    semitones: int = 0
+
+    @property
+    def digest(self) -> str:
+        return hashlib.sha256(json.dumps([VERSION, self.parts, self.ending]).encode()).hexdigest()[:16]
+
+    @property
+    def name(self) -> str:
+        return f"{self.semitones}-{self.digest}"
+
+    @property
+    def label(self) -> str:
+        return label_of(self.semitones)
+
+
+def label_of(semitones: int) -> str:
+    return LABEL + (f", {pitch.label(semitones)}" if semitones else "")
+
+
+def checked(parts: list[tuple[float, float]], duration: float | None) -> tuple[Part, ...]:
+    """Części po zaokrągleniu i przycięciu do nagrania; ValueError z powodem dla człowieka."""
+    if not duration or duration > MAX_SOURCE:
+        raise ValueError(f"Układ można zmienić w utworach do {MAX_SOURCE // 60} minut")
+    if not parts:
+        raise ValueError("Zostaw przynajmniej jedną część")
+    if len(parts) > MAX_PARTS:
+        raise ValueError(f"Układ może mieć najwyżej {MAX_PARTS} części")
+    out = tuple((round(max(0.0, a), 3), round(min(b, duration), 3)) for a, b in parts)
+    if any(b - a < SHORTEST for a, b in out):
+        raise ValueError("Każda część musi trwać przynajmniej pół sekundy i mieścić się w utworze")
+    if sum(b - a for a, b in out) > MAX_TOTAL:
+        raise ValueError(f"Gotowy utwór może trwać najwyżej {MAX_TOTAL // 60} minut")
+    return out
+
+
+def unchanged(spec: Spec, duration: float) -> bool:
+    """Części idą po sobie od początku do końca, więc wyszedłby ten sam utwór."""
+    at = 0.0
+    for a, b in spec.parts:
+        if abs(a - at) > 0.05:
+            return False
+        at = b
+    return at > duration - 0.05 and not spec.ending
+
+
+def command(track: dict, semitones: int, out: Path, rubberband: bool) -> list[str]:
+    """Nagranie wchodzi potokiem, a opisy i okładka idą z pliku utworu."""
+    ext = pitch.output_ext(track["format"])
+    codec = ["-c:a", "flac"] if ext == "flac" else ["-c:a", "libmp3lame", "-b:a", f"{min(320, max(192, track.get('bitrate') or 192))}k"]
+    cover = ["-map", "1:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic"] if pitch._has_video(track["path"]) else []
+    tune = ["-af", pitch.audio_filter(semitones, RATE, rubberband)] if semitones else []
+    return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-f", "s16le", "-ar", str(RATE), "-ac", str(CHANNELS), "-i", "pipe:0", "-i", track["path"],
+            "-map", "0:a:0", *cover, *tune, *codec, "-map_metadata", "1", "-metadata", f"title={track['title']} ({label_of(semitones)})", "-progress", "pipe:1", "-f", ext, str(out)]
+
+
+def _suffix(digest: str) -> str:
+    return f"_arr-{digest}"
+
+
+def status(service: pitch.PitchService, track: dict, semitones: int, digest: str) -> pitch.Job | None:
+    return service.status(track, semitones, _suffix(digest))
+
+
+def request(service: pitch.PitchService, track: dict, spec: Spec) -> pitch.Job:
+    def make(job: pitch.Job, tmp: Path) -> None:
+        raw = tmp.with_name(tmp.name.removesuffix(".part") + ".mix")       # po przerwaniu sprząta go PitchService
+        try:
+            decode(track["path"], raw)
+            x = samples(raw)
+            parts = seams(x, list(spec.parts))
+            if not parts:
+                raise pitch.Failed("Te części wypadają poza nagraniem")
+            service.run_ffmpeg(job, {"duration": sum(b - a for a, b in parts) / RATE}, command(track, spec.semitones, tmp, service.rubberband), render(x, parts, spec.ending))
+        finally:
+            raw.unlink(missing_ok=True)
+
+    return service.request(track, spec.semitones, _suffix(spec.digest), None, make)
+
+
+# --- zapisane układy na koncie -------------------------------------------------------------------------------------------------
+
+NAME_MAX, PER_TRACK, PER_USER = 60, 20, 2000
+
+
+class Missing(Exception):
+    """Ta osoba nie ma takiego układu tego utworu."""
+
+
+class Full(Exception):
+    """Limit zapisanych układów; treść dla użytkownika."""
+
+
+def _out(r: sqlite3.Row) -> dict:
+    return {"id": r["id"], "name": r["name"], "parts": json.loads(r["parts"]), "ending": bool(r["ending"]), "semitones": r["semitones"]}
+
+
+def of_track(conn: sqlite3.Connection, user_id: int, track_id: int) -> list[dict]:
+    return [_out(r) for r in conn.execute("SELECT * FROM arrangements WHERE user_id = ? AND track_id = ? ORDER BY id", (user_id, track_id))]
+
+
+def _one(conn: sqlite3.Connection, user_id: int, track_id: int, item_id: int) -> dict:
+    row = conn.execute("SELECT * FROM arrangements WHERE id = ? AND user_id = ? AND track_id = ?", (item_id, user_id, track_id)).fetchone()
+    if row is None:
+        raise Missing()
+    return _out(row)
+
+
+def add(conn: sqlite3.Connection, user_id: int, track_id: int, name: str, spec: Spec) -> dict:
+    with db.transaction(conn):
+        here, total = conn.execute("SELECT COALESCE(SUM(track_id = ?), 0), COUNT(*) FROM arrangements WHERE user_id = ?", (track_id, user_id)).fetchone()
+        if here >= PER_TRACK or total >= PER_USER:
+            raise Full(f"Możesz zapisać najwyżej {PER_TRACK} układów jednego utworu. Usuń któryś, żeby zapisać nowy." if here >= PER_TRACK else
+                       f"Możesz mieć najwyżej {PER_USER} zapisanych układów. Usuń któryś, żeby zapisać nowy.")
+        new = conn.execute("INSERT INTO arrangements(user_id, track_id, name, parts, ending, semitones, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                           (user_id, track_id, name, json.dumps(spec.parts), spec.ending, spec.semitones, utcnow())).lastrowid
+    return _one(conn, user_id, track_id, new)
+
+
+def change(conn: sqlite3.Connection, user_id: int, track_id: int, item_id: int, name: str, spec: Spec) -> dict:
+    conn.execute("UPDATE arrangements SET name = ?, parts = ?, ending = ?, semitones = ? WHERE id = ? AND user_id = ? AND track_id = ?",
+                 (name, json.dumps(spec.parts), spec.ending, spec.semitones, item_id, user_id, track_id))
+    return _one(conn, user_id, track_id, item_id)
+
+
+def remove(conn: sqlite3.Connection, user_id: int, track_id: int, item_id: int) -> None:
+    conn.execute("DELETE FROM arrangements WHERE id = ? AND user_id = ? AND track_id = ?", (item_id, user_id, track_id))

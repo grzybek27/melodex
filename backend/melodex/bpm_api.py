@@ -38,7 +38,8 @@ def register(app: FastAPI) -> None:
     @app.get("/api/tracks/{track_id}/beats")
     def get_beats(track_id: int, request: Request, conn=Depends(get_conn)):
         """Uderzenia całego utworu; pierwsze zapytanie zleca pracę, a odpowiedź to `processing`. Pełnego dostępu pilnuje access.FULL_ONLY."""
-        if not (processing.features(conn)[metronome.FEATURE] or is_admin(request, conn)):
+        on = processing.features(conn)
+        if not (on[metronome.FEATURE] or on["arrange"] or is_admin(request, conn)):      # własny układ tnie na początku taktu
             raise HTTPException(403, "Metronom jest wyłączony")
         return B.rhythm(conn, load_track(conn, track_id, S))
 

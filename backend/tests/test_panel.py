@@ -237,12 +237,13 @@ def test_delete_own_account(admin, ola, ids):
     ola.put(f"/api/tracks/{t}/rating", json={"value": 5})
     ola.post(f"/api/tracks/{t}/comments", json={"text": "hej"})
     ola.put(f"/api/me/keys/{t}", json={"semitones": 2})
+    ola.post(f"/api/me/arrangements/{t}", json={"name": "Krótko", "parts": [[0, 1]]})
     ola.post(f"/api/me/loops/{t}", json={"name": "Refren", "start": 0, "end": 1})
     ola.put("/api/me/following", params={"artist": "Basshunter"})
     assert admin.request("DELETE", "/api/me", json={"password": ADMIN["password"]}).status_code == 409  # ostatni administrator
     assert ola.request("DELETE", "/api/me", json={"password": OLA["password"]}).status_code == 204
     assert me(ola)["user"] is None and sign_in(ola, OLA).status_code == 401
-    for table in ("avatars", "history", "ratings", "comments", "user_keys", "loops", "follows"):
+    for table in ("avatars", "history", "ratings", "comments", "user_keys", "loops", "arrangements", "follows"):
         assert not query(admin, f"SELECT 1 FROM {table}"), table
     assert admin.get(f"/api/tracks/{t}").json()["rating"] is None
 

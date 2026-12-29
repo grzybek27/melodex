@@ -4,6 +4,7 @@ export const TRACK_SECTIONS = {
   demo_versions: ['Inne wersje dema', 'Demo w innej tonacji, sam podkład albo sam wokal'],
   clean: ['Bez niepożądanych treści', 'Odtwarzanie i pobieranie z wyciszonymi słowami'],
   pitch: ['Zmień tonację', 'Tylko z pełnym dostępem. Tu poprawiasz też rozpoznaną tonację'],
+  arrange: ['Własny układ', 'Tylko z pełnym dostępem. Wycinanie i powtarzanie części utworu'],
   stems: ['Wokal i podkład', 'Tylko z pełnym dostępem'],
   lyrics: ['Tekst piosenki', 'Widzi tylko administrator. Tu rozpoznajesz i poprawiasz tekst'],
   content: ['Oznaczenie treści', 'Widzi tylko administrator. Tu poprawiasz pomyłki automatu'],
