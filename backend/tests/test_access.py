@@ -40,7 +40,7 @@ ROUTES = {
              "GET /api/me/deleted-lists", "POST /api/me/deleted-lists/{entry_id}/restore", "DELETE /api/me/deleted-lists/{entry_id}", "DELETE /api/me/deleted-lists",
              "PATCH /api/lists/{list_id}/share", "POST /api/lists/{list_id}/share/link", "POST /api/lists/{list_id}/share/invite",
              "DELETE /api/lists/{list_id}/share/invite", "DELETE /api/lists/{list_id}/share/members/{user_id}", "POST /api/invites/{token}",
-             f"GET {T}/path", "PATCH /api/me", "DELETE /api/me", "PUT /api/me/email", "PUT /api/me/avatar", "DELETE /api/me/avatar", "GET /api/me/sessions", "GET /api/me/consents", "POST /api/me/consents", "GET /api/me/consents/{page_id}/{version}",
+             f"GET {T}/path", "PATCH /api/me", "GET /api/me/export", "DELETE /api/me", "PUT /api/me/email", "PUT /api/me/avatar", "DELETE /api/me/avatar", "GET /api/me/sessions", "GET /api/me/consents", "POST /api/me/consents", "GET /api/me/consents/{page_id}/{version}",
              "DELETE /api/me/sessions", "DELETE /api/me/sessions/{session_id}", "POST /api/me/listened", "GET /api/me/history",
              "DELETE /api/me/history", "PUT /api/me/history/settings", "DELETE /api/me/history/{entry_id}", "GET /api/me/stats",
              "GET /api/me/following", "PUT /api/me/following", "DELETE /api/me/following", "GET /api/me/following/new",

@@ -1,7 +1,7 @@
 // Endpointy kont, ulubionych i list (docs/KONTA.md). Zapytania idą przez wspólny klient z api.js.
-let req = null;
+let req = null, download = null;
 /** Woła raz api.js, przekazując swoją funkcję zapytań (ta sama obsługa błędów i trybu mock). */
-export function initAccounts(send) { req = send; }
+export function initAccounts(send, save) { req = send; download = save; }
 
 const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -17,6 +17,8 @@ export const accounts = {
   changePassword: (current, next) => req('/api/auth/password', json('PUT', { current_password: current, new_password: next })),
   resetPassword: (token, next) => req('/api/auth/reset', json('POST', { token, new_password: next })),
 
+  /** Plik ZIP ze wszystkim, co sklep ma o tym koncie. */
+  exportMe: () => download('/api/me/export', 'moje-dane.zip'),
   consents: (signal) => req('/api/me/consents', { signal }),
   /** 409 = treść zmieniła się w międzyczasie. */
   acceptConsents: (accepted) => req('/api/me/consents', json('POST', { accepted })),

@@ -123,7 +123,7 @@ def restore(conn: sqlite3.Connection, user_id: int, trash_id: int, without_full:
         if row is None:
             raise Gone("Tej listy nie ma już w koszu")
         saved = json.loads(row["data"])
-        lst, items, members = saved["list"], _unpack(saved["items"]), _unpack(saved["members"])
+        lst, items, members = saved["list"], unpack(saved["items"]), unpack(saved["members"])
         comments = [json.loads(r["data"]) for r in conn.execute("SELECT data FROM deleted_list_comments WHERE trash_id = ? ORDER BY id", (trash_id,))]
         reports = [json.loads(c.pop("reports")) for c in comments]
         full = _check_limits(conn, user_id, lst, members)
@@ -161,7 +161,7 @@ def _check_limits(conn: sqlite3.Connection, user_id: int, lst: dict, members: li
                              (json.dumps([m["user_id"] for m in members]), lists.MAX_LISTS)).fetchall())
 
 
-def _unpack(kept: dict) -> list[dict]:
+def unpack(kept: dict) -> list[dict]:
     return [dict(zip(kept["columns"], row)) for row in kept["rows"]]
 
 

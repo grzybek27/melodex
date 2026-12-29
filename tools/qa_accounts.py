@@ -23,6 +23,8 @@ def accounts(browser, q):
             q.check(True, f"konta: {name}")
         finally:
             ctx.close()
+    _data(browser, q, False)
+    _data(browser, q, True)
     _phone(browser, q)
     _frames(browser, q, False)
     _frames(browser, q, True)
@@ -243,3 +245,22 @@ def _frames(browser, q, mobile):
             q.check(not out and q.overflow(page) <= 1, f"{name}, {width} px: {route}: długie tytuły zostają w ramce {sorted(set(out))}")
         page.screenshot(path=q.OUT / f"frames-{name}-{ready}.png", full_page=True)
         ctx.close()
+
+
+def _data(browser, q, mobile):
+    """„Pobierz moje dane” na koncie i wyłącznik u administratora."""
+    name, tid = "telefon" if mobile else "komputer", lambda t: q.tid(page, t)
+    ctx = q.new_ctx(browser, mobile=mobile); page = ctx.new_page(); page.set_default_timeout(20000); q.attach(page)
+    q.go(page, MOCK + "#/login"); _login(page, q, "ola@example.com", "haslo-ola"); expect(tid("me-dla-ciebie")).to_be_visible()
+    _route(page, "#/me/konto"); expect(tid("data-export")).to_be_visible()
+    with page.expect_download() as d:
+        tid("data-export").click()
+    expect(tid("toast").last).to_contain_text("jest gotowy"); tid("my-data").scroll_into_view_if_needed()
+    q.check(d.value.suggested_filename == "moje-dane.zip" and q.overflow(page) <= 1, f"{name}: klient pobiera swoje dane jednym przyciskiem")
+    page.screenshot(path=q.OUT / f"dane-{name}.png")
+    q.go(page, MOCK + "#/me/konto"); tid("logout").click(); _route(page, "#/login"); _login(page, q, "admin@example.com", "admin"); expect(tid("me-dla-ciebie")).to_be_visible()
+    _route(page, "#/settings/uzytkownicy"); expect(tid("accounts-data-export")).to_be_enabled(); expect(tid("accounts-data-export")).to_be_checked()
+    tid("accounts-data-export").uncheck(); expect(tid("toast").last).to_contain_text("wyłączone")
+    _route(page, "#/me/konto"); expect(tid("logout")).to_be_visible()
+    q.check(tid("my-data").count() == 0, f"{name}: po wyłączeniu przycisk znika od razu")
+    ctx.close()

@@ -67,7 +67,7 @@ function open(due) {
   out.addEventListener('click', async () => { out.disabled = true; try { await session.logout(); navigate('#/'); } catch (e) { out.disabled = false; toastError(e); } });
   const form = h('form.consents', { testid: 'consent-form', novalidate: true },
     h('p', { text: changed ? 'Treść zmieniła się od Twojej ostatniej zgody. Przeczytaj ją i zaakceptuj, żeby dalej korzystać ze sklepu.' : 'Przeczytaj i zaakceptuj, żeby dalej korzystać ze sklepu.' }), docs,
-    h('p.muted', 'Nie zgadzasz się? ', h('a', { href: '#/me/konto', testid: 'consent-account', text: 'Przejdź do swojego konta' }), ', gdzie możesz je usunąć.'), h('div.actions-inline', go, out));
+    h('p.muted', 'Nie zgadzasz się? ', h('a', { href: '#/me/konto', testid: 'consent-account', text: 'Przejdź do swojego konta' }), session.features.has('my-data') ? ', gdzie możesz pobrać swoje dane i usunąć konto.' : ', gdzie możesz je usunąć.'), h('div.actions-inline', go, out));
   bindForm(form, go, {
     check: () => fields.map(missing),
     send: async () => {

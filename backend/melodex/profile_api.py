@@ -10,12 +10,14 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, auth, content, db
+from . import accounts, auth, content, data_export, db, mail
 from .accounts_api import user_out
 from .content_api import Kind
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 AVATAR_BYTES, AVATAR_PIXELS, AVATAR_SIDE = 512 * 1024, 16_000_000, 256
+# Składanie pliku czyta całe konto, więc nie może być sposobem na zajęcie serwera.
+EXPORTS, EXPORT_WINDOW = 5, 600
 CHANGED = "Konto właśnie się zmieniło. Zaloguj się ponownie."
 
 
@@ -53,6 +55,8 @@ def make_avatar(raw: bytes) -> bytes | None:
 def register(app: FastAPI) -> None:
     from .main import confirm_own_password, get_conn, require_user  # main importuje ten moduł
 
+    export_limiter = app.state.export_limiter = auth.LoginLimiter(limit=EXPORTS, window=EXPORT_WINDOW)
+
     @app.patch("/api/me")
     def update_me(body: MeUpdate, user=Depends(require_user), conn=Depends(get_conn)):
         if body.clean_kinds and body.clean is None:         # wyłączone ustawienie nie pamięta rodzajów, a włączać go po cichu nie wolno
@@ -80,6 +84,16 @@ def register(app: FastAPI) -> None:
             return saved(accounts.change_email(conn, user, email))
         except sqlite3.IntegrityError:
             raise HTTPException(409, "Ten adres ma już konto")
+
+    @app.get("/api/me/export")
+    def export_me(user=Depends(require_user), conn=Depends(get_conn)):
+        """Wszystko, co sklep ma o tym koncie, w jednym pliku ZIP."""
+        if not data_export.enabled(conn):
+            raise HTTPException(403, "Pobieranie danych jest wyłączone. Napisz do obsługi sklepu.")
+        if not export_limiter.take(str(user["id"])):
+            raise HTTPException(429, "Ten plik został właśnie przygotowany kilka razy. Spróbuj za kilka minut.")
+        return Response(data_export.build(conn, user, mail.shop_name(conn)), media_type="application/zip",
+                        headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{data_export.filename(user)}"'})
 
     @app.delete("/api/me", status_code=204)
     def delete_me(request: Request, body: Confirm, user=Depends(require_user), conn=Depends(get_conn)):

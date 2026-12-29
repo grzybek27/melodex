@@ -64,11 +64,23 @@ function summaryCard(signal, failed) {
     } catch (e) { reg.checked = !reg.checked; failed(e, 'Nie udało się zapisać'); } finally { reg.disabled = false; }
   });
 
+  const own = h('input', { type: 'checkbox', testid: 'accounts-data-export', disabled: true });
+  accounts.settings().then((s) => { own.checked = s.data_export; own.disabled = false; }).catch(() => {}); // o błędzie mówi już przełącznik wyżej
+  own.addEventListener('change', async () => {
+    own.disabled = true;
+    try {
+      own.checked = (await accounts.saveSettings({ data_export: own.checked })).data_export;
+      if (own.checked) session.features.add('my-data'); else session.features.delete('my-data');
+      toast(own.checked ? 'Klienci mogą pobrać swoje dane' : 'Pobieranie danych wyłączone', { type: 'ok' });
+    } catch (e) { own.checked = !own.checked; failed(e, 'Nie udało się zapisać'); } finally { own.disabled = false; }
+  });
+
   load();
   return { load, el: h('section.card-panel', { testid: 'settings-users-summary' }, h('h2', { text: 'Podsumowanie' }),
     h('div.kpis.users-kpis', { testid: 'users-kpis' }, tile('total', 'Wszystkie konta'), tile('new', 'Nowe', 'ostatnie 30 dni'), tile('active', 'Aktywne', 'ostatnie 30 dni'),
       tile('full', 'Pełny dostęp', 'z administratorami'), tile('blocked', 'Zablokowane')),
-    h('label.check-row', reg, h('span', h('b', { text: 'Każdy może założyć konto' }), h('span.muted', { text: 'Po wyłączeniu istniejące konta działają dalej, a nowe dodajesz tylko Ty.' })))) };
+    h('label.check-row', reg, h('span', h('b', { text: 'Każdy może założyć konto' }), h('span.muted', { text: 'Po wyłączeniu istniejące konta działają dalej, a nowe dodajesz tylko Ty.' }))),
+    h('label.check-row', own, h('span', h('b', { text: 'Klient może pobrać swoje dane' }), h('span.muted', { text: 'Przycisk na jego koncie daje plik ze wszystkim, co sklep o nim ma. Ty tego pliku nie widzisz. Po wyłączeniu o takie dane klient musi poprosić Ciebie.' })))) };
 }
 
 // ---------- od czego zaczyna nowe konto ----------

@@ -99,7 +99,7 @@ Ciasteczko `melodex_session` (HttpOnly, SameSite=Strict, przy https także Secur
 | POST | `/api/auth/logout` | `204`, kończy sesję także na serwerze |
 | PUT | `/api/auth/password` | `{current_password, new_password}` -> `204` i nowe ciasteczko, pozostałe sesje i link do resetu przestają działać; `403` złe obecne hasło |
 | POST | `/api/auth/reset` | `{token, new_password}` -> `204`, kończy wszystkie sesje konta; `404` link zły, zużyty lub starszy niż 24 h |
-| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
+| GET, PUT 🔒 | `/api/settings/accounts` | `{"registration": true, "comments": true, "requests": true, "request_links": true, "data_export": true, "new_access": {"can_download": false, "days": null, "download_limit": null, "group_id": null}}`; w PUT wystarczy jedno pole. `new_access`: od czego zaczyna nowe zwykłe konto; `days` (1–3650) to liczba dni pełnego dostępu po dniu założenia, `null` = bez końca. `new_access` zapisuje się w całości |
 
 `User = {id, name, email, role: "user"|"admin", helper, can_download, access_until, download_limit, avatar_url, created_at, clean, clean_kinds}`; `helper`: pomocnik, zawsze `false` u administratora; `clean`: odtwarzaj bez niepożądanych treści, `clean_kinds`: których (wszystkie, gdy wyłączone albo nikt nie wybrał); `avatar_url` to gotowy adres obrazu albo `null`.
 `can_download` mówi, jak jest teraz: po terminie jest `false`, a `access_until` zostaje i pokazuje, kiedy dostęp się skończył.
@@ -765,6 +765,14 @@ Gotowe zestawy ułożone przez administratora. Bez cen: dema dla każdego, a „
 
 - `footer`: link w stopce, `signup`: link przy zakładaniu konta. `409`: adres ma już inna strona. `422`: pusty tytuł, zły adres (`a-z`, `0-9`, myślniki, do 60 znaków), treść ponad 50 000 znaków, pokazanie strony bez treści.
 - `body` to zwykły tekst: `## nagłówek`, `### mniejszy`, `**pogrubienie**`, `- lista`, `1. lista`, `[napis](adres)`. Serwer nie robi z niego HTML. `web/js/markup.js` buduje z niego elementy, a linki dopuszcza tylko do `http(s)://`, `mailto:` i `#/`.
+
+### Pobranie swoich danych
+
+`GET /api/me/export` 👤 → plik ZIP: `dane.json` (wszystko, co sklep ma o tym koncie), arkusze CSV z tym, co ktoś ma na koncie, zdjęcie i `czytaj.txt`. Najwyżej 5 plików na 10 minut, potem `429`.
+
+- Wyłącznik: `data_export` w `/api/settings/accounts` (domyślnie `true`), w `features` jako `my-data`. Po wyłączeniu `403`.
+- Nie ma w nim cudzych danych, haseł ani linków, a utwór ukryty przed tą osobą nie zdradza tytułu.
+- Nowa tabela z danymi osoby musi trafić do `data_export.collect` albo do `SKIPPED` z powodem; pilnuje tego `test_data_export.py`.
 
 ### Zgody
 

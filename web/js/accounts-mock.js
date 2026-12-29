@@ -89,7 +89,7 @@ export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); }
 export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true };
 const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
 export const offered = (f) => (f !== 'voice' || switches.pitch) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels'].includes(f) || (f === 'stage' ? signedIn() : canDownload())) && switches[f]));
-const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? [...missingFeatures(db, isAdmin()), ...reportFeatures(db, me())] : [])]);
+const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(me() && db.dataExport !== false ? ['my-data'] : []), ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? [...missingFeatures(db, isAdmin()), ...reportFeatures(db, me())] : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, helper: isHelper(u), can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar', 'sex', 'violence', 'drugs', 'alcohol', 'hate', 'selfharm'] });
 
@@ -164,6 +164,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
   }
 
   const u = me();
+  if (at('GET', '/api/me/export')) return !u ? err(401, 'Zaloguj się') : db.dataExport === false ? err(403, 'Pobieranie danych jest wyłączone. Napisz do obsługi sklepu.') : new Response(new Blob([JSON.stringify({ konto: pubUser(u) })]), { headers: { 'Content-Type': 'application/zip' } });
   if (CONSENT_PATHS.test(path)) return consentsFetch({ path, method, body, u, json, err });
   if (WATCH_PATHS.test(path)) return watchesFetch({ path, method, body, url, u, db, done, json, err, empty, categoryName });
   const forJoining = joiningFetch({ path, method, body, url, u, db, done, json, err, empty, full: fullAccess });
@@ -312,10 +313,11 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
       if ('new_access' in body) db.newAccess = body.new_access;
       if ('requests' in body) db.panel.requests.on = !!body.requests;
       if ('request_links' in body) db.panel.requests.links = !!body.request_links;
+      if ('data_export' in body) db.dataExport = !!body.data_export;
       if ('comments' in body) db.panel.commentsOn = !!body.comments;
       save();
     }
-    return json({ registration: db.registration, comments: db.panel.commentsOn, requests: db.panel.requests.on, request_links: db.panel.requests.links !== false, new_access: { can_download: false, days: null, download_limit: null, group_id: null, ...db.newAccess } });
+    return json({ registration: db.registration, comments: db.panel.commentsOn, requests: db.panel.requests.on, request_links: db.panel.requests.links !== false, data_export: db.dataExport !== false, new_access: { can_download: false, days: null, download_limit: null, group_id: null, ...db.newAccess } });
   }
   return noticesFetch({ path, method, body, db, done, json, err }) || usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser, quotaOf }) || err(404, 'Nie znaleziono');
 }

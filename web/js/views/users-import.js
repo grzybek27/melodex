@@ -58,7 +58,7 @@ export function importUsersDialog({ onChange, onExpired }) {
     });
     out.replaceChildren(...[h('p', { testid: 'users-import-count' }, h('b', { text: `Do dodania: ${nAccounts(good.length)}.` }), bad.length ? ` Z błędem: ${fmtNum(bad.length)}. ${good.length ? 'Zostaną pominięte. Możesz też poprawić plik i wybrać go jeszcze raz.' : 'Popraw plik i wybierz go jeszcze raz.'}` : ''),
       h('div.import-table', { tabindex: '0', role: 'region', 'aria-label': 'Podgląd kont' }, h('table', h('thead', h('tr', ['Wiersz', 'Nazwa', 'E-mail', 'Grupa', 'Wynik'].map((t) => h('th', { scope: 'col', text: t })))), h('tbody', [...bad, ...good].map(row)))),
-      good.some((x) => !x.group) && h('p.muted', { text: 'Konta bez grupy dostaną to, co ustawiono w „Nowe konta”.' }), go && h('div.actions-inline', go)].filter(Boolean));
+      good.some((x) => !x.group) && h('p.muted', { text: 'Konta bez grupy dostaną to, co ustawiono w „Dostęp nowych kont”.' }), go && h('div.actions-inline', go)].filter(Boolean));
   }
 
   /** Linki widać tylko teraz: serwer trzyma same skróty. Dlatego okno zamyka dopiero świadome kliknięcie. */

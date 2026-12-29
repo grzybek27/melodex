@@ -37,7 +37,7 @@ export function account(body, signal) {
   body.append(
     h('section.card-panel.row', h('div', h('h2', { text: u.name }), h('p.muted', { text: `${u.email} · ${u.role === 'admin' ? 'administrator' : u.helper ? 'pomocnik' : 'użytkownik'} · konto od ${fmtDate(u.created_at)}` }),
       accessInfo(u)), out),
-    themeCard(signal), ...(session.features.has('clean') ? [cleanCard()] : []), ...(session.features.has('prefs') ? [prefsCard()] : []), ...(['inbox', 'digest'].some((f) => session.features.has(f)) ? [notifyCard()] : []), ...(session.features.has('support') ? [supportCard()] : []), ...(rich ? [profile(), email()] : []), password(), consentsCard(signal), ...(rich ? [devices(signal), removal()] : []));
+    themeCard(signal), ...(session.features.has('clean') ? [cleanCard()] : []), ...(session.features.has('prefs') ? [prefsCard()] : []), ...(['inbox', 'digest'].some((f) => session.features.has(f)) ? [notifyCard()] : []), ...(session.features.has('support') ? [supportCard()] : []), ...(rich ? [profile(), email()] : []), password(), consentsCard(signal), ...(rich ? [devices(signal), ...(session.features.has('my-data') ? [myData()] : []), removal()] : []));
 }
 
 /** Do kiedy jest pełny dostęp i ile pobrań zostało; stan z chwili otwarcia zakładki. */
@@ -162,6 +162,16 @@ function devices(signal) {
   document.addEventListener('melodex:sessions', load, { signal });
   load();
   return h('section.card-panel', h('h2', { text: 'Zalogowane urządzenia' }), h('p.muted', { text: 'Nie poznajesz któregoś? Wyloguj je i zmień hasło. Tę listę widzisz Ty i administrator.' }), list, others);
+}
+
+// ---------- moje dane ----------
+function myData() {
+  const btn = h('button.btn', { type: 'button', testid: 'data-export' }, icon('download'), 'Pobierz moje dane');
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try { await accounts.exportMe(); toast('Plik z Twoimi danymi jest gotowy', { type: 'ok' }); } catch (e) { actionFailed(e, 'Nie udało się przygotować pliku'); } finally { btn.disabled = false; if (btn.isConnected) btn.focus({ preventScroll: true }); }
+  });
+  return h('section.card-panel', { testid: 'my-data' }, h('h2', { text: 'Twoje dane' }), h('p.muted', { text: 'Jeden plik ZIP ze wszystkim, co sklep ma o Twoim koncie: profil, listy, ulubione, historia, oceny, komentarze, zgłoszenia i rozmowy z obsługą. Bez muzyki.' }), h('div.set-actions', btn));
 }
 
 // ---------- usunięcie konta ----------

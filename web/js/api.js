@@ -41,7 +41,11 @@ export async function req(url, opts = {}) {
   return ct.includes('json') ? r.json() : null;
 }
 
-initAccounts(req);
+initAccounts(req, async (path, name) => {
+  const r = await doFetch(path, { credentials: 'same-origin' });
+  if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
+  saveBlob(await r.blob(), name);
+});
 
 async function errorDetail(r) {
   try {
