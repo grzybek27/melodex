@@ -19,10 +19,10 @@ def start(c, kind, code=204, **more):
 
 
 def dump(c) -> dict[str, list]:
-    """Cała baza poza sesjami i znacznikiem aktywności prawdziwego konta."""
+    """Cała baza poza sesjami i tonacjami policzonymi z plików, które nie mówią nic o osobie."""
     with db.closing(sqlite3.connect(c.app_settings.db_path)) as conn:
         names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'")]
-        return {n: conn.execute(f'SELECT * FROM "{n}"').fetchall() for n in names if n != "sessions"}
+        return {n: conn.execute(f'SELECT * FROM "{n}"').fetchall() for n in names if n not in ("sessions", "track_keys")}
 
 
 def same_as(kind, fake, real):
@@ -44,7 +44,7 @@ def test_every_get_answers_like_for_a_real_client(shop, kind):
     same_as(kind, shop, real)
     tid, seen = shop.track["id"], 0
     for method, path in all_routes(shop.app):
-        if method != "GET" or "openapi" in path or "docs" in path:
+        if method != "GET" or "openapi" in path or "docs" in path or path == URL:
             continue
         a, b = request(shop, method, path, tid), request(real, method, path, tid)
         assert a.status_code == b.status_code, (path, a.status_code, b.status_code, a.text[:200])
@@ -91,7 +91,7 @@ def test_group_gives_its_rule_and_its_tracks(shop):
     group = shop.post("/api/settings/groups", json={"name": "Szkoły", "can_download": True, "download_limit": {"count": 2, "period": "day"}, "visible": True})
     assert group.status_code in (200, 201), group.text
     gid, tid = group.json()["items"][0]["id"], shop.track["id"]
-    r = shop.post("/api/visibility", json={"ids": [tid], "groups": [gid]})
+    r = shop.post("/api/visibility", json={"ids": [tid], "state": "groups", "groups": [gid]})
     assert r.status_code == 200, r.text
     sees = lambda: tid in [t["id"] for t in tracks(shop, limit=100)["items"]]  # noqa: E731
     assert sees()
@@ -102,6 +102,7 @@ def test_group_gives_its_rule_and_its_tracks(shop):
     mine = me(shop)
     assert sees() and mine["access"] == "full" and mine["quota"]["left"] == 2 and mine["group"] == "Szkoły"
     assert mine["preview"] == {"kind": "group", "group": {"id": gid, "name": "Szkoły"}}
+    assert shop.get(URL).json()["groups"][0]["name"] == "Szkoły" and shop.get("/api/settings/groups").status_code == 403
     for _ in range(3):   # limit widać, ale próbne pobrania go nie zużywają
         assert shop.get(f"/api/tracks/{tid}/download").status_code == 200
     assert me(shop)["quota"]["left"] == 2

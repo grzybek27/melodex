@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
-from . import accounts, db, groups
+from . import accounts, db, groups, groups_api
 
 NOBODY = -1   # numer zmyślonego konta; żadne prawdziwe go nie ma
 KINDS = ("guest", "demo", "full", "group")
@@ -103,6 +103,11 @@ def register(app: FastAPI) -> None:
         if user["role"] != "admin":
             raise HTTPException(403, "Tylko administrator")
         return user
+
+    @app.get("/api/preview", dependencies=[Depends(admin)])
+    def current(request: Request, conn=Depends(get_conn)):
+        """Także w trakcie podglądu, gdy zwykła lista grup jest już niedostępna."""
+        return {"preview": out(conn, real_user(request, conn)), "groups": [groups_api.out(g) for g in groups.every(conn)]}
 
     @app.put("/api/preview", status_code=204, dependencies=[Depends(admin)])
     def start(body: Choice, request: Request, conn=Depends(get_conn)):

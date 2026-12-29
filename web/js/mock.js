@@ -16,7 +16,7 @@
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads } from './accounts-mock.js';
+import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads, previewed } from './accounts-mock.js';
 import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { STEMS_WORKER, choiceName, stemsChoices, stemsFetch, stemsStatus } from './stems-mock.js';
@@ -569,6 +569,8 @@ export async function mockFetch(input, init = {}) {
   if (init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (FAIL.some((f) => path.includes(f))) return err(500, `Symulowany błąd serwera (${path})`);
 
+  const forPreview = previewed({ path, method, body, json, err, empty });
+  if (forPreview) return forPreview;
   if (INBOX_PATHS.test(path)) return inboxFetch({ path, method, body, json, err, empty, allTracks: () => visibleTracks().map(pub) });
   if (MESSAGES_PATHS.test(path)) return messagesFetch({ path, method, body, url: u, json, err, empty, getTrack: known });
   if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });

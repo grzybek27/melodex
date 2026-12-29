@@ -36,6 +36,8 @@ class Session extends EventTarget {
   desk = null;
   /** Poważny problem z serwerem; wie o nim tylko administrator. */
   alert = false;
+  /** Administrator ogląda sklep jako klient: {kind, group} (components/preview.js); reszta pól opisuje wtedy zmyślonego klienta. */
+  preview = null;
   favorites = new Set();
   lists = [];
   #pending = new Set();
@@ -51,6 +53,7 @@ class Session extends EventTarget {
     const me = await accounts.me();
     this.user = me.user;
     this.setup = me.setup;
+    this.preview = me.preview || null;
     this.registration = me.registration;
     this.canDownload = me.access === 'full';
     this.quota = me.quota || null;
@@ -82,7 +85,7 @@ class Session extends EventTarget {
       if (JSON.stringify(me.prefs || {}) !== JSON.stringify(this.prefs)) this.setPrefs(me.prefs || {}); // zmienione na innym urządzeniu
       if (answered) this.dispatchEvent(new Event('answered'));
     }
-    if (me.user?.id === this.user?.id && me.user?.role === this.user?.role && me.setup === this.setup && (me.access === 'full') === this.canDownload && !moved) return false;
+    if (me.user?.id === this.user?.id && me.user?.role === this.user?.role && me.setup === this.setup && (me.access === 'full') === this.canDownload && !moved && JSON.stringify(me.preview || null) === JSON.stringify(this.preview)) return false;
     await this.load();
     return true;
   }
@@ -160,6 +163,7 @@ class Session extends EventTarget {
 
   async logout() {
     await accounts.logout();
+    this.preview = null;
     this.expire();
   }
 

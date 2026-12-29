@@ -1104,6 +1104,7 @@ Administrator ogląda sklep tak, jak widzi go wybrany rodzaj klienta. Wybór zap
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
+| GET 🔒 | `/api/preview` | `{preview, groups}`: `preview` jak w `/api/auth/me` albo `null`, `groups` jak w `/api/settings/groups`. Działa też w trakcie podglądu |
 | PUT 🔒 | `/api/preview` | `{"kind": "guest" \| "demo" \| "full" \| "group", "group_id": 3}`; `group_id` tylko przy `group`. `204`, `404`, gdy grupy już nie ma, `422`. W trakcie podglądu zmienia rodzaj klienta |
 | DELETE 🔒 | `/api/preview` | koniec podglądu, `204` |
 

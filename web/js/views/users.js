@@ -1,6 +1,7 @@
 // Ustawienia → Użytkownicy: liczby, zakładanie kont, lista ze zmianami zbiorczymi i dziennik zmian (tylko administrator).
 import { saveBlob } from '../api.js';
 import { accounts } from '../accounts-api.js';
+import { previewCard } from '../components/preview.js';
 import { h, debounce, plural, fmtAgo, fmtDate, fmtNum } from '../util.js';
 import { icon } from '../components/icons.js';
 import { avatar } from '../components/avatar.js';
@@ -38,7 +39,7 @@ export function usersSettings(signal, onExpired) {
     onShow: list.showGroup,
   });
   const [asks, codes] = joiningSettings(signal, onExpired, () => Promise.all([list.load(), summary.load(), log.load(), groups.load(), ending.load()]));
-  return [asks, ending.el, summary.el, defaults.el, groups.el, helpers.el, codes, list.el, log.el];
+  return [asks, previewCard(), ending.el, summary.el, defaults.el, groups.el, helpers.el, codes, list.el, log.el];
 }
 
 // ---------- liczby i rejestracja ----------

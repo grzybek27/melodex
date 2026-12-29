@@ -101,7 +101,7 @@ ROUTES = {
               "GET /api/settings/merges", "POST /api/settings/merges", "POST /api/settings/merges/identical", "DELETE /api/settings/merges/{track_id}",
               "GET /api/settings/artist-merges", "POST /api/settings/artist-merges", "DELETE /api/settings/artist-merges",
               "GET /api/settings/labels", "POST /api/settings/labels", "PUT /api/settings/labels/order", "PATCH /api/settings/labels/{label_id}", "DELETE /api/settings/labels/{label_id}",
-              "POST /api/labels/of", "POST /api/labels/tracks", "PUT /api/preview", "DELETE /api/preview",
+              "POST /api/labels/of", "POST /api/labels/tracks", "GET /api/preview", "PUT /api/preview", "DELETE /api/preview",
               "GET /api/settings/quality", "GET /api/settings/quality/duplicates", "GET /api/settings/quality/damaged", "GET /api/settings/quality/low",
               "GET /api/settings/quality/csv", "GET /api/settings/quality/check", "POST /api/settings/quality/check", "DELETE /api/settings/quality/check",
               "GET /api/settings/uploads", "PUT /api/settings/uploads", "POST /api/settings/uploads/check", "GET /api/uploads", "POST /api/uploads", "GET /api/uploads/{upload_id}",

@@ -27,6 +27,7 @@ import { listView, sharedView, inviteView, publicListsView } from './views/list.
 import { initPrefs } from './prefs.js';
 import { initFooter } from './pages.js';
 import { initNotice } from './components/notice.js';
+import { initPreview, openPreview } from './components/preview.js';
 import { accountButton } from './components/avatar.js';
 import { bell } from './components/bell.js';
 import { session } from './session.js';
@@ -103,6 +104,7 @@ async function boot() {
   initAlert();
   initDesk();
   initNotice();
+  initPreview();
   initFooter();
   initPrefs();
   start($('view'));
@@ -163,7 +165,11 @@ function initAccess() {
     if (busy || document.hidden || isTyping(document.activeElement) || document.querySelector('.backdrop')) return;
     busy = true;
     try {
-      if (await session.refresh()) { player.stop(); render(); }
+      const before = JSON.stringify(session.preview);
+      if (!await session.refresh()) return;
+      player.stop();
+      if (JSON.stringify(session.preview) !== before) location.reload(); // podgląd jako klient zaczęty albo zakończony w innej karcie
+      else render();
     } catch { /* brak sieci: następna próba za chwilę */ } finally { busy = false; }
   };
   document.addEventListener('visibilitychange', check);
@@ -251,7 +257,8 @@ function initSidebar() {
   let count = null;
   const drawFoot = (s) => {
     const kids = [h('div.lib-row', h('span.lib-count', { text: count == null ? 'Biblioteka' : nTracks(count) }),
-      session.seesScan ? h('a.lib-link', { href: '#/settings/biblioteka', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null)];
+      h('span.lib-tools', session.isAdmin ? h('button.lib-link', { type: 'button', testid: 'side-preview', 'aria-label': 'Zobacz sklep jako klient', title: 'Zobacz sklep jako klient', on: { click: openPreview } }, icon('eye')) : null,
+        session.seesScan ? h('a.lib-link', { href: '#/settings/biblioteka', 'aria-label': 'Ustawienia biblioteki', title: 'Ustawienia biblioteki' }, icon('settings')) : null))];
     if (!session.seesScan) s = null;
     if (s?.running) {
       const pct = s.total ? Math.round((s.processed / s.total) * 100) : 0;

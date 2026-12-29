@@ -22,6 +22,7 @@ import { liveFetch, liveEntries, liveOptions, liveRefusal, LIVE_PATHS } from './
 import { deleteToTrash, trashFetch, trashOn, TRASH_PATHS } from './list-trash-mock.js';
 import { watchesFetch, watchCount, watchLibrary, watchOptions, WATCH_PATHS } from './watches-mock.js';
 import { myVoice } from './voice-mock.js';
+import { previewFetch, previewOut, shownAs } from './preview-mock.js';
 
 const qs = new URLSearchParams(location.search);
 const STAGE = Number(qs.get('stage') || 4);
@@ -53,7 +54,10 @@ function seed() {
 
 let db = JSON.parse(sessionStorage.getItem(KEY) || 'null') || seed();
 const save = () => sessionStorage.setItem(KEY, JSON.stringify(db));
-const me = () => db.users.find((u) => u.id === db.me && !u.blocked) || null;
+const real = () => db.users.find((u) => u.id === db.me && !u.blocked) || null;
+const me = () => shownAs(db, real());
+/** Podgląd jako klient; mock.js pyta o to przed wszystkim innym. */
+export const previewed = (o) => previewFetch({ ...o, db, real: real(), save });
 export const isAdmin = () => me()?.role === 'admin';
 export const adminPassword = () => (isAdmin() ? me().password : null);
 export const signedIn = () => !!me();
@@ -114,7 +118,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null, access_request: myRequest(db, me(), fullAccess) } : {}), ...(me() && STAGE === 4 ? { news: { ...newsOf(db, me(), allTracks), watched: watchCount(db, me().id) }, prefs: prefsLook(), ...inboxBadge(allTracks) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), ...(deskOf(db, me(), fullAccess) ? { desk: deskOf(db, me(), fullAccess) } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null, access_request: myRequest(db, me(), fullAccess) } : {}), ...(me() && STAGE === 4 ? { news: { ...newsOf(db, me(), allTracks), watched: watchCount(db, me().id) }, prefs: prefsLook(), ...inboxBadge(allTracks) } : {}), ...(real()?.role === 'admin' && db.preview ? { preview: previewOut(db) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), ...(deskOf(db, me(), fullAccess) ? { desk: deskOf(db, me(), fullAccess) } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {
@@ -143,7 +147,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
     u.last_active = now();
     return done(json(pubUser(u)));
   }
-  if (at('POST', '/api/auth/logout')) { db.me = null; return done(empty()); }
+  if (at('POST', '/api/auth/logout')) { db.me = db.preview = null; return done(empty()); }
   if (at('POST', '/api/auth/reset')) {
     const id = Object.hasOwn(db.tokens, body.token) ? db.tokens[body.token] : null;
     const u = db.users.find((x) => x.id === id);

@@ -1,0 +1,17 @@
+/* Podgląd jako klient: pasek nad całą stroną i wybór rodzaju klienta. */
+.app.previewing { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "preview preview" "side main"; }
+.preview-bar { grid-area: preview; display: flex; align-items: center; gap: var(--s-3); min-height: 48px; padding: var(--s-1) var(--s-2) var(--s-1) var(--s-4); border: 1px solid var(--warn); border-radius: var(--radius); background: var(--note-warn-bg); color: var(--text); }
+.preview-bar[hidden] { display: none; }
+.preview-bar > .ico { flex: none; width: 20px; height: 20px; color: var(--warn); }
+.preview-bar p { flex: 1; min-width: 0; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.preview-bar .btn { flex: none; }
+.preview-note { margin-left: var(--s-3); color: var(--text-2); }
+.preview-kinds { min-width: 0; margin: 0 0 var(--s-3); padding: 0; border: 0; }
+.lib-tools { display: flex; }
+@media (max-width: 767px) {
+  .app.previewing { grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "preview" "main" "side"; }
+  .preview-bar { gap: var(--s-2); padding: calc(var(--s-1) + env(safe-area-inset-top)) var(--s-2) var(--s-1) var(--s-3); border-width: 0 0 1px; border-radius: 0; }
+  .preview-bar p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .preview-bar .btn { min-height: 44px; }
+  .preview-note { display: none; }
+}
