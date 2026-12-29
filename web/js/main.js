@@ -28,6 +28,7 @@ import { initPrefs } from './prefs.js';
 import { initFooter } from './pages.js';
 import { initNotice } from './components/notice.js';
 import { initPreview, openPreview } from './components/preview.js';
+import { initConsents } from './components/consents.js';
 import { accountButton } from './components/avatar.js';
 import { bell } from './components/bell.js';
 import { session } from './session.js';
@@ -105,6 +106,7 @@ async function boot() {
   initDesk();
   initNotice();
   initPreview();
+  initConsents();
   initFooter();
   initPrefs();
   start($('view'));

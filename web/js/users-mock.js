@@ -1,4 +1,5 @@
 // Atrapa panelu użytkowników (docs/API.md, „Zarządzanie kontami”). Woła ją accounts-mock.js.
+import { consentsOf } from './pages-mock.js';
 import { fold } from './util.js';
 import { isHelper } from './helpers-mock.js';
 import { groupGone, groupTracks } from './visibility-mock.js';
@@ -152,7 +153,7 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   if (m[2]) return null;
   if (method === 'GET') {
     const own = [{ id: 1, current: true, device: 'Chrome, Windows', ip: '192.168.1.10', created_at: ago(1), last_seen: ago(0) }, ...db.panel.sessions.map((s) => ({ ...s, current: false }))];
-    return json({ ...out(x), quota: quotaOf(x), sessions: x === u ? own : (db.devices[x.id] || []).map((s) => ({ ...s, current: false })),
+    return json({ ...out(x), quota: quotaOf(x), consents: consentsOf(x.id), sessions: x === u ? own : (db.devices[x.id] || []).map((s) => ({ ...s, current: false })),
       counts: { favorites: (db.favorites[x.id] || []).length, lists: db.lists.filter((l) => l.owner === x.id).length, comments: db.panel.comments.filter((c) => c.user === x.id).length,
         requests: db.panel.requests.items.filter((r) => x.id in r.votes).length } });
   }

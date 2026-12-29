@@ -38,6 +38,8 @@ class Session extends EventTarget {
   alert = false;
   /** Administrator ogląda sklep jako klient: {kind, group} (components/preview.js); reszta pól opisuje wtedy zmyślonego klienta. */
   preview = null;
+  /** Dokumenty, na które trzeba się jeszcze zgodzić: [{id, slug, title, version, again}] (components/consents.js). */
+  consentsDue = [];
   favorites = new Set();
   lists = [];
   #pending = new Set();
@@ -61,6 +63,7 @@ class Session extends EventTarget {
     this.features = new Set(me.features);
     this.mail = !!me.mail;
     this.prefs = me.prefs || {};
+    this.consentsDue = me.consents_due || [];
     this.#setNews(me.news);
     this.setInbox(me.inbox);
     this.#setDesk(me.desk);
@@ -82,6 +85,7 @@ class Session extends EventTarget {
       this.setInbox(me.inbox);
       this.#setDesk(me.desk);
       this.setAlert(me.server_alert);
+      this.setConsents(me.consents_due || []);
       if (JSON.stringify(me.prefs || {}) !== JSON.stringify(this.prefs)) this.setPrefs(me.prefs || {}); // zmienione na innym urządzeniu
       if (answered) this.dispatchEvent(new Event('answered'));
     }
@@ -151,6 +155,12 @@ class Session extends EventTarget {
     this.#changed();
   }
 
+  setConsents(due) {
+    if (JSON.stringify(due) === JSON.stringify(this.consentsDue)) return;
+    this.consentsDue = due;
+    this.#changed();
+  }
+
   setPrefs(prefs) {
     this.prefs = prefs;
     this.#changed();
@@ -171,6 +181,7 @@ class Session extends EventTarget {
   expire() {
     this.user = null;
     this.prefs = {};
+    this.consentsDue = [];
     this.canDownload = false;
     this.quota = this.accessRequest = null;
     this.#clear();

@@ -309,6 +309,7 @@ export const api = {
   savePages: (on) => req('/api/settings/pages', json('PUT', { on })),
   orderPages: (ids) => req('/api/settings/pages/order', json('PUT', { ids })),
   savePage: (id, d) => req(`/api/settings/pages${id ? `/${id}` : ''}`, json(id ? 'PUT' : 'POST', d)),
+  pageVersions: (id) => req(`/api/settings/pages/${id}/versions`),
   deletePage: (id) => req(`/api/settings/pages/${id}`, { method: 'DELETE' }),
   dashboard: (signal) => req('/api/settings/dashboard', { signal }),
   saveFirstSteps: (d) => req('/api/settings/first-steps', json('PUT', d)),

@@ -90,5 +90,5 @@ def test_proof_stays_and_belongs_to_its_owner(admin):
 
 def test_preview_has_nothing_to_accept(admin):
     save(admin)
-    assert admin.put("/api/preview", json={"kind": "demo"}).status_code == 200
+    assert admin.put("/api/preview", json={"kind": "demo"}).status_code == 204
     assert "consents_due" not in me(admin)

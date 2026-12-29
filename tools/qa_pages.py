@@ -43,7 +43,7 @@ def pages(browser, q, mobile=False):
     page = ctx.new_page(); q.attach(page); page.set_default_timeout(60000)
     name = "telefon" if mobile else "komputer"
     q.mock_as(page, "admin")
-    for step in (_templates, _write, _reader, _signup, _several, _switch, _delete):
+    for step in (_templates, _write, _reader, _signup, _several, _switch, _delete, _consents):
         step(page, q, name)
     ctx.close()
 
@@ -158,3 +158,49 @@ def _delete(page, q, name):
     tid = lambda t: q.tid(page, t)  # noqa: E731
     tid("page-edit").nth(1).click(); tid("page-delete").click(); tid("confirm-yes").click(); expect(tid("page-row")).to_have_count(1)
     expect(page.locator("#shop-foot")).to_be_hidden(); q.check(True, f"{name}: usunięta strona znika ze stopki")
+
+
+def _consents(page, q, name):
+    """Zgoda na regulamin: zakładanie konta, stare konto, ponowna prośba po zmianie, dowód u klienta i administratora."""
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    as_who = lambda who, word: (page.evaluate(CALL, ["POST", "/api/auth/login", {"email": who, "password": word}]), _go(page, q, "/?mock=1#/", 300), _reload(page))  # noqa: E731
+    _settings(page, q); tid("page-template").first.click()
+    q.check(not tid("page-consent").is_checked() and not tid("page-renew").is_visible() and tid("page-versions").count() == 0, f"{name}: zgoda jest wyborem administratora, a o ponowną nie ma jeszcze kogo pytać")
+    tid("page-text").fill("## Zasady\n\n" + "\n\n".join(f"Punkt {i} regulaminu sklepu." for i in range(1, 25))); tid("page-visible").check(); tid("page-consent").check(); tid("page-save").click()
+    expect(tid("page-consents")).to_have_text("Zgody: 0 z 3"); expect(tid("consent-dialog")).to_have_count(0)
+    page.evaluate(CALL, ["POST", "/api/auth/logout", None]); _go(page, q, "/?mock=1#/", 300); _reload(page)
+    _go(page, q, "/?mock=1#/register", 600)
+    tid("register-name").fill("Nowa"); tid("register-email").fill("nowa@example.com"); tid("register-password").fill("haslo-nowe"); tid("register-submit").click()
+    expect(tid("consent-error")).to_contain_text("Zaakceptuj"); expect(tid("consent-check")).to_be_focused()
+    q.check(tid("register-consents").locator("a").get_attribute("href") == "#/strona/regulamin" and tid("register-pages").count() == 0, f"{name}: bez zgody konto nie powstaje, a dokument otwiera się obok")
+    _look(page, q, name, "zgoda-konto")
+    tid("consent-check").check(); tid("register-submit").click(); expect(tid("toast").last).to_contain_text("Konto gotowe")
+    page.wait_for_timeout(400); q.check(tid("consent-dialog").count() == 0, f"{name}: po założeniu konta nikt nie pyta drugi raz")
+    _go(page, q, "/?mock=1#/me/konto", 600); expect(tid("consent-row")).to_have_count(1); tid("consent-open").click()
+    expect(tid("version-text")).to_contain_text("Punkt 24"); page.keyboard.press("Escape")
+    as_who("ola@example.com", "haslo-ola"); expect(tid("consent-dialog")).to_be_visible(); expect(tid("consent-text")).to_contain_text("Punkt 3")
+    page.keyboard.press("Escape"); page.mouse.click(2, 2); page.wait_for_timeout(200)
+    q.check(tid("consent-dialog").is_visible() and tid("consent-dialog").get_by_label("Zamknij").count() == 0, f"{name}: okna zgody nie da się pominąć")
+    tid("consent-accept").click(); expect(tid("consent-error")).to_contain_text("Bez tej zgody"); _look(page, q, name, "zgoda-okno")
+    tid("consent-account").click(); expect(tid("consent-dialog")).to_have_count(0); expect(tid("account-delete")).to_be_visible()
+    q.check(page.evaluate("!document.getElementById('app').hasAttribute('inert')"), f"{name}: kto się nie zgadza, może wejść na konto i je usunąć")
+    page.evaluate("location.hash = '#/'"); expect(tid("consent-dialog")).to_be_visible()
+    tid("consent-check").check(); tid("consent-accept").click(); expect(tid("consent-dialog")).to_have_count(0); _reload(page); page.wait_for_timeout(300)
+    q.check(tid("consent-dialog").count() == 0, f"{name}: po zgodzie sklep działa, także po odświeżeniu")
+    for text, ask in (("Poprawiona literówka.", False), ("Nowe zasady.", True)):
+        as_who("admin@example.com", "admin"); _settings(page, q)
+        row = tid("page-row").filter(has_text="Regulamin"); expect(row.locator("[data-testid=page-consents]")).to_contain_text("Zgody: 2")
+        row.locator("[data-testid=page-edit]").click(); expect(tid("page-renew")).to_be_hidden(); tid("page-text").fill(text); expect(tid("page-renew")).to_be_checked()
+        if not ask:
+            tid("page-renew").uncheck()
+        tid("page-save").click(); expect(tid("toast").last).to_contain_text("Zapisano stronę")
+        as_who("ola@example.com", "haslo-ola"); page.wait_for_timeout(500)
+        q.check(tid("consent-dialog").count() == int(ask), f"{name}: {'po zmianie zasad prośba wraca' if ask else 'poprawka literówki nikogo nie pyta'}")
+    q.check("zmieniły się zasady" in tid("consent-dialog").inner_text().lower() and "Nowe zasady" in tid("consent-text").inner_text(), f"{name}: okno mówi, że treść się zmieniła")
+    tid("consent-logout").click(); expect(tid("consent-dialog")).to_have_count(0)
+    as_who("admin@example.com", "admin"); _settings(page, q); tid("page-row").filter(has_text="Regulamin").locator("[data-testid=page-edit]").click(); _look(page, q, name, "zgoda-edytor")
+    tid("page-versions").click(); expect(tid("version-row")).to_have_count(3)
+    q.check("Wersja 3" in tid("version-row").first.inner_text() and "0 zgód" in tid("version-row").first.inner_text() and "2 zgody" in tid("version-row").last.inner_text(), f"{name}: administrator widzi wersje i liczbę zgód {tid('version-row').all_inner_texts()}")
+    tid("version-open").last.click(); expect(tid("version-text")).to_contain_text("Punkt 1 regulaminu"); page.keyboard.press("Escape"); page.keyboard.press("Escape")
+    _go(page, q, "/?mock=1#/settings/uzytkownicy", 800); page.get_by_role("button", name="Zarządzaj: Ola").first.click(); expect(tid("user-dialog").locator("[data-testid=consent-row]")).to_have_count(1)
+    q.check("Regulamin" in tid("consent-row").inner_text() and "wersja 1" in tid("consent-row").inner_text(), f"{name}: w oknie konta widać, na co i kiedy ta osoba się zgodziła")

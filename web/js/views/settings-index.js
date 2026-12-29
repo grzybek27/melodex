@@ -151,6 +151,7 @@ export const SETTINGS = [
   { cat: 'sklep', section: 'settings-packs', target: 'packs-new', title: 'Paczki utworów', text: 'Gotowe zestawy z okładką i opisem, które układasz dla klientów.', words: 'zestaw składanka kolekcja pakiet album playlista kolejność szkic' },
   { cat: 'sklep', section: 'settings-packs', target: 'packs-on', title: 'Paczki w sklepie', text: 'Czy klienci widzą paczki.', words: 'włącz wyłącz ukryj zestaw pakiet' },
   { cat: 'sklep', section: 'settings-pages', target: 'page-new', title: 'Własne podstrony', text: 'Regulamin, kontakt i inne strony z Twoim tekstem, w stopce sklepu.', words: 'polityka prywatności o nas strona stopka rodo informacje treść szkic link' },
+  { cat: 'sklep', section: 'settings-pages', target: 'page-new', title: 'Zgoda na regulamin', text: 'Wymaganie zgody przy zakładaniu konta i ponownie po zmianie treści.', words: 'akceptacja rodo zgody wersje polityka prywatności konto' },
   { cat: 'sklep', section: 'settings-pages', target: 'pages-on', title: 'Podstrony w sklepie', text: 'Czy klienci widzą własne podstrony i stopkę.', words: 'włącz wyłącz ukryj stopka regulamin' },
 
   { cat: 'klienci', section: 'settings-personal', target: 'personal-on', title: 'Personalizacja', text: 'Czy klienci mogą dopasować sklep do siebie.', words: 'dostosowanie własny widok użytkownicy zachęta kafle strona startowa włącz wyłącz' },

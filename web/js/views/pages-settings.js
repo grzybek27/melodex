@@ -1,12 +1,14 @@
 // Ustawienia → Wygląd sklepu → „Własne podstrony”: regulamin, kontakt i inne strony z tekstem administratora.
 import { api } from '../api.js';
-import { h, fold } from '../util.js';
+import { h, fold, fmtDate, fmtNum, plural } from '../util.js';
 import { icon } from '../components/icons.js';
 import { spinner } from '../components/ui.js';
 import { toast, toastError } from '../components/toast.js';
 import { field, bindForm, required } from '../components/form.js';
 import { confirmDialog } from '../components/lists.js';
 import { reorderable } from '../components/reorder.js';
+import { showText } from '../components/consents.js';
+import { openModal } from '../components/modal.js';
 import { markup } from '../markup.js';
 import { loadPages, pageHref } from '../pages.js';
 
@@ -44,6 +46,7 @@ export function pagesSettings(signal, onUnauthorized) {
       const where = [p.footer && 'w stopce', p.signup && 'przy zakładaniu konta'].filter(Boolean).join(', ');
       const li = h('li', { dataset: { id: String(p.id) }, testid: 'page-row' });
       li.append(order.handle(li, p.title), h('div.row-name', h('a', { href: pageHref(p.slug), testid: 'page-open', text: p.title }), h('span.muted', { text: p.visible ? (where ? `Link ${where}` : 'Tylko pod swoim adresem') : 'Klienci jej nie widzą' })),
+        p.consents && p.visible ? h('span.badge', { testid: 'page-consents', text: `Zgody: ${fmtNum(p.consents.accepted)} z ${fmtNum(p.consents.accounts)}` }) : '',
         p.visible ? '' : h('span.badge.warn', { text: 'Szkic' }), h('button.btn.sm', { type: 'button', testid: 'page-edit', 'aria-label': `Edytuj: ${p.title}`, on: { click: () => drawForm(p) } }, icon('edit'), h('span', { text: 'Edytuj' })));
       return li;
     }));
@@ -59,7 +62,7 @@ export function pagesSettings(signal, onUnauthorized) {
   function drawForm(page, start = {}) {
     order?.destroy();
     order = null;
-    const d = page || { title: '', slug: '', body: '', visible: false, footer: true, signup: false, ...start };
+    const d = page || { title: '', slug: '', body: '', visible: false, footer: true, signup: false, consent: false, ...start };
     const title = field('page-title', 'Tytuł', { value: d.title, maxlength: 100, autocomplete: 'off' });
     const slug = field('page-slug', 'Adres', { value: d.slug, maxlength: 60, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', hint: `Koniec adresu strony: ${location.host}/#/strona/…` });
     const text = field('page-text', 'Treść', { multiline: true, value: d.body, maxlength: 50000, rows: 14 });
@@ -71,6 +74,14 @@ export function pagesSettings(signal, onUnauthorized) {
     const visible = check('page-visible', 'Pokaż w sklepie', 'Bez tego strona jest szkicem i widzi ją tylko administrator.', d.visible);
     const footer = check('page-footer', 'Link w stopce', 'Na dole każdej strony sklepu.', d.footer);
     const signup = check('page-signup', 'Link przy zakładaniu konta', 'Na przykład regulamin.', d.signup);
+
+    const consent = check('page-consent', 'Wymagaj zgody', 'Bez niej nie da się założyć konta. Klienci, którzy już mają konto, zobaczą prośbę o zgodę przy następnym wejściu.', !!d.consent);
+    const renew = check('page-renew', 'Poproś o zgodę jeszcze raz', 'Zostaw zaznaczone, gdy zmieniają się zasady. Odznacz przy poprawce literówki: wcześniejsze zgody pozostaną ważne.', true);
+    const versions = page?.version > 0 && h('button.btn.ghost', { type: 'button', testid: 'page-versions', text: 'Poprzednie wersje', on: { click: () => versionsDialog(page) } });
+    const syncConsent = () => { renew.el.hidden = !(page?.version > 0 && consent.input.checked && text.value.trim() !== page.body); };
+    consent.input.addEventListener('change', syncConsent);
+    text.input.addEventListener('input', syncConsent);
+    syncConsent();
 
     const preview = h('div.text-body', { testid: 'page-preview' });
     const show = () => preview.replaceChildren(...(text.value.trim() ? markup(text.value) : [h('p.muted', { text: 'Tu pojawi się podgląd.' })]));
@@ -97,7 +108,7 @@ export function pagesSettings(signal, onUnauthorized) {
       tool('link', 'Link', (v, a, b) => { const word = v.slice(a, b) || 'napis', put = `[${word}](https://)`; return [a, b, put, put.length - 1, 0]; }));
     text.input.before(tools);
 
-    const draft = () => ({ title: title.value.trim(), slug: slug.value.trim(), body: text.value.trim(), visible: visible.input.checked, footer: footer.input.checked, signup: signup.input.checked });
+    const draft = () => ({ title: title.value.trim(), slug: slug.value.trim(), body: text.value.trim(), visible: visible.input.checked, footer: footer.input.checked, signup: signup.input.checked, consent: consent.input.checked });
     const before = JSON.stringify(draft());
     const back = () => { drawList(); focus('page-new'); };
     const cancel = () => {
@@ -110,12 +121,12 @@ export function pagesSettings(signal, onUnauthorized) {
       run: async () => { changed(await api.deletePage(page.id)); toast('Usunięto stronę', { type: 'ok' }); setTimeout(back); },
     }) } }, icon('trash'), 'Usuń');
     const form = h('form.page-form', { testid: 'page-form', novalidate: true }, h('h3', { text: page ? 'Edycja strony' : 'Nowa strona' }), h('div.home-two', title.el, slug.el), h('div.page-write', text.el, h('div', h('span.label', { text: 'Podgląd' }), preview)),
-      visible.el, footer.el, signup.el, h('div.actions-inline', save, h('button.btn.ghost', { type: 'button', testid: 'page-cancel', text: 'Anuluj', on: { click: cancel } }), drop));
+      visible.el, footer.el, signup.el, consent.el, renew.el, h('div.actions-inline', save, h('button.btn.ghost', { type: 'button', testid: 'page-cancel', text: 'Anuluj', on: { click: cancel } }), versions, drop));
     bindForm(form, save, {
       check: () => [required(title, 'Wpisz tytuł.'), [slug, !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug.value.trim()) && 'Użyj małych liter bez polskich znaków, cyfr i myślników, np. o-nas.'],
         [text, visible.input.checked && !text.value.trim() && 'Napisz treść, zanim pokażesz stronę.']],
       send: async () => {
-        const next = await api.savePage(page?.id, draft());
+        const next = await api.savePage(page?.id, { ...draft(), renew: renew.el.hidden || renew.input.checked });
         changed(next);
         toast(next.page.visible ? 'Zapisano stronę' : 'Zapisano szkic', { type: 'ok' });
         if (!signal.aborted) back();
@@ -125,6 +136,16 @@ export function pagesSettings(signal, onUnauthorized) {
     body.replaceChildren(form);
     (d.title ? text : title).input.focus({ preventScroll: true });
     form.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Dowód, na co kto się zgodził: każda wersja z datą i liczbą zgód. */
+  function versionsDialog(page) {
+    const box = h('div', { testid: 'versions' }, spinner('Wczytywanie…'));
+    openModal({ title: `${page.title}: wersje`, body: box, testid: 'versions-dialog', wide: true });
+    api.pageVersions(page.id).then(({ items }) => box.replaceChildren(h('p.muted', { text: 'Każda zmiana treści to nowa wersja. Kto zgodził się na którą, zobaczysz w oknie konta, w Ustawieniach → Użytkownicy.' }), h('ul.user-list', items.map((v) => h('li.user-row', { testid: 'version-row' },
+      h('div.t-text', h('span.t-title', { text: `Wersja ${v.version}` }), h('div.t-sub', { text: `${fmtDate(v.created_at, true)} · ${fmtNum(v.accepted)} ${plural(v.accepted, 'zgoda', 'zgody', 'zgód')}` })),
+      h('button.btn.sm', { type: 'button', testid: 'version-open', 'aria-label': `Pokaż treść wersji ${v.version}`, text: 'Pokaż treść', on: { click: () => showText(`${v.title}, wersja ${v.version}`, async () => v) } }))))),
+    (e) => { if (e.status === 401) onUnauthorized(); box.replaceChildren(h('p.field-error', { role: 'alert', text: e.message })); });
   }
 
   const load = () => api.pageSettings(signal).then((s) => { if (signal.aborted) return; state = s; on.checked = s.on; on.disabled = false; drawList(); }).catch((e) => {

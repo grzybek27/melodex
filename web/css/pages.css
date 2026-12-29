@@ -28,3 +28,11 @@
   .shop-foot a { min-height: 44px; }
   .page-write textarea { min-height: 240px; }
 }
+
+/* Zgody (components/consents.js) */
+.consents .check-row { padding: var(--s-2) 0; }
+.consent a, .consents > p a { color: var(--accent-soft); text-decoration: underline; text-underline-offset: 3px; }
+.consent-text { max-height: min(38vh, 360px); margin: var(--s-2) 0; padding: var(--s-3) var(--s-4); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.consents h3 { margin: var(--s-4) 0 0; font-size: 16px; }
+.consents > .actions-inline { margin-top: var(--s-4); }
+@media (max-width: 767px) { .consent .check-row { min-height: 44px; } }

@@ -4,6 +4,7 @@
 
 //   &users=60 → tyle dodatkowych kont do panelu użytkowników
 //   &stage=1 → serwer bez etapów 2–4    &stage=2 → bez etapów 3 i 4
+import { CONSENT_PATHS, allAccepted, consentsFetch, dueConsents, storeConsents, wantedConsents } from './pages-mock.js';
 import { serverAlert } from './status-mock.js';
 import { inboxBadge, inboxFeatures } from './inbox-mock.js';
 import { newsOf, seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FEATURES, PANEL_PATHS } from './panel-mock.js';
@@ -118,7 +119,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
 
   // ---------- logowanie i rejestracja ----------
   const setup = db.claimPassword ? 'claim' : db.users.length ? null : 'new';
-  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null, access_request: myRequest(db, me(), fullAccess) } : {}), ...(me() && STAGE === 4 ? { news: { ...newsOf(db, me(), allTracks), watched: watchCount(db, me().id) }, prefs: prefsLook(), ...inboxBadge(allTracks) } : {}), ...(real()?.role === 'admin' && db.preview ? { preview: previewOut(db) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), ...(deskOf(db, me(), fullAccess) ? { desk: deskOf(db, me(), fullAccess) } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
+  if (at('GET', '/api/auth/me')) return json({ user: me() && pubUser(me()), ...(me() ? { quota: quotaOf(me()), group: (db.groups || []).find((g) => g.id === me().group_id && g.visible)?.name || null, access_request: myRequest(db, me(), fullAccess) } : {}), ...(me() && STAGE === 4 ? { news: { ...newsOf(db, me(), allTracks), watched: watchCount(db, me().id) }, prefs: prefsLook(), ...inboxBadge(allTracks) } : {}), ...(real()?.role === 'admin' && db.preview ? { preview: previewOut(db) } : {}), ...(me() && me().role !== 'admin' && !db.preview && dueConsents(me().id).length ? { consents_due: dueConsents(me().id) } : {}), ...(isAdmin() ? { server_alert: serverAlert } : {}), ...(deskOf(db, me(), fullAccess) ? { desk: deskOf(db, me(), fullAccess) } : {}), setup, registration: db.registration && !setup, mail: !!db.panel.mail?.enabled, features: features(), access: canDownload() ? 'full' : 'demo' });
   if (at('POST', '/api/auth/setup')) {
     if (!setup) return err(409, 'Administrator jest już ustawiony');
     if (setup === 'claim') {
@@ -135,7 +136,10 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
     const e = bad(body);
     if (e) return err(422, e);
     if (byEmail(body.email)) return err(409, 'Ten adres ma już konto');
-    return done(json(pubUser(create(body, 'user')), 201));
+    if (!allAccepted(wantedConsents(), body.accepted)) return err(422, 'Aby założyć konto, zaakceptuj wymagane dokumenty');
+    const made = create(body, 'user');
+    storeConsents(made.id, body.accepted);
+    return done(json(pubUser(made), 201));
   }
   if (at('POST', '/api/auth/login')) {
     if (limited()) return err(429, 'Za dużo nieudanych prób. Spróbuj za minutę.');
@@ -160,6 +164,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
   }
 
   const u = me();
+  if (CONSENT_PATHS.test(path)) return consentsFetch({ path, method, body, u, json, err });
   if (WATCH_PATHS.test(path)) return watchesFetch({ path, method, body, url, u, db, done, json, err, empty, categoryName });
   const forJoining = joiningFetch({ path, method, body, url, u, db, done, json, err, empty, full: fullAccess });
   if (forJoining) return forJoining;

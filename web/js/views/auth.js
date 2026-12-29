@@ -5,6 +5,7 @@ import { icon } from '../components/icons.js';
 import { toast } from '../components/toast.js';
 import { emptyState } from '../components/ui.js';
 import { emailField, nameField, currentPassword, newPassword, bindForm, required, validEmail, validNew, same } from '../components/form.js';
+import { signupConsents } from '../components/consents.js';
 import { navigate } from '../router.js';
 import { loadPages, pageHref } from '../pages.js';
 import { startHref } from '../prefs.js';
@@ -69,18 +70,23 @@ export async function registerView(root, { query }) {
     root.append(emptyState('lock', 'Zakładanie kont jest wyłączone', 'Poproś administratora tej strony o dostęp.', h('a.btn', { href: '#/login', text: 'Zaloguj się' })));
     return;
   }
-  const pages = (await loadPages().catch(() => [])).filter((p) => p.signup);
+  const pages = (await loadPages().catch(() => [])).filter((p) => p.signup && !p.consent);
+  const consents = signupConsents();
+  await consents.load().catch(() => {}); // gdy się nie uda, serwer i tak odmówi założenia konta
   const email = emailField('register-email'), name = nameField('register-name');
   const pass = newPassword('register-password');
   const btn = h('button.btn.primary', { type: 'submit', testid: 'register-submit' }, icon('check'), 'Załóż konto');
   const form = card({
-    testid: 'register-form', title: 'Załóż konto', text: 'Zbieraj ulubione utwory i układaj własne listy.', fields: [name, email, pass], btn,
+    testid: 'register-form', title: 'Załóż konto', text: 'Zbieraj ulubione utwory i układaj własne listy.', fields: [name, email, pass, consents], btn,
     foot: h('div.form-foot', signupLinks(pages), h('p', 'Masz już konto? ', h('a', { href: withNext('#/login', query), text: 'Zaloguj się' }))),
   });
   bindForm(form, btn, {
-    check: () => [required(name, 'Wpisz nazwę.'), validEmail(email), validNew(pass)],
+    check: () => [required(name, 'Wpisz nazwę.'), validEmail(email), validNew(pass), ...consents.check()],
     send: async () => {
-      await accounts.register({ email: email.value.trim(), name: name.value.trim(), password: pass.value });
+      try { await accounts.register({ email: email.value.trim(), name: name.value.trim(), password: pass.value, accepted: consents.read() }); } catch (e) {
+        if (e.status === 422) await consents.load().catch(() => {}); // treść mogła się zmienić w trakcie wypełniania
+        throw e;
+      }
       await session.load();
       toast(`Konto gotowe. Witaj, ${session.user.name}!`, { type: 'ok' });
       navigate(nextOf(query), { replace: true });

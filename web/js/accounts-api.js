@@ -17,6 +17,11 @@ export const accounts = {
   changePassword: (current, next) => req('/api/auth/password', json('PUT', { current_password: current, new_password: next })),
   resetPassword: (token, next) => req('/api/auth/reset', json('POST', { token, new_password: next })),
 
+  consents: (signal) => req('/api/me/consents', { signal }),
+  /** 409 = treść zmieniła się w międzyczasie. */
+  acceptConsents: (accepted) => req('/api/me/consents', json('POST', { accepted })),
+  consentText: (id, version) => req(`/api/me/consents/${id}/${version}`),
+
   library: () => req('/api/me/library'),
   favorites: (signal) => req('/api/me/favorites', { signal }),
   setFavorite: (id, on) => req(`/api/me/favorites/${id}`, { method: on ? 'PUT' : 'DELETE' }),

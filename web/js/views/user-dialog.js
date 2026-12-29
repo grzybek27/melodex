@@ -9,6 +9,7 @@ import { copyField } from '../components/copy-field.js';
 import { emailField, nameField, bindForm, required, validEmail } from '../components/form.js';
 import { accessName, accessNotes, dayName, limitField, quotaText, untilField, valid } from '../components/access-fields.js';
 import { groupField } from './groups.js';
+import { consentRows } from '../components/consents.js';
 import { toast } from '../components/toast.js';
 import { session } from '../session.js';
 
@@ -96,6 +97,7 @@ export function manageDialog(u, { onChange, onClose, onExpired }) {
           h('div.t-sub', { text: [s.current ? 'używane teraz' : `ostatnio ${fmtAgo(s.last_seen)}`, `zalogowane ${fmtDate(s.created_at)}`, s.ip].filter(Boolean).join(' · ') })), s.current ? h('span.badge', { text: 'To urządzenie' }) : null)))
           : h('p.muted', { testid: 'user-no-sessions', text: 'Żadne.' }),
         d.sessions.some((s) => !s.current) ? act(self ? 'Wyloguj z pozostałych urządzeń' : 'Wyloguj ze wszystkich urządzeń', 'user-sessions-end', save(() => accounts.endUserSessions(u.id), 'wylogowano z urządzeń')) : null),
+      d.consents?.length ? group('Zgody', consentRows(d.consents)) : '',
       self ? '' : group('Usunięcie', line('Usuń konto', 'Razem z ulubionymi, listami, komentarzami i historią. Nie da się tego cofnąć.', act('Usuń konto', 'user-delete', async () => {
         m.close();
         confirmDialog({
