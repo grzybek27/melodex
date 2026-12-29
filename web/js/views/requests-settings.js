@@ -9,7 +9,8 @@ import { confirmDialog } from '../components/lists.js';
 import { pickDialog } from '../components/pick-dialog.js';
 import { STATUS, requestName, statusBadge, nVotes } from '../components/request-track.js';
 import { spotifyField, spotifyLine, playlistBadge } from '../components/spotify-link.js';
-import { spotifyQueue } from '../components/spotify-queue.js';
+import { listenQueue } from '../components/speaker-queue.js';
+import { speakerSettings } from './speaker-settings.js';
 import { productHref } from '../components/product.js';
 import { hiddenBadge } from '../components/visibility.js';
 import { session } from '../session.js';
@@ -19,7 +20,8 @@ const nRequests = (n) => plural(n, 'zgłoszenie', 'zgłoszenia', 'zgłoszeń');
 
 export function requestsSettings(signal, onUnauthorized) {
   const failed = (e, msg) => { if (e.name === 'AbortError') return; if (e.status === 401) onUnauthorized(); else toastError(e, msg); };
-  const { wanted, list } = requestsList(signal, failed);
+  const { wanted, list } = requestsList(signal, failed, undefined, undefined, () => { speaker.scrollIntoView({ block: 'center' }); speaker.querySelector('input')?.focus({ preventScroll: true }); });
+  const speaker = speakerSettings(signal, onUnauthorized);
   const on = h('input', { type: 'checkbox', id: 'requests-enabled', testid: 'requests-enabled', disabled: true });
   const links = h('input', { type: 'checkbox', testid: 'request-links', disabled: true });
   const linksRow = h('label.check-row', links, h('span', h('b', { text: 'Pole na link do Spotify' }), h('span.muted', { text: 'Do utworu albo całej playlisty. Serwer pyta Spotify, czy link działa i jak się nazywa to, do czego prowadzi. Wysyła tylko numer z linku.' })));
@@ -45,6 +47,7 @@ export function requestsSettings(signal, onUnauthorized) {
     h('section.card-panel', { testid: 'settings-requests' }, h('h2', { text: 'Brakujące utwory' }),
       h('label.check-row', on, h('span', h('b', { text: 'Pozwól zgłaszać brakujące utwory' }), h('span.muted', { text: 'Zalogowani mogą zgłosić utwór, którego nie znaleźli. Po wyłączeniu zebrane zgłoszenia zostają.' }))), linksRow, wanted),
     h('section.card-panel', { testid: 'settings-requests-list' }, h('h2', { text: 'Zgłoszenia' }), list),
+    speaker,
   ];
 }
 
@@ -55,7 +58,7 @@ export function requestsDesk(signal, failed, onChange) {
     h('section.card-panel', wanted)];
 }
 
-function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
+function requestsList(signal, failed, onChange = () => {}, heading = 'h3', connect = null) {
   // --- najbardziej wyczekiwani wykonawcy ---
   const wanted = h('div', { testid: 'wanted-artists' });
   const drawWanted = (items) => {
@@ -86,7 +89,7 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
     return all;
   };
   const mark = (id) => { for (const li of list.children) if (+li.dataset.id === id) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current'); };
-  const queue = spotifyQueue({ signal, failed, load: playable, label: (r) => ({ name: requestName(r), votes: nVotes(r.votes) }), onChange: mark });
+  const queue = listenQueue({ signal, failed, connect, filter: () => ({ q: search.value.trim(), status: status.value, sort: sort.value }), load: playable, label: (r) => ({ name: requestName(r), votes: nVotes(r.votes) }), onChange: mark });
 
   const drawFilter = (counts) => {
     const was = status.value;

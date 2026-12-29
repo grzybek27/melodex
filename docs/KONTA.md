@@ -327,7 +327,7 @@ Ustawienia serwera, kopie, hasła i konta pozostają tylko dla administratora: s
 | Dział | Co wolno |
 |---|---|
 | `support` | czytać rozmowy, odpowiadać, zamykać i otwierać (usuwa tylko administrator) |
-| `requests` | zmieniać status i opis zgłoszeń utworów, łączyć je i usuwać |
+| `requests` | zmieniać status i opis zgłoszeń utworów, łączyć je i usuwać, włączać ich odsłuch przez nagłośnienie |
 | `access` | zgadzać się na pełny dostęp i odmawiać; o własnej prośbie decyduje administrator (`409`) |
 | `comments` | odrzucać zgłoszenia komentarzy i usuwać komentarze |
 

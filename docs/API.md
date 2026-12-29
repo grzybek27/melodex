@@ -292,7 +292,7 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 | PUT, DELETE | `/api/requests/{id}/vote` | dołączenie do zgłoszenia i wycofanie głosu, `204` |
 | GET | `/api/me/requests` | `{"items": [Request + "note", "voted_at", "news"]}`; `news`: nowy status, utwór albo odpowiedź, których ta osoba jeszcze nie widziała |
 | POST | `/api/me/requests/seen` | `204`, wszystkie odpowiedzi obejrzane |
-| GET 🔑 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0&playable=false` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. W `candidate` i `track` jest tu też `hidden` (jak w Track albo `null`), a `waits: true` znaczy, że utwór ze zgłoszenia jest ukryty, więc odpowiedź jeszcze czeka. `playable=true`: tylko z działającym linkiem do Spotify, a bez `status` tylko nowe i w rozmowach (strona gra je po kolei w ramce `open.spotify.com/embed`; serwer w tym nie pośredniczy). `voters`: do 50 osób `{name, note, at}` |
+| GET 🔑 | `/api/requests?status=&q=&sort=votes\|newest&limit=30&offset=0&playable=false` | `{"total", "counts": {"new": 1, "talks": 0, "added": 0, "rejected": 0}, "items": [Request + "candidate", "voters"]}`. `candidate`: utwór z katalogu, który wygląda na zgłoszony, albo `null`. W `candidate` i `track` jest tu też `hidden` (jak w Track albo `null`), a `waits: true` znaczy, że utwór ze zgłoszenia jest ukryty, więc odpowiedź jeszcze czeka. `playable=true`: tylko z działającym linkiem do Spotify, a bez `status` tylko nowe i w rozmowach (do odsłuchu). `voters`: do 50 osób `{name, note, at}` |
 | GET 🔑 | `/api/requests/artists?limit=10` | `{"items": [{"artist", "people", "requests"}]}`: ile różnych osób czeka na wykonawcę (zgłoszenia nowe i w rozmowach) |
 | PATCH 🔑 | `/api/requests/{id}` | podzbiór `{title, artist, status, track_id, reply, spotify}` (pusty `spotify` usuwa link) -> `204`; `409`, gdy zgłoszenie o tej nazwie już jest |
 | POST 🔑 | `/api/requests/{id}/merge` | `{into}` -> `204`; głosy przechodzą do `into`, a zgłoszenie znika |
@@ -300,6 +300,27 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 
 `Request = {id, title, artist, status: "new"|"talks"|"added"|"rejected", votes, voted, track: {id, title, artist}|null, spotify: Spotify|null, reply, created_at, updated_at}`.
 `Spotify = {url, kind: "track"|"playlist", title, state: "ok"|"unknown"|"missing", same: true|false|null}`: `title` podało Spotify, `same` mówi, czy pasuje do tytułu zgłoszenia. `unknown`: Spotify nie odpowiedziało, link sprawdzi się ponownie przy otwarciu listy przez administratora. Zgłoszenie trzyma pierwszy działający link. Zgłoszenie playlisty nazywa się tak jak ona w Spotify (albo „Playlista ze Spotify”, dopóki Spotify nie odpowie), nie ma wykonawcy, `candidate` ani `same`, nie trafia do `matches`, a tę samą playlistę poznajemy po numerze. Wyłącznik: `request_links` w `/api/settings/accounts`, w `features` jako `request-links`.
+#### Odsłuch zgłoszeń (`speaker`)
+
+Zgłoszenia z linkami grają jedno po drugim. Z połączonym kontenerem „spotify-player” gra serwer, przez podłączone do niego głośniki, także po zamknięciu przeglądarki. Bez połączenia strona gra sama w ramce `open.spotify.com/embed`, a serwer w tym nie pośredniczy.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/speaker` | `{url, username, has_password}` |
+| PUT 🔒 | `/api/settings/speaker` | `{url, username, password?}`; sprawdza panel i logowanie, a potem zapisuje. `422` z opisem, gdy się nie łączy. Bez `password` obowiązuje zapisane, ale tylko przy tym samym `url` i `username`. Trwający odsłuch się kończy |
+| DELETE 🔒 | `/api/settings/speaker` | wyłącza odsłuch i usuwa dane logowania |
+| GET 🔑 | `/api/requests/speaker` | `Speaker`, `no-store` |
+| PUT 🔑 | `/api/requests/speaker` | podzbiór `{on, id, status, q, sort, take, again}` -> `Speaker`. `on: true` zaczyna od pierwszego zgłoszenia, `id` od wskazanego; `status`, `q` i `sort` jak w `GET /api/requests`, obowiązują do wyłączenia. `on: false` ucisza. `409` bez połączenia, `404` zgłoszenie bez działającego linku |
+| POST 🔑 | `/api/requests/speaker/{next\|previous\|pause\|resume}` | -> `Speaker`; `503`, gdy odtwarzacz nie odpowiada |
+
+`Speaker = {configured, on, state: "starting"|"playing"|"paused"|"offline"|null, request: {id, title, artist, votes, kind, url}|null, song: {title, artist, position, length}|null, elsewhere, done, total, take, again, error, note}`: `song` to, co odtwarzacz naprawdę gra, `elsewhere: true` znaczy, że Spotify gra na innym urządzeniu, `error` to bieżący kłopot, a `note` mówi, dlaczego odsłuch wyłączył się sam.
+
+- Odsłuch jest jeden na sklep i widzi go każdy, kto zajmuje się zgłoszeniami. Lista jest świeża przed każdym utworem, więc nowe zgłoszenia dołączają same. `again` zaczyna od nowa po ostatnim.
+- Z playlisty gra `take` utworów (1, 3, 5, 10 albo 20). Panel nie mówi, z jakiej playlisty jest utwór, więc krótsza może zostać dopełniona podobnymi, które Spotify dobiera samo, a muzyki puszczonej w tym czasie z telefonu nie da się odróżnić.
+- Gdy podczas pojedynczego utworu ktoś puści na odtwarzaczu coś innego albo ruszy jego własna kolejka, odsłuch się wyłącza i nie przerywa tej muzyki. Wyłącza się też po trzech zgłoszeniach z rzędu, których nie udało się zagrać, i po 5 minutach bez odpowiedzi odtwarzacza.
+- Po ponownym uruchomieniu Melodexa odsłuch jest wyłączony, żeby muzyka nie ruszyła sama. Utwór, który gra, dogra do końca.
+- **Hasło do panelu leży w bazie zwykłym tekstem**, bo panel nie zna innego logowania. API go nie zwraca, a plik bazy ma prawa `600`, ale jest też w kopiach zapasowych. Użyj hasła, którego nie ma nigdzie indziej.
+
 Tytuł i wykonawca mają do 200 znaków, uwaga i odpowiedź do 500. Uwagi i nazwy osób widzi tylko obsługa. Głosy zablokowanych kont się nie liczą.
 
 ### Udostępnianie list

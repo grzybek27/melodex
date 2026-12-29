@@ -1,4 +1,4 @@
-// „Odtwarzaj zgłoszenia ze Spotify”: przełącznik, po którym zgłoszenia z linkami grają jedno po drugim.
+// Odsłuch zgłoszeń w przeglądarce, gdy sklep nie ma połączonego nagłośnienia (speaker-queue.js): przełącznik, po którym zgłoszenia z linkami grają jedno po drugim.
 // Gra ramka Spotify (open.spotify.com/embed), sterowana komunikatami jak w jego iFrame API; skryptu Spotify nie wczytujemy, bo działałby z prawami administratora.
 import { player } from '../player.js';
 import { h, store } from '../util.js';
@@ -126,10 +126,5 @@ export function spotifyQueue({ signal, load, label, onChange, failed }) {
   on.addEventListener('change', () => { if (on.checked) next(); else stop(); });
   signal.addEventListener('abort', () => { turn++; quiet(); now = null; });
 
-  /** Przycisk przy zgłoszeniu: słuchanie zaczyna się od niego. */
-  function button(r) {
-    if (!r.spotify || r.spotify.state === 'missing') return null;
-    return h('button.btn.sm', { type: 'button', testid: 'request-play', 'aria-label': `Odtwórz ze Spotify: ${label(r).name}`, on: { click: () => { turn++; mount(r); } } }, icon('play'), 'Odtwórz');
-  }
-  return { el, button, get current() { return now?.id ?? null; } };
+  return { el, close: () => { if (now) stop(); }, play: (r) => { turn++; mount(r); }, get current() { return now?.id ?? null; } };
 }

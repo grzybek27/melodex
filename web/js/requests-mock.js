@@ -5,7 +5,7 @@ import { hiddenOf, isHidden } from './visibility-mock.js';
 
 const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
 const STATUSES = ['new', 'talks', 'added', 'rejected'];
-export const REQUEST_PATHS = /^\/api\/(me\/)?requests(\/|$)/;
+export const REQUEST_PATHS = /^\/api\/((me\/)?requests|settings\/speaker)(\/|$)/;
 
 /** votes: {id konta: uwaga albo null} */
 export const seedRequests = () => ({
@@ -91,7 +91,46 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     return done(empty());
   }
 
+  // --- nagłośnienie: atrapa gra w pamięci, każdy utwór trwa 200 s ---
+  const sp = db.panel.speaker ||= { cfg: null, on: false, note: null, take: 3, again: true, order: [], start: 0, paused: null, filter: {} };
+  if (path === '/api/settings/speaker') {
+    if (!admin) return err(403, 'Tylko administrator');
+    if (method === 'PUT') {
+      if ((body.password ?? sp.cfg?.password) !== 'glosnik') return err(422, 'Odtwarzacz odrzucił login lub hasło'); // jedyne dobre hasło atrapy
+      Object.assign(sp, { cfg: { url: body.url.replace(/\/+$/, ''), username: body.username, password: 'glosnik' }, on: false });
+    } else if (method === 'DELETE') Object.assign(sp, { cfg: null, on: false });
+    const answer = json({ url: sp.cfg?.url ?? null, username: sp.cfg?.username ?? null, has_password: !!sp.cfg });
+    return method === 'GET' ? answer : done(answer);
+  }
   if (!staff(db, u, 'requests')) return err(403, 'Tylko administrator');
+  if (path.startsWith('/api/requests/speaker')) {
+    const f = sp.filter, all = s.items.filter((x) => visible(x) && x.spotify && (f.status ? x.status === f.status : ['new', 'talks'].includes(x.status)) && fold(`${x.title} ${x.artist}`).includes(fold(f.q || '')))
+      .sort((a, b) => (f.sort === 'newest' ? 0 : votes(b) - votes(a)) || b.id - a.id);
+    const go = (x) => {
+      if (!x && sp.again && sp.order.length) { sp.order = []; [x] = all; }
+      if (!x) { Object.assign(sp, { on: false, note: all.length ? 'To już wszystkie zgłoszenia ze Spotify.' : 'Żadne z tych zgłoszeń nie ma działającego linku do Spotify.' }); return; }
+      sp.order = [...sp.order.filter((id) => id !== x.id), x.id]; sp.start = Date.now(); sp.paused = null;
+    };
+    const fresh = () => all.find((x) => !sp.order.includes(x.id)), act = path.split('/')[4];
+    if (method === 'PUT') {
+      for (const k of ['take', 'again']) if (k in body) sp[k] = body[k];
+      if (body.on === false) Object.assign(sp, { on: false, note: null });
+      else if (body.on || body.id) {
+        if (!sp.cfg) return err(409, 'Nagłośnienie nie jest połączone');
+        if (!sp.on) sp.order = [];
+        Object.assign(sp, { on: true, note: null });
+        if (JSON.stringify(sp.filter) !== JSON.stringify({ q: body.q, status: body.status, sort: body.sort })) { sp.filter = { q: body.q, status: body.status, sort: body.sort }; return requestsFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack, allTracks }); }
+        go(body.id ? s.items.find((x) => x.id === body.id) : fresh());
+      }
+    } else if (sp.on && act === 'next') go(fresh());
+    else if (sp.on && act === 'previous') { sp.order.pop(); go(all.find((x) => x.id === sp.order.at(-1))); }
+    else if (sp.on && act === 'pause') sp.paused = Date.now();
+    else if (sp.on && act === 'resume') { sp.start += Date.now() - sp.paused; sp.paused = null; }
+    else if (sp.on && !sp.paused && Date.now() - sp.start > 200e3) go(fresh());
+    const x = sp.on && s.items.find((y) => y.id === sp.order.at(-1));
+    return done(json({ configured: !!sp.cfg, on: sp.on, state: sp.on ? (sp.paused ? 'paused' : 'playing') : null, elsewhere: false, error: null, note: sp.note, take: sp.take, again: sp.again, done: sp.order.length, total: Math.max(all.length, sp.order.length),
+      request: x ? { id: x.id, title: x.title, artist: x.artist, votes: votes(x), kind: x.spotify.kind, url: x.spotify.url } : null, song: x ? { title: x.spotify.title || x.title, artist: x.artist || 'Wykonawca ze Spotify', position: ((sp.paused || Date.now()) - sp.start) / 1000, length: 200 } : null }));
+  }
   if (at('GET', '/api/requests')) {
     const all = s.items.filter(visible), q = fold(p.get('q') || '').split(/\s+/).filter(Boolean), status = p.get('status');
     const found = all.filter((x) => (!status || x.status === status) && (!p.get('playable') || (x.spotify && (status || ['new', 'talks'].includes(x.status)))) && q.every((w) => fold(`${x.title} ${x.artist}`).includes(w)))

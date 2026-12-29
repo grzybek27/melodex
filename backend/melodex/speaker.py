@@ -306,7 +306,7 @@ class Speaker:
     def _end(self, run: int, note: str, quiet: bool = True) -> None:
         with self._lock:
             if self._mine(run):
-                p = self._panel
+                p, quiet = self._panel, quiet and self._request is not None
                 self.turn_off(note, quiet=False)
                 if quiet:       # osobno, bo blokada nie może czekać na sieć
                     threading.Thread(target=self._silence, args=(p,), name="melodex-speaker-off", daemon=True).start()
