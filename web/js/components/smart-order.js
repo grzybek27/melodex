@@ -51,7 +51,7 @@ export function smartOrderDialog(list, items, save) {
     if (r.waiting && !stale) timer = setTimeout(() => propose(true), POLL_MS);
   }
   function row(x, item, n) {
-    const facts = [x.key && keyName(x.key), x.bpm && `${fmtNum(Math.round(x.bpm))} BPM`].filter(Boolean).join(' · ');
+    const facts = [x.key && keyName(x.key), x.bpm && `${fmtNum(Math.round(x.bpm))} BPM`].filter(Boolean).map((f) => f.replaceAll(' ', '\u00a0')).join(' · '); // łamie się tylko między tonacją a tempem
     return h('li.paste-row', { testid: 'order-row' }, h('span.order-no', { text: String(n + 1) }),
       h('span.paste-what', h('span.t-title', { text: item?.track?.title || item?.title || 'Utwór' }), h('span.t-sub', { text: item?.track?.artist || item?.artist || '' })),
       h('span.order-facts', { testid: 'order-facts', text: facts ? `${x.sure ? '' : 'ok. '}${facts}` : 'brak danych' }));
