@@ -20,7 +20,6 @@ from .navidrome import _cut
 log = logging.getLogger("melodex")
 
 SETTING, OPTIONS = "speaker", "speaker_options"
-TAKES = (1, 3, 5, 10, 20)               # ile utworów z każdej playlisty
 CONNECT_SECONDS, REQUEST_SECONDS, MAX_ANSWER = 5, 12, 1 << 20
 POLL = 1.0
 START = 25.0        # tyle czekamy, aż link zagra; panel sam próbuje do kilkunastu sekund
@@ -31,6 +30,7 @@ QUIET = 10.0        # tyle ciszy po końcu playlisty, zanim ruszymy dalej
 OFFLINE = 300.0     # tyle czekamy na odtwarzacz, który przestał odpowiadać
 CROSSFADE = 13      # Spotify przenika utwory do 12 s, więc zmiana tuż przed końcem to koniec, a nie czyjś wybór
 MAX_FAILS = 3
+CHOSEN = "Odtwarzanie zgłoszeń wyłączone, bo ktoś puścił na odtwarzaczu coś innego."
 
 
 class Unavailable(Exception):
@@ -119,7 +119,7 @@ def panel(conn: sqlite3.Connection) -> Panel | None:
 
 
 def options(conn: sqlite3.Connection) -> dict:
-    return {"take": 3, "again": True, **(db.get_setting(conn, OPTIONS) or {})}
+    return {"again": (db.get_setting(conn, OPTIONS) or {}).get("again", True)}
 
 
 def _playable(row) -> bool:
@@ -148,6 +148,8 @@ class Speaker:
     def _fresh(self, old: str) -> None:
         """Nowe zgłoszenie: jeszcze nic z niego nie słychać. `old`: adres tego, co grało przed nim."""
         self._began, self._old, self._heard, self._base = time.monotonic(), old, False, ""
+        self._contents: spotify.Contents | None = None      # nieznane sprawdzamy ponownie przy każdym kolejnym utworze
+        self._asked = 0
         self._songs, self._left, self._at, self._strange, self._quiet = 0, 1e9, 0.0, None, None
 
     # --- polecenia (wątki żądań) ---------------------------------------------------
@@ -219,7 +221,8 @@ class Speaker:
                     "paused" if now["state"] == "paused" and now["queue"] != "break" or now["hold"] else "playing"
             song = now and self._heard and {k: now[k] for k in ("title", "artist", "position", "length")}
             return {"on": self.on, "state": state, "request": r, "song": song or None, "elsewhere": bool(state == "playing" and now["state"] == "playing" and not now["sound"]),
-                    "done": len(self._order), "total": max(self._total, len(self._order)), "error": self._error, "note": self.note}
+                    "done": len(self._order), "total": max(self._total, len(self._order)), "error": self._error, "note": self.note,
+                    "songs": {"at": self._songs, "total": self._contents and max(self._songs, self._contents.total)} if state and r and r["kind"] == "playlist" and self._heard else None}
 
     # --- wątek ---------------------------------------------------------------------
 
@@ -271,10 +274,23 @@ class Speaker:
                     return
                 self._replay = False
                 self._fresh(old["url"])
+        self._look(run)
         now = self._panel.now()
         with self._lock:
             if self._mine(run) and not self._todo and self._request:
                 self._watch(run, now)
+
+    def _look(self, run: int) -> None:
+        """Zawartość playlisty, bo Spotify po jej końcu samo dogrywa podobne utwory. Bez blokady, bo pyta sieć."""
+        with self._lock:
+            r, songs = self._request, max(1, self._songs)
+            if not self._mine(run) or not r or r["kind"] != "playlist" or self._contents or self._asked >= songs:
+                return
+            self._asked = songs
+        found = spotify.contents(spotify.reference(r["url"]))
+        with self._lock:
+            if self._mine(run) and self._request is r:
+                self._contents = found
 
     def _choose(self, run: int, what) -> None:
         """Lista jest za każdym razem świeża, więc nowe zgłoszenia dołączają same."""
@@ -353,12 +369,19 @@ class Speaker:
                     self._strange = t
                 elif t - self._strange > STRANGE:
                     if self._left > CROSSFADE:
-                        return self._end(run, "Odtwarzanie zgłoszeń wyłączone, bo ktoś puścił na odtwarzaczu coś innego.", quiet=False)
+                        return self._end(run, CHOSEN, quiet=False)
                     return self._next()
                 return
             self._strange = None
-        elif self._list(now, t, left, playing, rest):
-            return self._next()
+        else:
+            if playing and self._contents and self._contents.foreign(now["url"], now["title"]) and (self._strange or now["url"] != self._base and self._left > CROSSFADE and t - self._began >= SETTLE):
+                self._strange = self._strange or t      # zmiana w środku utworu na coś spoza playlisty
+                if t - self._strange > STRANGE:
+                    return self._end(run, CHOSEN, quiet=False)
+                return
+            self._strange = None
+            if self._list(now, t, left, playing, rest):
+                return self._next()
         # Cisza po końcu: Spotify nie miało już czego zagrać.
         if now["state"] == "stopped" or now["state"] == "paused" and not rest and self._left <= 3:
             self._quiet = self._quiet or t
@@ -370,12 +393,11 @@ class Speaker:
             self._left, self._at = left, now["position"]
 
     def _list(self, now: dict, t: float, left: float, playing: bool, rest: bool) -> bool:
-        """Czy z playlisty zagrało już tyle utworów, ile trzeba."""
-        with db.closing(db.connect(self.db_path)) as conn:
-            take = options(conn)["take"]
+        """Czy playlista zagrała cała. Bez znanej długości czekamy, aż zapadnie cisza."""
         over = now["url"] == self._base and self._left <= CROSSFADE and now["position"] < min(10, self._at)    # ten sam utwór od nowa
         if playing and not rest and (now["url"] != self._base or over):
             if t - self._began >= SETTLE_LIST:
                 self._songs += 1
             self._base = now["url"]
-        return self._songs > take or self._songs == take and (rest or playing and left <= 1)
+        total = self._contents.total if self._contents else 1e9
+        return self._songs > total or self._songs == total and (rest or playing and left <= 1)

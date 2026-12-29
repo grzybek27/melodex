@@ -153,7 +153,7 @@ FRAME = """<!doctype html><body style="background:#222;color:#fff"><p id=t></p><
   let i = 0, list = location.pathname.includes('playlist'), dead = location.pathname.endsWith('E');
   const at = (position, isPaused = false) => say('playback_update', { isPaused, position, duration: 30000, playingURI: song(i) });
   const start = () => { say('playback_started', { playingURI: song(i) }); at(0); at(900); };
-  window.finish = () => { at(30000); if (list) { i++; start(); } };
+  window.finish = () => { at(30000); if (list && i < 2) { i++; start(); } };
   addEventListener('message', (e) => { const c = e.data.command; (window.got ||= []).push(c); if (c === 'play') { if (dead) say('error', { code: 'playback_error' }); else start(); } if (c === 'pause') at(1200, true); if (c === 'resume') at(1300); });
   document.getElementById('t').textContent = location.pathname; say('ready');
 </script>"""
@@ -176,11 +176,10 @@ def _listen(page, q, name):
     q.check(where.inner_text().startswith("1 z ") and total >= 4 and "Utwór trzeci" in playing() and tid("spotify-queue-prev").is_disabled(), f"{name}: włączenie gra pierwsze zgłoszenie z listy ({where.inner_text()})")
     _look(page, q, name, "odtwarzanie zgłoszeń", "8-sluchanie"); tid("spotify-queue-box").scroll_into_view_if_needed(); page.screenshot(path=q.OUT / f"req-{name}-8-sluchanie-panel.png")
     pause = tid("spotify-queue-pause"); pause.click(); expect(pause).to_have_text("Wznów"); pause.click(); expect(pause).to_have_text("Pauza")
-    tid("spotify-queue-take").select_option("3"); page.wait_for_timeout(200)
     finish(); expect(title).to_have_text("Letnie wieczory")
     page.wait_for_timeout(300); finish(); page.wait_for_timeout(300); finish(); page.wait_for_timeout(300)
-    q.check(title.inner_text() == "Letnie wieczory", f"{name}: playlista gra dalej do wybranej liczby utworów")
-    finish(); expect(title).to_have_text("Utwór pierwszy")  # „Utwór drugi” nie działa, więc sam odpada
+    q.check(title.inner_text() == "Letnie wieczory", f"{name}: playlista gra w całości")
+    finish(); expect(title).to_have_text("Utwór pierwszy", timeout=9000)  # „Utwór drugi” nie działa, więc sam odpada
     q.check(where.inner_text().startswith("4 z "), f"{name}: niedziałający utwór jest pomijany")
     page.evaluate(CALL, ["POST", "/api/requests", {"title": "Dopisany w trakcie", "spotify": LINK("F")}])
     page.wait_for_timeout(300); finish(); expect(title).to_have_text("Dopisany w trakcie")
@@ -221,9 +220,10 @@ def _speaker(page, q, name):
     pause = tid("spotify-queue-pause"); pause.click(); expect(pause).to_have_text("Wznów"); pause.click(); expect(pause).to_have_text("Pauza")
     tid("spotify-queue-next").click(); expect(title).not_to_have_text(first)
     tid("spotify-queue-prev").click(); expect(title).to_have_text(first)
-    tid("spotify-queue-take").select_option("5"); page.wait_for_timeout(300)
+    q.tid(page.locator("[data-testid=request]").filter(has_text="Letnie wieczory"), "request-play").click(); expect(where).to_contain_text("utwór 1 z 48 z playlisty")
+    q.tid(page.locator("[data-testid=request]").filter(has_text=first), "request-play").click(); expect(title).to_have_text(first)
     q.go(page, "/?mock=1#/", 400); q.go(page, "/?mock=1#/settings/zgloszenia", 600)
-    q.check(sw.is_checked() and title.inner_text() == first and tid("spotify-queue-take").input_value() == "5", f"{name}: po wyjściu ze strony gra dalej")
+    q.check(sw.is_checked() and title.inner_text() == first, f"{name}: po wyjściu ze strony gra dalej")
     q.tid(page.locator("[data-testid=request]").filter(has_text="Utwór pierwszy"), "request-play").click(); expect(title).to_have_text("Utwór pierwszy")
     sw.uncheck(); expect(tid("spotify-queue-box")).to_be_hidden()
     q.check(page.locator("[data-testid=request][aria-current]").count() == 0, f"{name}: wyłączenie zdejmuje zaznaczenie")

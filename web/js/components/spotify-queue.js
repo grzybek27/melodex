@@ -8,7 +8,6 @@ import { playlistBadge } from './spotify-link.js';
 
 const SPOTIFY = 'https://open.spotify.com';
 const START = 20000, TAIL = 5000, MAX_FAILS = 3; // ile czekamy na start i na kolejny utwór playlisty; po ilu błędach z rzędu przestajemy
-const TAKE = [['1', '1 utwór'], ['3', '3 utwory'], ['5', '5 utworów'], ['10', '10 utworów'], ['0', 'całą']];
 
 /** load() -> zgłoszenia z linkami w kolejności słuchania; label(r) -> {name, votes}; onChange(id grającego albo null). */
 export function spotifyQueue({ signal, load, label, onChange, failed }) {
@@ -19,22 +18,18 @@ export function spotifyQueue({ signal, load, label, onChange, failed }) {
   const prevBtn = btn('spotify-queue-prev', 'prev', 'Poprzednie', () => back());
   const pauseBtn = btn('spotify-queue-pause', 'pause', 'Pauza', () => tell(paused ? 'resume' : 'pause'));
   const nextBtn = btn('spotify-queue-next', 'next', 'Następne', () => next());
-  const take = h('select.field', { testid: 'spotify-queue-take', 'aria-label': 'Ile utworów zagrać z każdej playlisty' }, TAKE.map(([value, text]) => h('option', { value, text })));
-  take.value = store.get('spotifyTake', '3');
-  if (!take.value) take.value = '3';
-  take.addEventListener('change', () => store.set('spotifyTake', take.value));
   const again = h('input', { type: 'checkbox', testid: 'spotify-queue-again' });
   again.checked = store.get('spotifyAgain', true) !== false;
   again.addEventListener('change', () => store.set('spotifyAgain', again.checked));
   const box = h('div.spotify-queue', { testid: 'spotify-queue-box', hidden: true }, where, name, votes, frameBox, hint,
     h('div.request-actions', prevBtn, pauseBtn, nextBtn),
-    h('div.spotify-queue-options', h('label', 'Z playlisty graj ', take), h('label.check-row', again, h('span', { text: 'Po ostatnim zacznij od nowa' }))));
+    h('div.spotify-queue-options', h('label.check-row', again, h('span', { text: 'Po ostatnim zacznij od nowa' }))));
   const el = h('div', h('label.check-row', on, h('span', h('b', { text: 'Odtwarzaj zgłoszenia ze Spotify' }),
-    h('span.muted', { text: 'Czekające zgłoszenia z linkami zagrają po kolei, tak jak na liście poniżej. Całe utwory słychać zwykle po zalogowaniu do Spotify w tej przeglądarce, a bez tego krótkie fragmenty. Muzyka milknie po wyjściu z tej strony.' }))), box);
+    h('span.muted', { text: 'Czekające zgłoszenia z linkami zagrają po kolei, tak jak na liście poniżej, a playlisty w całości. Całe utwory słychać zwykle po zalogowaniu do Spotify w tej przeglądarce, a bez tego krótkie fragmenty. Muzyka milknie po wyjściu z tej strony.' }))), box);
 
   let order = []; // zagrane w tej rundzie, na końcu bieżące
   let known = [], now = null, frame = null, turn = 0, timer = 0, tail = 0, fails = 0;
-  let paused = false, moving = false, ready = false, heard = false, everHeard = false, peak = 0, songs = new Set();
+  let paused = false, moving = false, ready = false, heard = false, everHeard = false, peak = 0;
 
   const tell = (command) => frame?.contentWindow?.postMessage({ command }, SPOTIFY);
   const say = (text) => { hint.textContent = text; hint.hidden = !text; };
@@ -54,7 +49,7 @@ export function spotifyQueue({ signal, load, label, onChange, failed }) {
   /** Nowa ramka na każde zgłoszenie: zmiana adresu starej dopisywałaby się do historii przeglądarki. */
   function mount(r) {
     quiet();
-    now = r; moving = paused = ready = heard = false; peak = 0; songs = new Set();
+    now = r; moving = paused = ready = heard = false; peak = 0;
     order = [...order.filter((id) => id !== r.id), r.id];
     if (player.playing) player.pause();
     const l = label(r), total = Math.max(known.length, order.length);
@@ -102,8 +97,7 @@ export function spotifyQueue({ signal, load, label, onChange, failed }) {
   }
 
   function ended() {
-    const limit = +take.value;
-    if (now.spotify.kind !== 'playlist' || (limit && songs.size >= limit)) { next(); return; }
+    if (now.spotify.kind !== 'playlist') { next(); return; }
     if (!tail) tail = setTimeout(() => { tail = 0; next(); }, TAIL); // playlista sama przechodzi dalej, chyba że to był jej ostatni utwór
   }
   addEventListener('message', (e) => {
@@ -113,8 +107,6 @@ export function spotifyQueue({ signal, load, label, onChange, failed }) {
     if (type === 'error') fail();
     if (type === 'playback_started') {
       clearTimeout(tail); tail = 0; peak = 0;
-      songs.add(p.playingURI);
-      if (now.spotify.kind === 'playlist' && +take.value && songs.size > +take.value) next();
     }
     if (type !== 'playback_update' || moving) return;
     if (!p.isPaused && p.position > 0 && !heard) { heard = everHeard = true; fails = 0; clearTimeout(timer); say(''); }

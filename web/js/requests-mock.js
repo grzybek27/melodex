@@ -92,7 +92,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
   }
 
   // --- nagłośnienie: atrapa gra w pamięci, każdy utwór trwa 200 s ---
-  const sp = db.panel.speaker ||= { cfg: null, on: false, note: null, take: 3, again: true, order: [], start: 0, paused: null, filter: {} };
+  const sp = db.panel.speaker ||= { cfg: null, on: false, note: null, again: true, order: [], start: 0, paused: null, filter: {} };
   if (path === '/api/settings/speaker') {
     if (!admin) return err(403, 'Tylko administrator');
     if (method === 'PUT') {
@@ -113,7 +113,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     };
     const fresh = () => all.find((x) => !sp.order.includes(x.id)), act = path.split('/')[4];
     if (method === 'PUT') {
-      for (const k of ['take', 'again']) if (k in body) sp[k] = body[k];
+      if ('again' in body) sp.again = body.again;
       if (body.on === false) Object.assign(sp, { on: false, note: null });
       else if (body.on || body.id) {
         if (!sp.cfg) return err(409, 'Nagłośnienie nie jest połączone');
@@ -128,7 +128,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     else if (sp.on && act === 'resume') { sp.start += Date.now() - sp.paused; sp.paused = null; }
     else if (sp.on && !sp.paused && Date.now() - sp.start > 200e3) go(fresh());
     const x = sp.on && s.items.find((y) => y.id === sp.order.at(-1));
-    return done(json({ configured: !!sp.cfg, on: sp.on, state: sp.on ? (sp.paused ? 'paused' : 'playing') : null, elsewhere: false, error: null, note: sp.note, take: sp.take, again: sp.again, done: sp.order.length, total: Math.max(all.length, sp.order.length),
+    return done(json({ configured: !!sp.cfg, on: sp.on, state: sp.on ? (sp.paused ? 'paused' : 'playing') : null, elsewhere: false, error: null, note: sp.note, again: sp.again, songs: x && x.spotify.kind === 'playlist' ? { at: 1, total: 48 } : null, done: sp.order.length, total: Math.max(all.length, sp.order.length),
       request: x ? { id: x.id, title: x.title, artist: x.artist, votes: votes(x), kind: x.spotify.kind, url: x.spotify.url } : null, song: x ? { title: x.spotify.title || x.title, artist: x.artist || 'Wykonawca ze Spotify', position: ((sp.paused || Date.now()) - sp.start) / 1000, length: 200 } : null }));
   }
   if (at('GET', '/api/requests')) {

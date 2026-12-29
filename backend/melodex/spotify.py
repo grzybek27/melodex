@@ -1,6 +1,7 @@
 """Link do utworu albo playlisty w Spotify przy zgłoszeniu: rozpoznanie i sprawdzenie, czy istnieje. Kontrakt: docs/API.md.
 
 Pyta publiczną usługę oEmbed (bez klucza i konta) zawsze pod tym samym adresem, a wysyła tylko rodzaj i 22-znakowy numer.
+Przy odsłuchu czyta też publiczną stronę playlisty, żeby wiedzieć, ile ma utworów.
 Numer utworu zapisujemy sam, a playlisty z przedrostkiem: „playlist:<numer>”.
 """
 from __future__ import annotations
@@ -10,12 +11,14 @@ import json
 import re
 import threading
 import time
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from .text import _key, fold, song_key
 
 HOST = "open.spotify.com"
 TIMEOUT, MAX_ANSWER, KEEP, KEEP_MAX = 5.0, 65536, 600, 500
+MAX_PAGE, LISTED = 5_000_000, 100       # strona playlisty wymienia najwyżej 100 utworów, a pełną liczbę podaje osobno
 _ID = re.compile(r"[0-9A-Za-z]{22}")
 _KINDS = {"album": "albumu", "artist": "wykonawcy", "episode": "podcastu", "show": "podcastu", "user": "profilu"}
 LIST = "playlist:"
@@ -81,6 +84,50 @@ def _get(ref: str) -> tuple[int, bytes]:
         return r.status, r.read(MAX_ANSWER + 1)
     finally:
         conn.close()
+
+
+def _page(path: str) -> str:
+    conn = http.client.HTTPSConnection(HOST, timeout=TIMEOUT)
+    try:
+        conn.request("GET", path, headers={"Accept": "text/html", "User-Agent": "Melodex", "Connection": "close"})
+        r = conn.getresponse()
+        raw = r.read(MAX_PAGE + 1)
+        if r.status != 200 or len(raw) > MAX_PAGE:
+            raise ValueError(f"odpowiedź {r.status}")
+        return raw.decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise Unavailable from exc
+    finally:
+        conn.close()
+
+
+class Contents(NamedTuple):
+    """Co jest w playliście. `total`: ile utworów zagra. `ids` i `titles` tylko wtedy, gdy znamy je wszystkie."""
+    total: int
+    ids: frozenset[str] = frozenset()
+    titles: frozenset[str] = frozenset()
+
+    def foreign(self, url: str, title: str) -> bool:
+        """Na pewno spoza playlisty. Spotify podaje czasem inny numer tego samego nagrania, więc liczy się też tytuł."""
+        return bool(self.ids) and url.rsplit("/", 1)[-1] not in self.ids and (song_key(title) or fold(title)) not in self.titles
+
+
+def contents(ref: str) -> Contents | None:
+    """Zawartość publicznej playlisty; None, gdy Spotify jej teraz nie podaje."""
+    try:
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', _page(f"/embed/{_path(ref)}"), re.S)
+        rows = json.loads(m[1])["props"]["pageProps"]["state"]["data"]["entity"]["trackList"]
+        songs = [r for r in rows if r.get("isPlayable", True)]      # niedostępne Spotify przeskakuje
+        if 0 < len(rows) < LISTED:
+            return Contents(len(songs), frozenset(str(r["uri"]).rsplit(":", 1)[-1] for r in songs),
+                            frozenset(song_key(str(r["title"])) or fold(str(r["title"])) for r in songs)) if songs else None
+    except (Unavailable, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    try:
+        m = re.search(r'<meta name="music:song_count" content="(\d{1,6})"', _page(f"/{_path(ref)}"))
+    except Unavailable:
+        return None
+    return Contents(int(m[1])) if m and int(m[1]) else None
 
 
 _known: dict[str, tuple[float, str | None]] = {}

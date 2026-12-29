@@ -18,7 +18,6 @@ class Control(BaseModel):
     status: Literal["new", "talks", "added", "rejected", ""] = ""
     q: str = Field("", max_length=1000)
     sort: Literal["votes", "newest"] = "votes"
-    take: Literal[1, 3, 5, 10, 20] | None = None
     again: bool | None = None
 
 
@@ -84,9 +83,8 @@ def register(app: FastAPI) -> None:
 
     @app.put("/api/requests/speaker", dependencies=staff)
     def control(body: Control, response: Response, conn=Depends(get_conn)):
-        changes = {k: v for k, v in (("take", body.take), ("again", body.again)) if v is not None}
-        if changes:
-            db.set_setting(conn, speaker.OPTIONS, {**speaker.options(conn), **changes})
+        if body.again is not None:
+            db.set_setting(conn, speaker.OPTIONS, {"again": body.again})
         if body.on is False:
             S.turn_off()
         elif body.on or body.id is not None:

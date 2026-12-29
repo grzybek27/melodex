@@ -1,13 +1,12 @@
 // Odsłuch zgłoszeń. Z połączonym odtwarzaczem gra serwer przez nagłośnienie, a ta strona jest tylko pilotem; bez niego gra przeglądarka (spotify-queue.js).
 import { accounts } from '../accounts-api.js';
-import { h, fmtNum, fmtTime, plural } from '../util.js';
+import { h, fmtNum, fmtTime } from '../util.js';
 import { icon } from './icons.js';
 import { toast } from './toast.js';
 import { playlistBadge } from './spotify-link.js';
 import { spotifyQueue } from './spotify-queue.js';
 
 const BUSY = 2000, IDLE = 15000;    // drugi komputer też może włączyć odsłuch, więc pytamy i wtedy, gdy nic nie gra
-const TAKE = [1, 3, 5, 10, 20];
 export const SPEAKER_CHANGED = 'melodex:speaker';
 
 /** filter() -> {q, status, sort} listy; connect(): przejście do połączenia, tylko u administratora. Reszta jak w spotifyQueue. */
@@ -44,16 +43,14 @@ function remote({ signal, filter, first, label, onChange, failed }) {
   const prevBtn = btn('spotify-queue-prev', 'prev', 'Poprzednie', () => send(() => accounts.speakerDo('previous')));
   const pauseBtn = btn('spotify-queue-pause', 'pause', 'Pauza', () => send(() => accounts.speakerDo(s.state === 'paused' ? 'resume' : 'pause')));
   const nextBtn = btn('spotify-queue-next', 'next', 'Następne', () => send(() => accounts.speakerDo('next')));
-  const take = h('select.field', { testid: 'spotify-queue-take', 'aria-label': 'Ile utworów zagrać z każdej playlisty' }, TAKE.map((n) => h('option', { value: n, text: plural(n, 'utwór', 'utwory', 'utworów') })));
   const again = h('input', { type: 'checkbox', testid: 'spotify-queue-again' });
-  take.addEventListener('change', () => send(() => accounts.setSpeaker({ take: +take.value })));
   again.addEventListener('change', () => send(() => accounts.setSpeaker({ again: again.checked })));
   const box = h('div.spotify-queue', { testid: 'spotify-queue-box', hidden: true }, where, name, votes, song, progress, hint,
     h('div.request-actions', prevBtn, pauseBtn, nextBtn),
-    h('div.spotify-queue-options', h('label', 'Z playlisty graj ', take), h('label.check-row', again, h('span', { text: 'Po ostatnim zacznij od nowa' }))));
+    h('div.spotify-queue-options', h('label.check-row', again, h('span', { text: 'Po ostatnim zacznij od nowa' }))));
   const note = h('p.note', { role: 'status', testid: 'speaker-note', hidden: true });
   const el = h('div', h('label.check-row', on, h('span', h('b', { text: 'Odtwarzaj zgłoszenia przez nagłośnienie' }),
-    h('span.muted', { text: 'Czekające zgłoszenia z linkami do Spotify zagrają po kolei z głośników podłączonych do serwera, tak jak na liście poniżej. Muzyka gra dalej po zamknięciu tej strony, dopóki ktoś z obsługi jej nie wyłączy.' }))), note, box);
+    h('span.muted', { text: 'Czekające zgłoszenia z linkami do Spotify zagrają po kolei z głośników podłączonych do serwera, tak jak na liście poniżej, a playlisty w całości. Muzyka gra dalej po zamknięciu tej strony, dopóki ktoś z obsługi jej nie wyłączy.' }))), note, box);
 
   let s = first, at = Date.now(), timer = 0, turn = 0, closed = false;
   const tick = () => {
@@ -67,13 +64,12 @@ function remote({ signal, filter, first, label, onChange, failed }) {
     on.checked = s.on;
     note.textContent = s.on ? '' : s.note || ''; note.hidden = s.on || !s.note;
     box.hidden = !s.on;
-    if (document.activeElement !== take) take.value = String(s.take);
     again.checked = s.again;
     const r = s.request;
     onChange(s.on && r ? r.id : null);
     if (s.on) {
       const l = r && label(r);
-      where.textContent = r ? `${fmtNum(s.done)} z ${fmtNum(s.total)}` : 'Wybieranie zgłoszenia…';
+      where.textContent = r ? `${fmtNum(s.done)} z ${fmtNum(s.total)}${s.songs ? ` · utwór ${fmtNum(s.songs.at)}${s.songs.total ? ` z ${fmtNum(s.songs.total)}` : ''} z playlisty` : ''}` : 'Wybieranie zgłoszenia…';
       name.replaceChildren(...(r ? [h('b', { testid: 'spotify-queue-name', text: l.name }), r.kind === 'playlist' && playlistBadge({ spotify: { kind: r.kind } })].filter(Boolean) : []));
       votes.textContent = l?.votes || '';
       song.textContent = s.song ? `Teraz gra: ${[s.song.artist, s.song.title].filter(Boolean).join(' – ')}` : s.state === 'starting' && r ? 'Włączanie…' : '';

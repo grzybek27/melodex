@@ -89,6 +89,7 @@ def player():
 def shop(admin, ola, player, monkeypatch):
     for name, value in {"POLL": 0.02, "START": 0.4, "SETTLE": 0.0, "SETTLE_LIST": 0.0, "STRANGE": 0.15, "QUIET": 0.15, "OFFLINE": 0.6}.items():
         monkeypatch.setattr(speaker, name, value)
+    monkeypatch.setattr(spotify, "contents", lambda ref: None)
     monkeypatch.setattr(spotify, "title", lambda ref: "Lista" if spotify.is_playlist(ref) else "Utwór")
     r = admin.put("/api/settings/speaker", json={"url": player.url + "/", **LOGIN})
     assert r.status_code == 200, r.text
@@ -155,7 +156,7 @@ def test_connection_is_checked_and_password_never_returned(admin, player):
 def test_requests_play_one_after_another_without_a_browser(shop, player):
     a, b = ask(shop, A, B)
     assert view(shop) == {"configured": True, "on": False, "state": None, "request": None, "song": None, "elsewhere": False, "done": 0, "total": 0,
-                          "error": None, "note": None, "take": 3, "again": True}
+                          "error": None, "note": None, "songs": None, "again": True}
     on(shop)
     played(shop, player, B)
     v = view(shop)
@@ -204,39 +205,91 @@ def test_buttons(shop, player):
     assert len(player.asked) == n
 
 
-def test_playlist_gives_way_after_the_chosen_number_of_songs(shop, player):
+def holds(monkeypatch, *links, total=None):
+    """Zawartość playlisty według Spotify."""
+    found = spotify.Contents(total or len(links), frozenset(x[-22:] for x in links), frozenset(x[-3:].lower() for x in links))
+    monkeypatch.setattr(spotify, "contents", lambda ref: found)
+
+
+def test_whole_playlist_plays_and_then_the_next_request(shop, player, monkeypatch):
+    holds(monkeypatch, P, B, C)
     a, p = ask(shop, A, P)
-    shop.put("/api/requests/speaker", json={"take": 3})
     on(shop)
     played(shop, player, P)
-    player.song(B)
+    assert view(shop)["songs"] == {"at": 1, "total": 3}
+    player.set(position=199)
     time.sleep(0.1)
+    player.song(B)
+    until(lambda: view(shop)["songs"]["at"] == 2)
     player.set(queue="break", state="paused", url=C, position=0)     # przerwa po drugim utworze
     time.sleep(0.3)
     assert view(shop)["state"] == "playing" and player.links == [P]
     shop.post("/api/requests/speaker/pause")
     assert player.asked[-1] == "queue True"
     player.song(C)
-    time.sleep(0.1)
+    until(lambda: view(shop)["songs"]["at"] == 3)
     assert player.links == [P]
-    player.set(queue="break", state="paused")                        # po trzecim nie czekamy na czwarty
+    player.set(queue="break", state="paused")                        # po ostatnim nie czekamy na dogrywane przez Spotify
     played(shop, player, P, A)
 
 
-def test_playlist_without_breaks_and_shorter_than_asked(shop, player):
+def test_playlist_without_breaks_and_of_unknown_length(shop, player, monkeypatch):
     ask(shop, A, P)
-    shop.put("/api/requests/speaker", json={"take": 1})
     on(shop)
     played(shop, player, P)
-    player.song(player.now["url"], position=199.5)
+    assert view(shop)["songs"] == {"at": 1, "total": None}
+    holds(monkeypatch, total=2)                                      # Spotify odpowiedziało dopiero przy drugim utworze
+    player.song(B)
+    until(lambda: view(shop)["songs"] == {"at": 2, "total": 2})
+    player.set(position=199.5)
     played(shop, player, P, A)
+    monkeypatch.setattr(spotify, "contents", lambda ref: None)
     player.set(state="finished")
     until(lambda: len(player.links) == 3 and view(shop)["state"] == "playing")
-    shop.put("/api/requests/speaker", json={"take": 20})
     player.song(P, position=198)
     time.sleep(0.1)
     player.set(state="paused", position=0)                           # koniec playlisty: cisza
     until(lambda: len(player.links) == 4)
+
+
+def test_music_from_outside_the_playlist(shop, player, monkeypatch):
+    holds(monkeypatch, P, B)
+    ask(shop, A, P)
+    on(shop)
+    played(shop, player, P)
+    time.sleep(0.1)
+    player.song(A.replace("A", "Z"), title=B[-3:])                   # inny numer tego samego nagrania
+    time.sleep(0.3)
+    assert view(shop)["on"]
+    player.song(C)
+    until(lambda: not view(shop)["on"])
+    assert "ktoś puścił" in view(shop)["note"] and player.asked == [P]
+
+
+def test_playlist_contents_from_the_public_page(monkeypatch):
+    rows = [{"uri": f"spotify:track:{x * 22}", "title": t, "isPlayable": ok} for x, t, ok in (("A", "Zażółć gęślą (Remix)", True), ("B", "Go", True), ("C", "Niedostępny", False))]
+    page = lambda rows: '<script id="__NEXT_DATA__" type="application/json">' + json.dumps({"props": {"pageProps": {"state": {"data": {"entity": {"trackList": rows}}}}}}) + "</script>"  # noqa: E731
+    asked = []
+
+    def serve(answers):
+        def get(path):
+            asked.append(path)
+            if path not in answers:
+                raise spotify.Unavailable
+            return answers[path]
+        monkeypatch.setattr(spotify, "_page", get)
+
+    ref, embed, full = "playlist:" + "P" * 22, "/embed/playlist/" + "P" * 22, "/playlist/" + "P" * 22
+    serve({embed: page(rows)})
+    found = spotify.contents(ref)
+    assert found.total == 2 and asked == [embed]
+    assert not found.foreign(A, "x") and not found.foreign(C, "Zażółć gęślą") and not found.foreign(C, "GO") and found.foreign(C, "Coś innego")
+    serve({embed: page(rows * 40), full: '<meta name="music:song_count" content="250"/>'})
+    found = spotify.contents(ref)
+    assert found.total == 250 and not found.foreign(C, "Coś innego")    # znamy tylko pierwsze sto, więc nic nie jest na pewno obce
+    for broken in ({}, {embed: "<html>"}, {embed: page([None])}, {full: '<meta name="music:song_count" content="0"/>'}):
+        serve(broken)
+        assert spotify.contents(ref) is None
 
 
 def test_someone_elses_music_wins(shop, player):
