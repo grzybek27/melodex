@@ -21,6 +21,7 @@ def lyrics(browser, q, mobile=False):
     name = "telefon" if mobile else "komputer"
     asked = []
     page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    q.go(page, "/?mock=1#/", 300)
     _as(page, q, OLA, "#/t/5")
     q.check(q.tid(page, "lyrics-panel").count() == 0, f"{name}: zwykłe konto nie widzi edytora")
     _as(page, q, ADMIN, "#/t/5")

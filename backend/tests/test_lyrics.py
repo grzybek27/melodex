@@ -12,7 +12,7 @@ from mutagen.id3 import ID3, SYLT, USLT
 from mutagen.mp4 import MP4
 
 from melodex import db, lyrics, search
-from test_api import by_title, client, library, sine, tracks  # noqa: F401 — fixture'y
+from test_api import by_title, client, library, login, sine, tracks  # noqa: F401 — fixture'y
 
 VERSE = "Zażółć gęślą jaźń o poranku\nniech żyje próba mikrofonu"
 LRC = "[ar:Ktoś]\n[by:Edytor]\n[00:01.50]Pierwszy wers próbny\n[00:03.00]\n[00:05.00][00:09.00]<00:05.10>Refren <00:05.60>testowy leci\n"
@@ -275,6 +275,7 @@ def test_old_library_is_filled_once(client):
 def test_admin_adds_text_from_scratch(client):
     """Wklejony tekst: zwykły bez czasów, LRC z czasami; po usunięciu od razu wraca tekst z pliku."""
     tid = by_title(client, "Boten Anna")["id"]
+    login(client)
     url = f"/api/tracks/{tid}/lyrics"
     got = client.put(url, json={"text": "\ufeff" + VERSE + "\n\n\n\nostatni wers"}).json()["lyrics"]
     assert (got["source"], got["lines"], got["text"]) == ("manual", [], VERSE + "\n\nostatni wers") and total(client, "tekst:poranku") == 1
