@@ -16,6 +16,7 @@ def preview(browser, q, mobile=False):
     q.go(page, "/?mock=1#/", 300)
     _as(page, q, OLA, "#/")
     q.check(tid("side-preview").count() == 0 and not tid("preview-bar").is_visible(), f"{name}: zwykłe konto nie ma podglądu")
+    q.check(not tid("nav-settings").is_visible(), f"{name}: zwykłe konto nie ma „Ustawień” w menu")
     _as(page, q, ADMIN, "#/settings/uzytkownicy")
 
     tid("preview-open").click(); expect(tid("preview-guest")).to_be_checked()
@@ -38,6 +39,7 @@ def preview(browser, q, mobile=False):
     q.check(page.evaluate("location.hash") == "#/", f"{name}: z ustawień podgląd prowadzi na stronę główną")
     expect(tid("preview-name")).to_have_text("gość"); expect(tid("login-link")).to_be_visible()
     q.check(tid("side-preview").count() == 0, f"{name}: gość nie widzi narzędzi administratora")
+    q.check(not tid("nav-settings").is_visible(), f"{name}: gość nie ma „Ustawień” w menu")
     _look(page, q, name, "pasek podglądu", "preview-2-pasek", BAR)
     looks(page, q, name, "preview-pasek", BAR)
     page.screenshot(path=q.OUT / f"preview-gosc-{name}.png")
@@ -68,7 +70,7 @@ def preview(browser, q, mobile=False):
     with page.expect_navigation():
         tid("preview-stop").click()
     page.wait_for_timeout(600)
-    expect(page.locator(BAR)).to_be_hidden()
+    expect(page.locator(BAR)).to_be_hidden(); expect(tid("nav-settings")).to_be_visible()
     if not mobile:
         expect(tid("side-preview")).to_be_visible(); tid("side-preview").click(); expect(page.locator(DIALOG)).to_be_visible(); page.keyboard.press("Escape")
         page.locator("#library-status").screenshot(path=q.OUT / "preview-stopka.png")
@@ -79,4 +81,6 @@ def preview(browser, q, mobile=False):
     q.go(page, "/?mock=1#/me/konto", 500); tid("logout").first.click(); page.wait_for_timeout(700)
     expect(page.locator(BAR)).to_be_hidden(); expect(tid("login-link")).to_be_visible()
     q.check(True, f"{name}: wylogowanie kończy podgląd")
+    fresh = q.new_ctx(browser, mobile); p2 = fresh.new_page(); q.attach(p2); q.go(p2, "/?mock=1&claim=1#/", 500)
+    q.check(q.tid(p2, "nav-settings").is_visible(), f"{name}: bez konta administratora „Ustawienia” są w menu, bo tam się je zakłada"); fresh.close()
     ctx.close()

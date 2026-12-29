@@ -40,7 +40,7 @@ def _plain(page, q, name):
     """Zwykłe konto i gość nie mają „Obsługi”, a stary układ menu się nie zmienia."""
     tid = lambda t: q.tid(page, t)  # noqa: E731
     _as(page, q, KASIA, "#/obsluga")
-    q.check("nie zajmuje się teraz" in page.locator("#view").inner_text() and not tid("nav-desk").is_visible() and tid("nav-settings").is_visible(), f"{name}: zwykłe konto nie ma „Obsługi”")
+    q.check("nie zajmuje się teraz" in page.locator("#view").inner_text() and not tid("nav-desk").is_visible() and not tid("nav-settings").is_visible(), f"{name}: zwykłe konto nie ma „Obsługi”")
     page.evaluate(CALL, ["POST", "/api/auth/logout"]); page.reload(wait_until="networkidle"); page.wait_for_timeout(400)
     q.check("obsluga" in tid("desk-login").get_attribute("href"), f"{name}: gość po zalogowaniu wraca do „Obsługi”")
 
@@ -165,7 +165,7 @@ def _areas(page, q, name):
     page.evaluate(CALL, ADMIN); page.evaluate(CALL, ["PUT", "/api/settings/support", {"on": False}]); set_()
     q.go(page, "/?mock=1#/", 200); q.go(page, "/?mock=1#/obsluga", 500); expect(tid("support-switched-off")).to_be_visible()
     page.evaluate(CALL, ADMIN); page.evaluate(CALL, ["PUT", "/api/settings/support", {"on": True}]); set_(on=False)
-    q.check(not tid("nav-desk").is_visible() and tid("nav-settings").is_visible() and "nie zajmuje się teraz" in page.locator("#view").inner_text(), f"{name}: po wyłączeniu pomocników konto jest zwykłe")
+    q.check(not tid("nav-desk").is_visible() and not tid("nav-settings").is_visible() and "nie zajmuje się teraz" in page.locator("#view").inner_text(), f"{name}: po wyłączeniu pomocników konto jest zwykłe")
     set_(on=True, support=True, requests=True, access=True, comments=True, emails=False)
 
 

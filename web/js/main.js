@@ -207,7 +207,7 @@ function initAlert() {
   draw();
 }
 
-// ---------- „Obsługa” zamiast „Ustawień” (tylko pomocnik) ----------
+// ---------- „Ustawienia” (tylko administrator) i „Obsługa” (tylko pomocnik) ----------
 function initDesk() {
   const settings = document.querySelector('#nav a[data-route="settings"]');
   const badge = h('span.news-badge', { testid: 'nav-desk-count', hidden: true });
@@ -215,12 +215,13 @@ function initDesk() {
   settings.after(desk);
   const draw = () => {
     const n = Object.values(session.desk?.waiting || {}).reduce((a, b) => a + b, 0);
-    settings.hidden = !!session.desk;
+    settings.hidden = !session.isAdmin && session.setup !== 'claim'; // przed założeniem konta administratora zakłada się je właśnie tam
     desk.hidden = !session.desk;
     badge.hidden = !n;
     badge.replaceChildren(h('span', { 'aria-hidden': 'true', text: n > 99 ? '99+' : String(n) }), h('span.sr-only', { text: `, ${n === 1 ? 'czeka 1 sprawa' : `czeka: ${plural(n, 'sprawa', 'sprawy', 'spraw')}`}` }));
   };
   session.addEventListener('desk', draw);
+  session.addEventListener('change', draw);
   draw();
 }
 
