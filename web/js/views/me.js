@@ -21,6 +21,7 @@ import { personal } from './me-prefs.js';
 import { notify } from './me-notify.js';
 import { messages } from './me-messages.js';
 import { trash } from './me-trash.js';
+import { karaokeRemote } from './me-karaoke.js';
 
 /** Zakładka -> rodzaje nowości z session.news. */
 const NEWS = { 'dla-ciebie': ['followed', 'watched'], zgloszenia: ['requests'], wiadomosci: ['support'] };
@@ -35,6 +36,7 @@ const TABS = [
   ['ulubione', 'Ulubione', 'heart', favorites],
   ['listy', 'Listy', 'queue', lists],
   ['historia', 'Historia', 'clock', history, ['history']],
+  ['karaoke', 'Karaoke na TV', 'mic', karaokeRemote, ['tv']],
   ['zgloszenia', 'Zgłoszenia', 'listAdd', requests, ['requests']],
   ['wiadomosci', 'Wiadomości', 'message', messages, ['support']],
   ['konto', 'Konto', 'user', account],

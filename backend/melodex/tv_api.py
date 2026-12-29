@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import access, accounts, auth, db, edits, mixes, pitch, processing, search, stems, tv, visibility
@@ -156,6 +156,11 @@ def register(app: FastAPI) -> None:
     def waiting(s: tv.Screen) -> dict:
         return {"paired": False, "code": s.code}
 
+    @app.get("/tv")
+    def short_address():
+        """Adres, który da się wpisać pilotem od telewizora."""
+        return RedirectResponse("/#/tv", status_code=307)
+
     @app.post("/api/tv")
     def open_screen(request: Request):
         """Nowy ekran z kodem albo dalszy ciąg tego samego, np. po odświeżeniu strony."""
@@ -183,7 +188,7 @@ def register(app: FastAPI) -> None:
             making = progress(conn, s) if track else None
             url = f"{COOKIE_PATH}/audio/{s.track_id}/{s.semitones}" if track and not s.held else None
             return private({"paired": True, "who": user["name"], "rev": s.rev, "track": track, "url": url, "semitones": s.semitones, "want": s.want, "progress": making,
-                            "vocals": s.vocals, "playing": s.playing, "seek": {"n": s.seeks, "to": s.seek_to}})
+                            "vocals": s.vocals, "playing": s.playing, "seek": {"n": s.seeks, "to": s.seek_to}, "position": s.position})
 
     def current(s: tv.Screen, track_id: int) -> None:
         if not s.account or s.track_id != track_id:

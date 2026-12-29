@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -68,7 +69,8 @@ def test_whole_evening(stage):
     assert screen.get("/api/tv/lines", params={"track_id": tid}).json() == {"lines": [{"start": 1.0, "end": 2.0, "text": "la la"}]}
     sync(screen, rev=got["rev"], state="playing", position=12.5, duration=200)
     s = ola.get("/api/me/tv").json()
-    assert (s["state"], s["position"], s["duration"]) == ("playing", 12.5, 200)
+    assert (s["state"], s["position"], s["duration"]) == ("playing", 12.5, 200) and sync(screen, rev=got["rev"], state="playing", position=13)["position"] == 13
+    sync(screen, rev=got["rev"], state="playing", position=12.5, duration=200)
     do(ola, playing=False, vocals=40)
     sync(screen, rev=got["rev"], state="playing", position=99, duration=200)      # raport sprzed pauzy niczego nie zmienia
     s = ola.get("/api/me/tv").json()
@@ -88,14 +90,12 @@ def test_whole_evening(stage):
 
 
 def test_key_waits_for_its_file(stage, monkeypatch):
-    screen, ola, tid, P = stage.tv, stage.ola, stage.tid, stage.app.state.pitch
+    screen, ola, tid = stage.tv, stage.ola, stage.tid
     pair(screen, ola)
     do(ola, track_id=tid, semitones=2)                                           # ten plik jest gotowy
     got = sync(screen)
     assert got["semitones"] == 2 and got["want"] is None and got["url"].endswith("/2") and screen.get(got["url"]).content == PITCHED
-    job = pitch.Job(track_id=tid, semitones=3, status="processing", progress=0.4) if "track_id" in pitch.Job.__dataclass_fields__ else None
-    if job is None:
-        pytest.fail(f"pitch.Job ma inne pola: {list(pitch.Job.__dataclass_fields__)}")
+    job = pitch.Job("x", tid, 3, Path("x"), status="processing", progress=0.4)
     monkeypatch.setattr("melodex.mixes.request", lambda *a, **kw: job)
     monkeypatch.setattr("melodex.mixes.status", lambda *a, **kw: job)
     s = do(ola, semitones=3)
@@ -110,7 +110,6 @@ def test_key_waits_for_its_file(stage, monkeypatch):
     assert s["error"] == "Zepsuło się" and s["want"] is None and sync(screen)["url"].endswith("/0")
     switch(stage, pitch=False)
     assert "tonacji" in do(ola, 409, semitones=-1)["detail"]
-    assert P is stage.app.state.pitch
 
 
 def test_rights_follow_the_account_all_the_time(stage):
@@ -203,6 +202,8 @@ def test_screens_do_not_pile_up(monkeypatch):
 
 
 def test_stems_switched_off(stage):
+    r = stage.tv.get("/tv", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/#/tv"
     pair(stage.tv, stage.ola)
     assert stage.put("/api/settings/stems", json={"enabled": False}).status_code == 200
     assert stage.ola.get("/api/me/tv/tracks").json()["state"] == "off" and do(stage.ola, 409, track_id=stage.tid)

@@ -124,6 +124,9 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
     syncPlayState();
   };
 
+  /** Karaoke na dużym ekranie: pilot w „Moja muzyka” od razu włącza ten utwór. */
+  const onTv = () => h('a.btn', { href: `#/me/karaoke?utwor=${t.id}`, testid: 'karaoke-tv' }, icon('expand'), 'Na telewizorze');
+
   async function offerKaraoke(mix) {
     let lines = [];
     try { ({ lines } = await api.karaoke(t.id, signal)); } catch (e) { if (e.name !== 'AbortError') console.warn(e); return; }
@@ -133,7 +136,7 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
       return;
     }
     let open = null;
-    mix.setKaraoke((variant, backing) => { open = openKaraoke(t, variant, lines, backing); });
+    mix.setKaraoke((variant, backing) => { open = openKaraoke(t, variant, lines, backing); }, session.features.has('tv') ? onTv() : null);
     cleanups.push(() => open?.close());
   }
 

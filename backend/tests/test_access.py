@@ -28,7 +28,7 @@ ROUTES = {
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",
              "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
              "GET /api/home", "GET /api/packs", "GET /api/packs/{pack_id}", "GET /api/packs/{pack_id}/cover", "GET /api/pages", "GET /api/pages/{slug}", "GET /api/brand", "GET /api/brand/logo", "GET /api/brand/icon/{kind}", "GET /api/brand/style.css",
-             "GET /u/{track_id}", "POST /api/tv", "POST /api/tv/sync", "DELETE /api/tv", "GET /api/tv/lines", "GET /api/tv/audio/{track_id}/{semitones}",  # ekran karaoke; bez połączenia z kontem 401 albo 409 (test_tv.py)
+             "GET /u/{track_id}", "GET /tv", "POST /api/tv", "POST /api/tv/sync", "DELETE /api/tv", "GET /api/tv/lines", "GET /api/tv/audio/{track_id}/{semitones}",  # ekran karaoke; bez połączenia z kontem 401 albo 409 (test_tv.py)
              "GET /api/digest/unsubscribe/{token}", "POST /api/digest/unsubscribe/{token}"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",

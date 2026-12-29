@@ -1,0 +1,62 @@
+/* Karaoke na telewizorze: ekran (.tv) i pilot (.remote) */
+.tv { position: fixed; inset: 0; z-index: 130; display: flex; flex-direction: column; min-width: 0; padding: clamp(12px, 2.2vw, 44px); background: var(--bg); color: var(--text); }
+.tv-head { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; }
+.tv-song { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-4); font-size: clamp(16px, 1.8vw, 34px); color: var(--text-2); overflow-wrap: anywhere; }
+.tv-song b { color: var(--text); }
+.tv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.tv-card { place-self: center; max-width: 1100px; text-align: center; font-size: clamp(17px, 2vw, 36px); line-height: 1.45; }
+.tv-card h1 { margin: 0 0 var(--s-4); font-size: clamp(28px, 4.4vw, 80px); line-height: 1.15; overflow-wrap: anywhere; }
+.tv-card p { margin: 0; color: var(--text-2); }
+.tv-card b { color: var(--text); }
+.tv-start { min-height: 56px; margin-top: var(--s-6); padding: 0 var(--s-6); font-size: clamp(17px, 1.8vw, 32px); }
+.tv-note .tv-start { margin: 0; }
+.tv-code { display: flex; justify-content: center; gap: .3em; margin: var(--s-4) 0 var(--s-5); font-size: clamp(56px, 13vw, 240px); font-weight: 800; line-height: 1.1; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.tv-lines { position: relative; min-height: 0; overflow: hidden; }
+.tv .kar-line { max-width: none; font-size: clamp(26px, 5.4vw, 120px); }
+.tv .kar-wait { font-size: clamp(40px, 7vw, 130px); }
+.tv-note { min-height: 1.5em; margin: var(--s-2) 0; text-align: center; font-size: clamp(16px, 1.8vw, 32px); color: var(--text-2); }
+.tv-foot { display: flex; align-items: center; gap: var(--s-4); font-size: clamp(13px, 1.2vw, 22px); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.tv-foot[hidden] { display: none; }
+.tv-progress { flex: 1; height: clamp(5px, .5vw, 10px); border-radius: var(--pill); background: var(--track); overflow: hidden; }
+.tv-progress i { display: block; height: 100%; width: 0; background: var(--accent-2-soft); }
+
+.remote-steps { margin: 0 0 var(--s-5); padding-left: 1.4em; line-height: 1.6; }
+.remote-steps li + li { margin-top: var(--s-2); }
+.remote-steps .copy-field { margin: var(--s-2) 0; }
+.remote-row { display: flex; gap: var(--s-3); max-width: 340px; }
+.remote-code { min-width: 0; font-size: 22px; font-weight: 700; letter-spacing: .1em; font-variant-numeric: tabular-nums; }
+.remote-form .field-error:empty { display: none; }
+.remote-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
+.remote-link { flex: 1 1 220px; margin: 0; font-weight: 650; color: var(--accent-2-soft); }
+.remote-link.warn { color: var(--warn); }
+.remote-now { margin-top: var(--s-4); }
+.remote-now[hidden] { display: none; }
+.remote-song { display: flex; align-items: center; gap: var(--s-4); }
+.remote-song > div:last-child { min-width: 0; display: grid; overflow-wrap: anywhere; }
+.remote-song b { font-size: 19px; }
+.remote-art { flex: none; width: 64px; height: 64px; }
+.remote-art > * { width: 100%; height: 100%; }
+.remote-seek { display: flex; align-items: center; gap: var(--s-3); }
+.remote-seek .range { flex: 1; min-width: 0; height: 44px; }
+.remote-keys { display: flex; align-items: center; justify-content: center; gap: var(--s-5); margin: var(--s-2) 0 var(--s-4); }
+.remote-keys .play-btn { width: 68px; height: 68px; }
+.remote-keys .icon-btn { width: 48px; height: 48px; }
+.remote-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-6); }
+.remote-tools .mix-part { flex: 1 1 240px; }
+.remote-tools .mix-part .range { height: 44px; }
+.remote-tools .label { margin: 0; }
+.remote-tone-box { display: flex; align-items: center; gap: var(--s-3); }
+.remote-tone-box .btn { width: 48px; min-height: 44px; padding: 0; font-size: 22px; }
+.remote-tone { min-width: 96px; text-align: center; font-weight: 650; }
+.remote-pick .field { margin-bottom: var(--s-2); }
+.remote-list { margin: var(--s-2) 0; padding: 0; list-style: none; }
+.remote-pick-btn { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 56px; padding: var(--s-2); border-radius: var(--radius); text-align: left; color: var(--text); }
+.remote-pick-btn:hover { background: var(--hover); }
+.remote-pick-btn > :first-child { flex: none; width: 44px; height: 44px; }
+.remote-pick-btn > .ico { flex: none; color: var(--text-2); }
+.remote-names { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.remote-list .on .remote-pick-btn { background: var(--surface-3); }
+.remote-list .on b { color: var(--accent-soft); }
+@media (max-width: 767px) {
+  .remote-form .btn, .remote-form .field, .remote-top .btn, .remote-pick > .field, .remote-pick > .btn, .remote .copy-field .btn, .remote .copy-field .field { min-height: 44px; font-size: 16px; }
+}

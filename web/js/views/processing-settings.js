@@ -21,6 +21,7 @@ const FEATURES = [
   ['metronome', 'Metronom i odliczanie dla użytkowników', 'Stukanie w rytm utworu i takt odliczania przed startem. Rytm liczy się dopiero przy pierwszym użyciu, około minuty na utwór.'],
   ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],
+  ['tv', 'Karaoke na telewizorze', 'Duży tekst na drugim ekranie, a telefon klienta jako pilot. Działa razem z karaoke dla użytkowników. Klient wpisuje w telefonie kod z telewizora, a ekran gra tylko wybrany przez niego utwór.'],
   ['mixdown', 'Pobieranie własnego miksu dla użytkowników', 'Plik z głośnością wokalu i podkładu oraz tonacją ustawionymi w mikserze.'],
   ['clean', 'Odtwarzanie bez niepożądanych treści', 'Wokal cichnie na czas wulgaryzmów i innych niepożądanych treści, a muzyka gra dalej. Dla wszystkich, bez pobierania, także w demie. Wymaga separacji i rozpoznawania tekstu.'],
   ['cleanmix', 'Pobieranie bez niepożądanych treści', 'Plik z wyciszonymi miejscami, np. o seksie albo przemocy, dla kont z dostępem do pełnych utworów.'],

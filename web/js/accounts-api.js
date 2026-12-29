@@ -152,6 +152,16 @@ export const accounts = {
   myRequests: (signal) => req('/api/me/requests', { signal }),
   requestsSeen: () => req('/api/me/requests/seen', { method: 'POST' }),
   requests: ({ q = '', status = '', sort = 'votes', limit = 20, offset = 0, playable = false } = {}, signal) => req(`/api/requests?${new URLSearchParams({ q, sort, limit, offset, ...(status ? { status } : {}), ...(playable ? { playable } : {}) })}`, { signal }),
+  // Karaoke na telewizorze: ekran (tv…) i pilot (remote…)
+  tvOpen: () => req('/api/tv', { method: 'POST' }),
+  tvSync: (d, signal) => req('/api/tv/sync', { ...json('POST', d), signal }),
+  tvLines: (id, signal) => req(`/api/tv/lines?track_id=${id}`, { signal }),
+  tvClose: () => req('/api/tv', { method: 'DELETE' }),
+  remote: (signal) => req('/api/me/tv', { signal }),
+  remotePair: (code) => req('/api/me/tv', json('POST', { code })),
+  remoteDo: (d) => req('/api/me/tv', json('PUT', d)),
+  remoteEnd: () => req('/api/me/tv', { method: 'DELETE' }),
+  remoteTracks: (q, offset, signal) => req(`/api/me/tv/tracks?${new URLSearchParams({ q, offset, limit: 50 })}`, { signal }),
   speaker: (signal) => req('/api/requests/speaker', { signal }),
   /** {link: {state, name, output, song, seen} | null}; `fresh` sprawdza od razu. */
   speakerStatus: (fresh, signal) => req(`/api/requests/speaker/status${fresh ? '?fresh=true' : ''}`, { signal }),

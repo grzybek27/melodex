@@ -41,6 +41,7 @@ import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-m
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix, reviewFetch } from './clean-mock.js';
 import { bpmFetch, beatsOf, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { mergesFetch, qualityFetch } from './quality-mock.js';
+import { tvFetch } from './tv-mock.js';
 import { labelsFetch, labelsOf, labelRule, labelWhere, labelCategories } from './labels-mock.js';
 import { artistMergesFetch } from './artist-merges-mock.js';
 import { matchesOf } from './matching-mock.js';
@@ -494,6 +495,8 @@ const stemModels = new Map(); // id utworu -> wybrany model
 // Rozpoznawanie tekstu (symulowane): 4 s na utwór, utwór 2 zawsze kończy się błędem.
 const asrJobs = new Map(), asrTexts = new Map(), asrManual = new Map(), asrModel = new Map();
 const ASR_MODELS = [{ id: 'cohere', name: 'Cohere Transcribe 2.0', ready: true, languages: ['en', 'pl'] }, { id: 'whisper', name: 'Whisper large-v3', ready: true, languages: [] }];
+/** Tekst z czasami; utwór 3 go nie ma. */
+const tvLines = (id) => (id === 3 ? [] : ASR_LINES.map((text, i) => ({ start: 2 + i * 2 + (i > 1 ? 8 : 0), end: 4 + i * 2 + (i > 1 ? 8 : 0), text })));
 const ASR_LINES = ['Idę przed siebie, świt otwiera drzwi', 'Miasto jeszcze śpi, a ja liczę dni', 'Zostań tu ze mną, zanim zgaśnie noc', 'Zostań tu ze mną, mamy całą moc'];
 function lyricsState(t) {
   const start = asrJobs.get(t.id), p = start ? Math.min(1, (Date.now() - start) / 4000) : 0;
@@ -607,8 +610,9 @@ export async function mockFetch(input, init = {}) {
   }
   if ((m = /^\/api\/tracks\/(\d+)\/karaoke$/.exec(path))) {
     if (!offered('karaoke')) return err(403, 'Karaoke jest wyłączone');
-    return json({ lines: Number(m[1]) === 3 ? [] : ASR_LINES.map((text, i) => ({ start: 2 + i * 2 + (i > 1 ? 8 : 0), end: 4 + i * 2 + (i > 1 ? 8 : 0), text })) });
+    return json({ lines: tvLines(Number(m[1])) });
   }
+  if (/^\/api\/(me\/)?tv(\/|$)/.test(path)) return tvFetch({ path, method, body, url: u, json, err, empty, signedIn: signedIn(), offered: offered('tv'), full: canDownload(), tracks: visibleTracks().map(pub), stems: state.stems.enabled, lines: tvLines });
   // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
   if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvicw-]+))?$/.exec(path))) {
     if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');

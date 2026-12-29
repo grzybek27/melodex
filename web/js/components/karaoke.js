@@ -9,16 +9,36 @@ import { player } from '../player.js';
 const EARLY = 0.2;      // linijka zapala się chwilę przed śpiewem
 const LONG_BREAK = 5;   // w dłuższej przerwie pokazujemy odliczanie
 
-/** `backing(on)` tworzy przełącznik podkładu (mixer.js) albo null; po zmianie dostajemy nową wersję utworu. */
-export function openKaraoke(t, variant, lines, backing = null) {
-  const before = { ...player.levels };
+/** Tekst linijka po linijce i odliczanie w dłuższej przerwie; `draw(sekunda)` ustawia miejsce. Z `onPick` linijki są przyciskami. */
+export function lyricsView(lines, onPick = null) {
   const rows = lines.map((x) => {
-    const b = h('button.kar-line', { type: 'button', text: x.text, tabindex: '-1' });
-    b.addEventListener('click', () => { player.seek(Math.max(0, x.start - 0.5)); player.resume(); });
+    const b = onPick ? h('button.kar-line', { type: 'button', text: x.text, tabindex: '-1' }) : h('div.kar-line', { text: x.text });
+    if (onPick) b.addEventListener('click', () => onPick(x));
     return b;
   });
   const wait = h('div.kar-wait', { testid: 'karaoke-wait', 'aria-hidden': 'true' });
   const box = h('div.kar-lines', { testid: 'karaoke-lines', tabindex: '0', 'aria-label': 'Tekst piosenki' }, rows);
+  let now = -2;
+  const draw = (at) => {
+    let i = -1;
+    while (i + 1 < lines.length && lines[i + 1].start - EARLY <= at) i++;
+    const next = lines[i + 1], quiet = i < 0 || at > lines[i].end + 0.5;
+    const left = next ? next.start - at : 0;
+    wait.textContent = quiet && next && next.start - (i < 0 ? 0 : lines[i].end) > LONG_BREAK && left > 0.5 ? String(Math.ceil(left)) : '';
+    rows.forEach((r, n) => { r.classList.toggle('now', n === i && !quiet); r.classList.toggle('past', n < i || (n === i && quiet)); });
+    const focus = quiet && next ? i + 1 : Math.max(0, i);
+    if (focus === now) return;
+    now = focus;
+    const r = rows[focus];
+    box.scrollTo({ top: r.offsetTop - box.clientHeight / 2 + r.offsetHeight / 2, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  };
+  return { els: [wait, box], draw };
+}
+
+/** `backing(on)` tworzy przełącznik podkładu (mixer.js) albo null; po zmianie dostajemy nową wersję utworu. */
+export function openKaraoke(t, variant, lines, backing = null) {
+  const before = { ...player.levels };
+  const text = lyricsView(lines, (x) => { player.seek(Math.max(0, x.start - 0.5)); player.resume(); });
   const seek = h('input.range', { type: 'range', min: '0', max: '1', step: 'any', value: '0', 'aria-label': 'Pozycja w utworze', testid: 'karaoke-seek' });
   const time = h('span.p-time');
   const vocals = partSlider('vocals', 'Wokal');
@@ -43,7 +63,7 @@ export function openKaraoke(t, variant, lines, backing = null) {
     },
   });
 
-  let now = -2, lock = null;
+  let lock = null;
   const draw = () => {
     const at = player.current && keyOf(player.current) === keyOf(variant) ? player.time : 0;
     if (!dragging) {
@@ -53,22 +73,12 @@ export function openKaraoke(t, variant, lines, backing = null) {
       time.textContent = `${fmtTime(at)} / ${fmtTime(player.duration)}`;
       seek.setAttribute('aria-valuetext', time.textContent);
     }
-    let i = -1;
-    while (i + 1 < lines.length && lines[i + 1].start - EARLY <= at) i++;
-    const next = lines[i + 1], quiet = i < 0 || at > lines[i].end + 0.5;
-    const left = next ? next.start - at : 0;
-    wait.textContent = quiet && next && next.start - (i < 0 ? 0 : lines[i].end) > LONG_BREAK && left > 0.5 ? String(Math.ceil(left)) : '';
-    rows.forEach((r, n) => { r.classList.toggle('now', n === i && !quiet); r.classList.toggle('past', n < i || (n === i && quiet)); });
-    const focus = quiet && next ? i + 1 : Math.max(0, i);
-    if (focus === now) return;
-    now = focus;
-    const r = rows[focus];
-    box.scrollTo({ top: r.offsetTop - box.clientHeight / 2 + r.offsetHeight / 2, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    text.draw(at);
   };
 
   const modal = openModal({
     title: `${t.artist} – ${t.title}`, testid: 'karaoke',
-    body: [wait, box],
+    body: text.els,
     footer: [play, seek, time, vocals.el, choice?.el, status, full].filter(Boolean),
     onClose() {
       clearInterval(timer);
