@@ -109,6 +109,7 @@
 .import-table th { position: sticky; top: 0; padding: var(--s-2) var(--s-3); background: var(--surface); color: var(--text-2); font-size: 13px; text-align: left; }
 .import-table td { padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line); overflow-wrap: anywhere; vertical-align: top; }
 .import-table .field-error { margin: 0; }
+@media (min-width: 768px) { .import-table td:nth-child(3) { min-width: 200px; } }
 [data-testid="users-import-result"] > .actions-inline { margin: var(--s-4) 0; }
 [data-testid="users-import"] .import-pick .btn { margin-top: var(--s-2); }
 @media (max-width: 767px) {
