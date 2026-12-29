@@ -10,4 +10,4 @@
 .label-new .form-field { flex: 1 1 0; min-width: 0; }
 .label-new :is(.field, .btn) { min-height: 44px; }
 .label-list .t-title { overflow-wrap: anywhere; white-space: normal; }
-@media (max-width: 767px) { .label-list .row-handle { width: 44px; height: 44px; } }
+@media (max-width: 767px) { .ph-actions [data-testid="labels-open"] { min-height: 44px; } .label-list .row-handle { width: 44px; height: 44px; } }

@@ -61,7 +61,8 @@ def _one(page, q, name):
     tid("labels-pick").nth(1).check(); tid("labels-new").fill("Do auta")
     _look(page, q, name, "okno etykiet", "labels-2-okno", DIALOG)
     tid("labels-save").click(); expect(tid("labels-dialog")).to_have_count(0); expect(tid("track-label")).to_have_text(["Wesele", "Do auta"]); expect(tid("labels-open")).to_be_focused()
-    _look(page, q, name, "strona utworu z etykietami", "labels-3-utwor", HERO)
+    _look(page, q, name, "znaczki", "labels-3-znaczki", "[data-testid=track-labels]"); page.locator(HERO).screenshot(path=q.OUT / f"labels-utwor-{name}.png")
+    q.check(name != "telefon" or tid("labels-open").bounding_box()["height"] >= 43.5, f"{name}: przycisk „Etykiety” jest dość duży")
     page.locator(".toast button").last.click(); _toast(page, "Przywrócono"); expect(tid("track-label")).to_have_count(0)
     tid("labels-open").click(); tid("labels-pick").nth(1).check(); tid("labels-save").click(); expect(tid("track-label")).to_have_text(["Wesele"])
     tid("labels-open").click(); tid("labels-save").click(); _toast(page, "Nic się nie zmieniło")
@@ -117,4 +118,4 @@ def _off(page, q, name):
 
 def _login(page, who):
     page.evaluate("""async (call) => { const at = (f) => import(new URL(f, document.querySelector('script[type=module]').src).href);
-        const { api } = await at('api.js'), { session } = await at('session.js'); await fetch(call[1], { method: call[0], headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(call[2]) }); api.invalidate(); await session.refresh(); }""", who)
+        const { api, req } = await at('api.js'), { session } = await at('session.js'); await req(call[1], { method: call[0], headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(call[2]) }); api.invalidate(); await session.refresh(); }""", who)
