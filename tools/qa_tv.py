@@ -70,11 +70,12 @@ def _sing(page, screen, q, name):
 
 def _key(page, screen, q, name):
     tid, on, sound = (lambda t: q.tid(page, t)), (lambda t: q.tid(screen, t)), (lambda: screen.evaluate(SOUND))
-    before = sound()
-    tid("remote-key-up").click(); expect(tid("remote-key")).to_contain_text("+1"); tid("remote-key-up").click(); expect(tid("remote-state")).to_contain_text("Przygotowuję tonację")
+    before, own = sound(), int(tid("remote-key").inner_text().split()[0])     # tonacja zapamiętana na koncie włączyła się sama
+    q.check(own == 2 and before["key"].endswith("#mix2"), f"{name}: zapamiętana tonacja od razu ({own})")
+    tid("remote-key-up").click(); expect(tid("remote-key")).to_contain_text("+3"); tid("remote-key-up").click(); expect(tid("remote-state")).to_contain_text("Przygotowuję tonację")
     q.check(sound()["playing"] and sound()["key"] == before["key"], f"{name}: do czasu gotowości gra stara tonacja")
-    expect(on("tv-song")).to_contain_text("+2", timeout=9000); screen.wait_for_timeout(700); s = sound()
-    q.check(s["key"].endswith("#mix2") and s["playing"] and s["t"] > before["t"], f"{name}: nowa tonacja gra dalej od tej samej chwili ({before['t']:.1f} → {s['t']:.1f})")
+    expect(on("tv-song")).to_contain_text("+4", timeout=9000); screen.wait_for_timeout(700); s = sound()
+    q.check(s["key"].endswith("#mix4") and s["playing"] and s["t"] > before["t"], f"{name}: nowa tonacja gra dalej od tej samej chwili ({before['t']:.1f} → {s['t']:.1f})")
 
 
 def _end(page, screen, q, name):
