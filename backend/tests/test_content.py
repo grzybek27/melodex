@@ -228,6 +228,106 @@ def test_switch_and_listeners(shop):
     assert work(shop) == 1                                   # w tle sprawdza się dalej
 
 
+# --- własny słownik -------------------------------------------------------------------------------
+
+WORDS = URL + "/words"
+
+
+@pytest.fixture(autouse=True)
+def builtin_only():
+    """Słownik jest wspólny dla procesu, więc nie może przejść do następnego testu."""
+    rules.use([], [])
+    yield
+    rules.use([], [])
+
+
+def own(mute=(), skip=()):
+    rules.use([(rules.entry(w), k) for w, k in mute], [rules.entry(w) for w in skip])
+
+
+def test_own_words_in_the_dictionary():
+    own([("Bimb*", "alcohol"), ("zły  Duch", "hate")])
+    text = "Mamy BIMBRU trochę\nto jest zły duch, bimber"
+    marks = [(h.kind, text.split("\n")[h.line][h.start:h.end], h.strong) for h in rules.find(text)]
+    assert sorted(marks) == [("alcohol", "BIMBRU", True), ("alcohol", "bimber", True), ("hate", "zły duch", True)] and found(text) == {"alcohol", "hate"}
+    assert found("zły duchowny") == set() and found("nic") == set()                          # całe słowa, gdy nie ma gwiazdki
+    own([("krew", "violence")])
+    assert found("krew") == {"violence"}                                                    # słabe słowo słownika staje się mocne
+
+
+def test_skipped_words_silence_only_themselves():
+    text = "polej wódki\nto wszystko kurwa nie ma sensu"
+    assert found(text) == {"alcohol", "vulgar"}
+    own(skip=["wodki"])
+    assert found(text) == {"vulgar"}
+    own(skip=["kurw*"])
+    assert found(text) == {"alcohol"} and found("o k***a") == {"vulgar"}
+    own([("kurwa", "vulgar")], ["wszystko kurwa"])
+    assert found(text) == {"alcohol", "vulgar"}                                             # dopisane przez administratora wygrywa
+
+
+def test_own_words_have_a_stable_number():
+    numbers = []
+    for mute, skip in ((), ()), ([("a b", "sex"), ("xy", "vulgar")], ["qw"]), ([("xy", "vulgar"), ("a b", "sex")], ["qw"]), ([("xy", "sex"), ("a b", "sex")], ["qw"]):
+        own(mute, skip)
+        numbers.append(rules.revision())
+    assert numbers[0] == 0 and numbers[1] == numbers[2] != numbers[3]
+
+
+@pytest.mark.parametrize("bad", ["*", "ab*", "a", "k*rwa", "a|b", "(x)", "żółw_2", "слово", "!!!"])
+def test_bad_entries(shop, bad):
+    r = shop.put(WORDS, json={"mute": [{"text": bad, "kind": "vulgar"}], "skip": []})
+    assert r.status_code == 422 and isinstance(r.json()["detail"], str) and shop.get(WORDS).json() == {"mute": [], "skip": []}
+    assert shop.get(WORDS + "/where", params={"text": bad}).status_code == 422
+
+
+def test_saving_checks_the_library_again(shop):
+    a, b = shop.ids[:2]
+    write(shop, a, RUDE); write(shop, b, CLEAN); work(shop)
+    body = {"mute": [{"text": " Czapla ", "kind": "hate"}, {"text": "czapla", "kind": "violence"}], "skip": ["wódk*"]}
+    r = shop.put(WORDS, json=body)
+    assert r.json() == {"mute": [{"text": "czapla", "kind": "violence"}], "skip": ["wódk*"]} == shop.get(WORDS).json()      # powtórzenie: liczy się ostatnie
+    assert shop.get(URL).json()["waiting"] == 2 and work(shop) == 2
+    assert state(shop, a)["kinds"] == ["vulgar", "violence"] and state(shop, b)["kinds"] == ["violence"]
+    assert shop.put(WORDS, json=r.json()).status_code == 200 and shop.get(URL).json()["waiting"] == 0      # bez zmian niczego nie sprawdza
+    r = shop.put(WORDS, json={"mute": [{"text": "czapla", "kind": "hate"}], "skip": ["CZAPLA"]})
+    assert r.status_code == 422 and "obu listach" in r.json()["detail"] and state(shop, b)["kinds"] == ["violence"]
+    now = rules.revision()
+    rules.use([], [])
+    from melodex.main import create_app
+    create_app(shop.app_settings, background=False)
+    assert rules.revision() == now != 0                                                     # po restarcie ten sam słownik
+    shop.put(WORDS, json={"mute": [], "skip": []}); work(shop)
+    assert state(shop, a)["kinds"] == ["vulgar", "alcohol"] and state(shop, b)["kinds"] == [] and rules.revision() == 0
+
+
+def test_change_during_a_check_is_not_lost(shop, monkeypatch):
+    a, C = shop.ids[0], shop.app.state.content
+    write(shop, a, CLEAN)
+    check = rules.check
+
+    def slow(text, hint=None):
+        out = check(text, hint)
+        monkeypatch.setattr(rules, "check", check)
+        assert shop.put(WORDS, json={"mute": [{"text": "czapla", "kind": "hate"}], "skip": []}).status_code == 200
+        return out
+
+    monkeypatch.setattr(rules, "check", slow)
+    with db.closing(db.connect(shop.app_settings.db_path)) as conn:
+        assert C.step(conn)
+    work(shop)
+    assert state(shop, a)["kinds"] == ["hate"]
+
+
+def test_where_a_word_is(shop):
+    a, b = shop.ids[:2]
+    write(shop, a, RUDE + "\nkoniec\nmusi być"); write(shop, b, CLEAN)
+    where = lambda text: shop.get(WORDS + "/where", params={"text": text}).json()  # noqa: E731
+    r = where("CZAPL*")
+    assert r["tracks"] == 2 and [s["line"] for s in r["samples"]] == ["Nad rzeką siedzi czapla, a woda płynie w dół"] and r["samples"][0]["track_id"] in (a, b)
+    assert where("koniec musi") == {"tracks": 0, "samples": []} == where("czap")              # wyrażenie na dwie linijki się nie liczy
+
+
 # --- migracja -----------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("version", [14, 13])

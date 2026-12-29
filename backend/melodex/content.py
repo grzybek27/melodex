@@ -16,6 +16,9 @@ from .scanner import utcnow
 
 log = logging.getLogger(__name__)
 
+OWN = "content_words"   # ustawienie: {"mute": [{"text", "kind"}], "skip": ["…"]}, wpisy tak, jak podał je administrator
+OWN_MAX = 300            # wpisów na każdej z dwóch list
+SAMPLES = 5
 POLL = 30.0              # tak często pytamy, czy przybyły teksty
 REST = 2                 # przerwa po utworze: krotność czasu pracy, czyli najwyżej 1/3 rdzenia
 QUOTES = 8               # tyle linijek na rodzaj widzi administrator
@@ -90,12 +93,75 @@ def _apply(conn: sqlite3.Connection, track_id: int) -> None:
                  "(SELECT found FROM track_content WHERE track_id = tracks.id)) WHERE id = ?", (track_id,))
 
 
+def own_words(conn: sqlite3.Connection) -> dict:
+    return {"mute": [], "skip": [], **db.get_setting(conn, OWN, {})}
+
+
+def _use(words: dict) -> None:
+    rules.use([(rules.entry(w["text"]), w["kind"]) for w in words["mute"]], [rules.entry(w) for w in words["skip"]])
+
+
+def checked_words(words: dict) -> dict:
+    """Bez powtórzeń i zbędnych spacji. ValueError, gdy wpis jest zły albo to samo słowo jest na obu listach."""
+    mute, skip = {}, {}
+    for w in words["mute"]:
+        mute[rules.entry(w["text"])] = {"text": " ".join(w["text"].split()), "kind": w["kind"]}
+    for w in words["skip"]:
+        key = rules.entry(w)
+        if key in mute:
+            raise ValueError(f"„{mute[key]['text']}” jest na obu listach")
+        skip[key] = " ".join(w.split())
+    order = lambda text: rules.fold(text)  # noqa: E731
+    return {"mute": sorted(mute.values(), key=lambda w: order(w["text"])), "skip": sorted(skip.values(), key=order)}
+
+
+def where(conn: sqlite3.Connection, word: str) -> dict:
+    """W ilu utworach jest to słowo i kilka linijek na przykład, zanim administrator je doda. Bez liter udających cyfry."""
+    pattern, tracks, samples = rules.pattern(word), 0, {}
+    for row in conn.execute("SELECT t.id, t.title, t.artist, l.text FROM lyrics l JOIN tracks t ON t.id = l.track_id ORDER BY t.plays DESC, t.id"):
+        # Najpierw cały tekst, bo to szybkie; wyrażenie rozbite na dwie linijki się nie liczy.
+        line = next((x.strip() for x in row["text"].split("\n") if pattern.search(rules.fold(x))), None) if pattern.search(rules.fold(row["text"])) else None
+        if line is None:
+            continue
+        tracks += 1
+        if len(samples) < SAMPLES:
+            samples.setdefault(line, {"track_id": row["id"], "title": row["title"], "artist": row["artist"], "line": line})
+    return {"tracks": tracks, "samples": list(samples.values())}
+
+
 class ContentService:
     """Jeden wątek, jeden utwór naraz."""
 
     def __init__(self, db_path: Path):
         self.db_path = db_path
         self._wake, self._stop = threading.Event(), threading.Event()
+        self._saving = threading.Lock()
+
+    def load(self) -> None:
+        """Własny słownik z bazy, raz przy starcie."""
+        try:
+            with db.closing(db.connect(self.db_path)) as conn:
+                _use(own_words(conn))
+        except (KeyError, TypeError, ValueError):       # np. kopia bazy z nowszej wersji
+            log.exception("Nie udało się wczytać własnego słownika")
+            rules.use([], [])
+
+    def save_words(self, conn: sqlite3.Connection, words: dict) -> dict:
+        """Zapisuje cały słownik i sprawdza bibliotekę od nowa. ValueError z powodem dla ludzi."""
+        words = checked_words(words)
+        with self._saving:
+            before = own_words(conn)
+            if words != before:
+                _use(words)         # przed zapisem: utwór sprawdzany w tej chwili nie zapisze już wyniku starego słownika
+                try:
+                    with db.transaction(conn):
+                        db.set_setting(conn, OWN, words)
+                        conn.execute("UPDATE track_content SET version = 0")
+                except BaseException:
+                    _use(before)
+                    raise
+                self._wake.set()
+        return words
 
     def start(self) -> None:
         threading.Thread(target=self._loop, name="melodex-content", daemon=True).start()
@@ -114,8 +180,11 @@ class ContentService:
         row = conn.execute(f"SELECT t.id, l.text, l.language {_PENDING} LIMIT 1").fetchone()
         if row is None:
             return False
+        own = rules.revision()
         found = rules.check(row["text"], row["language"])
         with db.transaction(conn):
+            if rules.revision() != own:     # słownik zmienił się w trakcie
+                return True
             # Tekst mógł się zmienić w trakcie: wtedy utwór zostaje w kolejce.
             saved = conn.execute("INSERT OR REPLACE INTO track_content(track_id, version, found, at) SELECT track_id, ?, ?, ? FROM lyrics WHERE track_id = ? AND text = ?",
                                  (rules.RULES_VERSION, found, utcnow(), row["id"], row["text"])).rowcount

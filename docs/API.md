@@ -928,7 +928,13 @@ Słuchacze dostają sam wynik w `Track.content`, bez cytatów, i tylko gdy `feat
 | GET 🔒 | `/api/tracks/{id}/content` | Content + `automatic` i `manual` (`{kinds, at}` albo `null`) + `hits`: linijki tekstu, z których wynika oznaczenie |
 | PUT 🔒 | `/api/tracks/{id}/content` | `{"kinds": ["sex"]}`: poprawka, która wygrywa z automatem także po zmianie tekstu; `[]` = nic takiego nie ma, `null` = wróć do automatu. Odpowiedź jak wyżej |
 | GET 🔒 | `/api/settings/content` | `{tracks, checked, clean, manual, waiting, no_text, language, found: {"vulgar": 12, …}}`, liczby utworów |
+| GET 🔒 | `/api/settings/content/words` | własny słownik: `{"mute": [{"text": "bimb*", "kind": "alcohol"}], "skip": ["sztuka"]}` |
+| PUT 🔒 | `/api/settings/content/words` | zawsze cały słownik, do 300 wpisów na liście; po zmianie wszystkie teksty sprawdzają się od nowa. `422` z powodem: zły wpis albo to samo słowo na obu listach |
+| GET 🔒 | `/api/settings/content/words/where?text=…` | `{"tracks": 4, "samples": [{track_id, title, artist, line}]}`: gdzie to słowo jest teraz, najwyżej 5 przykładów |
 | POST 🔒 | `/api/settings/content/check` | wszystkie teksty jeszcze raz, `202` i to samo co wyżej. Dotychczasowe wyniki obowiązują, dopóki nie zastąpią ich nowe |
+
+Wpis własnego słownika to całe słowo albo wyrażenie, bez różnicy w wielkości liter i polskich znakach; `*` na końcu słowa zastępuje dowolną końcówkę. `mute` wystarcza do oznaczenia utworu i wyciszenia tego słowa.
+Trafienie wbudowanego słownika, które zahacza o `skip`, przepada. Oznaczenia i miejsca ustalone ręcznie przez administratora mają pierwszeństwo przed oboma.
 
 `hits`: `[{"kind": "vulgar", "enough": true, "lines": [{"line": 5, "text": "…", "marks": [[13, 18]]}], "more": 0}]`. `marks` to miejsca w znakach Unicode; `enough: false` znaczy słabe poszlaki, za mało do oznaczenia.
 

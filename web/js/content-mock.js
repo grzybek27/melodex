@@ -7,6 +7,8 @@ const LINES = { vulgar: 'to jest zmyślona linijka i k***a tyle', sex: 'całą n
 const MARKS = { vulgar: [[27, 32]], sex: [[10, 14]], violence: [[0, 13], [16, 33]], drugs: [[0, 15], [29, 35]], alcohol: [[6, 11]], hate: [[0, 10]], selfharm: [[0, 15]] };
 export const CONTENT_HINT = 'możliwe wartości to „bez-wulgaryzmów”, „sprawdzona”, „niesprawdzona”, „czysta” albo rodzaj, np. „przemoc”';
 
+const SHORT = 'Przed gwiazdką muszą być co najmniej 3 litery';
+const own = { mute: [{ text: 'bimb*', kind: 'alcohol' }], skip: ['sztuka'] };
 const manual = new Map(); // id -> {kinds, at}
 let started = 0; // od kiedy trwa ponowne sprawdzanie
 const AT = '2026-12-24T09:30:00Z';
@@ -32,7 +34,7 @@ function describe(t) {
     hits: (kinds || []).map((kind) => ({ kind, enough: true, lines: [{ line: 3, text: LINES[kind], marks: MARKS[kind] }], more: kind === 'vulgar' ? 2 : 0 })) };
 }
 
-export function contentFetch({ path, method, body, tracks, json, err }) {
+export function contentFetch({ path, method, body, query, tracks, json, err }) {
   const m = /^\/api\/tracks\/(\d+)\/content$/.exec(path);
   if (m) {
     const t = tracks.find((x) => x.id === Number(m[1]));
@@ -41,6 +43,23 @@ export function contentFetch({ path, method, body, tracks, json, err }) {
       if (body.kinds) manual.set(t.id, { kinds: KINDS.filter((k) => body.kinds.includes(k)), at: new Date().toISOString() }); else manual.delete(t.id);
     }
     return json(describe(t));
+  }
+  if (path.endsWith('/words')) {
+    if (method === 'PUT') {
+      const both = body.mute.find((w) => body.skip.some((x) => fold(x) === fold(w.text)));
+      if ([...body.mute.map((w) => w.text), ...body.skip].some((x) => x.includes('*') && x.length < 4)) return err(422, SHORT);
+      if (both) return err(422, `„${both.text}” jest na obu listach`);
+      own.mute = [...new Map(body.mute.map((w) => [fold(w.text), w])).values()];
+      own.skip = [...new Map(body.skip.map((w) => [fold(w), w])).values()];
+      started = Date.now();
+    }
+    return json(structuredClone(own));
+  }
+  if (path.endsWith('/where')) {
+    const text = query.get('text');
+    if (text.includes('*') && text.replace('*', '').length < 3) return err(422, SHORT);
+    const t = tracks[0], none = text.length > 12;
+    return json(none ? { tracks: 0, samples: [] } : { tracks: 4, samples: [{ track_id: t.id, title: t.title, artist: t.artist, line: `zmyślona linijka, a w niej ${text}` }] });
   }
   if (method === 'POST') started = Date.now();
   const all = tracks.map(contentOf), done = all.filter((c) => c.checked);

@@ -145,6 +145,9 @@ export const api = {
   trackContent: (id, signal) => req(`/api/tracks/${id}/content`, { signal }),
   saveTrackContent: (id, kinds) => req(`/api/tracks/${id}/content`, json('PUT', { kinds })),
   contentSummary: (signal) => req('/api/settings/content', { signal }),
+  contentWords: (signal) => req('/api/settings/content/words', { signal }),
+  saveContentWords: (d) => req('/api/settings/content/words', json('PUT', d)),
+  whereWord: (text, signal) => req(`/api/settings/content/words/where?${new URLSearchParams({ text })}`, { signal }),
   checkContent: () => req('/api/settings/content/check', { method: 'POST' }),
   /** Kafle, wykonawcy i listy znają tylko id utworu, więc ich okładka nie ma wersji w adresie: podmieniamy ją w pamięci przeglądarki. */
   refreshCover: (id) => (mock ? null : Promise.allSettled([64, 150, 300, 400].map((size) => fetch(`/api/tracks/${id}/cover?size=${size}`, { cache: 'reload' })))),

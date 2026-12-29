@@ -713,7 +713,7 @@ export async function mockFetch(input, init = {}) {
   }
   if (/^\/api\/(settings\/content|tracks\/\d+\/content)/.test(path)) {
     const a = needAuth(); if (a) return a;
-    return contentFetch({ path, method, body, tracks: visibleTracks(), json, err });
+    return contentFetch({ path, method, body, query: u.searchParams, tracks: visibleTracks(), json, err });
   }
   if (path === '/api/settings/keys') {
     const a = needAuth(); if (a) return a;

@@ -155,8 +155,8 @@ def _decided(text: str) -> tuple[list[rules.Hit], set[str]]:
 
 
 @lru_cache(maxsize=64)
-def analyse(text: str, language: str | None, lines_json: str | None, words_json: str | None, manual: int | None, edits_json: str | None) -> Analysis:
-    """`manual`: rodzaje ustalone przez administratora (bity) albo None. Wynik zależy tylko od argumentów, więc zostaje w pamięci."""
+def analyse(text: str, language: str | None, lines_json: str | None, words_json: str | None, manual: int | None, edits_json: str | None, own: int = 0) -> Analysis:
+    """`manual`: rodzaje ustalone przez administratora (bity) albo None. `own`: numer własnego słownika (rules.revision()). Wynik zależy tylko od argumentów, więc zostaje w pamięci."""
     # Końce poprawiamy przy każdym słowie: źle zmierzone bywa zwłaszcza ostatnie w wersie, a ono też ma zniknąć.
     heard = [[(a, _end(a, b), word) for a, b, word in line] for line in json.loads(words_json or "[]") if line]
     heard_lines = [" ".join(w[2] for w in line) for line in heard]
@@ -276,7 +276,7 @@ class CleanService:
         text = conn.execute("SELECT text, lines, language FROM lyrics WHERE track_id = ?", (track["id"],)).fetchone()
         manual = conn.execute("SELECT kinds FROM content_manual WHERE track_id = ?", (track["id"],)).fetchone()
         a = analyse(text["text"] if text else "", text["language"] if text else None, text["lines"] if text else None,
-                    self._marked(conn, "track_words", "lines", track), manual[0] if manual else None, self._marked(conn, "clean_edits", "places", track))
+                    self._marked(conn, "track_words", "lines", track), manual[0] if manual else None, self._marked(conn, "clean_edits", "places", track), rules.revision())
         # Długość z tagów bywa zaniżona (MP3 o zmiennym bitrate bez nagłówka), a wtedy słowa z końca utworu zostałyby słyszalne.
         measured = conn.execute("SELECT seconds FROM track_demos WHERE track_id = ? AND mtime = ?", (track["id"], track["mtime"])).fetchone()
         return replace(a, length=max(track["duration"], a.length, measured and measured[0] or 0) if track["duration"] else 0.0)
@@ -496,12 +496,12 @@ class CleanService:
         done = self._seen[1] - busy if scope and self._seen[0] == scope.id else set()
         for r in rows:
             have = files.get((r["id"], int(r["mtime"])), set())
-            known = self._wanted.get(r["id"])
-            if known is None or known[0] != r["stamp"]:
+            known, stamp = self._wanted.get(r["id"]), f"{rules.revision()} {r['stamp']}"
+            if known is None or known[0] != stamp:
                 if time.monotonic() > until:        # duża biblioteka po restarcie: na razie wystarczy, że jakiś plik jest
                     known = ("", have)
                 else:
-                    known = self._wanted[r["id"]] = (r["stamp"], self._version(conn, r))
+                    known = self._wanted[r["id"]] = (stamp, self._version(conn, r))
             if known[1] is not None and not known[1] & have and r["id"] not in done:
                 out.append(r)
         return out

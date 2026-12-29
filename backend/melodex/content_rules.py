@@ -6,7 +6,9 @@ Wystarcza jedno mocne wyrażenie. Słabe (np. „krew”) znaczą coś dopiero r
 """
 from __future__ import annotations
 
+import json
 import re
+import zlib
 from collections import Counter
 from typing import NamedTuple
 
@@ -158,6 +160,53 @@ _LETTERS = {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a"
 _REPEATED = re.compile(r"([a-z])\1{2,}")
 
 
+# --- słownik administratora ----------------------------------------------------------------------
+
+ENTRY = re.compile(r"[a-z0-9]+\*?(?: [a-z0-9]+\*?)*")
+
+
+class Own(NamedTuple):
+    """Słowa dopisane przez administratora: `mute` zawsze się liczą, a trafienie słownika, które zahacza o `skip`, przepada."""
+    mute: dict[str, re.Pattern]
+    skip: re.Pattern | None
+    revision: int            # 0 = pusty słownik; po ponownym uruchomieniu ten sam słownik ma ten sam numer
+
+
+_own = Own({}, None, 0)
+
+
+def entry(text: str) -> str:
+    """Wpis tak, jak szuka go słownik: małe litery bez polskich znaków, słowa po jednej spacji, `*` na końcu słowa. ValueError z powodem dla ludzi."""
+    words = []
+    for word in re.sub(r"[-'’.,!?]+", " ", text).split():
+        plain, star = _plain(word.rstrip("*"))[0], "*" if word.endswith("*") else ""
+        if star and len(plain) < 3:
+            raise ValueError("Przed gwiazdką muszą być co najmniej 3 litery")
+        words.append(plain + star)
+    out = " ".join(words)
+    if len(out) < 2 or not ENTRY.fullmatch(out):
+        raise ValueError("Wpisz słowo albo wyrażenie z liter i cyfr; gwiazdka tylko na końcu słowa")
+    return out
+
+
+def use(mute: list[tuple[str, str]], skip: list[str]) -> None:
+    """Od teraz obowiązuje ten słownik: `mute` to pary (wpis, rodzaj), wpisy po entry()."""
+    global _own
+    kinds_of = {k: ",".join(sorted(word for word, kind in mute if kind == k)) for k in KINDS}
+    skipped = ",".join(sorted(skip))
+    revision = zlib.crc32(json.dumps([kinds_of, skipped]).encode()) or 1 if mute or skip else 0
+    _own = Own({k: _compile(words) for k, words in kinds_of.items() if words}, _compile(skipped), revision)
+
+
+def revision() -> int:
+    return _own.revision
+
+
+def pattern(word: str) -> re.Pattern:
+    """Do szukania jednego wpisu w tekście po fold()."""
+    return _compile(word)
+
+
 def _masked(line: str) -> list[tuple[int, int]]:
     out = []
     for m in _MASKED.finditer(line):
@@ -188,18 +237,21 @@ def _plain(line: str) -> tuple[str, list[int]]:
 
 def find(text: str) -> list[Hit]:
     """Wszystkie trafienia w tekście, także słabe; o wyniku rozstrzyga kinds()."""
-    hits, seen = [], {}
+    hits, seen, own = [], {}, _own
     for n, line in enumerate(text.split("\n")):
         if line in seen:      # refren: te same trafienia, bez szukania
             hits += [h._replace(line=n) for h in seen[line]]
             continue
         plain, origin = _plain(line)
-        found = [Hit("vulgar", n, origin[a], origin[b - 1] + 1, True) for a, b in _masked(plain)] if "*" in plain or "#" in plain else []
+        spared = [m.span() for m in own.skip.finditer(plain)] if own.skip else []
+        free = lambda a, b: not any(x < b and a < y for x, y in spared)  # noqa: B023, E731
+        found = [Hit("vulgar", n, origin[a], origin[b - 1] + 1, True) for a, b in _masked(plain) if free(a, b)] if "*" in plain or "#" in plain else []
         for kind, patterns in _PATTERNS.items():
             taken: list[tuple[int, int]] = []
-            for pattern, strong in zip(patterns, (True, False)):
-                for m in pattern.finditer(plain) if pattern else ():
-                    if not any(a < m.end() and m.start() < b for a, b in taken):
+            for expression, strong, mine in ((patterns[0], True, False), (own.mute.get(kind), True, True), (patterns[1], False, False)):
+                for m in expression.finditer(plain) if expression else ():
+                    # Własne słowo ma zniknąć całe, także wtedy, gdy wyrażenie ze słownika obejmuje tylko jego kawałek.
+                    if not (any(a <= m.start() and m.end() <= b for a, b in taken) if mine else any(a < m.end() and m.start() < b for a, b in taken) or not free(*m.span())):
                         taken.append(m.span())
                         found.append(Hit(kind, n, origin[m.start()], origin[m.end() - 1] + 1, strong))
         seen[line] = found
