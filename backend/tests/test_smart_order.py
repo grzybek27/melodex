@@ -137,6 +137,20 @@ def test_refusals(mine, admin):
     assert mine.post(u, json={}).status_code == 404 and not has()
 
 
+def test_missing_keys_are_ordered(mine, admin, ids):
+    with db.closing(db.connect(admin.app_settings.db_path)) as conn:
+        conn.execute("DELETE FROM track_keys WHERE track_id = ?", (ids[2],))
+        conn.commit()
+    r = mine.post(f"{mine.url}/smart-order", json={}).json()
+    assert r["waiting"] == 1 and r["after"] == 1                  # tempo się zgadza, a brak tonacji niczego nie przekreśla
+    for _ in range(300):
+        r = mine.post(f"{mine.url}/smart-order", json={}).json()
+        if not r["waiting"]:
+            break
+        time.sleep(0.1)
+    assert r["waiting"] == 0 and all(x["key"] for x in r["items"])
+
+
 def test_unsure_is_marked(mine, admin, ids):
     with db.closing(db.connect(admin.app_settings.db_path)) as conn:
         conn.execute("UPDATE tracks SET bpm_state = 0 WHERE id = ?", (ids[0],))

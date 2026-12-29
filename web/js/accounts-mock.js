@@ -279,8 +279,8 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
     if (m[2] === 'smart-order') {
       if (!offered('smart_order')) return err(404, 'Układanie kolejności listy jest wyłączone');
       return json(smartOrder(l.items.map((i) => {
-        const t = getTrack(i.track_id), k = t && switches.pitch ? (keyOf(t.id), keyOf(t.id).key) : null; // pierwsze pytanie atrapa zbywa „liczę”
-        return { item_id: i.item_id, key: k || null, bpm: t?.bpm?.value ?? null, sure: t?.bpm?.sure !== false };
+        const t = getTrack(i.track_id), k = t && switches.pitch ? keyOf(t.id) : null; // pierwsze pytanie zleca rozpoznanie, następne zna wynik
+        return { item_id: i.item_id, key: k?.key || null, waiting: k?.status === 'processing', bpm: t?.bpm?.value ?? null, sure: t?.bpm?.sure !== false };
       }), body));
     }
     if (m[2] === 'order') {

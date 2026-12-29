@@ -20,6 +20,8 @@ def order(browser, q, mobile=False):
     before = titles()
     tid("list-smart-order").click()
     expect(tid("order-row")).to_have_count(7)
+    q.check("zostało" in tid("order-waiting").inner_text(), f"{name}: {tid('order-waiting').inner_text()}")
+    expect(tid("order-waiting")).to_be_hidden(timeout=9000)
     q.check("z 6" in tid("order-summary").inner_text(), f"{name}: {tid('order-summary').inner_text()}")
     q.check("BPM" in tid("order-facts").first.inner_text() and "·" in tid("order-facts").first.inner_text(), f"{name}: przy utworach widać tonację i tempo")
     _look(page, q, name, "najlepsza kolejność", "kolejnosc", "[data-testid=order-dialog]")

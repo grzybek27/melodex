@@ -6,7 +6,7 @@ export function smartOrder(rows, { pace = 'even', keep_first: keep }) {
   const fits = (a, b) => !!(a.bpm && b.bpm && Math.abs(a.bpm / b.bpm - 1) <= 0.06), count = (x) => x.slice(1).filter((b, i) => fits(x[i], b)).length;
   const known = rows.filter((x, i) => x.bpm || (keep && !i)), rest = rows.filter((x) => !known.includes(x)), head = keep ? known.slice(0, 1) : [];
   const order = [...head, ...known.slice(head.length).sort((a, b) => (pace === 'falling' ? b.bpm - a.bpm : a.bpm - b.bpm)), ...rest];
-  return { items: order, unknown: rest.length, before: count(rows), after: count(order), of: Math.max(0, rows.length - 1), changed: order.some((x, i) => x !== rows[i]) };
+  return { items: order, unknown: rest.length, waiting: rows.filter((x) => x.waiting).length, before: count(rows), after: count(order), of: Math.max(0, rows.length - 1), changed: order.some((x, i) => x !== rows[i]) };
 }
 
 /** /api/tracks/{id}/retimed[/{name}] */

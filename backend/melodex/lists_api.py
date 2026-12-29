@@ -198,9 +198,10 @@ def register(app: FastAPI) -> None:
         if len(rows) > smart_order.MAX_ITEMS:
             raise HTTPException(422, f"Tak można ułożyć listę do {smart_order.MAX_ITEMS} utworów")
         songs = smart_order.load(conn, rows, on["pitch"], on["bpm"])
+        waiting = sum(app.state.keys.request(dict(t)) == "processing" for t in smart_order.without_key(conn, rows)) if on["pitch"] else 0
         found, by_id = smart_order.arrange(songs, body.pace, body.keep_first), {s.id: s for s in songs}
         order = found.pop("order")
-        return JSONResponse({"items": [smart_order.describe(by_id[i]) for i in order], **found, "changed": order != [s.id for s in songs]}, headers=NO_STORE)
+        return JSONResponse({"items": [smart_order.describe(by_id[i]) for i in order], **found, "waiting": waiting, "changed": order != [s.id for s in songs]}, headers=NO_STORE)
 
     @app.delete("/api/lists/{list_id}/membership", status_code=204)
     def leave(list_id: int = Depends(my_list), user=Depends(require_user), conn=Depends(get_conn)):

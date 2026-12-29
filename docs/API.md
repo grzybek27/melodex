@@ -1310,9 +1310,9 @@ Tam, gdzie części nie idą po sobie, serwer dosuwa początek następnej o najw
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST | `/api/lists/{id}/smart-order` | `{pace?: "even"\|"rising"\|"falling", keep_first?: bool}` -> `{items: [{item_id, key, bpm, sure}], before, after, of, unknown, changed}` |
+| POST | `/api/lists/{id}/smart-order` | `{pace?: "even"\|"rising"\|"falling", keep_first?: bool}` -> `{items: [{item_id, key, bpm, sure}], before, after, of, unknown, waiting, changed}` |
 
-Działa, gdy serwer zgłosi `"smart_order"` w `features`: dla każdego konta, na własnej i współtworzonej liście do 500 utworów. To sama propozycja, zapisuje ją dopiero `PUT /api/lists/{id}/order`. `before` i `after`: ile z `of` przejść pasuje teraz i po zmianie; przejście pasuje, gdy zgadza się i tonacja, i tempo, według tych samych zasad co w „Co pasuje do tego utworu”. `unknown`: ile utworów stoi na końcu, bo nie znamy ich tempa (przy `even`: ani tempa, ani tonacji). `sure: false`: tonacja albo tempo są niepewne. Tonacje ustawione na liście na występ nie są brane pod uwagę. `409`: wyłączone jest tempo utworów potrzebne do wybranego przebiegu albo i tempo, i tonacje.
+Działa, gdy serwer zgłosi `"smart_order"` w `features`: dla każdego konta, na własnej i współtworzonej liście do 500 utworów. To sama propozycja, zapisuje ją dopiero `PUT /api/lists/{id}/order`. `before` i `after`: ile z `of` przejść pasuje teraz i po zmianie; przejście pasuje, gdy zgadza się i tonacja, i tempo, według tych samych zasad co w „Co pasuje do tego utworu”; gdy jednej z tych cech nie znamy, liczy się druga. `waiting`: ile tonacji serwer dopiero rozpoznaje (zleca to samo zapytanie); dopóki nie jest zerem, warto zapytać ponownie. `unknown`: ile utworów stoi na końcu, bo nie znamy ich tempa (przy `even`: ani tempa, ani tonacji). `sure: false`: tonacja albo tempo są niepewne. Tonacje ustawione na liście na występ nie są brane pod uwagę. `409`: wyłączone jest tempo utworów potrzebne do wybranego przebiegu albo i tempo, i tonacje.
 
 ### Utwór w innym tempie
 

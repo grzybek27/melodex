@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -52,6 +53,15 @@ def load(conn: sqlite3.Connection, rows: list[sqlite3.Row], by_key: bool, by_tem
     return out
 
 
+def without_key(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[sqlite3.Row]:
+    """Utwory z listy, których tonacji jeszcze nie znamy, z plikiem na miejscu."""
+    ids, out = [r["track_id"] for r in rows], []
+    for at in range(0, len(ids), CHUNK):
+        part = ids[at:at + CHUNK]
+        out += conn.execute(f"SELECT t.* FROM tracks t LEFT JOIN track_keys k ON k.track_id = t.id WHERE t.id IN ({','.join('?' * len(part))}) AND NOT COALESCE({pairing._FRESH}, 0)", part)
+    return [r for r in out if Path(r["path"]).is_file()]
+
+
 def _place(key: Key) -> int:
     """Miejsce na kole kwintowym; tonacje równoległe (a-moll i C-dur) stoją w tym samym."""
     tonic, mode = key
@@ -78,8 +88,8 @@ def _tables(songs: list[Song]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     reach = np.log2(1 + pairing.SPREAD)
     near = np.nanmin(np.abs(np.stack([apart, apart - 1, apart + 1])), axis=0) if n else apart
     in_time = np.nan_to_num(near, nan=9.0) <= reach + 1e-9
-    no_key, no_time = not known.any(), not timed.any()     # wyłączona albo nieznana cecha nie przekreśla przejść
-    return tone, apart, (in_key | no_key) & (in_time | no_time) & (not (no_key and no_time))
+    paired = timed[:, None] & timed[None, :]
+    return tone, apart, (in_key | ~both) & (in_time | ~paired) & (both | paired)      # cecha nieznana nie przekreśla przejścia, jeśli zgadza się druga
 
 
 def _costs(songs: list[Song], pace: str) -> tuple[np.ndarray, np.ndarray]:
