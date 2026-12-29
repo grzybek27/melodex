@@ -22,6 +22,7 @@ const FEATURES = [
   ['mixdown', 'Pobieranie własnego miksu dla użytkowników', 'Plik z głośnością wokalu i podkładu oraz tonacją ustawionymi w mikserze.'],
   ['clean', 'Odtwarzanie bez niepożądanych treści', 'Wokal cichnie na czas wulgaryzmów i innych niepożądanych treści, a muzyka gra dalej. Dla wszystkich, bez pobierania, także w demie. Wymaga separacji i rozpoznawania tekstu.'],
   ['cleanmix', 'Pobieranie bez niepożądanych treści', 'Plik z wyciszonymi miejscami, np. o seksie albo przemocy, dla kont z dostępem do pełnych utworów.'],
+  ['clean_smooth', 'Wygładzanie', 'Dodatek do obu powyższych: przed wyciszonym miejscem śpiew łagodnie cichnie, a po nim łagodnie wraca, zamiast się urywać. Sąsiednie słowa są przez to trochę cichsze. Gotowe wersje zmienią się przy następnym odtworzeniu, jeśli kontener separacji ma jeszcze ich ścieżki.'],
   ['stage', 'Lista na występ', 'Widok własnej listy na scenę: tonacja, notatka i następny utwór. Dla każdego konta, bez tekstów piosenek.'],
   ['stage_text', 'Teksty na liście na występ', 'Pełne teksty wszystkich utworów z listy w widoku na scenę, dla kont z dostępem do pełnych utworów. Teksty chroni prawo autorskie, więc włącz tylko, jeśli wolno Ci je pokazywać.'],
 ];

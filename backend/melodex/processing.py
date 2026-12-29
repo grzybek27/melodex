@@ -49,6 +49,7 @@ class Scope:
 def features(conn) -> dict[str, bool]:
     own = db.get_setting(conn, "features", {})
     return {"demo": own.get("demo", True), "pitch": own.get("pitch", True), "content": own.get("content", True), "bpm": own.get("bpm", True),
+            "clean_smooth": own.get("clean_smooth", False),      # łagodne brzegi wyciszeń (clean.fit); dotyczy wszystkich, więc nie ma go w `features` kont
             "stems": {**stems.DEFAULTS, **db.get_setting(conn, "stems", {})}["enabled"], "lyrics": asr.config(conn)["enabled"],
             **{name: own.get(name, on) for name, on in LISTENER.items()}}
 
@@ -68,7 +69,7 @@ def set_features(conn, changes: dict[str, bool]) -> None:
         if name in changes:
             key = {"stems": "stems", "lyrics": "asr"}[name]
             db.set_setting(conn, key, {**db.get_setting(conn, key, {}), "enabled": changes[name]})
-    own = {k: v for k, v in changes.items() if k in ("demo", "pitch", "content", "bpm", *LISTENER)}
+    own = {k: v for k, v in changes.items() if k in ("demo", "pitch", "content", "bpm", "clean_smooth", *LISTENER)}
     if own:
         db.set_setting(conn, "features", {**db.get_setting(conn, "features", {}), **own})
 

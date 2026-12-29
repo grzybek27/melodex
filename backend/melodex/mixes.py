@@ -22,6 +22,7 @@ PREPARED = re.compile(r"(\d+)_(-?\d+)_\+0_v100i100(c\d+-[0-9a-f]{8})\.")     # c
 STEP = 5   # procent; drobniejsze kroki tylko mnożyłyby prawie takie same pliki
 RATE = 44100         # ścieżki z separacji mają zawsze tyle
 FADE = 0.03          # s; tyle trwa ściszenie i powrót wokalu, żeby nic nie trzasnęło
+SMOOTH = 0.25        # s; to samo przy włączonym wygładzaniu (clean_smooth): śpiew cichnie i wraca łagodnie
 KIND_NAMES = {"vulgar": "wulgaryzmy", "sex": "seks", "violence": "przemoc", "drugs": "narkotyki", "alcohol": "alkohol", "hate": "nienawiść", "selfharm": "samobójstwo"}
 
 
@@ -33,6 +34,7 @@ class Spec:
     clean: int = 0                                  # rodzaje treści do wyciszenia, bity z content_rules
     spans: tuple[tuple[float, float], ...] = ()     # kiedy wokal milczy, w sekundach
     levelled: bool = False                          # podkład wyrównany (instrumental_level) zamiast oryginalnego
+    fade: float = FADE                              # ile trwa ściszenie przed wyciszeniem i powrót po nim
 
     @property
     def name(self) -> str:
@@ -80,7 +82,7 @@ def parse(name: str) -> Spec | None:
 
 def version(spec: Spec) -> str:
     """Odcisk listy wyciszeń: inny tekst, słownik albo poprawka administratora daje nowy plik."""
-    return f"{zlib.crc32(repr((1, FADE, spec.spans)).encode()):08x}"
+    return f"{zlib.crc32(repr((1, spec.fade, spec.spans)).encode()):08x}"
 
 
 def muted(spec: Spec) -> str:
@@ -103,10 +105,11 @@ def extension(spec: Spec, track: dict) -> str:
     return pitch.output_ext(track["format"]) if spec.levels else "flac"
 
 
-def gain(spans: tuple[tuple[float, float], ...]) -> Iterator[bytes]:
+def gain(spans: tuple[tuple[float, float], ...], fade: float = FADE) -> Iterator[bytes]:
     """Głośność wokalu próbka po próbce (mono, f32le), bez końca: ffmpeg czyta ją z potoku tak długo, jak trwa nagranie.
-    Dzięki temu kilkaset wyciszeń nie wydłuża polecenia, a brzegi są gładkie i dokładne."""
-    n = round(FADE * RATE)
+    Dzięki temu kilkaset wyciszeń nie wydłuża polecenia, a brzegi są gładkie i dokładne.
+    W przerwie krótszej niż dwa brzegi wokal wraca tylko częściowo i od razu znów cichnie, bez skoku głośności."""
+    n = round(fade * RATE)
     down = array("f", (0.5 + 0.5 * math.cos(math.pi * (i + 1) / (n + 1)) for i in range(n)))
     up, block = array("f", reversed(down)), 1 << 16
     ones, zeros = array("f", [1.0]) * block, array("f", [0.0]) * block
@@ -116,14 +119,22 @@ def gain(spans: tuple[tuple[float, float], ...]) -> Iterator[bytes]:
             yield samples[:min(count, block)].tobytes()
             count -= block
 
-    at = 0
+    at = None       # koniec poprzedniego wyciszenia
     for a, b in spans:
         start, end = round(a * RATE), round(b * RATE)
-        yield from flat(ones, start - n - at)
-        yield down[max(0, n - (start - at)):].tobytes()
+        if at is None:
+            yield from flat(ones, start - n)
+            yield down[max(0, n - start):].tobytes()
+        else:
+            rise = min(n, (start - at) // 2)
+            fall = min(n, start - at - rise)
+            yield up[:rise].tobytes()
+            yield from flat(ones, start - at - rise - fall)
+            yield down[n - fall:].tobytes()
         yield from flat(zeros, end - start)
+        at = end
+    if at is not None:
         yield up.tobytes()
-        at = end + n
     while True:
         yield ones.tobytes()
 
@@ -161,14 +172,14 @@ def command(spec: Spec, track: dict, source: Path, out: Path, rubberband: bool, 
             "-metadata", f"title={track['title']} ({spec.label})", "-progress", "pipe:1", "-f", ext, str(out)]
 
 
-def fragment(worker: stems.StemsClient, track: dict, spans: tuple[tuple[float, float], ...], start: float, seconds: float, out: Path) -> None:
+def fragment(worker: stems.StemsClient, track: dict, spans: tuple[tuple[float, float], ...], start: float, seconds: float, out: Path, fade: float = FADE) -> None:
     """Sam fragment utworu z wyciszeniami `spans` (czasy całego utworu), dla dema. Plik z całymi ścieżkami istnieje tylko na czas cięcia."""
-    spec = Spec(0, (100, 100), spans=tuple((max(0.0, a - start), b - start) for a, b in spans))
+    spec = Spec(0, (100, 100), spans=tuple((max(0.0, a - start), b - start) for a, b in spans), fade=fade)
     source = out.with_suffix(".mix.part")
     try:
         worker.save(worker.key(track), "mix", source)
         pitch.PitchService.run_ffmpeg(pitch.Job(out.name, track["id"], 0, out), {"duration": seconds},
-                                      command(spec, track, source, out, False, (start, seconds)), gain(spec.spans) if spec.spans else None)
+                                      command(spec, track, source, out, False, (start, seconds)), gain(spec.spans, spec.fade) if spec.spans else None)
     finally:
         source.unlink(missing_ok=True)
 
@@ -187,7 +198,7 @@ def request(service: pitch.PitchService, worker: stems.StemsClient, track: dict,
                 if not base:
                     raise
                 mixed = True
-            service.run_ffmpeg(pending, track, command(spec, track, base if mixed else source, tmp, service.rubberband, mixed=mixed), gain(spec.spans) if spec.spans and not mixed else None)
+            service.run_ffmpeg(pending, track, command(spec, track, base if mixed else source, tmp, service.rubberband, mixed=mixed), gain(spec.spans, spec.fade) if spec.spans and not mixed else None)
         except stems.WorkerError as exc:
             raise pitch.Failed(exc.detail) from exc
         except stems.Offline as exc:

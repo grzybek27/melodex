@@ -1353,6 +1353,7 @@ Po zleceniu z drogimi krokami powstaje przy okazji wersja bez wszystkich znalezi
 Demo: `/demo?clean=true&kinds=vulgar&kinds=sex` i tak samo `/demo/info`; bez `kinds` chodzi o wulgaryzmy. Info ma dodatkowo `muted` i `unplaced` (dla samego fragmentu i całego utworu), `version` (zmienia się razem z wyciszeniami fragmentu, więc nadaje się do adresu), `message`, `present` jak wyżej i status `refused`, gdy nie wiadomo, co wyciszyć, albo brakuje czasów słów lub ścieżek (`409` przy pliku).
 Powstaje sam fragment, więc dowolny wybór rodzajów u gości nie zajmuje kolejki ani miejsca pełnych plików. Leży w pamięci dem i liczy się do jej limitu, a gdy w toku jest już 8 takich fragmentów, odpowiedź to `429`. Wybory różniące się dopiero poza fragmentem mają wspólny plik.
 Włączniki: `clean` (odtwarzanie bez dowolnych rodzajów, także dla gości; nie wymaga pobierania) i `cleanmix` (pobieranie, konta z pełnym dostępem); administrator ma oba zawsze. Gość nie dostaje `clean` w `features`, gdy sekcja `clean` jest ukryta na stronie utworu: tylko tam mógłby to wyłączyć.
+`clean_smooth` („Wygładzanie”, domyślnie wyłączone) wydłuża ściszenie i powrót wokalu z 0,03 do 0,25 s w plikach i demach dla wszystkich. Wyciszone miejsca się nie zmieniają. Po przełączeniu nowa wersja powstaje przy pierwszym odtworzeniu, o ile są ścieżki; bez nich dalej gra poprzednia, a przebieg na zapas gotowych plików nie robi od nowa.
 
 ## Funkcje i przygotowywanie na zapas 🔒
 
@@ -1372,7 +1373,7 @@ Kończy się, gdy zajęte jest 95% `kept_limit_mb` albo na dysku zostaje mniej n
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true,
-               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "matching": true, "voice": true},
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true},
                // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean, matching i voice także gości
                // (administrator ma je zawsze, a voice, gdy działa pitch); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once

@@ -146,7 +146,7 @@ def render(quad, tmp_path, spec, track=None):  # noqa: F811
     out = tmp_path / f"{spec.name}.out"
     rubber = "rubberband" in subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
     job = mixes.pitch.Job("k", 1, spec.semitones, out)
-    mixes.pitch.PitchService.run_ffmpeg(job, track, mixes.command(spec, track, quad, out, rubber), mixes.gain(spec.spans) if spec.spans else None)
+    mixes.pitch.PitchService.run_ffmpeg(job, track, mixes.command(spec, track, quad, out, rubber), mixes.gain(spec.spans, spec.fade) if spec.spans else None)
     return pcm(out.read_bytes(), tmp_path)
 
 
@@ -200,8 +200,8 @@ def test_three_hundred_places(quad, tmp_path):  # noqa: F811
 
 
 def test_gain_is_smooth():
-    def take(spans, seconds):
-        data, stream = b"", mixes.gain(spans)
+    def take(spans, seconds, fade=mixes.FADE):
+        data, stream = b"", mixes.gain(spans, fade)
         while len(data) < seconds * SR * 4:
             data += next(stream)
         return memoryview(data[:int(seconds * SR) * 4]).cast("f")
@@ -210,6 +210,19 @@ def test_gain_is_smooth():
         for a, b in spans:
             assert not any(x[round(a * SR):round(b * SR)])
         assert x[-1] == 1 and max(abs(p - q) for p, q in zip(x, x[1:])) < 0.002
+    close = ((0.1, 0.5), (0.8, 1.0), (1.301, 1.6), (3.0, 3.2))        # przerwy krótsze niż dwa brzegi
+    x = take(close, 5, mixes.SMOOTH)
+    assert all(not any(x[round(a * SR):round(b * SR)]) for a, b in close)
+    assert max(abs(p - q) for p, q in zip(x, x[1:])) < 0.0002 and 0.5 < max(x[round(0.5 * SR):round(0.8 * SR)]) < 0.9
+    assert x[round(2.2 * SR)] == x[-1] == 1 and 0.4 < x[round(2.875 * SR)] < 0.6 and 0.4 < x[round(3.325 * SR)] < 0.6
+
+
+def test_smoothing_only_softens_the_edges(quad, tmp_path):  # noqa: F811
+    plain, sharp, soft = (render(quad, tmp_path, mixes.Spec(0, None, V, s, fade=f)) for s, f in ((((100.0, 101.0),), mixes.FADE), (SPANS, mixes.FADE), (SPANS, mixes.SMOOTH)))
+    assert soft[2] == plain[2] and soft[3] == plain[3]
+    for a, b in SPANS:
+        assert peak(soft[0], a, b) == 0
+    assert peak(soft[0], 1.4, 1.46) < 0.35 * peak(sharp[0], 1.4, 1.46) and soft[0][:round(1.24 * SR)] == plain[0][:round(1.24 * SR)] and soft[0][round(3.36 * SR):] == plain[0][round(3.36 * SR):]
 
 
 def test_names():
@@ -889,6 +902,30 @@ def test_version_for_listeners_comes_by_itself(shop, monkeypatch, gone):
     else:
         assert finish(shop, url, **every)["status"] == "ready"
     assert sql(shop, "SELECT * FROM clean_jobs") == [] and Handler.state["sent"] == 1
+
+
+def test_smoothing_switch(shop):
+    """Nowe brzegi to nowy plik, ale gdy ścieżek już nie ma, dalej gra poprzedni; noc nie robi gotowych od nowa."""
+    Handler.state["ready"] = True
+    url, switch = f"{shop.base}/clean", "/api/settings/processing"
+    put = lambda on: shop.put(switch, json={"features": {"clean_smooth": on}}).json()["features"]["clean_smooth"]  # noqa: E731
+    assert shop.get(switch).json()["features"]["clean_smooth"] is False
+    shop.post(url, json={"kinds": EVERY})
+    sharp = finish(shop, url, kinds=EVERY)
+    turn(shop, 2)
+    jobs = dict(Handler.state["jobs"])
+    assert sharp["status"] == "ready" and put(True) is True
+    assert shop.get(switch).json()["library"]["left"]["clean"] == 0
+    fresh = shop.get(url, params={"kinds": EVERY}).json()
+    assert (fresh["status"], fresh["missing"], fresh["can_order"]) == ("none", [], True)        # zostaje sam miks
+    Handler.state["jobs"].clear()
+    old = shop.get(url, params={"kinds": EVERY}).json()
+    assert old["status"] == "ready" and old["url"] == sharp["url"] and shop.get(f"{shop.base}/demo", params={"clean": True}).status_code in (200, 202)
+    Handler.state["jobs"].update(jobs)
+    shop.post(url, json={"kinds": EVERY})
+    soft = finish(shop, url, kinds=EVERY)
+    assert soft["status"] == "ready" and soft["url"] != sharp["url"] and soft["muted"] == sharp["muted"] and Handler.state["sent"] == 1
+    assert put(False) is False and shop.get(url, params={"kinds": EVERY}).json()["url"] == sharp["url"]
 
 
 def test_order_goes_on_after_a_retry_elsewhere(shop):

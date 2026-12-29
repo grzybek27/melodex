@@ -260,7 +260,7 @@ class CleanService:
         self.on_done = lambda track, seconds, ok: None
         self._begun: dict[int, float] = {}                 # utwory zaczęte na zapas i kiedy
         self._seen: tuple[str, set[int]] = ("", set())     # przebieg i utwory, które już w nim były: nieudanych nie powtarza bez końca
-        self._wanted: dict[int, tuple[str, str | None]] = {}      # z czego wynika potrzebny plik i jego mixes.muted(); None = nie ma czego wyciszać
+        self._wanted: dict[int, tuple[str, set[str] | None]] = {}      # z czego wynika potrzebny plik i jego możliwe mixes.muted(); None = nie ma czego wyciszać
         self._cuts: dict[str, str] = {}                    # wycinane fragmenty demo: processing | error
         self._lock, self._cutting = threading.Lock(), threading.Lock()
 
@@ -282,8 +282,28 @@ class CleanService:
         return replace(a, length=max(track["duration"], a.length, measured and measured[0] or 0) if track["duration"] else 0.0)
 
     def spec(self, conn: sqlite3.Connection, track, spec: mixes.Spec) -> mixes.Spec:
-        a = self.analysis(conn, track)
-        return replace(narrow(a, spec), spans=a.spans(spec.clean))
+        return self.fit(conn, track, self.analysis(conn, track), spec)
+
+    def fit(self, conn: sqlite3.Connection, track, a: Analysis, spec: mixes.Spec) -> mixes.Spec:
+        """Zlecenie z miejscami wyciszeń i brzegami według włącznika „Wygładzanie”.
+        Po jego zmianie gotowy plik z poprzednimi brzegami dalej służy, gdy nie ma już ścieżek: nowy wymagałby rozdzielania od nowa."""
+        want, other = (replace(narrow(a, spec), spans=a.spans(spec.clean), fade=fade) for fade in self._fades(conn))
+        if not want.spans:
+            return replace(want, fade=mixes.FADE)
+        if self._made(track, want) or not self._made(track, other):
+            return want
+        try:
+            return want if stems.usable(self.worker.job(track)) else other
+        except (stems.Offline, stems.WorkerError):
+            return other
+
+    @staticmethod
+    def _fades(conn: sqlite3.Connection) -> tuple[float, float]:
+        """(wybrane, drugie)"""
+        return (mixes.SMOOTH, mixes.FADE) if db.get_setting(conn, "features", {}).get("clean_smooth", False) else (mixes.FADE, mixes.SMOOTH)
+
+    def _made(self, track, spec: mixes.Spec) -> bool:
+        return any((file := mixes.status(self.files, track, s, None)) and file.status == "ready" for s in {spec, replace(spec, semitones=0)} if not s.problem)
 
     def edits(self, conn: sqlite3.Connection, track) -> dict:
         return {"add": [], "skip": [], "done": [], **json.loads(self._marked(conn, "clean_edits", "places", track) or "{}")}
@@ -318,7 +338,7 @@ class CleanService:
         if not cfg["enabled"]:
             raise Problem("Separacja jest wyłączona.")
         out, spans = [], a.spans(spec.clean)
-        if self._base(track, replace(narrow(a, spec), spans=spans)):
+        if self._base(track, self.fit(conn, track, a, spec)):
             return out
         worker = self.worker.status()
         if not a.timed:
@@ -355,7 +375,7 @@ class CleanService:
         """status: unchecked | clean (nic nie znaleziono) | none | queued | processing | ready | error.
         Czasy słów i rozdzielenie są wspólne dla całego utworu, więc bez `shared=False` widać też postęp zlecenia innego wyboru rodzajów."""
         a, mask, name = self.analysis(conn, track), spec.clean, spec.name
-        spec = replace(narrow(a, spec), spans=a.spans(mask))    # zlecenie zostaje pod nazwą, pod którą je złożono (name)
+        spec = self.fit(conn, track, a, spec)    # zlecenie zostaje pod nazwą, pod którą je złożono (name)
         out = {"name": spec.name, "label": spec.label, "status": "none", "step": None, "progress": 0, "queue_position": 0, "found": a.found(mask), "present": a.found(rules.ALL),
                "muted": len(spec.spans), "unplaced": a.unplaced(mask), "missing": [], "can_order": False, "message": None}
         file = mixes.status(self.files, track, spec, None) if spec.spans else None
@@ -365,7 +385,7 @@ class CleanService:
             return {**out, "status": file.status, "step": "mix", "progress": round(file.progress, 3)}
         orders = dict(conn.execute("SELECT name, error FROM clean_jobs WHERE track_id = ?", (track["id"],)).fetchall())
         # Zlecenie innego wyboru rodzajów, z którego wyjdzie ten sam plik, jest też tym zleceniem.
-        same = [n for n, error in orders.items() if error is None and (n == name or (p := mixes.parse(n)) and narrow(a, p) == replace(spec, spans=()))]
+        same = [n for n, error in orders.items() if error is None and (n == name or (p := mixes.parse(n)) and narrow(a, p) == replace(spec, spans=(), fade=mixes.FADE))]
         if same:
             return {**out, "status": "queued", **self._steps.get((track["id"], name if name in same else same[0]), {})}
         if a.checked and not out["found"]:
@@ -479,19 +499,20 @@ class CleanService:
             known = self._wanted.get(r["id"])
             if known is None or known[0] != r["stamp"]:
                 if time.monotonic() > until:        # duża biblioteka po restarcie: na razie wystarczy, że jakiś plik jest
-                    known = ("", next(iter(have), ""))
+                    known = ("", have)
                 else:
                     known = self._wanted[r["id"]] = (r["stamp"], self._version(conn, r))
-            if known[1] is not None and known[1] not in have and r["id"] not in done:
+            if known[1] is not None and not known[1] & have and r["id"] not in done:
                 out.append(r)
         return out
 
-    def _version(self, conn: sqlite3.Connection, track) -> str | None:
+    def _version(self, conn: sqlite3.Connection, track) -> set[str] | None:
+        """Wystarcza plik z dowolnymi brzegami: po przełączeniu „Wygładzania” noc nie robi całej biblioteki od nowa, a nowy powstaje przy pierwszym odtworzeniu."""
         a = self.analysis(conn, track)
         spans = a.spans(rules.ALL)
         if not spans:
-            return None if a.timed or not a.found(rules.ALL) else ""       # bez czasów słów dopiero rozpoznanie powie, gdzie są
-        return mixes.muted(replace(narrow(a, PREPARED), spans=spans))
+            return None if a.timed or not a.found(rules.ALL) else set()       # bez czasów słów dopiero rozpoznanie powie, gdzie są
+        return {mixes.muted(replace(narrow(a, PREPARED), spans=spans, fade=fade)) for fade in (mixes.FADE, mixes.SMOOTH)}
 
     def left(self, conn: sqlite3.Connection, since: str = "") -> int:
         """Zawsze z całej biblioteki, bo takie treści są też w dawno dodanych utworach."""
@@ -775,11 +796,15 @@ class CleanService:
             return "plain", None, info
         if not spans:
             return "refused", None, {**info, "message": NO_PLACE if a.checked else unknown(a)}
-        spec = replace(narrow(a, mixes.Spec(0, (100, 100), mask)), spans=spans)
-        info["version"] = mixes.version(replace(spec, spans=inside))        # wybory różniące się dopiero poza fragmentem mają wspólny plik
-        variant = f"clean-{info['version']}"
-        if path := demos.ready(track, plan, semitones, variant):
+        spec = self.fit(conn, track, a, mixes.Spec(0, (100, 100), mask))
+
+        def finished(fade: float) -> Path | None:
+            info["version"] = mixes.version(replace(spec, spans=inside, fade=fade))        # wybory różniące się dopiero poza fragmentem mają wspólny plik
+            return demos.ready(track, plan, semitones, f"clean-{info['version']}")
+
+        if path := finished(spec.fade):
             return "ready", path, info
+        variant = f"clean-{info['version']}"
         name = demos.path_for(track, plan, semitones, variant).name
         if self._cuts.get(name) != "processing":
             whole = mixes.status(self.files, track, spec, None)             # gotowy plik działa też wtedy, gdy ścieżek już nie ma
@@ -789,17 +814,19 @@ class CleanService:
             except (Problem, stems.Offline, stems.WorkerError):
                 blocked = True
             if blocked:
+                if path := finished(self._fades(conn)[1]):          # fragment sprzed zmiany „Wygładzania”
+                    return "ready", path, info
                 return "refused", None, {**info, "message": "Wersja bez niepożądanych treści nie jest jeszcze przygotowana."}
             if order:
-                self._cut(demos, track, plan, semitones, variant, inside, source, name)
+                self._cut(demos, track, plan, semitones, variant, inside, spec.fade, source, name)
         return self._cuts.get(name) or "none", None, info
 
-    def _cut(self, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, variant: str, spans: tuple, source: Path | None, name: str) -> None:
+    def _cut(self, demos: demo.DemoService, track: dict, plan: demo.Plan, semitones: int, variant: str, spans: tuple, fade: float, source: Path | None, name: str) -> None:
         def work() -> None:
             try:
                 with self._cutting, demos.temp(track) as tmp:       # po jednym, bo każdy potrzebuje na chwilę pliku z całymi ścieżkami
                     if source is None:
-                        mixes.fragment(self.worker, track, spans, plan.start, plan.duration, tmp)
+                        mixes.fragment(self.worker, track, spans, plan.start, plan.duration, tmp, fade)
                     demos.render(track, plan, semitones, variant, source=source or tmp, start=plan.start if source else 0.0)
                 self._cuts.pop(name, None)
             except Exception as exc:

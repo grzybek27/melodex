@@ -29,6 +29,7 @@ class Features(BaseModel):
     stage_text: bool | None = None
     clean: bool | None = None
     cleanmix: bool | None = None
+    clean_smooth: bool | None = None
     matching: bool | None = None
     voice: bool | None = None
 
