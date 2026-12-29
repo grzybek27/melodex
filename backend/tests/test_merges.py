@@ -176,7 +176,7 @@ def test_admin_can_still_write_with_merged_tracks(shop):
     assert shop.patch(f"/api/tracks/{a}/edits", json={"title": "Nowy tytuł", "genre": "Disco"}).status_code == 200
     assert shop.get(f"/api/tracks/{a}").json()["title"] == "Nowy tytuł"
     assert shop.post("/api/edits", json={"ids": [a, c], "album": "Płyta"}).status_code == 200
-    assert shop.put(f"/api/tracks/{a}/lyrics", json={"text": "la la la"}).status_code == 200
+    assert shop.put(f"/api/tracks/{a}/lyrics", json={"lines": [{"start": 0, "end": 1, "text": "la la la"}]}).status_code in (200, 204)
     assert shop.put(f"/api/tracks/{a}/content", json={"kinds": ["vulgar"]}).status_code == 200
     assert shop.put(f"/api/tracks/{a}/bpm", json={"value": 120}).status_code in (200, 204)
     assert shop.post("/api/visibility", json={"ids": [a], "state": "hidden"}).status_code == 200
@@ -208,7 +208,7 @@ def join(c, name, into, code=200):
 def test_artists_join_and_split(rap, library):  # noqa: F811
     ola, ewa = make_user(rap), make_user(rap, EWA)
     for who, name in ((ola, "2Pac"), (ewa, "2Pac"), (ewa, "Tupac")):
-        assert who.put("/api/me/following", json={"artist": name}).status_code < 300 or who.post("/api/me/following", json={"artist": name}).status_code < 300
+        assert who.put("/api/me/following", params={"artist": name}).status_code == 204
     before = dump(rap)
     r = join(rap, "2Pac", "Tupac")
     assert r["changed"] == 2 and r["items"] == [{"key": "2pac", "name": "2Pac", "into": "Tupac", "tracks": 2}]

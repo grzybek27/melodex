@@ -92,7 +92,7 @@ def _count(page):
 
 
 def _merge(page, q, name):
-    _open(page, q)
+    q.tid(page, "quality-duplicates").click(); expect(q.tid(page, "quality-group").first).to_be_visible()
     groups, n, toast = q.tid(page, "quality-group"), _count(page), q.tid(page, "toast").last
     first = groups.nth(0)
     q.check(q.tid(first, "quality-keep").nth(0).is_checked() and q.tid(first, "quality-keep").count() == 3, f"{name}: na starcie zostaje najlepszy plik")
@@ -107,7 +107,7 @@ def _merge(page, q, name):
     every.click(); expect(q.tid(page, "confirm-dialog")).to_contain_text("identycznej zawartości"); page.screenshot(path=q.OUT / f"jakosc-{name}-pytanie.png")
     q.tid(page, "confirm-yes").click(); expect(q.tid(page, "confirm-dialog")).to_have_count(0); expect(q.tid(page, "quality-duplicates")).to_contain_text(str(n - 2))
     q.check(not every.is_visible(), f"{name}: po scaleniu identycznych przycisk znika")
-    q.tid(page, "quality-merged").first.click(); rows = page.locator("li[data-testid=quality-merged]"); expect(rows).to_have_count(2)
+    page.locator("button[data-testid=quality-merged]").click(); rows = page.locator("li[data-testid=quality-merged]"); expect(rows).to_have_count(2)
     text = page.locator(f"{AREA} .quality-list").inner_text()
     q.check("2 kopie" in text and "1 kopia" in text and "W sklepie" in text and "320" in rows.nth(1).locator(".quality-specs").first.inner_text(), f"{name}: widać, co zostało i co jest kopią")
     _look(page, q, name, "scalone")
