@@ -38,7 +38,7 @@ import { isHidden, hiddenOf, visibilityFetch } from './visibility-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { initWatches } from './watches-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
-import { cleanFetch, cleanDemo, cleanLabel, cleanMix } from './clean-mock.js';
+import { cleanFetch, cleanDemo, cleanLabel, cleanMix, reviewFetch } from './clean-mock.js';
 import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { mergesFetch, qualityFetch } from './quality-mock.js';
 import { artistMergesFetch } from './artist-merges-mock.js';
@@ -711,6 +711,7 @@ export async function mockFetch(input, init = {}) {
   if (/^\/api\/(settings|tracks\/\d+)\/bpm$/.test(path)) {
     return switches.bpm || path.startsWith('/api/settings') ? bpmFetch({ path, method, body, tracks: visibleTracks(), admin: isAdmin(), json, err }) : err(404, 'Tempo utworów jest wyłączone');
   }
+  if (path === '/api/settings/clean/review') return needAuth() || reviewFetch({ method, body, params: u.searchParams, tracks: visibleTracks(), pub, json });
   if (/^\/api\/(settings\/content|tracks\/\d+\/content)/.test(path)) {
     const a = needAuth(); if (a) return a;
     return contentFetch({ path, method, body, query: u.searchParams, tracks: visibleTracks(), json, err });

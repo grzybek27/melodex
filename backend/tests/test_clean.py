@@ -1402,3 +1402,66 @@ def test_migration(shop):
     db.init(path)
     assert sql(shop, "PRAGMA user_version")[0][0] == db.SCHEMA_VERSION >= 29 and sql(shop, "SELECT text FROM lyrics")[0][0] == TEXT
     assert shop.get(f"{shop.base}/clean").json()["status"] == "none"
+
+
+# --- przegląd wyciszeń ----------------------------------------------------------------------------
+
+REVIEW = "/api/settings/clean/review"
+
+
+def timed(c, *ids):
+    """Czasy słów bez rozpoznawania: „kurwa” pada w 1,5 s."""
+    for i in ids:
+        sql(c, f"INSERT OR REPLACE INTO track_words(track_id, mark, lines, at) SELECT t.id, {clean.asr._MARK}, ?, '2026' FROM tracks t WHERE t.id = ?", json.dumps(HEARD), i)
+
+
+def test_review_of_the_whole_library(shop):
+    ids = real(shop, 3)
+    swears(shop, *ids)
+    timed(shop, *ids[:2])
+    sql(shop, "UPDATE tracks SET plays = 9 WHERE id = ?", ids[1])
+    look = lambda **p: shop.get(REVIEW, params=p).json()  # noqa: E731
+    r = look()
+    assert [x["track"]["id"] for x in r["items"]] == [ids[1], ids[0]] and r["next"] is None and r["untimed"] == 1
+    place = r["items"][0]["places"][0]
+    assert (place["text"], place["kind"], place["source"]) == ("kurwa", "vulgar", "word")
+    one = look(limit=1)
+    assert len(one["items"]) == 1 and [x["track"]["id"] for x in look(limit=1, after=one["next"])["items"]] == [ids[0]]
+    assert look(kind="sex") == {"items": [], "next": None, "untimed": 0} and look(kind="vulgar")["items"] == r["items"]
+
+    say = lambda i, verdict: shop.post(REVIEW, json={"track_id": i, "place": {k: place[k] for k in ("start", "end", "kind")}, "verdict": verdict}).status_code  # noqa: E731
+    url = f"/api/tracks/{ids[1]}/clean"
+    assert say(ids[1], "keep") == 204 == say(ids[1], "keep")
+    assert [x["track"]["id"] for x in look()["items"]] == [ids[0]] and shop.get(url).json()["muted"] == 1                     # sprawdzone, dalej wyciszane
+    assert shop.put(f"{url}/places", json={"add": [{"start": 2.5, "end": 2.7, "kind": "vulgar"}]}).json()["edits"].keys() == {"add", "skip", "done"}
+    assert len(look()["items"]) == 1                                                           # poprawki na stronie utworu nie kasują oceny, a miejsce ręczne nie wymaga sprawdzania
+    assert say(ids[1], "remove") == 204 and len(look()["items"]) == 1 and shop.get(url).json()["muted"] == 1                  # zostaje samo ręczne
+    assert say(ids[1], "undo") == 204 and len(look()["items"]) == 2 and shop.get(url).json()["muted"] == 2
+    assert say(9999, "keep") == 404 and shop.get(REVIEW, params={"after": "x"}).status_code == 422
+    assert make_user(shop).get(REVIEW).status_code in (401, 403)
+
+
+def test_review_stops_in_time_and_goes_on(shop, monkeypatch):
+    ids = real(shop, 3)
+    swears(shop, *ids)
+    timed(shop, *ids)
+    monkeypatch.setattr(clean, "REVIEW", -1)
+    first = shop.get(REVIEW).json()
+    assert len(first["items"]) == 1 and first["next"]                                          # skończył się czas, ale to nie koniec listy
+    monkeypatch.setattr(clean, "REVIEW", 60)
+    assert len(shop.get(REVIEW, params={"after": first["next"]}).json()["items"]) == 2
+
+
+def test_own_words_change_the_places(shop):
+    ids = real(shop, 1)
+    swears(shop, *ids)
+    timed(shop, *ids)
+    muted = lambda kinds=("vulgar", "alcohol"): shop.get(f"/api/tracks/{ids[0]}/clean", params={"kinds": list(kinds)}).json()["muted"]  # noqa: E731
+    try:
+        assert muted() == 1
+        shop.put("/api/settings/content/words", json={"mute": [{"text": "nocny", "kind": "alcohol"}], "skip": []})
+        assert muted() == 2
+        shop.put("/api/settings/content/words", json={"mute": [], "skip": ["kurwa"]})
+        assert muted() == 0 and shop.get(REVIEW).json()["items"] == []
+    finally:
+        clean.rules.use([], [])

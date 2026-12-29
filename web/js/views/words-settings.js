@@ -77,12 +77,14 @@ export function wordsSettings(signal, onUnauthorized) {
       ...part('Nie ruszaj', words.skip.map((w) => row(w, '', () => ({ ...words, skip: words.skip.filter((x) => x !== w) }))), 'Nic nie dodano.'));
   }
 
-  (async () => {
+  const load = async () => {
     try { words = await api.contentWords(signal); draw(); } catch (e) {
       if (signal.aborted) return;
       if (e.status === 401) onUnauthorized(); else lists.replaceChildren(h('p.field-error', { role: 'alert', text: e.message }));
     }
-  })();
+  };
+  load();
+  addEventListener('melodex:words', load, { signal }); // słowo dopisane w przeglądzie wyciszeń
 
   return h('section.card-panel', { testid: 'settings-words' },
     h('div.panel-head', h('div', h('h2', { text: 'Własny słownik' }), h('p.muted', { text: 'Dopisz słowa, które mają być wyciszane, albo takie, których nie ruszać. Działa we wszystkich utworach.' }))),

@@ -47,6 +47,7 @@ PREPARED = mixes.Spec(0, (100, 100), rules.ALL)   # tę wersję robimy na zapas:
 FULL = 0.95                  # tak wypełniony limit miejsca kończy pracę na zapas; dalej nowe pliki wypychałyby dopiero co zrobione
 MIN_FREE = 1024 ** 3         # tyle na dysku zostawiamy dla reszty Melodexa
 SURVEY = 0.3                 # s; tyle najwyżej jedno pytanie „ile zostało” czyta teksty, resztę sprawdzą następne
+REVIEW = 1.0                 # s; tyle najwyżej jedna strona przeglądu czyta teksty
 WAITING = {"status": "queued", "progress": 0.0, "queue_position": 0}
 REDO = "clean_redo"          # ustawienie: utwory w trakcie rozdzielania (id: czy miały już ścieżki i kiedy one powstały), których pliki z wyciszeniami trzeba potem zrobić jeszcze raz
 
@@ -306,7 +307,8 @@ class CleanService:
         return any((file := mixes.status(self.files, track, s, None)) and file.status == "ready" for s in {spec, replace(spec, semitones=0)} if not s.problem)
 
     def edits(self, conn: sqlite3.Connection, track) -> dict:
-        return {"add": [], "skip": [], "done": [], **json.loads(self._marked(conn, "clean_edits", "places", track) or "{}")}
+        """`ok`: miejsca sprawdzone w przeglądzie; na wyciszenia nie wpływają."""
+        return {"add": [], "skip": [], "done": [], "ok": [], **json.loads(self._marked(conn, "clean_edits", "places", track) or "{}")}
 
     def save_edits(self, conn: sqlite3.Connection, track, places: dict) -> None:
         if any(places.values()):
@@ -314,6 +316,42 @@ class CleanService:
                          (json.dumps(places, ensure_ascii=False), utcnow(), track["id"]))
         else:
             conn.execute("DELETE FROM clean_edits WHERE track_id = ?", (track["id"],))
+
+    # --- przegląd całej biblioteki ----------------------------------------------------------
+
+    def review(self, conn: sqlite3.Connection, mask: int, after: tuple[int, int] | None, limit: int) -> tuple[list[tuple[sqlite3.Row, list[Place]]], tuple[int, int] | None]:
+        """Wyciszenia automatu, których nikt jeszcze nie sprawdził, od najczęściej słuchanych utworów: ([(utwór, miejsca)], skąd dalej).
+        Czyta teksty najwyżej przez REVIEW s, więc bywa mniej niż `limit` miejsc; koniec jest dopiero wtedy, gdy nie ma skąd dalej."""
+        out, count, until = [], 0, time.monotonic() + REVIEW
+        plays, last = after or (1 << 62, 0)
+        rows = conn.execute("SELECT t.* FROM tracks t JOIN track_words w ON w.track_id = t.id WHERE t.content >= 0 AND t.content & ? AND (t.plays < ? OR t.plays = ? AND t.id > ?) "
+                            "ORDER BY t.plays DESC, t.id", (mask, plays, plays, last))
+        for track in rows:
+            if count >= limit or last and (plays, last) != after and time.monotonic() > until:      # choć jeden utwór, żeby zawsze iść dalej
+                return out, (plays, last)
+            plays, last = track["plays"], track["id"]
+            fine = self.edits(conn, track)["ok"]
+            places = [p for p in self.analysis(conn, track).places if p.source != "manual" and rules.BITS[p.kind] & mask
+                      and not any(k == p.kind and _same(a, b, p.start, p.end) for a, b, k in fine)]
+            if places:
+                out.append((track, places))
+                count += len(places)
+        return out, None
+
+    def untimed(self, conn: sqlite3.Connection, mask: int) -> int:
+        """Utwory z takimi treściami, które pokażą się w przeglądzie dopiero po rozpoznaniu czasów słów."""
+        return conn.execute("SELECT COUNT(*) FROM tracks t WHERE t.content >= 0 AND t.content & ? AND NOT EXISTS (SELECT 1 FROM track_words w WHERE w.track_id = t.id)", (mask,)).fetchone()[0]
+
+    def decide(self, conn: sqlite3.Connection, track, place: tuple[float, float, str], verdict: str) -> None:
+        """keep: miejsce jest w porządku | remove: nie wyciszaj go | undo: cofa jedno i drugie."""
+        start, end, kind = place
+        with db.transaction(conn):
+            own = self.edits(conn, track)
+            for name in ("ok", "skip"):
+                own[name] = [x for x in own[name] if not (x[2] == kind and _same(x[0], x[1], start, end))]
+            if verdict != "undo":
+                own["ok" if verdict == "keep" else "skip"].append([start, end, kind])
+            self.save_edits(conn, track, own)
 
     # --- czego brakuje --------------------------------------------------------------------
 

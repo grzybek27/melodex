@@ -183,6 +183,8 @@ export const api = {
   /** Utwór z wyciszonymi słowami: {status, step, progress, muted, unplaced, missing, can_order, message, url, download_url}. Jedno zlecenie robi wszystkie brakujące kroki. */
   clean: (id, { kinds = ['vulgar'], semitones = 0, mixer = false, levelled = false } = {}, signal) => req(`/api/tracks/${id}/clean?${qs({ semitones, mixer, levelled: levelled || null })}${kindsQs(kinds)}`, { signal }),
   orderClean: (id, d = {}) => req(`/api/tracks/${id}/clean`, json('POST', d)),
+  cleanReview: (p, signal) => req(`/api/settings/clean/review?${new URLSearchParams(p)}`, { signal }),
+  decideClean: (d) => req('/api/settings/clean/review', json('POST', d)),
   cleanPlaces: (id, signal) => req(`/api/tracks/${id}/clean/places`, { signal }),
   saveCleanPlaces: (id, d) => req(`/api/tracks/${id}/clean/places`, json('PUT', d)),
   mixStatus: (id, name, signal) => req(`/api/tracks/${id}/mixes/${name}`, { signal }),

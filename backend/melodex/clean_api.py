@@ -1,7 +1,7 @@
 """Wersja utworu z wyciszonymi słowami (/api/tracks/{id}/clean). Gotowy plik oddaje mixes_api. Teksty i miejsca widzi tylko administrator."""
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -46,8 +46,14 @@ class PlacesEdit(BaseModel):
     done: list[Unplaced] = Field([], max_length=500)
 
 
+class Verdict(BaseModel):
+    track_id: int = Field(ge=1, le=2**53)
+    place: Moment
+    verdict: Literal["keep", "remove", "undo"]
+
+
 def register(app: FastAPI) -> None:
-    from .main import get_conn, has_full_access, is_admin, load_track, require_admin  # main importuje ten moduł
+    from .main import get_conn, has_full_access, is_admin, load_track, require_admin, track_out  # main importuje ten moduł
 
     S: Settings = app.state.settings
     C: clean.CleanService = app.state.clean
@@ -125,5 +131,20 @@ def register(app: FastAPI) -> None:
         if length and any(m.start >= length for m in body.add):
             raise HTTPException(422, "To miejsce jest już po końcu utworu")
         C.save_edits(conn, track, {"add": [[m.start, m.end, m.kind] for m in body.add], "skip": [[m.start, m.end, m.kind] for m in body.skip],
-                                   "done": [[d.kind, d.text] for d in body.done]})
+                                   "done": [[d.kind, d.text] for d in body.done], "ok": C.edits(conn, track)["ok"]})
         return places_out(conn, track)
+
+    @app.get("/api/settings/clean/review", dependencies=[Depends(require_admin)])
+    def review(kind: Kind | None = None, after: str | None = Query(None, pattern=r"^\d{1,15}-\d{1,15}$"), limit: int = Query(30, ge=1, le=100), conn=Depends(get_conn)):
+        """`next`: wartość `after` następnej strony; null = koniec."""
+        mask = content.mask([kind]) if kind else content.rules.ALL
+        found, more = C.review(conn, mask, after and tuple(map(int, after.split("-"))), limit)
+        return JSONResponse({"items": [{"track": track_out(t), "places": [p._asdict() for p in places]} for t, places in found],
+                             "next": more and "%d-%d" % more, "untimed": C.untimed(conn, mask)}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/settings/clean/review", status_code=204, dependencies=[Depends(require_admin)])
+    def decide(body: Verdict, conn=Depends(get_conn)):
+        track = conn.execute("SELECT * FROM tracks WHERE id = ?", (body.track_id,)).fetchone()      # plik nie musi być teraz dostępny
+        if track is None:
+            raise HTTPException(404, "Nie znaleziono utworu")
+        C.decide(conn, track, (body.place.start, body.place.end, body.place.kind), body.verdict)

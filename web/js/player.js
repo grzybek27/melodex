@@ -82,10 +82,11 @@ class Player extends EventTarget {
   _wanted(t) { return this._agreed(t) ? [] : mutedIn(t); }
 
   /** Odtwarza utwór od początku albo od sekundy `at`. `anyway`: true = oryginał, chociaż włączony jest odsłuch bez niepożądanych treści, false = cofa tę zgodę.
-      `same`: ciąg dalszy tego samego odsłuchu w innej wersji, więc statystyki liczą go raz. `whole`: `at` to chwila w całym utworze, więc demo się nie nadaje. */
-  async playTrack(t, at = 0, { anyway = this._agreed(t), same = false, whole = same && this._whole } = {}) {
+      `same`: ciąg dalszy tego samego odsłuchu w innej wersji, więc statystyki liczą go raz. `whole`: `at` to chwila w całym utworze, więc demo się nie nadaje.
+      `preview`: administrator sprawdza fragment, więc to nie jest odsłuch do statystyk. */
+  async playTrack(t, at = 0, { anyway = this._agreed(t), same = false, whole = same && this._whole, preview = false } = {}) {
     const my = ++this._seq;
-    if (!same) this._counted = false;
+    if (!same) this._counted = preview;
     this._anyway = !anyway ? null : this._agreed(t) ? this._anyway : consentOf(t);
     this._muted = this._wanted(t);
     const clean = this._muted.length ? this._muted : null;

@@ -9,10 +9,10 @@ import { parseTime } from './demo-panel.js';
 import { KINDS } from './content-mark.js';
 import { player } from '../player.js';
 
-const SOURCE = { word: 'słowo', line: 'cały wers, bo nie wiadomo, kiedy pada samo słowo', manual: 'dodane ręcznie' };
-const stamp = (sec) => { const n = Math.round(sec * 100), s = (n % 6000) / 100; return `${Math.floor(n / 6000)}:${s < 10 ? '0' : ''}${s.toFixed(2).replace('.', ',')}`; };
+export const SOURCE = { word: 'słowo', line: 'cały wers, bo nie wiadomo, kiedy pada samo słowo', manual: 'dodane ręcznie' };
+export const stamp = (sec) => { const n = Math.round(sec * 100), s = (n % 6000) / 100; return `${Math.floor(n / 6000)}:${s < 10 ? '0' : ''}${s.toFixed(2).replace('.', ',')}`; };
 const same = (a, b) => a.start === b.start && a.end === b.end && a.kind === b.kind;
-const bare = ({ start, end, kind }) => ({ start, end, kind });
+export const bare = ({ start, end, kind }) => ({ start, end, kind });
 
 export function cleanPlaces(t, signal, onChange) {
   const summary = h('summary', { text: 'Wyciszane miejsca' }), body = h('div', { testid: 'clean-places' });
@@ -39,7 +39,7 @@ export function cleanPlaces(t, signal, onChange) {
   const without = (p) => (p.source === 'manual' ? { add: info.edits.add.filter((x) => !same(x, p)) } : { skip: [...info.edits.skip, bare(p)] });
 
   /** Oryginał od chwili tuż przed miejscem, także przy włączonym odsłuchu bez niepożądanych treści. */
-  const listen = (p) => player.playTrack(t, Math.max(0, p.start - 2), { anyway: true, whole: true });
+  const listen = (p) => player.playTrack(t, Math.max(0, p.start - 2), { anyway: true, whole: true, preview: true });
 
   function editor({ place = null, kind = 'vulgar', done = null, onClose }) {
     const time = (id, label, v) => field(id, label, { value: v == null ? '' : stamp(v), autocomplete: 'off', maxlength: 10 });

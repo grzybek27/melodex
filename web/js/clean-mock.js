@@ -76,6 +76,23 @@ export function cleanFetch({ t, places, method, body, params, offered, marks, ad
   return json({ ...rest, ...(marks ? { present } : {}), name, url: done ? `${base}/stream?v=${version}` : null, download_url: done && !mixer && offered('cleanmix') ? `${base}/file` : null }, method === 'POST' && s.status !== 'ready' ? 202 : 200);
 }
 
+const fine = []; // [id, miejsce] ocenione „Wyciszaj”
+/** Przegląd wyciszeń: po dwa utwory na stronę, a druga strona jest pusta, jak na serwerze, który nie zdążył. */
+export function reviewFetch({ method, body, params, tracks, pub, json }) {
+  if (method === 'POST') {
+    const { track_id: id, place, verdict } = body, e = own.get(id) || none();
+    const rest = (list) => list.filter((x) => !over(x, place));
+    for (let i = fine.length - 1; i >= 0; i--) if (fine[i][0] === id && over(fine[i][1], place)) fine.splice(i, 1);
+    own.set(id, { ...e, skip: [...rest(e.skip), ...(verdict === 'remove' ? [place] : [])] });
+    if (verdict === 'keep') fine.push([id, place]);
+    return new Response(null, { status: 204 });
+  }
+  const kind = params.get('kind'), page = Number((params.get('after') || '0-0').split('-')[1]);
+  const all = tracks.map((t) => ({ t, places: placesOf(t).places.filter((p) => p.source !== 'manual' && (!kind || p.kind === kind) && !fine.some(([id, x]) => id === t.id && over(x, p))) })).filter((x) => x.places.length);
+  const from = page > 1 ? (page - 1) * 2 : page * 2, items = page === 1 ? [] : all.slice(from, from + 2);
+  return json({ items: items.map(({ t, places }) => ({ track: pub(t), places })), next: all.length > from + (page === 1 ? 0 : 2) ? `1-${page + 1}` : null, untimed: 3 });
+}
+
 /** Dopisek do informacji o demie bez niepożądanych treści; `status` tylko przy odmowie. `muted` liczy miejsca w samym fragmencie. */
 export function cleanDemo(t, stems, kinds, marks, { start, duration }) {
   const a = placesOf(t), mine = (x) => (kinds.length ? kinds : ['vulgar']).includes(x.kind);

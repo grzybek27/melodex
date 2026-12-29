@@ -94,7 +94,7 @@ ROUTES = {
               "POST /api/settings/brand/logo", "PUT /api/settings/brand/logo", "DELETE /api/settings/brand/logo",
               f"GET {T}/edits", f"PATCH {T}/edits", f"DELETE {T}/edits", f"GET {T}/edits/cover", f"PUT {T}/cover", f"DELETE {T}/cover", "GET /api/settings/edits",
               f"GET {T}/content", f"PUT {T}/content", f"GET {T}/clean/places", f"PUT {T}/clean/places", "GET /api/settings/content", "POST /api/settings/content/check",
-              "GET /api/settings/content/words", "PUT /api/settings/content/words", "GET /api/settings/content/words/where",
+              "GET /api/settings/clean/review", "POST /api/settings/clean/review", "GET /api/settings/content/words", "PUT /api/settings/content/words", "GET /api/settings/content/words/where",
               "POST /api/edits/preview", "PUT /api/edits/cover", "POST /api/edits", "POST /api/edits/undo",
               "POST /api/visibility", "GET /api/settings/visibility", "PUT /api/settings/visibility",
               "GET /api/settings/merges", "POST /api/settings/merges", "POST /api/settings/merges/identical", "DELETE /api/settings/merges/{track_id}",
