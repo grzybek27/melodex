@@ -192,6 +192,7 @@ class Player extends EventTarget {
     if (my !== this._seq) return; // w tej chwili ktoś wstrzymał przygotowywanie albo włączył co innego
     if (!await this._count(my)) return;
     try { await this.audio.play(); } catch (e) {
+      this._uncount(); // inaczej utwór zostałby wyciszony
       if (e.name === 'NotAllowedError') this.emit('error', { message: 'Przeglądarka zablokowała odtwarzanie — kliknij ▶ jeszcze raz.' });
     }
   }
