@@ -56,11 +56,11 @@ def _times(page, q, name, asked):
     tid("times-undo").click(); expect(tid("lyrics-times-count")).to_contain_text("2 z 4")
     page.evaluate("window.__t = 31.2"); tid("times-mark").click(); page.evaluate("window.__t = 34.2"); tid("times-mark").click()
     expect(tid("times-mark")).to_be_disabled()
-    q.check(tid("times-play").all_inner_texts() == ["0:10.0", "0:14.0", "0:31.0", "0:34.0"], f"{name}: czasy wersów {tid('times-play').all_inner_texts()}")
+    q.check(tid("times-play").all_inner_texts() == ["0:10,0", "0:14,0", "0:31,0", "0:34,0"], f"{name}: czasy wersów {tid('times-play').all_inner_texts()}")
     tid("times-line").nth(1).click(); page.evaluate("window.__t = 40.2"); tid("times-mark").click(); tid("times-save").click()
     expect(tid("lyrics-times-error")).to_contain_text("wcześniej niż poprzedni")
     tid("times-line").nth(1).click(); page.evaluate("window.__t = 14.2"); tid("times-mark").click()
-    tid("times-later").first.click(); tid("times-all-earlier").click()
+    tid("times-line").first.click(); tid("times-later").first.click(); tid("times-all-earlier").click()
     _look(page, q, name, "ustawianie czasów", "lyrics-2-czasy", PANEL)
     looks(page, q, name, "lyrics-times", PANEL)
     q.check(page.evaluate("async () => (await " + AT + ").player.time") is not None, f"{name}: odtwarzacz działa")
@@ -72,10 +72,10 @@ def _times(page, q, name, asked):
 
 def _draft(page, q, name, asked):
     tid = lambda t: q.tid(page, t)  # noqa: E731
-    tid("lyrics-times-open").click(); tid("times-later").first.click()
-    page.evaluate("location.hash = '#/t/6'"); expect(tid("lyrics-none")).to_be_visible()
+    tid("lyrics-times-open").click(); tid("times-line").first.click(); tid("times-later").first.click()
+    page.evaluate("location.hash = '#/'"); expect(tid("lyrics-panel")).to_have_count(0)
     page.evaluate("location.hash = '#/t/5'"); expect(tid("lyrics-times-open")).to_have_text("Dokończ ustawianie czasów"); tid("lyrics-times-open").click()
-    q.check(tid("times-play").first.inner_text() == "0:09.7", f"{name}: niedokończone czasy czekają po wyjściu ze strony")
+    q.check(tid("times-play").first.inner_text() == "0:09,7", f"{name}: niedokończone czasy czekają po wyjściu ze strony")
     tid("times-cancel").click(); expect(tid("lyrics-times-open")).to_have_text("Popraw czasy")
     q.check(len(asked) == 1 and "Odrzucić" in asked[0], f"{name}: porzucenie wymaga potwierdzenia {asked}")
 

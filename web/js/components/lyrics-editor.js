@@ -8,7 +8,7 @@ const REACTION = 0.2;    // tyle zwykle mija od usłyszenia wersu do naciśnięc
 const LAST = 5;          // najdłuższy wers przed przerwą i na końcu utworu
 const NUDGE = 0.1, SHIFT = 0.5;
 const round = (s) => Math.round(s * 1000) / 1000;
-const stamp = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) % 600 / 10).toFixed(1).padStart(4, '0')}`;
+const stamp = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) % 600 / 10).toFixed(1).padStart(4, '0').replace('.', ',')}`;
 
 const button = (label, ic, testid, onClick, cls = 'btn') => h(`button.${cls}`, { type: 'button', testid, on: { click: onClick } }, ic ? icon(ic) : null, label);
 
@@ -23,6 +23,7 @@ function decode(buffer) {
 export function pasteEditor({ text = '', save, back }) {
   const area = h('textarea.field.lyrics-paste', { id: 'lyrics-paste', testid: 'lyrics-paste', rows: '12', maxlength: '100000', spellcheck: 'false', 'aria-describedby': 'lyrics-paste-hint' });
   area.value = text;
+  area.addEventListener('input', () => { err.textContent = ''; });
   const err = h('p.field-error', { role: 'alert', testid: 'lyrics-paste-error' });
   const file = h('input', { type: 'file', accept: '.lrc,.txt,text/plain', hidden: true, testid: 'lyrics-file' });
   file.addEventListener('change', async () => {
