@@ -23,7 +23,7 @@ def links(c) -> list[str]:
 
 
 def test_nothing_until_the_administrator_writes_something(admin):
-    assert admin.get(SET).json() == {"on": True, "items": []} and other(admin).get("/api/pages").json() == {"items": []}
+    assert admin.get(SET).json() == {"on": True, "items": []} and other(admin).get("/api/pages").json() == {"items": [], "consents": []}
 
 
 def test_draft_and_visible_page(admin):
@@ -34,7 +34,7 @@ def test_draft_and_visible_page(admin):
         assert links(c) == [] and c.get("/api/pages/regulamin").status_code == 404 and c.get("/api/pages/regulamin").json() == c.get("/api/pages/nie-ma").json()
     assert admin.get("/api/pages/regulamin").json()["visible"] is False
     assert admin.put(f"{SET}/{p['id']}", json=page(signup=True)).status_code == 200
-    assert guest.get("/api/pages").json() == {"items": [{"slug": "regulamin", "title": "Regulamin", "footer": True, "signup": True}]}
+    assert guest.get("/api/pages").json() == {"items": [{"slug": "regulamin", "title": "Regulamin", "footer": True, "signup": True, "consent": False}], "consents": []}
     assert guest.get("/api/pages/regulamin").json()["body"] == "## Zasady\n\nTreść."
 
 

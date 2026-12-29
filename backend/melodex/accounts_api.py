@@ -8,8 +8,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import (access, accounts, auth, content, db, demo_variants, digest, first_steps, groups, helpers, home, inbox, joining, link_preview, list_trash, live_lists, mail, missing,
+from . import (access, accounts, auth, consents, content, db, demo_variants, digest, first_steps, groups, helpers, home, inbox, joining, link_preview, list_trash, live_lists, mail, missing, pages,
                panel, prefs, preview, processing, reports, requests, social, sonic, support, uploads, watches)
+from .consents_api import Accepted, pairs
 
 # UI pokazuje tylko to, co serwer tu zgłosi.
 FEATURES = ["list-order", "list-share", "list-import", "navidrome", "history", "profile", "follow", "recommend", "track-key", "ratings", "mail"]
@@ -24,6 +25,11 @@ class Profile(BaseModel):
     email: str = Field("", max_length=1000)
     name: str = Field("", max_length=1000)
     password: str = ""
+
+
+class SignUp(Profile):
+    """`accepted`: strony, na które trzeba się zgodzić, z numerem przeczytanej wersji (consents.py)."""
+    accepted: list[Accepted] = Field([], max_length=pages.MAX_PAGES)
 
 
 class PasswordUpdate(BaseModel):
@@ -113,6 +119,7 @@ def register(app: FastAPI) -> None:
             **({"inbox": bell} if (bell := inbox.badge(conn, user) if user else None) else {}),
             **({"quota": access.quota(conn, user), "group": groups.shown_name(conn, user), "access_request": joining.mine(conn, user)} if user else {}),
             **({"preview": shown} if (shown := preview.out(conn, real_user(request, conn))) else {}),
+            **({"consents_due": waiting} if (waiting := consents.due(conn, user) if user else []) else {}),
             **({"desk": desk} if (desk := helpers.desk(conn, user)) else {}),
             **({"server_alert": request.app.state.status.alert(conn)} if user and user["role"] == "admin" else {}),
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
@@ -141,7 +148,7 @@ def register(app: FastAPI) -> None:
         return signed_in(request, conn, accounts.get(conn, user_id), 201)
 
     @app.post("/api/auth/register")
-    def sign_up(request: Request, body: Profile, conn=Depends(get_conn)):
+    def sign_up(request: Request, body: SignUp, conn=Depends(get_conn)):
         # Przed kontem administratora nie ma komu nimi zarządzać, więc rejestracja jeszcze nie działa.
         if accounts.setup_state(conn) or not accounts.registration(conn):
             raise HTTPException(403, "Zakładanie kont jest wyłączone")
@@ -149,7 +156,10 @@ def register(app: FastAPI) -> None:
         check_new_password(body.password)
         if not register_limiter.take(client_ip(request)):  # liczy się każda próba, także udana
             raise HTTPException(429, "Za dużo prób założenia konta. Spróbuj za kilka minut.")
-        user_id = accounts.create(conn, email, name, body.password, access.new_account(conn))
+        try:
+            user_id = accounts.create(conn, email, name, body.password, access.new_account(conn), pairs(body.accepted))
+        except consents.Missing:
+            raise HTTPException(422, consents.CHANGED if body.accepted else "Aby założyć konto, zaakceptuj wymagane dokumenty")
         if user_id is None:
             raise HTTPException(409, "Ten adres ma już konto")
         return signed_in(request, conn, accounts.get(conn, user_id), 201)

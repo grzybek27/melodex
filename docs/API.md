@@ -752,17 +752,33 @@ Gotowe zestawy ułożone przez administratora. Bez cen: dema dla każdego, a „
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/api/pages` | `{items: [{slug, title, footer, signup}]}`: widoczne strony, po kolei. Gdy strony są wyłączone, pusta lista |
+| GET | `/api/pages` | `{items: [{slug, title, footer, signup, consent}], consents: [{id, slug, title, version}]}`: widoczne strony, po kolei, i te, na które trzeba się zgodzić przy zakładaniu konta. Gdy strony są wyłączone, puste listy |
 | GET | `/api/pages/{slug}` | `{slug, title, body, updated_at, visible, on}`. `404` dla szkicu i przy wyłączonych stronach, poza administratorem |
-| GET 🔒 | `/api/settings/pages` | `{on, items: [{id, slug, title, body, visible, footer, signup, updated_at}]}` |
+| GET 🔒 | `/api/settings/pages` | `{on, items: [{id, slug, title, body, visible, footer, signup, consent, version, consents, updated_at}]}` |
 | PUT 🔒 | `/api/settings/pages` | `{on}` -> jak GET. Wyłączenie niczego nie kasuje |
 | PUT 🔒 | `/api/settings/pages/order` | `{ids}`: wszystkie strony po kolei -> jak GET. `409`, gdy lista jest nieaktualna |
-| POST 🔒 | `/api/settings/pages` | `{title, slug, body, visible, footer, signup}` -> `201`, jak GET oraz `page` |
+| POST 🔒 | `/api/settings/pages` | `{title, slug, body, visible, footer, signup, consent, renew}` -> `201`, jak GET oraz `page` |
 | PUT 🔒 | `/api/settings/pages/{id}` | jak wyżej, zawsze komplet pól |
 | DELETE 🔒 | `/api/settings/pages/{id}` | -> jak GET |
 
 - `footer`: link w stopce, `signup`: link przy zakładaniu konta. `409`: adres ma już inna strona. `422`: pusty tytuł, zły adres (`a-z`, `0-9`, myślniki, do 60 znaków), treść ponad 50 000 znaków, pokazanie strony bez treści.
 - `body` to zwykły tekst: `## nagłówek`, `### mniejszy`, `**pogrubienie**`, `- lista`, `1. lista`, `[napis](adres)`. Serwer nie robi z niego HTML. `web/js/markup.js` buduje z niego elementy, a linki dopuszcza tylko do `http(s)://`, `mailto:` i `#/`.
+
+### Zgody
+
+Strona z `consent: true`, która jest widoczna, wymaga zgody klienta. Każda zmiana jej treści dostaje kolejny numer wersji, a tekst wersji zostaje na zawsze, także po usunięciu strony.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 👤 | `/api/me/consents` | `{due: [{id, slug, title, version, again}], items: [{page_id, title, version, at}]}`: czego brakuje i na co ta osoba już się zgodziła |
+| POST 👤 | `/api/me/consents` | `{accepted: [{id, version}]}` -> jak GET. `409`, gdy czegoś brakuje albo treść zmieniła się w międzyczasie |
+| GET 👤 | `/api/me/consents/{id}/{version}` | `{version, title, body, at}`: treść, na którą ta osoba się zgodziła |
+| GET 🔒 | `/api/settings/pages/{id}/versions` | `{items: [{version, title, body, created_at, accepted}]}`, od najnowszej; `accepted`: ile kont zgodziło się na tę wersję |
+
+- `POST /api/auth/register` przyjmuje `accepted` tak samo. Bez kompletu aktualnych zgód: `422` i konto nie powstaje.
+- `GET /api/auth/me` ma `consents_due` (jak `due`), gdy czegoś brakuje. Strona zasłania wtedy sklep prośbą o zgodę; pozostałych endpointów serwer nie blokuje.
+- `renew: false` przy zapisie strony: nowa treść dostaje numer wersji, ale wcześniejsze zgody nadal się liczą. Domyślnie `true`.
+- Administrator i podgląd jako klient nie potrzebują zgody. `consents: {accepted, accounts}` w ustawieniach: ile kont ma ważną zgodę i ile powinno.
 
 ### Personalizacja
 

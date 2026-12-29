@@ -8,7 +8,7 @@ import sqlite3
 import time
 import unicodedata
 from datetime import datetime, timezone
-from typing import NamedTuple
+from typing import NamedTuple, Sequence
 
 from . import auth, db, trends
 
@@ -111,12 +111,17 @@ def set_columns(conn: sqlite3.Connection, user_id: int, columns: dict) -> None:
         conn.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (value, user_id))
 
 
-def create(conn: sqlite3.Connection, email: str, name: str, password: str, grant: dict) -> int | None:
-    """Zwykłe konto z dostępem `grant` (access.new_account). None, gdy adres jest zajęty."""
+def create(conn: sqlite3.Connection, email: str, name: str, password: str, grant: dict, accepted: Sequence[tuple[int, int]] = ()) -> int | None:
+    """Zwykłe konto z dostępem `grant` (access.new_account). None, gdy adres jest zajęty. consents.Missing, gdy brakuje zgody na regulamin."""
+    from . import consents  # korzysta z tego modułu pośrednio
+
     hashed = auth.hash_password(password)  # wolne PBKDF2 przed blokadą bazy
     try:
         with db.transaction(conn):
+            needed = consents.wanted(conn)
+            consents.check(needed, accepted)
             user_id = insert(conn, email, name, hashed, "user")
+            consents.store(conn, user_id, needed)
             set_columns(conn, user_id, grant)
             return user_id
     except sqlite3.IntegrityError:

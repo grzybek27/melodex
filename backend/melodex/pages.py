@@ -15,7 +15,7 @@ from .lists import Changed, Full
 SETTING = "pages"
 TITLE_MAX, SLUG_MAX, BODY_MAX, MAX_PAGES = 100, 60, 50_000, 50
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
-COLUMNS = ("title", "slug", "body", "visible", "footer", "signup")
+COLUMNS = ("title", "slug", "body", "visible", "footer", "signup", "consent")
 
 
 class Taken(Exception):
@@ -31,7 +31,7 @@ def set_enabled(conn: sqlite3.Connection, on: bool) -> None:
 
 
 def out(row: sqlite3.Row) -> dict:
-    return {**{k: row[k] for k in ("id", "slug", "title", "body", "updated_at")}, **{k: bool(row[k]) for k in ("visible", "footer", "signup")}}
+    return {**{k: row[k] for k in ("id", "slug", "title", "body", "updated_at", "version")}, **{k: bool(row[k]) for k in ("visible", "footer", "signup", "consent")}}
 
 
 def everything(conn: sqlite3.Connection) -> list[dict]:
@@ -42,8 +42,8 @@ def links(conn: sqlite3.Connection) -> list[dict]:
     """Widoczne strony bez treści, do stopki i zakładania konta."""
     if not enabled(conn):
         return []
-    return [{"slug": r["slug"], "title": r["title"], "footer": bool(r["footer"]), "signup": bool(r["signup"])}
-            for r in conn.execute("SELECT slug, title, footer, signup FROM pages WHERE visible ORDER BY position, id")]
+    return [{"slug": r["slug"], "title": r["title"], "footer": bool(r["footer"]), "signup": bool(r["signup"]), "consent": bool(r["consent"])}
+            for r in conn.execute("SELECT slug, title, footer, signup, consent FROM pages WHERE visible ORDER BY position, id")]
 
 
 def by_slug(conn: sqlite3.Connection, slug: str) -> dict | None:
@@ -69,19 +69,26 @@ def checked(d: dict) -> dict:
     return {**d, "title": title, "body": body}
 
 
-def save(conn: sqlite3.Connection, page_id: int | None, d: dict) -> int | None:
-    """Nowa strona (page_id None) staje na końcu. None, gdy strony już nie ma. `d` z checked()."""
+def save(conn: sqlite3.Connection, page_id: int | None, d: dict, renew: bool = True) -> int | None:
+    """Nowa strona (page_id None) staje na końcu. None, gdy strony już nie ma. `d` z checked(). `renew`: nowa treść wymaga ponownej zgody."""
+    from . import consents  # korzysta z tego modułu
+
     cells = [d[c] for c in COLUMNS]
     try:
         with db.transaction(conn):
             if page_id is not None:
                 changed = conn.execute(f"UPDATE pages SET {', '.join(f'{c} = ?' for c in COLUMNS)}, updated_at = ? WHERE id = ?", (*cells, utcnow(), page_id)).rowcount
-                return page_id if changed else None
+                if not changed:
+                    return None
+                consents.track(conn, page_id, renew)
+                return page_id
             count, last = conn.execute("SELECT COUNT(*), COALESCE(MAX(position), 0) FROM pages").fetchone()
             if count >= MAX_PAGES:
                 raise Full(f"Możesz mieć najwyżej {MAX_PAGES} stron")
-            return conn.execute(f"INSERT INTO pages({', '.join(COLUMNS)}, position, updated_at) VALUES({', '.join('?' * len(COLUMNS))}, ?, ?)",
+            made = conn.execute(f"INSERT INTO pages({', '.join(COLUMNS)}, position, updated_at) VALUES({', '.join('?' * len(COLUMNS))}, ?, ?)",
                                 (*cells, last + 1, utcnow())).lastrowid
+            consents.track(conn, made, renew)
+            return made
     except sqlite3.IntegrityError as exc:
         raise Taken() from exc
 

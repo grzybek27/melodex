@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from . import pages
+from . import consents, pages
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 NO_PAGE = "Nie ma takiej strony"
@@ -20,6 +20,8 @@ class Page(BaseModel):
     visible: StrictBool = False
     footer: StrictBool = True
     signup: StrictBool = False
+    consent: StrictBool = False
+    renew: StrictBool = True  # czy po zmianie treści zapytać o zgodę jeszcze raz
 
 
 class Switch(BaseModel):
@@ -37,11 +39,12 @@ def register(app: FastAPI) -> None:
     admin = [Depends(require_admin)]
 
     def settings_out(conn) -> dict:
-        return {"on": pages.enabled(conn), "items": pages.everything(conn)}
+        done = consents.progress(conn)
+        return {"on": pages.enabled(conn), "items": [{**p, "consents": done.get(p["id"]) if p["consent"] else None} for p in pages.everything(conn)]}
 
     def save(conn, page_id: int | None, body: Page) -> dict:
         try:
-            saved = pages.save(conn, page_id, pages.checked(body.model_dump()))
+            saved = pages.save(conn, page_id, pages.checked(body.model_dump(exclude={"renew"})), body.renew)
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         except pages.Taken:
@@ -52,7 +55,7 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/pages")
     def get_links(conn=Depends(get_conn)):
-        return {"items": pages.links(conn)}
+        return {"items": pages.links(conn), "consents": consents.wanted(conn)}
 
     @app.get("/api/pages/{slug}")
     def get_page(request: Request, slug: Annotated[str, Path(max_length=200)], conn=Depends(get_conn)):

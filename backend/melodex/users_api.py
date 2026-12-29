@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, groups, users
+from . import access, accounts, consents, groups, users
 from .accounts_api import DownloadLimit, user_out
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
@@ -158,7 +158,7 @@ def register(app: FastAPI) -> None:
         user = accounts.get(conn, user_id)
         if user is None:
             raise HTTPException(404, users.NO_USER)
-        return private({**out(user, groups.names(conn)), "quota": access.quota(conn, user), "counts": users.counts(conn, user_id),
+        return private({**out(user, groups.names(conn)), "quota": access.quota(conn, user), "counts": users.counts(conn, user_id), "consents": consents.of_user(conn, user_id),
                         "sessions": accounts.sessions(conn, user_id, request.cookies.get(accounts.COOKIE))})
 
     @app.patch("/api/users/{user_id}")

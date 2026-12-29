@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 42
+SCHEMA_VERSION = 43
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -332,6 +332,25 @@ CREATE TABLE IF NOT EXISTS pages (
     position   INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
 );
+
+-- v43: zgody na regulamin (consents.py). Wersje i zgody zostają po usunięciu strony, bo są dowodem, na co ktoś się zgodził.
+CREATE TABLE IF NOT EXISTS page_versions (
+    page_id    INTEGER NOT NULL,
+    version    INTEGER NOT NULL,
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (page_id, version)
+);
+CREATE TABLE IF NOT EXISTS consents (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    page_id    INTEGER NOT NULL,
+    version    INTEGER NOT NULL,
+    title      TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    PRIMARY KEY (user_id, page_id, version)
+);
+CREATE INDEX IF NOT EXISTS ix_consents_page ON consents(page_id, version);
 
 -- v28: prośby o pełny dostęp (jedna na konto) i kody dostępu (joining.py)
 CREATE TABLE IF NOT EXISTS access_requests (
@@ -701,6 +720,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                                     "spotify_state": "TEXT"})  # ok | unknown (nie odpowiedziało) | missing (nie ma takiego utworu)
     _add_columns(conn, "users", {"helper": "INTEGER NOT NULL DEFAULT 0"})          # v33: pomocnik (helpers.py); rola zostaje 'user'
     _add_columns(conn, "support_messages", {"author_id": "INTEGER", "author": "TEXT"})  # v33: kto z obsługi napisał; NULL = klient albo wpis sprzed v33
+    _add_columns(conn, "pages", {"consent": "INTEGER NOT NULL DEFAULT 0",    # v43: wymaga zgody (consents.py)
+                                 "version": "INTEGER NOT NULL DEFAULT 0",    # numer ostatniej treści; 0 = zgoda nie była jeszcze wymagana
+                                 "required": "INTEGER NOT NULL DEFAULT 0"})  # od której wersji zgoda jest ważna
     conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
 
 
