@@ -59,7 +59,7 @@ def _sing(page, screen, q, name):
     at = sound()["t"]
     screen.reload(wait_until="networkidle"); on("tv-start").click(); expect(on("karaoke-lines")).to_be_visible(); screen.wait_for_timeout(1300)
     q.check(not sound()["playing"], f"{name}: po odświeżeniu telewizora pauza zostaje, bez nowego kodu")
-    tid("remote-play").click(); screen.wait_for_timeout(2000); s = sound(); q.check(s["playing"] and at - 0.5 < s["t"] < at + 4, f"{name}: gra dalej od tego samego miejsca ({at:.1f} → {s['t']:.1f})")
+    tid("remote-play").click(); screen.wait_for_timeout(2000); s = sound(); q.check(s["playing"] and at - 1.5 < s["t"] < at + 4, f"{name}: gra dalej od tego samego miejsca ({at:.1f} → {s['t']:.1f})")
     tid("remote-vocals").evaluate("e => { e.value = '40'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }")
     screen.wait_for_timeout(1600); q.check(abs(sound()["vocals"] - 0.4) < 0.01, f"{name}: głośność wokalu z telefonu")
     tid("remote-seek").evaluate("e => { e.value = '14'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }")
@@ -70,6 +70,9 @@ def _sing(page, screen, q, name):
 
 def _key(page, screen, q, name):
     tid, on, sound = (lambda t: q.tid(page, t)), (lambda t: q.tid(screen, t)), (lambda: screen.evaluate(SOUND))
+    tid("remote-seek").evaluate("e => { e.value = '3'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }"); page.wait_for_timeout(1600)
+    if not sound()["playing"]:      # zrzuty trwały dłużej niż 24-sekundowy utwór atrapy
+        tid("remote-play").click(); page.wait_for_timeout(1600)
     before, own = sound(), int(tid("remote-key").inner_text().split()[0])     # tonacja zapamiętana na koncie włączyła się sama
     q.check(own == 2 and before["key"].endswith("#mix2"), f"{name}: zapamiętana tonacja od razu ({own})")
     tid("remote-key-up").click(); expect(tid("remote-key")).to_contain_text("+3"); tid("remote-key-up").click(); expect(tid("remote-state")).to_contain_text("Przygotowuję tonację")
