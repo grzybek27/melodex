@@ -30,7 +30,7 @@ export function spotifyQueue({ signal, load, label, onChange, failed }) {
     h('div.request-actions', prevBtn, pauseBtn, nextBtn),
     h('div.spotify-queue-options', h('label', 'Z playlisty graj ', take), h('label.check-row', again, h('span', { text: 'Po ostatnim zacznij od nowa' }))));
   const el = h('div', h('label.check-row', on, h('span', h('b', { text: 'Odtwarzaj zgłoszenia ze Spotify' }),
-    h('span.muted', { text: 'Czekające zgłoszenia z linkami zagrają po kolei, tak jak na liście poniżej. Całe utwory słychać zwykle po zalogowaniu do Spotify w tej przeglądarce, a bez tego krótkie fragmenty. Muzyka gra, dopóki nie wyjdziesz z tego działu.' }))), box);
+    h('span.muted', { text: 'Czekające zgłoszenia z linkami zagrają po kolei, tak jak na liście poniżej. Całe utwory słychać zwykle po zalogowaniu do Spotify w tej przeglądarce, a bez tego krótkie fragmenty. Muzyka milknie po wyjściu z tej strony.' }))), box);
 
   let order = []; // zagrane w tej rundzie, na końcu bieżące
   let known = [], now = null, frame = null, turn = 0, timer = 0, tail = 0, fails = 0;
