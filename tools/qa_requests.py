@@ -1,8 +1,6 @@
 """Zgłoszenia brakujących utworów na atrapie: gość, zwykłe konto i administrator."""
 from playwright.sync_api import expect
 
-from qa_ending import looks
-
 NONE = "/?mock=1#/?q=P%C3%B3%C5%82nocny+Peron+-+Latarnie"
 CALL = """async ([method, path, body]) => { const { mockFetch } = await import(new URL('mock.js', document.querySelector('script[type=module]').src).href);
     const r = await mockFetch(path, { method, body: body && JSON.stringify(body) }); if (!r.ok) throw new Error(path + r.status); }"""
@@ -201,6 +199,7 @@ def _listen(page, q, name):
 
 def _status(page, q, name):
     """Ten sam status jest w karcie „Nagłośnienie” i przy liście zgłoszeń."""
+    from qa_ending import looks  # tamten moduł pośrednio importuje ten
     tid = lambda t: q.tid(page, t)  # noqa: E731
     title, card = tid("speaker-status-title"), page.locator("[data-testid=settings-speaker]")
     expect(title).to_have_text(["Nagłośnienie połączone"] * 2); expect(tid("speaker-status-where").first).to_have_text("Biuro · Głośniki (tył serwera)")
