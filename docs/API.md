@@ -310,10 +310,14 @@ Zgłoszenia z linkami grają jedno po drugim. Z połączonym kontenerem „spoti
 | PUT 🔒 | `/api/settings/speaker` | `{url, username, password?}`; sprawdza panel i logowanie, a potem zapisuje. `422` z opisem, gdy się nie łączy. Bez `password` obowiązuje zapisane, ale tylko przy tym samym `url` i `username`. Trwający odsłuch się kończy |
 | DELETE 🔒 | `/api/settings/speaker` | wyłącza odsłuch i usuwa dane logowania |
 | GET 🔑 | `/api/requests/speaker` | `Speaker`, `no-store` |
+| GET 🔑 | `/api/requests/speaker/status` | `{link: Link \| null}`, `no-store`; `null` = nie połączono. Wynik jest ważny 5 s (po odrzuconym haśle 5 minut, żeby nie wysyłać go w kółko); `?fresh=true` sprawdza od razu |
 | PUT 🔑 | `/api/requests/speaker` | podzbiór `{on, id, status, q, sort, again}` -> `Speaker`. `on: true` zaczyna od pierwszego zgłoszenia, `id` od wskazanego; `status`, `q` i `sort` jak w `GET /api/requests`, obowiązują do wyłączenia. `on: false` ucisza. `409` bez połączenia, `404` zgłoszenie bez działającego linku |
 | POST 🔑 | `/api/requests/speaker/{next\|previous\|pause\|resume}` | -> `Speaker`; `503`, gdy odtwarzacz nie odpowiada |
 
 `Speaker = {configured, on, state: "starting"|"playing"|"paused"|"offline"|null, request: {id, title, artist, votes, kind, url}|null, song: {title, artist, position, length}|null, elsewhere, done, total, songs: {at, total}|null, again, error, note}`: `songs` to miejsce w playliście (`total: null`, gdy długość nieznana), `song` to, co odtwarzacz naprawdę gra, `elsewhere: true` znaczy, że Spotify gra na innym urządzeniu, `error` to bieżący kłopot, a `note` mówi, dlaczego odsłuch wyłączył się sam.
+
+`Link = {state, name, output, song: {title, artist}|null, seen}`: `name` to nazwa odtwarzacza w Spotify, `output` wybrane w jego panelu gniazdo, a `seen` ostatnia odpowiedź odtwarzacza od uruchomienia Melodexa (albo `null`). `state`:
+`ready` i `playing` działa, `elsewhere` Spotify gra na innym urządzeniu, `unplugged` karta dźwiękowa nie wykryła wtyczki w wybranym gnieździe (nie każda robi to dobrze, więc to ostrzeżenie), `no_spotify` kontener działa bez Spotify, `refused` zły login lub hasło, `offline` brak odpowiedzi.
 
 - Odsłuch jest jeden na sklep i widzi go każdy, kto zajmuje się zgłoszeniami. Lista jest świeża przed każdym utworem, więc nowe zgłoszenia dołączają same. `again` zaczyna od nowa po ostatnim.
 - Playlista gra w całości. Jej długość (a do 99 utworów także zawartość) serwer czyta z publicznej strony Spotify, bo po ostatnim utworze Spotify samo dogrywa podobne. Gdy Spotify długości nie poda, serwer pyta ponownie przy każdym kolejnym utworze, a do tego czasu playlista może się przeciągnąć o dogrywane.

@@ -7,9 +7,11 @@ import { spinner } from '../components/ui.js';
 import { field, bindForm, required } from '../components/form.js';
 import { confirmDialog } from '../components/lists.js';
 import { SPEAKER_CHANGED } from '../components/speaker-queue.js';
+import { speakerStatus } from '../components/speaker-status.js';
 
 export function speakerSettings(signal, onUnauthorized) {
   const body = h('div', spinner('Wczytywanie…'));
+  let link = null;
   const changed = (s) => { if (signal.aborted) return; draw(s); dispatchEvent(new Event(SPEAKER_CHANGED)); };
 
   function draw(s) {
@@ -34,7 +36,9 @@ export function speakerSettings(signal, onUnauthorized) {
       },
       onError: (e) => { if (e.status === 401) onUnauthorized(); return null; },
     });
-    body.replaceChildren(s.url ? h('p.muted', { testid: 'speaker-status', text: `Połączono z ${s.url}. Odsłuch włączysz przy liście zgłoszeń.` }) : '', form);
+    link?.close();
+    link = s.url ? speakerStatus(signal) : null;
+    body.replaceChildren(link?.el || '', s.url ? h('p.muted', { testid: 'speaker-at', text: `Adres: ${s.url}. Odsłuch włączysz przy liście zgłoszeń.` }) : '', form);
   }
 
   accounts.speakerSettings(signal).then((s) => { if (!signal.aborted) draw(s); }).catch((e) => {

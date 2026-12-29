@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { toast } from './toast.js';
 import { playlistBadge } from './spotify-link.js';
 import { spotifyQueue } from './spotify-queue.js';
+import { speakerStatus } from './speaker-status.js';
 
 const BUSY = 2000, IDLE = 15000;    // drugi komputer też może włączyć odsłuch, więc pytamy i wtedy, gdy nic nie gra
 export const SPEAKER_CHANGED = 'melodex:speaker';
@@ -49,7 +50,8 @@ function remote({ signal, filter, first, label, onChange, failed }) {
     h('div.request-actions', prevBtn, pauseBtn, nextBtn),
     h('div.spotify-queue-options', h('label.check-row', again, h('span', { text: 'Po ostatnim zacznij od nowa' }))));
   const note = h('p.note', { role: 'status', testid: 'speaker-note', hidden: true });
-  const el = h('div', h('label.check-row', on, h('span', h('b', { text: 'Odtwarzaj zgłoszenia przez nagłośnienie' }),
+  const link = speakerStatus(signal);
+  const el = h('div', link.el, h('label.check-row', on, h('span', h('b', { text: 'Odtwarzaj zgłoszenia przez nagłośnienie' }),
     h('span.muted', { text: 'Czekające zgłoszenia z linkami do Spotify zagrają po kolei z głośników podłączonych do serwera, tak jak na liście poniżej, a playlisty w całości. Muzyka gra dalej po zamknięciu tej strony, dopóki ktoś z obsługi jej nie wyłączy.' }))), note, box);
 
   let s = first, at = Date.now(), timer = 0, turn = 0, closed = false;
@@ -106,7 +108,7 @@ function remote({ signal, filter, first, label, onChange, failed }) {
   const second = setInterval(tick, 1000);
   const wake = () => { if (!document.hidden && !closed) poll(); };
   document.addEventListener('visibilitychange', wake, { signal });
-  function close() { closed = true; clearTimeout(timer); clearInterval(second); }
+  function close() { closed = true; link.close(); clearTimeout(timer); clearInterval(second); }
   signal.addEventListener('abort', close);
   draw(first);
   return { el, close, play: (r) => { start({ id: r.id }); toast('Za chwilę zagra z głośników'); }, get current() { return s.on && s.request ? s.request.id : null; } };

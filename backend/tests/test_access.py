@@ -107,7 +107,7 @@ ROUTES = {
               "GET /api/settings/uploads", "PUT /api/settings/uploads", "POST /api/settings/uploads/check", "GET /api/uploads", "POST /api/uploads", "GET /api/uploads/{upload_id}",
               "PUT /api/uploads/{upload_id}", "POST /api/uploads/{upload_id}/finish", "DELETE /api/uploads/{upload_id}", "DELETE /api/uploads/tracks/{track_id}"],
     "staff:support": ["GET /api/settings/support", "GET /api/settings/support/threads", "GET /api/settings/support/threads/{thread_id}", "POST /api/settings/support/threads/{thread_id}", "PATCH /api/settings/support/threads/{thread_id}"],
-    "staff:requests": ["GET /api/requests/speaker", "PUT /api/requests/speaker", "POST /api/requests/speaker/{action}", "GET /api/requests", "GET /api/requests/artists", "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
+    "staff:requests": ["GET /api/requests/speaker", "GET /api/requests/speaker/status", "PUT /api/requests/speaker", "POST /api/requests/speaker/{action}", "GET /api/requests", "GET /api/requests/artists", "PATCH /api/requests/{request_id}", "POST /api/requests/{request_id}/merge", "DELETE /api/requests/{request_id}"],
     "staff:access": ["GET /api/settings/joining/requests", "POST /api/settings/joining/requests/{user_id}"],
     "staff:comments": ["GET /api/comments/reported", "POST /api/comments/{comment_id}/dismiss"],
 }

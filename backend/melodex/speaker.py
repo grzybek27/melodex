@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import time
 from collections import deque
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -30,6 +31,7 @@ QUIET = 10.0        # tyle ciszy po końcu playlisty, zanim ruszymy dalej
 OFFLINE = 300.0     # tyle czekamy na odtwarzacz, który przestał odpowiadać
 CROSSFADE = 13      # Spotify przenika utwory do 12 s, więc zmiana tuż przed końcem to koniec, a nie czyjś wybór
 MAX_FAILS = 3
+CHECK_KEEP, REFUSED_KEEP = 5.0, 300.0     # tyle ważny jest wynik sprawdzenia; odrzuconego hasła nie wysyłamy w kółko
 CHOSEN = "Odtwarzanie zgłoszeń wyłączone, bo ktoś puścił na odtwarzaczu coś innego."
 
 
@@ -101,12 +103,25 @@ class Panel:
                 "sound": x.get("sound") is not False, "queue": x["queue"].get("state"), "hold": x["queue"].get("hold") is True}
 
     def tell(self, path: str, body: dict | None = None) -> None:
+        self._signed("POST", path, body or {})
+
+    def outlet(self) -> dict:
+        """Nazwa odtwarzacza i gniazdo, z którego gra; `plugged`: None, gdy karta tego nie wykrywa albo panel jest starszy."""
+        x = self._signed("GET", "/api/settings")
+        x = x if isinstance(x, dict) else {}
+        text = lambda v: v[:100] if isinstance(v, str) and v else None  # noqa: E731
+        jacks = {o["id"]: o for o in x.get("outputs") or [] if isinstance(o, dict) and isinstance(o.get("id"), str)} if isinstance(x.get("outputs"), list) else {}
+        used = jacks.get(x.get("output")) if isinstance(x.get("output"), str) else None
+        found = [o.get("plugged") for o in (jacks.values() if x.get("output") == "both" else [used] if used else []) if isinstance(o.get("plugged"), bool)]
+        return {"name": text(x.get("name")), "output": text(used.get("name")) if used else None, "plugged": any(found) if found else None}
+
+    def _signed(self, method: str, path: str, body: dict | None = None) -> object:
         for attempt in range(2):
             if not self._cookie:
                 self.login()
-            status, _, _ = self._ask("POST", path, body or {})
+            status, data, _ = self._ask(method, path, body)
             if status == 200:
-                return
+                return data
             if status != 401:
                 break
             self._cookie = ""       # sesja wygasła albo panel uruchomiono ponownie
@@ -120,6 +135,43 @@ def panel(conn: sqlite3.Connection) -> Panel | None:
 
 def options(conn: sqlite3.Connection) -> dict:
     return {"again": (db.get_setting(conn, OPTIONS) or {}).get("again", True)}
+
+
+class Link:
+    """Czy nagłośnienie jest teraz gotowe do grania. Sprawdza tylko, gdy ktoś patrzy, i niczego na odtwarzaczu nie zmienia."""
+
+    def __init__(self):
+        self._lock = threading.Lock()   # wiele otwartych stron to jedno pytanie do odtwarzacza
+        self._key, self._panel, self._result, self._until, self._seen = None, None, None, 0.0, None
+
+    def check(self, conn: sqlite3.Connection, force: bool = False) -> dict | None:
+        """None = nie połączono. `force`: bez czekania, aż wynik się zestarzeje."""
+        asked = time.monotonic()
+        with self._lock:
+            cfg = db.get_setting(conn, SETTING)
+            if cfg != self._key:
+                self._key, self._panel, self._result, self._seen = cfg, panel(conn), None, None
+            if self._panel is None:
+                return None
+            if self._result is None or time.monotonic() > self._until or force and self._result["at"] < asked:
+                state = self._look()
+                self._result = {**state, "at": time.monotonic()}
+                self._until = time.monotonic() + (REFUSED_KEEP if state["state"] == "refused" else CHECK_KEEP)
+            return {**{k: v for k, v in self._result.items() if k != "at"}, "seen": self._seen}
+
+    def _look(self) -> dict:
+        out = {"state": "offline", "name": None, "output": None, "song": None}
+        try:
+            now = self._panel.now()
+            self._seen = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            outlet = self._panel.outlet()
+        except Refused:
+            return {**out, "state": "refused"}
+        except Unavailable:
+            return out
+        playing = now["state"] == "playing"
+        state = "no_spotify" if now["state"] == "offline" else "elsewhere" if playing and not now["sound"] else "unplugged" if outlet["plugged"] is False else "playing" if playing else "ready"
+        return {"state": state, "name": outlet["name"], "output": outlet["output"], "song": {k: now[k] for k in ("title", "artist")} if playing else None}
 
 
 def _playable(row) -> bool:

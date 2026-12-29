@@ -146,6 +146,8 @@ export const accounts = {
   requestsSeen: () => req('/api/me/requests/seen', { method: 'POST' }),
   requests: ({ q = '', status = '', sort = 'votes', limit = 20, offset = 0, playable = false } = {}, signal) => req(`/api/requests?${new URLSearchParams({ q, sort, limit, offset, ...(status ? { status } : {}), ...(playable ? { playable } : {}) })}`, { signal }),
   speaker: (signal) => req('/api/requests/speaker', { signal }),
+  /** {link: {state, name, output, song, seen} | null}; `fresh` sprawdza od razu. */
+  speakerStatus: (fresh, signal) => req(`/api/requests/speaker/status${fresh ? '?fresh=true' : ''}`, { signal }),
   setSpeaker: (d) => req('/api/requests/speaker', json('PUT', d)),
   speakerDo: (action) => req(`/api/requests/speaker/${action}`, { method: 'POST' }),
   speakerSettings: (signal) => req('/api/settings/speaker', { signal }),

@@ -103,6 +103,12 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     return method === 'GET' ? answer : done(answer);
   }
   if (!staff(db, u, 'requests')) return err(403, 'Tylko administrator');
+  if (path === '/api/requests/speaker/status') {
+    // Testy zmieniają stan przez sessionStorage; w podglądzie atrapy odtwarzacz zawsze działa.
+    const x = sp.on && !sp.paused && s.items.find((y) => y.id === sp.order.at(-1)), state = sessionStorage.getItem('mock-speaker') || (x ? 'playing' : 'ready');
+    const known = !['offline', 'refused'].includes(state);
+    return json({ link: sp.cfg ? { state, name: known ? 'Biuro' : null, output: known ? 'Głośniki (tył serwera)' : null, song: x && known ? { title: x.spotify.title || x.title, artist: x.artist || 'Wykonawca ze Spotify' } : null, seen: state === 'refused' ? null : new Date(Date.now() - (state === 'offline' ? 3600e3 : 0)).toISOString() } : null });
+  }
   if (path.startsWith('/api/requests/speaker')) {
     const f = sp.filter, all = s.items.filter((x) => visible(x) && x.spotify && (f.status ? x.status === f.status : ['new', 'talks'].includes(x.status)) && fold(`${x.title} ${x.artist}`).includes(fold(f.q || '')))
       .sort((a, b) => (f.sort === 'newest' ? 0 : votes(b) - votes(a)) || b.id - a.id);

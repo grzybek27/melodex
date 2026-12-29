@@ -197,6 +197,22 @@ def _listen(page, q, name):
     sw.check(); expect(tid("spotify-queue-frame")).to_have_count(1); q.go(page, "/?mock=1#/", 400); q.check(tid("spotify-queue-frame").count() == 0, f"{name}: wyjście z działu kończy odtwarzanie")
 
 
+def _status(page, q, name):
+    """Ten sam status jest w karcie „Nagłośnienie” i przy liście zgłoszeń."""
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    title, card = tid("speaker-status-title"), page.locator("[data-testid=settings-speaker]")
+    expect(title).to_have_text(["Nagłośnienie połączone"] * 2); expect(tid("speaker-status-where").first).to_have_text("Biuro · Głośniki (tył serwera)")
+    box = q.tid(card, "speaker-status")
+    for state, text in (("unplugged", "Nie wykryto kabla"), ("elsewhere", "innym urządzeniu"), ("no_spotify", "nie działa"), ("refused", "odrzucił login"), ("offline", "Brak połączenia")):
+        page.evaluate("s => sessionStorage.setItem('mock-speaker', s)", state)
+        q.tid(card, "speaker-check").click(); expect(box).to_contain_text(text)
+        box.screenshot(path=q.OUT / f"naglosnienie-{name}-{state}.png")
+    q.check("Ostatnio odpowiedział" in box.inner_text() and tid("speaker-status-where").first.is_hidden(), f"{name}: brak połączenia mówi, kiedy odtwarzacz ostatnio odpowiadał")
+    _look(page, q, name, "status nagłośnienia", "9-status")
+    page.evaluate("() => sessionStorage.removeItem('mock-speaker')"); q.tid(card, "speaker-check").click(); expect(box).to_contain_text("Gotowe do grania")
+    q.check(box.get_attribute("data-kind") == "ok", f"{name}: po naprawie status wraca do normy")
+
+
 def _speaker(page, q, name):
     """Nagłośnienie: gra serwer, a strona jest pilotem. Zgłoszenia z linkami dodał _listen."""
     tid = lambda t: q.tid(page, t)  # noqa: E731
@@ -207,13 +223,14 @@ def _speaker(page, q, name):
     tid("speaker-url").fill("http://odtwarzacz.example:8080/"); tid("speaker-user").fill("biuro"); tid("speaker-password").fill("zle"); tid("speaker-save").click()
     expect(tid("speaker-form")).to_contain_text("odrzucił login lub hasło")
     _look(page, q, name, "połączenie nagłośnienia", "9-polaczenie")
-    tid("speaker-password").fill("glosnik"); tid("speaker-save").click(); expect(tid("speaker-status")).to_contain_text("odtwarzacz.example")
+    tid("speaker-password").fill("glosnik"); tid("speaker-save").click(); expect(tid("speaker-at")).to_contain_text("odtwarzacz.example"); _status(page, q, name)
     expect(tid("speaker-hint")).to_have_count(0)
     q.check(tid("speaker-password").input_value() == "", f"{name}: po połączeniu hasła nie widać, a podpowiedź znika")
     tid("requests-sort").select_option("newest"); page.wait_for_timeout(300)
     sw, title, where = tid("spotify-queue"), tid("spotify-queue-name"), tid("spotify-queue-where")
     q.check("przez nagłośnienie" in tid("settings-requests-list").inner_text() and not sw.is_checked(), f"{name}: przełącznik mówi, że gra nagłośnienie")
     sw.check(); expect(title).to_be_visible(); expect(tid("speaker-song")).to_contain_text("Teraz gra")
+    tid("speaker-check").first.click(); expect(tid("speaker-status-title").first).to_have_text("Nagłośnienie gra")
     first = title.inner_text()
     q.check(tid("spotify-queue-frame").count() == 0 and page.locator("[data-testid=request][aria-current]").count() == 1 and where.inner_text().startswith("1 z "), f"{name}: strona sama nic nie odtwarza, a zgłoszenie jest zaznaczone")
     tid("spotify-queue-box").scroll_into_view_if_needed(); _look(page, q, name, "nagłośnienie gra", "9-naglosnienie")

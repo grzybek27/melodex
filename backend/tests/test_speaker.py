@@ -18,12 +18,17 @@ P = "https://open.spotify.com/playlist/" + "P" * 22
 LOGIN = {"username": "biuro", "password": "tajne-haslo"}
 
 
+def jacks(speakers, headphones):
+    return [{"id": "speakers", "name": "Głośniki", "plugged": speakers}, {"id": "headphones", "name": "Słuchawki", "plugged": headphones}, {"id": "both", "name": "Oba", "plugged": None}]
+
+
 class Player:
     """Tyle z panelu, ile używa Melodex. `asked`: puszczone linki i polecenia po kolei."""
 
     def __init__(self):
         self.asked, self.token, self.logins, self.down, self.mute = [], None, 0, False, False
         self.now = {"state": "stopped", "title": "", "artist": "", "url": "", "position": 0, "length": 0, "sound": True, "queue": {"state": "idle", "hold": False}}
+        self.settings, self.password = {"name": "Biuro", "output": "speakers", "outputs": jacks(True, False)}, LOGIN["password"]
         me = self
 
         class H(BaseHTTPRequestHandler):
@@ -37,6 +42,9 @@ class Player:
                 self.wfile.write(body)
 
             def do_GET(self):
+                if self.path == "/api/settings" and not me.down:
+                    ok = me.token is not None and self.headers.get("Cookie") == f"panel={me.token}"
+                    return self.reply(200 if ok else 401, me.settings if ok else {})
                 self.reply(500 if me.down else 200, me.now)
 
             def do_POST(self):
@@ -44,7 +52,7 @@ class Player:
                 assert self.headers["Content-Type"] == "application/json"
                 if self.path == "/api/login":
                     me.logins += 1
-                    if (data["user"], data["password"]) != (LOGIN["username"], LOGIN["password"]):
+                    if (data["user"], data["password"]) != (LOGIN["username"], me.password):
                         return self.reply(403, {"error": "Zły login lub hasło"})
                     me.token = f"t{me.logins}"
                     return self.reply(200, {}, me.token)
@@ -355,3 +363,52 @@ def test_only_the_request_desk_may_control(shop, player):
     assert view(c)["configured"] is True
     assert c.get("/api/settings/speaker").status_code == 403
     assert "127.0.0.1" not in c.get("/api/requests/speaker").text
+
+
+def test_status(shop, player):
+    def look(fresh=True):
+        r = shop.get("/api/requests/speaker/status", params={"fresh": fresh})
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store" and "127.0.0.1" not in r.text and LOGIN["password"] not in r.text
+        return r.json()["link"]
+
+    state = lambda: look()["state"]  # noqa: E731
+    x = look()
+    assert (x["state"], x["name"], x["output"], x["song"]) == ("ready", "Biuro", "Głośniki", None) and x["seen"].endswith("Z")
+    player.song(A)
+    assert look(False)["state"] == "ready"      # świeży wynik wystarcza wszystkim otwartym stronom
+    assert look()["song"] == {"title": "AAA", "artist": "Ktoś"} and state() == "playing"
+    player.set(sound=False)
+    assert state() == "elsewhere"
+    player.set(state="paused")
+    for output, plugs, expected in (("speakers", (False, True), "unplugged"), ("headphones", (False, True), "ready"), ("both", (False, False), "unplugged"),
+                                    ("both", (True, False), "ready"), ("speakers", (None, None), "ready"), ("", (True, True), "ready")):
+        player.settings = {"name": "Biuro", "output": output, "outputs": jacks(*plugs)}
+        assert state() == expected, (output, plugs)
+    for odd in ({}, {"name": 5, "output": ["x"], "outputs": "tak"}, {"output": "speakers", "outputs": [None, {"id": 3}, {"id": "speakers", "plugged": "nie"}]}):
+        player.settings = odd                   # starszy albo dziwny panel
+        assert state() == "ready", odd
+    player.set(state="offline")
+    assert state() == "no_spotify"
+    player.set(state="stopped")
+    logins, player.token = player.logins, None  # panel uruchomiony ponownie
+    assert state() == "ready" and player.logins == logins + 1
+    player.token, player.password = None, "nowe"
+    assert state() == "refused"
+    logins = player.logins
+    assert [look(False)["state"] for _ in range(5)] == ["refused"] * 5 and player.logins == logins
+    player.password = LOGIN["password"]
+    assert state() == "ready"
+    player.down, seen = True, look()["seen"]
+    gone = look()
+    assert gone["state"] == "offline" and gone["seen"] == seen
+    assert player.asked == []                   # samo sprawdzanie niczego nie puszcza ani nie zatrzymuje
+    shop.delete("/api/settings/speaker")
+    assert look() is None and look(False) is None
+
+
+def test_many_open_pages_ask_the_player_once(shop, player):
+    from concurrent.futures import ThreadPoolExecutor
+    before = player.logins
+    with ThreadPoolExecutor(8) as pool:
+        states = list(pool.map(lambda _: shop.get("/api/requests/speaker/status").json()["link"]["state"], range(8)))
+    assert states == ["ready"] * 8 and player.logins - before <= 1

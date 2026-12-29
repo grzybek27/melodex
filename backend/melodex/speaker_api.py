@@ -25,6 +25,7 @@ def register(app: FastAPI) -> None:
     from .main import get_conn, require_admin, require_staff  # main importuje ten moduł
 
     S = app.state.speaker = speaker.Speaker(app.state.settings.db_path)
+    link = speaker.Link()
     staff = [Depends(require_staff("requests"))]
 
     def settings(conn) -> dict:
@@ -80,6 +81,12 @@ def register(app: FastAPI) -> None:
     @app.get("/api/requests/speaker", dependencies=staff)
     def state(response: Response, conn=Depends(get_conn)):
         return view(conn, response)
+
+    @app.get("/api/requests/speaker/status", dependencies=staff)
+    def status(response: Response, fresh: bool = False, conn=Depends(get_conn)):
+        """Osobno od odsłuchu, bo odtwarzacz, który nie odpowiada, każe na siebie czekać."""
+        response.headers["Cache-Control"] = "no-store"
+        return {"link": link.check(conn, fresh)}
 
     @app.put("/api/requests/speaker", dependencies=staff)
     def control(body: Control, response: Response, conn=Depends(get_conn)):
