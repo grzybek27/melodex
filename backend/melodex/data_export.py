@@ -96,6 +96,7 @@ def collect(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
         "prosba_o_dostep": one("SELECT status, note AS tresc, answer AS odpowiedz, created_at AS kiedy, decided_at AS rozpatrzona FROM access_requests WHERE user_id = ?"),
         "uzyte_kody": rows("SELECT c.code AS kod, u.at AS kiedy FROM access_code_uses u JOIN access_codes c ON c.id = u.code_id WHERE u.user_id = ? ORDER BY u.at"),
         "limit_pobran_wykorzystany": rows("SELECT item AS plik, at AS kiedy FROM download_log WHERE user_id = ? ORDER BY at"),
+        "wersje_demo_dzisiaj": rows(_tracks("demo_orders", "x.day AS dzien, x.kind AS rodzaj, x.semitones AS poltony", "x.user_id = ?")),
         "zgody": rows("""SELECT c.title AS dokument, c.version AS wersja, c.at AS kiedy, (SELECT body FROM page_versions v WHERE v.page_id = c.page_id AND v.version = c.version) AS tresc
                          FROM consents c WHERE c.user_id = ? ORDER BY c.at"""),
         "zalogowane_urzadzenia": [{"urzadzenie": accounts.device(s["user_agent"]), "adres_ip": s["ip"], "zalogowane": s["created_at"], "ostatnio": s["last_seen"]}

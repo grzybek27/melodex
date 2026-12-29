@@ -1,6 +1,8 @@
 """Dostęp do pełnych utworów: każda trasa aplikacji ma tu świadomie wybraną regułę."""
 from __future__ import annotations
 
+import io
+import zipfile
 import os
 from itertools import product
 
@@ -193,6 +195,10 @@ def test_no_route_gives_full_audio_without_access(shop, who):
         elif rule == "demo":
             assert r.status_code in (200, 206) and r.content in DEMO, where
         else:
+            if path == "/api/me/export" and r.status_code == 200:  # ZIP z danymi konta: w środku nie może być muzyki
+                with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+                    assert not any(leaks(shop, z.read(n)) for n in z.namelist()), where
+                continue
             assert not r.headers.get("content-type", "").startswith(("audio/", "application/zip", "application/octet")), where
             if rule == "admin" or rule.startswith("staff:") and who != "helper":
                 assert r.status_code == (401 if who == "guest" else 403), where

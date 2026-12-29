@@ -258,7 +258,7 @@ def _data(browser, q, mobile):
     expect(tid("toast").last).to_contain_text("jest gotowy"); tid("my-data").scroll_into_view_if_needed()
     q.check(d.value.suggested_filename == "moje-dane.zip" and q.overflow(page) <= 1, f"{name}: klient pobiera swoje dane jednym przyciskiem")
     page.screenshot(path=q.OUT / f"dane-{name}.png")
-    q.go(page, MOCK + "#/me/konto"); tid("logout").click(); _route(page, "#/login"); _login(page, q, "admin@example.com", "admin"); expect(tid("me-dla-ciebie")).to_be_visible()
+    q.go(page, MOCK + "#/me/konto"); tid("logout").click(); expect(tid("toast").last).to_have_text("Wylogowano"); page.wait_for_timeout(300); _route(page, "#/login"); _login(page, q, "admin@example.com", "admin"); expect(tid("me-dla-ciebie")).to_be_visible()
     _route(page, "#/settings/uzytkownicy"); expect(tid("accounts-data-export")).to_be_enabled(); expect(tid("accounts-data-export")).to_be_checked()
     tid("accounts-data-export").uncheck(); expect(tid("toast").last).to_contain_text("wyłączone")
     _route(page, "#/me/konto"); expect(tid("logout")).to_be_visible()
