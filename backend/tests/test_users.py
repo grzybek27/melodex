@@ -287,7 +287,7 @@ def row(email, name="Klient", group=""):
 
 
 def test_import_checks_every_row_and_saves_nothing(admin, ola):
-    admin.post("/api/groups", json={"name": "Żółta sala", "can_download": True})
+    admin.post("/api/settings/groups", json={"name": "Żółta sala", "can_download": True})
     rows = [row("a@example.com"), row("A@example.com "), row(OLA["email"]), row("zły"), row("b@example.com", " "), row("c@example.com", group="zolta SALA"), row("d@example.com", group="Nie ma")]
     got = admin.post("/api/users/import/check", json={"rows": rows}).json()["items"]
     assert [bool(x["error"]) for x in got] == [False, True, True, True, True, False, True]
@@ -298,7 +298,7 @@ def test_import_checks_every_row_and_saves_nothing(admin, ola):
 
 
 def test_import_adds_all_with_own_links(admin):
-    admin.post("/api/groups", json={"name": "Firmy", "can_download": True})
+    admin.post("/api/settings/groups", json={"name": "Firmy", "can_download": True})
     r = admin.post("/api/users/import", json={"rows": [row("a@example.com", "Ala"), row("b@example.com", "Bartek", "firmy"), row("c@example.com", "Celina")]})
     assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
     made = r.json()["items"]
