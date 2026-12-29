@@ -150,6 +150,16 @@ export const api = {
   undoTidy: (id) => req('/api/settings/tidy/undo', json('POST', { id })),
   skipTidy: (d) => req('/api/settings/tidy/skips', json('POST', d)),
   unskipTidy: () => req('/api/settings/tidy/skips', { method: 'DELETE' }),
+  /** Podpowiedzi gatunku (administrator); `genreState` to sam postęp, do częstego odpytywania. */
+  genreProposals: (p, signal) => req(`/api/settings/genres?${qs(p)}`, { signal }),
+  genreState: (signal) => req('/api/settings/genres/state', { signal }),
+  switchGenres: (enabled) => req('/api/settings/genres', json('PUT', { enabled })),
+  runGenres: () => req('/api/settings/genres/run', { method: 'POST' }),
+  waitGenres: () => req('/api/settings/genres/run', { method: 'DELETE' }),
+  approveGenres: (d) => req('/api/settings/genres', json('POST', d)),
+  undoGenres: (id) => req('/api/settings/genres/undo', json('POST', { id })),
+  skipGenres: (ids) => req('/api/settings/genres/skips', json('POST', { ids })),
+  unskipGenres: () => req('/api/settings/genres/skips', { method: 'DELETE' }),
   /** Kto widzi utwory (administrator). `d`: {ids, state: visible | hidden | premiere, at}; `hide_new`: nowe pliki czekają ukryte. */
   setVisibility: (d) => req('/api/visibility', json('POST', d)),
   hiddenTracks: (p, signal) => req(`/api/settings/visibility?${qs(p)}`, { signal }),

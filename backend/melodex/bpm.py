@@ -91,6 +91,22 @@ def set_manual(conn: sqlite3.Connection, track_id: int, value: float | None) -> 
         _apply(conn, track_id)
 
 
+def run_module(owner, module: str, *args: str) -> bytes:
+    """Analiza w osobnym procesie oddaje pamięć i nie blokuje usługi. `owner._proc` pozwala ją przerwać."""
+    nice = ["nice", "-n", "19"] if shutil.which("nice") else []
+    env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "PYTHONPATH": str(Path(__file__).parents[1])}
+    with subprocess.Popen([*nice, sys.executable, "-m", f"melodex.{module}", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as proc:
+        owner._proc = proc
+        try:
+            out, err = proc.communicate(timeout=TIMEOUT)
+        finally:
+            proc.kill()
+            owner._proc = None
+    if proc.returncode:
+        raise RuntimeError(err.decode("utf-8", "replace").strip()[-300:] or "analiza przerwana")
+    return out
+
+
 class BpmService:
     """Jeden wątek: najpierw utwory, na które ktoś patrzy, potem reszta biblioteki od najczęściej słuchanych."""
 
@@ -211,20 +227,7 @@ class BpmService:
         return self.analyse("temponet", path, duration)
 
     def analyse(self, module: str, path: str, duration: float | None) -> list:
-        """Osobny proces oddaje pamięć i nie blokuje usługi."""
-        nice = ["nice", "-n", "19"] if shutil.which("nice") else []
-        env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "PYTHONPATH": str(Path(__file__).parents[1])}
-        with subprocess.Popen([*nice, sys.executable, "-m", f"melodex.{module}", path, f"{duration or 0:.3f}"],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as proc:
-            self._proc = proc
-            try:
-                out, err = proc.communicate(timeout=TIMEOUT)
-            finally:
-                proc.kill()
-                self._proc = None
-        if proc.returncode:
-            raise RuntimeError(err.decode("utf-8", "replace").strip()[-300:] or "analiza przerwana")
-        return json.loads(out)
+        return json.loads(run_module(self, module, path, f"{duration or 0:.3f}"))
 
     def _save(self, conn: sqlite3.Connection, track: sqlite3.Row, value: float | None, confidence: float) -> None:
         with db.transaction(conn):

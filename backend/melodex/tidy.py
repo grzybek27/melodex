@@ -6,15 +6,12 @@ Zatwierdzone propozycje to zwykłe poprawki (edits.py), więc pliki zostają bez
 from __future__ import annotations
 
 import re
-import secrets
 import sqlite3
-import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from typing import NamedTuple
 
 from . import db, edits
-from .accounts import iso
 from .metadata import UNKNOWN_ARTIST
 from .text import clean, fold, main_artist
 
@@ -166,8 +163,7 @@ def suggest(rows: Iterable[Mapping]) -> list[Suggestion]:
 
 # --- baza ---------------------------------------------------------------------------
 
-BATCHES = 20             # tyle ostatnich zatwierdzeń da się cofnąć, każde przez dobę (edits.UNDO_FOR)
-_UNDO = "tidy_undo"      # [{"id", "at", "values": {id utworu: {pole: wartość}}, "before": jak w edits.save_each()}], najnowsze na końcu
+HISTORY = edits.History("tidy_undo", 20)
 
 
 class Item(NamedTuple):
@@ -192,15 +188,6 @@ def pending(conn: sqlite3.Connection) -> tuple[list[tuple[Suggestion, sqlite3.Ro
     return found, skipped
 
 
-def _batches(conn: sqlite3.Connection) -> list[dict]:
-    since = iso(time.time() - edits.UNDO_FOR)
-    return [b for b in db.get_setting(conn, _UNDO) or [] if b["at"] > since]
-
-
-def last_batch(conn: sqlite3.Connection) -> dict | None:
-    return (_batches(conn) or [None])[-1]
-
-
 def approve(conn: sqlite3.Connection, items: list[Item]) -> tuple[int, int, str | None]:
     """(ile poprawiono, ile pominięto, bo opis zmienił się w międzyczasie albo utwór zniknął, identyfikator do cofnięcia)."""
     with db.transaction(conn):
@@ -213,20 +200,13 @@ def approve(conn: sqlite3.Connection, items: list[Item]) -> tuple[int, int, str 
                 values[item.track_id] = due
         if not values:
             return 0, stale, None
-        at, before = edits.save_each(conn, values)
-        batch = {"id": secrets.token_hex(8), "at": at, "values": {str(i): v for i, v in values.items()}, "before": before}
-        db.set_setting(conn, _UNDO, [*_batches(conn), batch][-BATCHES:])
-        return len(values), stale, batch["id"]
+        return len(values), stale, HISTORY.save(conn, values)
 
 
 def undo(conn: sqlite3.Connection, token: str) -> tuple[int, int]:
     """(ile utworów wróciło, ile pominięto, bo poprawiono je później). KeyError, gdy tego zatwierdzenia nie da się cofnąć."""
     with db.transaction(conn):
-        batches = {b["id"]: b for b in _batches(conn)}
-        batch = batches.pop(token)
-        out = edits.restore_each(conn, batch["at"], batch["before"], batch["values"])
-        db.set_setting(conn, _UNDO, list(batches.values()))
-        return out
+        return HISTORY.undo(conn, token)
 
 
 def skip(conn: sqlite3.Connection, items: list[Item]) -> None:

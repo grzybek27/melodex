@@ -79,6 +79,11 @@ Folderem może być:
 Folderu z muzyką użyć nie można, więc Twoje pliki zostają nietknięte. Na dysku zawsze zostaje 1 GB wolnego miejsca, a jeden plik może mieć do 2 GB.
 Zerwane przesyłanie rusza dalej od miejsca, w którym stanęło. Kopia zapasowa z panelu nie obejmuje wgranych plików, więc zachowaj oryginały.
 
+### Podpowiedzi gatunku
+
+Ustawienia → Biblioteka → „Podpowiedzi gatunku”: Melodex słucha utworów bez gatunku i podpowiada dwa do wyboru. Domyślnie wyłączone.
+Po włączeniu kontener raz pobiera model (258 MB, potrzebny dostęp do internetu i około 760 MB wolnego miejsca), a potem liczy w nocy, między 1:00 a 6:00. Utwory nie wychodzą poza kontener.
+
 ### Automatyczne aktualizacje
 
 W Ustawieniach, w kategorii System, administrator włącza lub wyłącza codzienną aktualizację Melodexa i Melodex Stems (domyślnie około 4:00 w nocy, godzinę można zmienić)
@@ -137,4 +142,4 @@ Nowa instalacja pobiera najnowsze wydanie, a `update` najnowszy kod z `main`. Dl
 
 ## Licencja
 
-Kod: [MIT](LICENSE). Tonację rozpoznaje sieć [drone-v2](https://github.com/lvndry/drone), także na licencji [MIT](backend/melodex/keynet.LICENSE), a uderzenia rytmu sieć [Beat This!](https://github.com/CPJKU/beat_this) na licencji [MIT](backend/melodex/temponet.LICENSE). Licencja nie obejmuje muzyki, którą dodasz do biblioteki.
+Kod: [MIT](LICENSE). Tonację rozpoznaje sieć [drone-v2](https://github.com/lvndry/drone), także na licencji [MIT](backend/melodex/keynet.LICENSE), a uderzenia rytmu sieć [Beat This!](https://github.com/CPJKU/beat_this) na licencji [MIT](backend/melodex/temponet.LICENSE). Licencja nie obejmuje muzyki, którą dodasz do biblioteki. Podpowiedzi gatunku korzystają z modeli [CLAP2](https://huggingface.co/laion/clap2-medium-audioxl-s1B) (Apache 2.0) i [CLAP2-M Subgenre Classifier](https://huggingface.co/laion/clap2m-497-subgenre-classifier) (CC BY 4.0) stowarzyszenia LAION; [zmiany i licencje](backend/melodex/genrenet.LICENSE).

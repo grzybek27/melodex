@@ -46,6 +46,7 @@ import { labelsFetch, labelsOf, labelRule, labelWhere, labelCategories } from '.
 import { artistMergesFetch } from './artist-merges-mock.js';
 import { tidyFetch } from './tidy-mock.js';
 import { arrangedFetch } from './arrange-mock.js';
+import { genresFetch } from './genres-mock.js';
 import { matchesOf } from './matching-mock.js';
 import { trackVoice } from './voice-mock.js';
 import { keyName } from './views/pitch.js';
@@ -721,6 +722,10 @@ export async function mockFetch(input, init = {}) {
   if (path.startsWith('/api/settings/tidy')) {
     const a = needAuth(); if (a) return a;
     return tidyFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), json, err });
+  }
+  if (path.startsWith('/api/settings/genres')) {
+    const a = needAuth(); if (a) return a;
+    return genresFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
   }
   if (path.startsWith('/api/settings/quality')) {
     const a = needAuth(); if (a) return a;

@@ -1042,6 +1042,27 @@ Zatwierdzona propozycja to zwykła poprawka z rozdziału wyżej, więc plik zost
 - Jeśli wykonawca ma już ten sam tytuł z polskimi znakami, propozycja bierze pisownię z niego.
 - Utwory z tytułem albo wykonawcą poprawionym wcześniej przez administratora nie dostają propozycji.
 
+### Podpowiedzi gatunku 🔒
+
+Dwa gatunki do wyboru dla utworów, które go nie mają. Domyślnie wyłączone. Utworów słucha sieć w kontenerze Melodexa (`backend/melodex/genrenet.py`, trafność: `tools/gatunki/WYNIKI.md`), a z internetu pobierają się raz same jej wagi.
+Nic nie ustawia się samo. Wybrany gatunek to zwykła poprawka opisu, więc plik zostaje bez zmian, a utwór pojawia się też na liście poprawionych opisów.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/genres?limit=50&offset=0` | pola stanu (niżej) oraz `{"total": 355, "last": {"id", "at", "tracks": 1}, "items": [Track + {"genres": ["Hip-hop", "Pop"]}]}`; `last` bywa `null` |
+| GET 🔒 | `/api/settings/genres/state` | sam stan: `{"enabled", "now", "night", "from": 1, "until": 6, "model": {"ready", "bytes", "loaded", "error"}, "waiting", "failed", "without", "taught", "skipped"}` |
+| PUT 🔒 | `/api/settings/genres` | `{"enabled": true}` -> stan. Włączenie pobiera wagi (258 MB) do `<dane>/models`, wyłączenie je usuwa; policzone utwory zostają |
+| POST 🔒, DELETE 🔒 | `/api/settings/genres/run` | liczenie od razu, bez czekania na noc, i powrót do liczenia w nocy -> stan. `POST` ponawia też nieudane; `409`, gdy funkcja jest wyłączona |
+| POST 🔒 | `/api/settings/genres` | `{"items": [{"id", "genre"}]}`, 1–500 -> `{"changed": 1, "stale": 0, "undo": "…"}`. `stale`: utwory, które zniknęły albo mają już gatunek |
+| POST 🔒 | `/api/settings/genres/undo` | `{"id"}` -> `{"restored": 1, "skipped": 0}`. 50 ostatnich wyborów, każdy przez dobę; potem `409`. Gatunek zmieniony później zostaje (`skipped`) |
+| POST 🔒, DELETE 🔒 | `/api/settings/genres/skips` | `{"ids": […]}`: bez podpowiedzi dla tych utworów; `DELETE` przywraca wszystkie -> `204` |
+
+- Bez gatunku jest utwór z pustym polem albo z nazwą bez treści, np. „Other”. Gatunek celowo wyczyszczony przez administratora to decyzja, więc nie ma podpowiedzi.
+- `model.loaded`: pobrane bajty albo `null`, gdy nic się nie pobiera. `now`: liczenie na żądanie. `night`: czy trwają godziny `from`–`until` (czas serwera).
+- Liczy się jeden utwór naraz, z najniższym priorytetem i dopiero wtedy, gdy nie trwa nic ważniejszego (skan, przygotowywanie na zapas, tonacje, dema, tempo).
+- `items` są w kolejności liczenia: najpierw najczęściej słuchane, a nowe trafiają na koniec.
+- Podpowiedzi uczą się od razu z każdego gatunku nadanego przez administratora, także na stronie utworu (`taught`). Nazwy mają pisownię używaną w sklepie, a własna nazwa staje się podpowiedzią od trzeciego utworu.
+
 ### Ukrywanie i premiery 🔒
 
 Administrator ukrywa utwór, pokazuje go tylko wybranym grupom kont albo wybiera chwilę, w której utwór sam pojawi się w katalogu. Pliki zostają na miejscu, a skanowanie dalej je odświeża.
