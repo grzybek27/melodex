@@ -577,6 +577,7 @@ export async function mockFetch(input, init = {}) {
   if (INBOX_PATHS.test(path)) return inboxFetch({ path, method, body, json, err, empty, allTracks: () => visibleTracks().map(pub) });
   if (MESSAGES_PATHS.test(path)) return messagesFetch({ path, method, body, url: u, json, err, empty, getTrack: known });
   if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
+  if (/^\/api\/(me\/)?tv(\/|$)/.test(path)) return tvFetch({ path, method, body, url: u, json, err, empty, signedIn: signedIn(), offered: offered('tv'), full: canDownload(), tracks: visibleTracks().map(pub), stems: state.stems.enabled, lines: tvLines });
   const forAccounts = accountsFetch(u, method, body, { json, err, empty, unseen, getTrack: (id) => { const t = known(id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
     keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')),
     find: (p) => listTracks(p, (x) => x), categoryName: (id) => [...FEATURED, COLLECTION].find((c) => c.id === id)?.name || (offered('labels') && labelRule(id)?.name) || (/^genre:/.test(id) ? id.slice(6) : /^decade:/.test(id) ? `Lata ${id.slice(7)}.` : null) });
@@ -612,7 +613,6 @@ export async function mockFetch(input, init = {}) {
     if (!offered('karaoke')) return err(403, 'Karaoke jest wyłączone');
     return json({ lines: tvLines(Number(m[1])) });
   }
-  if (/^\/api\/(me\/)?tv(\/|$)/.test(path)) return tvFetch({ path, method, body, url: u, json, err, empty, signedIn: signedIn(), offered: offered('tv'), full: canDownload(), tracks: visibleTracks().map(pub), stems: state.stems.enabled, lines: tvLines });
   // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
   if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvicw-]+))?$/.exec(path))) {
     if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
