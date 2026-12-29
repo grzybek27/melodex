@@ -176,7 +176,7 @@ def test_skip(shop):
 
 def test_undo_expires_and_is_limited(shop, monkeypatch):
     a = listed(shop)["items"][0]
-    monkeypatch.setattr(tidy, "BATCHES", 2)
+    monkeypatch.setattr(tidy.HISTORY, "limit", 2)
     tokens = []
     for title in ("Raz", "Dwa", "Trzy"):
         old = dict(zip(("artist", "title"), names(shop)[a["id"]]))

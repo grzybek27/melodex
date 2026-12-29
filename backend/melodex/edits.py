@@ -269,6 +269,34 @@ def restore_each(conn: sqlite3.Connection, at: str, before: dict, values: dict[s
     return _restore(conn, at, before, values.__getitem__)
 
 
+class History:
+    """Zatwierdzenia propozycji, które da się cofnąć: `limit` ostatnich, każde przez dobę. save() i undo() wołaj w transakcji."""
+
+    def __init__(self, setting: str, limit: int):
+        self.setting, self.limit = setting, limit      # [{"id", "at", "values": {id utworu: {pole: wartość}}, "before": jak w save_each()}], najnowsze na końcu
+
+    def _batches(self, conn: sqlite3.Connection) -> list[dict]:
+        since = iso(time.time() - UNDO_FOR)
+        return [b for b in db.get_setting(conn, self.setting) or [] if b["at"] > since]
+
+    def last(self, conn: sqlite3.Connection) -> dict | None:
+        return (self._batches(conn) or [None])[-1]
+
+    def save(self, conn: sqlite3.Connection, values: dict[int, dict]) -> str:
+        at, before = save_each(conn, values)
+        batch = {"id": secrets.token_hex(8), "at": at, "values": {str(i): v for i, v in values.items()}, "before": before}
+        db.set_setting(conn, self.setting, [*self._batches(conn), batch][-self.limit:])
+        return batch["id"]
+
+    def undo(self, conn: sqlite3.Connection, token: str) -> tuple[int, int]:
+        """Jak restore_each(). KeyError, gdy tego zatwierdzenia nie da się cofnąć."""
+        batches = {b["id"]: b for b in self._batches(conn)}
+        batch = batches.pop(token)
+        out = restore_each(conn, batch["at"], batch["before"], batch["values"])
+        db.set_setting(conn, self.setting, list(batches.values()))
+        return out
+
+
 def _restore(conn: sqlite3.Connection, at: str, saved: dict, values) -> tuple[int, int]:
     restored, skipped, names = 0, 0, set()
     for key, before in saved.items():

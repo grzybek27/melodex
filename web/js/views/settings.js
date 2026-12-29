@@ -27,6 +27,7 @@ import { reviewSettings } from './review-settings.js';
 import { wordsSettings } from './words-settings.js';
 import { editsSettings } from './edits-settings.js';
 import { tidySettings } from './tidy-settings.js';
+import { genreSettings } from './genre-settings.js';
 import { visibilitySettings } from './visibility-settings.js';
 import { navidromeSettings } from './navidrome-settings.js';
 import { statsSettings } from './stats-settings.js';
@@ -202,6 +203,7 @@ async function adminPanel(root, signal, cat) {
     labelsSettings(signal, expired),
     artistMergesSettings(signal, expired),
     tidySettings(signal, expired),
+    genreSettings(signal, expired),
     qualitySettings(signal, expired), // na końcu: lista wczytuje się później i zsunęłaby kartę pod sobą
     saveBar,
   ];

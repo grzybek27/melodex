@@ -30,10 +30,10 @@ def load(path: Path = WEIGHTS) -> dict[str, np.ndarray]:
     return out
 
 
-def decode(path: str, start: float, seconds: float) -> np.ndarray:
+def decode(path: str, start: float, seconds: float, rate: int = RATE) -> np.ndarray:
     run = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-threads", "1", "-ss", f"{start:.3f}", "-t", f"{seconds:.3f}",
-                          "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "pipe:1"], capture_output=True)
-    if len(run.stdout) < 4 * RATE // 10:
+                          "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-f", "f32le", "pipe:1"], capture_output=True)
+    if len(run.stdout) < 4 * rate // 10:
         raise RuntimeError(run.stderr.decode("utf-8", "replace").strip()[:300] or "brak dźwięku")
     return np.frombuffer(run.stdout[:len(run.stdout) // 4 * 4], "<f4")
 

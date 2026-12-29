@@ -1,0 +1,23 @@
+genrenet.safetensors is derived from two models by LAION e.V.:
+
+1. laion/clap2m-497-subgenre-classifier
+   https://huggingface.co/laion/clap2m-497-subgenre-classifier
+   Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0),
+   https://creativecommons.org/licenses/by/4.0/
+   Changes: the LoRA r=64 weights and the classifier head were converted to
+   half precision and to the safetensors format, and a table grouping the 497
+   subgenres into 16 families was added.
+
+2. laion/clap2-medium-audioxl-s1B
+   https://huggingface.co/laion/clap2-medium-audioxl-s1B
+   Licensed under the Apache License, Version 2.0,
+   http://www.apache.org/licenses/LICENSE-2.0
+   Changes: only the text embeddings of a few genre descriptions, computed with
+   this model, are stored in the file ("text"). The audio weights are not part
+   of this repository; Melodex downloads them from the address above when an
+   administrator turns on genre suggestions.
+
+Both models are provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+either express or implied. See the licenses for details.
+
+The conversion script is tools/gatunki/wagi.py.

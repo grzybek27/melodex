@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 46
+SCHEMA_VERSION = 48
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -649,6 +649,20 @@ CREATE TABLE IF NOT EXISTS loops (
 );
 CREATE INDEX IF NOT EXISTS ix_loops_user ON loops(user_id, track_id);
 CREATE INDEX IF NOT EXISTS ix_loops_track ON loops(track_id);
+
+-- v48: brzmienie utworu policzone przez sieć (genres.py): z niego układają się podpowiedzi gatunku.
+CREATE TABLE IF NOT EXISTS track_sounds (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    mtime    REAL NOT NULL,             -- plik, z którego pochodzi wynik
+    version  INTEGER NOT NULL,          -- genres.ANALYSIS_VERSION
+    sound    BLOB,                      -- 640 liczb float16; NULL = nagranie bez dźwięku
+    families BLOB,                      -- ocena rodzin gatunków, 16 liczb float16
+    at       TEXT NOT NULL
+);
+-- Utwory, dla których administrator nie chce podpowiedzi.
+CREATE TABLE IF NOT EXISTS genre_skips (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE
+);
 """
 
 

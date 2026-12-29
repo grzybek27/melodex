@@ -53,7 +53,7 @@ def register(app: FastAPI) -> None:
             counts[s.kind]["total"] += 1
             counts[s.kind]["sure"] += s.sure
         shown = [x for x in found if kind in (None, x[0].kind)]
-        last = tidy.last_batch(conn)
+        last = tidy.HISTORY.last(conn)
         return {"counts": counts, "total": len(shown), "skipped": skipped,
                 "last": {"id": last["id"], "at": last["at"], "tracks": len(last["before"])} if last else None,
                 "items": [{"id": s.track_id, "kind": s.kind, "sure": s.sure, "old": {"artist": r["artist"], "title": r["title"]},

@@ -68,3 +68,19 @@
   .tidy-buttons { width: 100%; padding-left: 43px; }
   .tidy-bar .check-line { flex: 1 0 100%; }
 }
+
+/* Podpowiedzi gatunku */
+.genre-work { display: grid; justify-items: start; gap: var(--s-2); margin: var(--s-3) 0; }
+.genre-work > p { margin: 0; }
+.genre-work .progress { width: 100%; }
+.genre-work .btn { min-height: 44px; }
+.genre-list > li { flex-wrap: nowrap; }
+.genre-list .play-btn { flex: none; width: 44px; height: 44px; }
+.genre-list .t-text { overflow-wrap: anywhere; }
+.genre-list .t-text a { color: inherit; }
+.genre-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
+@media (max-width: 767px) {
+  .genre-list > li { flex-wrap: wrap; }
+  .genre-list .t-text a { display: inline-flex; align-items: center; min-height: 44px; }
+  .genre-buttons { width: 100%; justify-content: flex-start; }
+}
