@@ -71,7 +71,7 @@ def _hide(page, q, name):
     tid("visibility-open").focus(); page.keyboard.press("Enter")
     expect(dialog).to_be_visible()
     q.check(tid("visibility-visible").is_checked() and _focus(page) == "visibility-visible" and not tid("visibility-day").is_visible(), f"{name}: okno zaczyna od obecnego stanu, bez pól daty")
-    q.check("także z list i ulubionych" in dialog.inner_text() and "Pliki na dysku się nie zmieniają" in dialog.inner_text(), f"{name}: okno mówi, co zrobi ukrycie")
+    q.check("na swoich listach i w ulubionych" in dialog.inner_text() and "Pliki na dysku się nie zmieniają" in dialog.inner_text(), f"{name}: okno mówi, co zrobi ukrycie")
     _both(page, q, name, "okno widoczności", "1-okno", DIALOG)
     tid("visibility-save").focus(); page.keyboard.press("Tab")
     q.check(page.evaluate(f"document.querySelector('{DIALOG}').contains(document.activeElement)"), f"{name}: fokus nie wychodzi z okna")
@@ -157,7 +157,7 @@ def _bar(page, q, name):
     tid("select-visibility").click()
     states = [tid(f"visibility-{s}").is_checked() for s in ("visible", "hidden", "premiere")]
     tid("visibility-save").click()
-    q.check(not any(states) and tid("visibility-none").inner_text() == "Wybierz jedną z trzech możliwości." and _focus(page) == "visibility-visible", f"{name}: przy różnych stanach nic nie jest wybrane i okno prosi o wybór {states}")
+    q.check(not any(states) and tid("visibility-none").inner_text() == "Wybierz jedną z możliwości." and _focus(page) == "visibility-visible", f"{name}: przy różnych stanach nic nie jest wybrane i okno prosi o wybór {states}")
     expect(tid("visibility-differ")).to_have_text("Te utwory mają teraz różną widoczność.")
     page.keyboard.press("Escape"); expect(tid("visibility-dialog")).to_have_count(0)
     q.check(_focus(page) == "select-visibility" and tid("select-bar").is_visible(), f"{name}: Esc zamyka okno, zaznaczenie zostaje")

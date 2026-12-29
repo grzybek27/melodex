@@ -196,6 +196,23 @@ def test_premiere_at_the_hour_of_the_mail(admin, ola, smtp, clock):
     assert "Premierowa" in plain and "Dawna" in plain and "Tajna" not in plain
 
 
+def test_each_gets_news_only_from_own_tracks(admin, ola, smtp, clock):
+    """Utwór tylko dla grupy trafia do listu jej członka i do nikogo więcej, bez względu na kolejność wysyłki."""
+    ewa = make_user(admin, EWA)
+    sub(ola), sub(ewa)
+    for member, stranger in ((ola, ewa), (ewa, ola)):
+        smtp.got.clear()
+        both, only = fresh(admin, ("Dla Wszystkich", "Ala", "Pop"), ("Tylko Dla Grupy", "Bob", "Pop"))
+        group = admin.post("/api/settings/groups", json={"name": f"Grupa {member.user['id']}"}).json()["items"][-1]["id"]
+        assert admin.patch(f"/api/users/{member.user['id']}", json={"group_id": group}).status_code == 200
+        assert admin.post("/api/visibility", json={"ids": [only], "state": "groups", "groups": [group]}).status_code == 200
+        clock.at(clock.now + timedelta(days=7) if clock.now >= FRIDAY else FRIDAY)
+        letters = {m["To"].addresses[0].addr_spec: text(m) for m in got(smtp)}
+        assert len(letters) == 2 and all("Dla Wszystkich" in x for x in letters.values())
+        assert {who for who, x in letters.items() if "Tylko Dla Grupy" in x} == {member.user["email"]}
+        run(admin, "DELETE FROM tracks")
+
+
 def test_without_site_address_there_are_no_links():
     news = {"total": 5, "parts": [("Nowe w sklepie", [{"id": 1, "title": "Raz", "artist": None}])]}
     m = digest.message(news, name="Ola", shop="Sklep", color="#ffee00", intro="", site="", token="abc")

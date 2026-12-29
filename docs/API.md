@@ -129,14 +129,14 @@ Tylko administrator (`401` gość, `403` zwykłe konto). Odpowiedzi mają `Cache
 
 ### Grupy kont 🔒
 
-`Group = {id, name, note, can_download, access_until, days, download_limit, visible, members}`. Tylko administrator.
+`Group = {id, name, note, can_download, access_until, days, download_limit, visible, members, tracks}` (`tracks`: ile utworów widzi tylko ta grupa albo ona i inne wybrane). Tylko administrator.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/api/settings/groups` | `{items: [Group]}`, w kolejności utworzenia |
 | POST | `/api/settings/groups` | `{name, note?, can_download?, access_until? \| days?, download_limit?, visible?}` -> `201` jak GET. `409`: nazwa zajęta albo jest już 100 grup |
 | PUT | `/api/settings/groups/{id}` | całość zasad jak wyżej; od razu obejmuje wszystkich członków |
-| DELETE | `/api/settings/groups/{id}` | `204`. `409`, gdy do grupy skierowane jest ogłoszenie |
+| DELETE | `/api/settings/groups/{id}` | `204`. `409`, gdy do grupy skierowane jest ogłoszenie. Utwory, które widziała tylko ona, zostają ukryte |
 
 - Konto należy najwyżej do jednej grupy, administrator do żadnej. Zasady grupy są przepisywane na konta członków, więc działają tak samo jak własne.
 - Konto w grupie nie ma własnego dostępu ani limitu: próba ich zmiany daje `409`. Po wypisaniu (`group_id: null`) albo usunięciu grupy konto zachowuje to, co miało.
@@ -993,26 +993,29 @@ TrackEdits = {
 
 ### Ukrywanie i premiery 🔒
 
-Administrator ukrywa utwór albo wybiera chwilę, w której utwór sam pojawi się w katalogu. Pliki zostają na miejscu, a skanowanie dalej je odświeża.
-Ukryty utwór widzi tylko administrator. Dla wszystkich pozostałych nie istnieje: nie ma go w katalogu, wyszukiwarce, podpowiedziach, licznikach, listach, paczkach, historii,
+Administrator ukrywa utwór, pokazuje go tylko wybranym grupom kont albo wybiera chwilę, w której utwór sam pojawi się w katalogu. Pliki zostają na miejscu, a skanowanie dalej je odświeża.
+Ukryty utwór widzi tylko administrator, a utwór tylko dla grup także ich członkowie. Dla wszystkich pozostałych nie istnieje: nie ma go w katalogu, wyszukiwarce, podpowiedziach, licznikach, listach, paczkach, historii,
 rankingach, „Nowościach”, powiadomieniach ani w e-mailu z nowościami, a każdy adres z jego numerem (strona, okładka, odsłuch, demo, pobranie, ZIP) odpowiada tak, jak przy nieznanym utworze.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST 🔒 | `/api/visibility` | `{ids: 1–5000, state: "visible" \| "hidden" \| "premiere", at?}` -> `{"changed": 3, "premiere": "2027-01-05T17:00:00Z" \| null}`. `at` to chwila premiery ze strefą czasową, tylko przy `premiere`: późniejsza niż teraz i najdalej za 5 lat (`422`). `409`, gdy brakuje któregoś utworu, i wtedy nic się nie zmienia |
-| GET 🔒 | `/api/settings/visibility?limit=20&offset=0` | `{"hide_new": false, "total": 12, "planned": 3, "items": [Track]}`: najpierw nowe pliki do decyzji, potem najbliższe premiery, na końcu reszta od ostatnio ukrytych. `planned`: ile ma datę premiery |
+| POST 🔒 | `/api/visibility` | `{ids: 1–5000, state: "visible" \| "groups" \| "hidden" \| "premiere", at?, groups?: [id grupy]}` -> `{"changed": 3, "premiere": "2027-01-05T17:00:00Z" \| null}`. `at` to chwila premiery ze strefą czasową, tylko przy `premiere`: późniejsza niż teraz i najdalej za 5 lat (`422`). `groups`: wymagane przy `groups`, a przy `premiere` zawęża ją do tych grup; bez niego premiera jest dla wszystkich. `409`, gdy brakuje któregoś utworu albo grupy, i wtedy nic się nie zmienia |
+| GET 🔒 | `/api/settings/visibility?limit=20&offset=0&group=2` | `{"hide_new": false, "total": 12, "planned": 3, "limited": 4, "items": [Track]}`: najpierw nowe pliki do decyzji, potem najbliższe premiery, na końcu reszta od ostatnio zmienionych. `planned`: ile ma datę premiery, `limited`: ile nie jest ukrytych, tylko widzą je wybrane grupy. `group`: tylko utwory tej grupy |
 | PUT 🔒 | `/api/settings/visibility` | `{"hide_new": true}`: utwory znalezione przy skanowaniu i wgrane przez stronę czekają ukryte, aż administrator je pokaże. Domyślnie wyłączone. Pliku, który zmienił się na dysku, to nie dotyczy |
 
 - W `Track.hidden` `premiere` to chwila premiery albo `null`, a `waiting: true` znaczy, że to nowy plik, o którym administrator jeszcze nie zdecydował. Każda decyzja, także „zostaje ukryty”, zdejmuje go z Pulpitu.
+- `Track.groups` (`[{"id", "name"}]`, tylko administrator): utwór widzą jedynie te grupy. Razem z `hidden.premiere` znaczy: do premiery nie widzi go nikt, a potem tylko one. Każda zmiana ustawia stan od nowa, więc `visible` i `hidden` zdejmują grupy.
+- Członek grupy ma jej utwory wszędzie tam, gdzie pozostałe, bez żadnego znaku i bez nazwy grupy. O tym, czy słyszy całość, czy demo, dalej decyduje dostęp konta. Wypisanie z grupy działa od następnego żądania.
+- Usunięcie grupy ukrywa utwory, które widziała tylko ona, także te z zaplanowaną premierą.
 - Premiera spóźnia się najwyżej o 20 sekund. Gdy serwer był wtedy wyłączony, utwór pojawia się po włączeniu, a gdy pliku nie ma w bibliotece, po jego powrocie.
 - Po premierze utwór jest nowością: `added_at` zmienia się na chwilę pokazania. Tak samo utwór, którego słuchacze nie znali: nowy plik albo ukryty w ciągu doby od dodania.
   Znany wcześniej i pokazany z powrotem, także po odwołanej premierze, zachowuje datę.
-- Nowy plik ukrytego utworu (ten sam główny wykonawca i ten sam tytuł bez dopisków) też czeka ukryty, z tą samą datą premiery, więc poprawiony plik pod inną nazwą nie pokaże go przed czasem.
+- Nowy plik utworu tylko dla grup dostaje te same grupy. Nowy plik ukrytego utworu (ten sam główny wykonawca i ten sam tytuł bez dopisków) też czeka ukryty, z tą samą datą premiery, więc poprawiony plik pod inną nazwą nie pokaże go przed czasem.
   Gdy w tagach zmieni się też tytuł, Melodex go nie rozpozna i pomoże tylko `hide_new`.
 - Zgłoszenie oznaczone ukrytym utworem ma dla klientów dalej stan `talks`, bez `track` i `reply`. Odpowiedź dostają, gdy utwór się pojawi.
   Obsługa zna prawdziwy stan i odpowiedź (`waits: true`), ale pomocnik nie dowie się, o który utwór chodzi: `track` jest u niego puste.
 - Listy, ulubione, oceny, komentarze i historia zostają w bazie, więc po pokazaniu utwór wraca na swoje miejsce. Właściciel listy widzi tylko liczbę niedostępnych pozycji, bez tytułów.
-- W kodzie: połączenie z bazą każdego poza administratorem (`get_conn`, `open_conn`) ma widok `tracks` bez ukrytych utworów, więc nowe zapytanie samo ich nie pokaże. Zapis do tabeli utworów na takim połączeniu wymaga nazwy `main.tracks`.
+- W kodzie: połączenie z bazą każdego poza administratorem (`get_conn`, `open_conn`) ma widok `tracks` tylko z utworami, które widzi to konto (`visibility.only_visible(conn, konto)`, dla gościa `None`), więc nowe zapytanie samo ich nie pokaże. Zapis do tabeli utworów na takim połączeniu wymaga nazwy `main.tracks`.
   Trasa, która czyta listy albo historię bez tabeli utworów, pomija numery z widoku `unseen`.
 
 ### Gatunki z Navidrome

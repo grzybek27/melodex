@@ -1,6 +1,6 @@
 // Atrapa paczek utworów (docs/API.md). Stan trwa w obrębie karty. ?gone=5: utworu 5 nie ma już w bibliotece.
 import { isAdmin, signedIn } from './accounts-mock.js';
-import { isHidden } from './visibility-mock.js';
+import { isUnseen } from './visibility-mock.js';
 
 const KEY = 'melodex-mock-packs', MAX = 200;
 const GONE = Number(new URLSearchParams(location.search).get('gone') || 0);
@@ -8,7 +8,7 @@ const db = JSON.parse(sessionStorage.getItem(KEY) || 'null') || { on: true, next
 const save = () => sessionStorage.setItem(KEY, JSON.stringify(db));
 export const PACKS_PATHS = /^\/api\/(settings\/)?packs(\/|$)/;
 
-const present = (id) => id !== GONE && (isAdmin() || !isHidden(id));
+const present = (id) => id !== GONE && !isUnseen(id);
 const shown = () => (db.on ? db.items.filter((p) => p.visible && p.items.some((i) => present(i.id))) : []);
 export const packsAvailable = () => shown().length > 0;
 

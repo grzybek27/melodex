@@ -34,7 +34,7 @@ import { pagesFetch, PAGES_PATHS } from './pages-mock.js';
 import { prefsFetch, PREFS_PATHS } from './prefs-mock.js';
 import { trendsFetch } from './trends-mock.js';
 import { initEdits, editsFetch } from './edits-mock.js';
-import { isHidden, hiddenOf, visibilityFetch } from './visibility-mock.js';
+import { isUnseen, hiddenOf, visibilityFetch } from './visibility-mock.js';
 import { noSimilar } from './panel-mock.js';
 import { initWatches } from './watches-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
@@ -199,7 +199,7 @@ const state = {
 
 function visibleTracks() {
   const all = EMPTY || state.settings.library_dirs.length === 0 ? [] : TRACKS;
-  return isAdmin() ? all : all.filter((t) => !isHidden(t.id));
+  return all.filter((t) => !isUnseen(t.id));
 }
 
 function dirExists(p) {
@@ -215,8 +215,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Jak backend: main_artist = artist bez „ft./feat./featuring …” (&, x i przecinki nie są dzielone).
 const mainArtist = (a) => String(a).replace(/\s*[([]?\s*\b(?:ft|feat|featuring)\b\.?\s.*$/i, '').trim() || a;
 const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id), ...(switches.content ? { content: contentOf(t) } : {}), ...(switches.bpm ? { bpm: bpmOf(t) } : {}), ...(isAdmin() ? hiddenOf(t.id) : {}) }; };
-/** Ukryty przed oglądającym; administrator widzi wszystko. */
-const unseen = (id) => !isAdmin() && isHidden(id);
+const unseen = isUnseen;
 const known = (id) => (unseen(id) ? undefined : TRACKS.find((x) => x.id === id));
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });

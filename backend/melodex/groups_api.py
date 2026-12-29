@@ -26,7 +26,7 @@ class Group(BaseModel):
 
 def out(g: sqlite3.Row) -> dict:
     return {"id": g["id"], "name": g["name"], "note": g["note"], "can_download": bool(g["can_download"]), "access_until": g["access_until"], "days": g["days"],
-            "download_limit": {"count": g["dl_limit"], "period": g["dl_period"]} if g["dl_limit"] else None, "visible": bool(g["visible"]), "members": g["members"]}
+            "download_limit": {"count": g["dl_limit"], "period": g["dl_period"]} if g["dl_limit"] else None, "visible": bool(g["visible"]), "members": g["members"], "tracks": g["tracks"]}
 
 
 def columns(body: Group, old: sqlite3.Row | None) -> dict:

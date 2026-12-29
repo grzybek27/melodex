@@ -194,7 +194,7 @@ def _dress(conn: sqlite3.Connection, news: dict, user: sqlite3.Row, token: str) 
 
 def sample(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
     """Wiadomość na pokaz dla administratora: nowości z ostatniego tygodnia, a gdy ich nie ma, ostatnio dodane utwory."""
-    visibility.only_visible(conn)   # pokaz ma być taki, jak wiadomość u klienta
+    visibility.only_visible(conn, None)   # pokaz ma być taki, jak wiadomość u klienta bez grupy
     count, since = config(conn)["count"], accounts.iso(time.time() - 7 * 86400)
     news = content(conn, user["id"], since, count)
     if fallback := not news["total"]:
@@ -245,7 +245,6 @@ class DigestService:
         while not self._stop.is_set():
             with db.closing(db.connect(self.db_path)) as conn:
                 visibility.publish_due(conn)      # premiera o godzinie wysyłki trafia do tego samego listu u wszystkich
-                visibility.only_visible(conn)
                 job = self._claim(conn)
                 if job is None:
                     break
@@ -276,7 +275,7 @@ class DigestService:
             source = "FROM digest_subs s JOIN users u ON u.id = s.user_id AND NOT u.blocked WHERE s.every = ? AND s.slot < ?"
             waiting += conn.execute(f"SELECT COUNT(*) {source}", (every, slot)).fetchone()[0]
             later = [user_id for (at, user_id), (_, when) in self._tries.items() if at == slot and when > monotonic()]
-            row = row or conn.execute(f"SELECT s.*, u.name, u.email, ? AS due {source} AND s.user_id NOT IN (SELECT value FROM json_each(?)) ORDER BY s.user_id LIMIT 1",
+            row = row or conn.execute(f"SELECT s.*, u.name, u.email, u.role, u.group_id, ? AS due {source} AND s.user_id NOT IN (SELECT value FROM json_each(?)) ORDER BY s.user_id LIMIT 1",
                                       (slot, every, slot, str(later))).fetchone()
         if row is None:
             return None
@@ -285,6 +284,7 @@ class DigestService:
         with db.transaction(conn):
             if not conn.execute("UPDATE digest_subs SET slot = ?, since = ? WHERE user_id = ? AND every = ? AND slot = ?", (slot, until, user_id, row["every"], row["slot"])).rowcount:
                 return {"slot": slot, "waiting": waiting, "mail": None, "gone": True, "user_id": user_id}  # w tej chwili zmienił zapis
+        visibility.only_visible(conn, row)     # każdy dostaje nowości ze swoich utworów
         news = content(conn, user_id, since, cfg["count"])
         return {"slot": slot, "waiting": waiting - 1, "user_id": user_id, "before": (row["slot"], row["since"]), "until": until, "to": row["email"], "smtp": smtp,
                 "shop": mail.shop_name(conn), "mail": _dress(conn, news, row, row["token"]) if news["total"] else None}

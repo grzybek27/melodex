@@ -1,7 +1,7 @@
 // Atrapa zgłoszeń brakujących utworów. Woła ją panel-mock.js.
 import { fold } from './util.js';
 import { logStaff, staff } from './helpers-mock.js';
-import { hiddenOf, isHidden } from './visibility-mock.js';
+import { hiddenOf, isHidden, isUnseen } from './visibility-mock.js';
 
 const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
 const STATUSES = ['new', 'talks', 'added', 'rejected'];
@@ -29,7 +29,7 @@ function spotifyOf(text) {
   const url = `https://open.spotify.com/${kind}/${m[2]}`;
   return m[2].endsWith('U') ? { url, title: null, state: 'unknown', kind } : { url, title: kind === 'playlist' ? 'Letnie wieczory' : m[2][0] === 'L' ? 'Latarnie' : 'Zupełnie inny utwór', state: 'ok', kind };
 }
-const unseen = (r) => !!r.track && isHidden(r.track);
+const unseen = (r) => !!r.track && (isHidden(r.track) || isUnseen(r.track));
 /** Odpowiedź czeka na pokazanie utworu. */
 const waitsFor = (r, u) => u.role !== 'admin' && unseen(r);
 /** Zgłoszenia z odpowiedzią, której ta osoba jeszcze nie widziała. */
@@ -46,7 +46,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
   const votes = (r) => Object.keys(r.votes).filter(live).length;
   const visible = (r) => votes(r) || r.status !== 'new';
   const admin = u.role === 'admin', waits = (r) => waitsFor(r, u);
-  const track = (id) => { const t = id && getTrack(id); return t ? { id: t.id, title: t.title, artist: t.artist, ...(admin ? { hidden: hiddenOf(t.id).hidden || null } : {}) } : null; };
+  const track = (id) => { const t = id && getTrack(id); return t ? { id: t.id, title: t.title, artist: t.artist, ...(admin ? { hidden: null, ...hiddenOf(t.id) } : {}) } : null; };
   /** Obsługa (administrator, pomocnik) zna prawdziwy stan, także gdy utwór jest jeszcze ukryty. */
   const out = (r, real = false) => ({ id: r.id, title: r.title, artist: r.artist, status: waits(r) && !real ? 'talks' : r.status, votes: votes(r), voted: u.id in r.votes, track: track(r.track), reply: waits(r) && !real ? null : r.reply, spotify: withSame(r.spotify, r.title) || null, created_at: r.created_at, updated_at: r.updated_at });
   const at = (m, x) => method === m && path === x;

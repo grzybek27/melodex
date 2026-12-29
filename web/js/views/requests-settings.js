@@ -150,7 +150,7 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3', conne
       try { await save(r, { status: next }); } catch (e) { state.value = r.status; failed(e, 'Nie udało się zapisać'); } finally { state.disabled = false; }
     });
     const button = (label, testid, click, cls = '') => h(`button.btn.sm.ghost${cls}`, { type: 'button', testid, text: label, 'aria-label': `${label}: ${requestName(r)}`, on: { click } });
-    const song = (label, t) => [label, h('a', { href: productHref(t), text: `${t.artist} – ${t.title}` }), t.hidden ? ' ' : null, hiddenBadge(t)];
+    const song = (label, t) => [label, h('a', { href: productHref(t), text: `${t.artist} – ${t.title}` }), t.hidden || t.groups ? ' ' : null, hiddenBadge(t)];
     const later = (r.waits || r.candidate?.hidden) && h('div.muted', { testid: 'request-later', text: 'Kto na niego czeka, dowie się, gdy utwór pojawi się w katalogu.' });
     const known = r.candidate && h('div.request-known', { testid: 'request-candidate' }, h('span', song('W katalogu jest: ', r.candidate)),
       h('button.btn.sm', { type: 'button', testid: 'request-accept', text: 'To ten utwór', on: { click: async (e) => { e.target.disabled = true; try { await save(r, { status: 'added', track_id: r.candidate.id }, 'Oznaczono jako dodane'); } catch (x) { e.target.disabled = false; failed(x, 'Nie udało się zapisać'); } } } }));

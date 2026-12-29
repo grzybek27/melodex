@@ -167,10 +167,13 @@ def register(app: FastAPI) -> None:
             t = requests.candidate(conn, r)
             items.append({**out(r, staff=True), "candidate": t and {"id": t["id"], "title": t["title"], "artist": t["artist"]}, "waits": bool(r["waits"]),
                           "voters": [{"name": v["name"], "note": v["note"], "at": v["created_at"]} for v in requests.voters(conn, r["id"])]})
-        hidden = visibility.of(conn, [t["id"] for x in items for t in (x["track"], x["candidate"]) if t])
+        ids = [t["id"] for x in items for t in (x["track"], x["candidate"]) if t]
+        hidden, groups = visibility.of(conn, ids), visibility.groups_of(conn, ids)
         for x in items:
             for t in filter(None, (x["track"], x["candidate"])):
                 t["hidden"] = hidden.get(t["id"])
+                if t["id"] in groups:
+                    t["groups"] = groups[t["id"]]
             x["waits"] = x["waits"] or bool(x["track"] and x["track"]["hidden"])  # pomocnik nie widzi ukrytego utworu, więc track jest u niego pusty
         if any(r["spotify_state"] == "unknown" for r in rows):
             tasks.add_task(requests.recheck, app.state.settings.db_path)

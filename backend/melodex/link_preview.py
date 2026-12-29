@@ -113,7 +113,7 @@ def register(app: FastAPI) -> None:
 
     def out(conn, request: Request) -> JSONResponse:
         address = site(conn, request)
-        track = conn.execute("SELECT * FROM tracks WHERE id NOT IN (SELECT track_id FROM hidden_tracks) ORDER BY has_cover DESC, added_at DESC, id DESC LIMIT 1").fetchone()
+        track = conn.execute("SELECT * FROM tracks WHERE id NOT IN (SELECT track_id FROM hidden_tracks UNION SELECT track_id FROM track_groups) ORDER BY has_cover DESC, added_at DESC, id DESC LIMIT 1").fetchone()
         return JSONResponse({"enabled": enabled(conn), "site": address, "reachable": reachable(address), "example": describe(app, conn, track) if track else None},
                             headers={"Cache-Control": "no-store"})
 

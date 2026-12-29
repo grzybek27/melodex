@@ -33,7 +33,8 @@ def names(conn: sqlite3.Connection) -> dict[int, str]:
 
 
 def every(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT g.*, (SELECT COUNT(*) FROM users u WHERE u.group_id = g.id) AS members FROM account_groups g ORDER BY g.id").fetchall()
+    return conn.execute("SELECT g.*, (SELECT COUNT(*) FROM users u WHERE u.group_id = g.id) AS members, "
+                        "(SELECT COUNT(*) FROM track_groups x JOIN tracks t ON t.id = x.track_id WHERE x.group_id = g.id) AS tracks FROM account_groups g ORDER BY g.id").fetchall()
 
 
 def grant(group: sqlite3.Row, since: str) -> dict:
@@ -94,7 +95,7 @@ def update(conn: sqlite3.Connection, group_id: int, columns: dict, actor: sqlite
 
 
 def delete(conn: sqlite3.Connection, group_id: int, actor: sqlite3.Row) -> bool:
-    from . import home, joining, users
+    from . import home, joining, users, visibility
 
     with db.transaction(conn):
         group = get(conn, group_id)
@@ -105,6 +106,7 @@ def delete(conn: sqlite3.Connection, group_id: int, actor: sqlite3.Row) -> bool:
         if joining.codes_for_group(conn, group_id):
             raise InUse("Do tej grupy przypisują działające kody dostępu. Najpierw je wyłącz albo usuń.")
         conn.execute("UPDATE users SET group_id = NULL, group_since = NULL WHERE group_id = ?", (group_id,))
+        visibility.group_gone(conn, group_id)
         conn.execute("DELETE FROM account_groups WHERE id = ?", (group_id,))
         saved = db.get_setting(conn, "accounts", {})
         if saved.get("new_access", {}).get("group_id") == group_id:  # nowe konta znowu zaczynają od dema

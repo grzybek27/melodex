@@ -1,6 +1,6 @@
 // Ustawienia → Użytkownicy: grupy kont. Grupa ustala dostęp, termin i limit pobrań wszystkich swoich członków (tylko administrator).
 import { accounts } from '../accounts-api.js';
-import { h, plural } from '../util.js';
+import { h, nTracks, plural } from '../util.js';
 import { icon } from '../components/icons.js';
 import { spinner } from '../components/ui.js';
 import { openModal } from '../components/modal.js';
@@ -40,7 +40,7 @@ export function groupsCard(signal, failed, { onGroups, onChange, onShow }) {
     onGroups(items);
     document.dispatchEvent(new CustomEvent('melodex:groups', { detail: items })); // zakładki Ustawień powstają naraz, więc inne listy grup trzeba odświeżyć
     list.replaceChildren(...items.map((g) => h('li', { testid: 'group-row', dataset: { id: g.id } },
-      h('div.t-text', h('span.t-title', { text: g.name, title: g.name }), h('div.t-sub', { text: groupRules(g) }), g.note ? h('div.t-sub', { testid: 'group-note', text: g.note }) : null),
+      h('div.t-text', h('span.t-title', { text: g.name, title: g.name }), h('div.t-sub', { text: groupRules(g) }), g.tracks ? h('div.t-sub', { testid: 'group-tracks', text: `Utwory tylko dla niej: ${nTracks(g.tracks)}` }) : null, g.note ? h('div.t-sub', { testid: 'group-note', text: g.note }) : null),
       h('div.actions-inline',
         h('button.btn.sm', { type: 'button', testid: 'group-members', disabled: !g.members, text: nMembers(g.members), 'aria-label': `${g.name}: pokaż na liście ${nMembers(g.members)}`, on: { click: () => onShow(g.id) } }),
         h('button.btn.sm', { type: 'button', testid: 'group-edit', text: 'Zmień', 'aria-label': `Zmień grupę: ${g.name}`, on: { click: () => dialog(g) } })))));
@@ -70,7 +70,7 @@ export function groupsCard(signal, failed, { onGroups, onChange, onShow }) {
     sync();
     const save = h('button.btn.primary', { type: 'submit', testid: 'group-save' }, icon('check'), g ? 'Zapisz zmiany' : 'Utwórz grupę');
     const drop = g && h('button.btn.ghost', { type: 'button', testid: 'group-delete', on: { click: () => { m.close(); confirmDialog({
-      title: 'Usunąć grupę?', text: `Grupa „${g.name}” zniknie. ${g.members ? `Należące do niej konta (${g.members}) zachowają obecny dostęp i limit, a potem ustawisz je osobno.` : 'Nie należy do niej żadne konto.'}`, label: 'Usuń grupę',
+      title: 'Usunąć grupę?', text: `Grupa „${g.name}” zniknie. ${g.members ? `Należące do niej konta (${g.members}) zachowają obecny dostęp i limit, a potem ustawisz je osobno.` : 'Nie należy do niej żadne konto.'}${g.tracks ? ` Utwory, które widziała tylko ta grupa, zostaną ukryte, a nie pokazane wszystkim. Znajdziesz je w Ustawienia → Biblioteka.` : ''}`, label: 'Usuń grupę',
       run: async () => { await accounts.deleteGroup(g.id); toast(`Usunięto grupę „${g.name}”`, { type: 'ok' }); await Promise.all([load(), onChange()]); back(null); },
     }); } } }, icon('trash'), 'Usuń');
     const form = h('form.dialog-form', { testid: 'group-form', novalidate: true }, name.el, note.el,

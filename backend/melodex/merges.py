@@ -1,7 +1,7 @@
 """Scalone utwory: to samo nagranie w kilku plikach jest w sklepie jednym utworem. Kontrakt: docs/API.md, „Scalanie utworów”.
 
 Wiersz w `track_merges` znaczy: utwór `track_id` to kopia utworu `into_id`. Plików nie zmieniamy ani nie usuwamy. Kopii nikt w sklepie nie widzi,
-także administrator (widok `tracks` z visibility.arrange), a jej ulubione, miejsca na listach, oceny i liczniki przechodzą na utwór, który zostaje.
+także administrator (widok `tracks` z visibility.only_visible), a jej ulubione, miejsca na listach, oceny i liczniki przechodzą na utwór, który zostaje.
 `moved` pamięta, co przeszło, więc rozdzielenie oddaje dokładnie to. Gdy plik głównego utworu zniknie, kopia sama wraca do sklepu.
 """
 from __future__ import annotations

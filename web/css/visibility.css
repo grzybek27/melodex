@@ -13,11 +13,16 @@
 .visibility-when { padding-left: calc(20px + var(--s-3)); }
 .hidden-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); }
 .hidden-head p { margin: 0; }
+.hidden-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); max-width: 100%; }
+.hidden-tools .field { width: auto; max-width: min(100%, 280px); }
+.hidden-badge.for-groups { max-width: 100%; color: var(--text-2, var(--text)); white-space: normal; overflow-wrap: anywhere; }
+.visibility-groups { padding-left: calc(20px + var(--s-3)); }
+.visibility-list { max-height: 220px; overflow-y: auto; }
 .edit-list > .track-row { padding: var(--s-3) var(--s-2); border-radius: 0; }
 .track-row:has(.pc-select) .actions-inline { visibility: hidden; }
 
 @media (max-width: 767px) {
   .edit-list > .track-row { flex-wrap: wrap; }
   .edit-list > .track-row .t-sub { white-space: normal; overflow-wrap: anywhere; }
-  .visibility-when { padding-left: 0; }
+  .visibility-when, .visibility-groups { padding-left: 0; }
 }

@@ -1,6 +1,7 @@
 // Atrapa panelu użytkowników (docs/API.md, „Zarządzanie kontami”). Woła ją accounts-mock.js.
 import { fold } from './util.js';
 import { isHelper } from './helpers-mock.js';
+import { groupGone, groupTracks } from './visibility-mock.js';
 
 const DAY = 86400e3;
 const ago = (days) => new Date(Date.now() - days * DAY).toISOString();
@@ -79,10 +80,11 @@ export function usersFetch({ path, method, body, url, u, db, done, json, err, em
   let m;
 
   if ((m = /^\/api\/settings\/groups(?:\/(\d+))?$/.exec(path))) {
-    const g = m[1] && (db.groups ||= []).find((y) => y.id === +m[1]), items = () => ({ items: (db.groups ||= []).map((y) => ({ ...y, members: db.users.filter((x) => x.group_id === y.id).length })) });
+    const g = m[1] && (db.groups ||= []).find((y) => y.id === +m[1]), items = () => ({ items: (db.groups ||= []).map((y) => ({ ...y, members: db.users.filter((x) => x.group_id === y.id).length, tracks: groupTracks(y.id) })) });
     if (m[1] && !g) return err(404, 'Tej grupy już nie ma. Odśwież stronę.');
     if (method === 'GET') return json(items());
     if (method === 'DELETE') {
+      groupGone(g.id);
       db.groups = db.groups.filter((y) => y !== g);
       db.users.forEach((x) => { if (x.group_id === g.id) x.group_id = null; });
       if (db.newAccess?.group_id === g.id) db.newAccess = null;

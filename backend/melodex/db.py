@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 40
+SCHEMA_VERSION = 41
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -598,6 +598,16 @@ CREATE TABLE IF NOT EXISTS track_labels (
     PRIMARY KEY (label_id, track_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_track_labels_track ON track_labels(track_id);
+
+-- v41: utwory tylko dla grup kont (visibility.py). Bez kluczy obcych: plik, który na chwilę zniknął, wraca tak samo ograniczony, a usuwanie grupy załatwia visibility.group_gone.
+CREATE TABLE IF NOT EXISTS track_groups (
+    track_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
+    fresh    INTEGER NOT NULL DEFAULT 0,  -- 1 = pozostali słuchacze jeszcze go nie znali, więc po pokazaniu wszystkim jest nowością
+    at       TEXT NOT NULL,
+    PRIMARY KEY (track_id, group_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_track_groups_group ON track_groups(group_id);
 """
 
 

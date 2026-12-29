@@ -268,13 +268,20 @@ def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
 
 @contextmanager
 def open_conn(request: Request) -> Iterator[sqlite3.Connection]:
-    """Połączenie tej osoby. Poza administratorem nikt nie widzi w nim ukrytych utworów, a scalonych kopii nikt. Zapis do tabeli utworów wymaga nazwy main.tracks (visibility.py)."""
+    """Połączenie tej osoby. Ma w nim tylko te utwory, które widzi. Zapis do tabeli utworów wymaga nazwy main.tracks (visibility.py)."""
     with db.closing(db.connect(request.app.state.settings.db_path)) as conn:
-        if visibility.any_hidden(conn) or merges.any_merged(conn):
-            visibility.only_visible(conn, admin=is_admin(request, conn))
+        if visibility.narrows(conn):
+            visibility.only_visible(conn, viewer(request, conn))
         if labels.any_labels(conn) and not processing.features(conn)["labels"] and not is_admin(request, conn):
             labels.hide_all(conn)
         yield conn
+
+
+def viewer(request: Request, conn: sqlite3.Connection) -> sqlite3.Row | object | None:
+    """Czyimi oczami to żądanie ogląda bibliotekę: konto, None (gość) albo visibility.ADMIN."""
+    if accounts.has_admin(conn):
+        return current_user(request, conn)
+    return visibility.ADMIN if is_admin(request, conn) else None
 
 
 def current_user(request: Request, conn: sqlite3.Connection) -> sqlite3.Row | None:
@@ -403,13 +410,15 @@ def tracks_out(app: FastAPI, conn: sqlite3.Connection, rows: list[sqlite3.Row]) 
     """Lista `Track` z fragmentem demo; dema całej strony wyników czyta jedno zapytanie."""
     D = app.state.demo
     loaded, seconds = D.load_many(conn, [r["id"] for r in rows]), D.settings(conn)["duration"]
-    on, hidden = processing.features(conn), visibility.of(conn, [r["id"] for r in rows])
+    ids = [r["id"] for r in rows]
+    on, hidden, groups = processing.features(conn), visibility.of(conn, ids), visibility.groups_of(conn, ids)
     out = []
     for r in rows:
         plan = D.plan(loaded[r["id"]], seconds) if r["id"] in loaded else None  # brak: usunięty przez skan w tej chwili
         demo = {"start": plan.start, "duration": plan.duration, "source": plan.source} if plan and plan.start is not None else None
         out.append({**track_out(r), "demo": demo, **({"content": content.public(r)} if on["content"] else {}), **({"bpm": bpm.public(r)} if on["bpm"] else {}),
-                    **({"hidden": hidden[r["id"]]} if r["id"] in hidden else {})})     # tylko administrator: słuchacz tych wierszy nie dostaje
+                    **({"hidden": hidden[r["id"]]} if r["id"] in hidden else {}),      # tylko administrator: słuchacz tych wierszy nie dostaje
+                    **({"groups": groups[r["id"]]} if r["id"] in groups else {})})     # też tylko on: członek grupy ma w miejscu tej tabeli pusty widok
     return out
 
 
@@ -770,7 +779,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             raise HTTPException(404, "Brak okładki")
         version = media.cover_version(r)
         # Bez wersji w adresie (kafle, wykonawcy i listy znają tylko id): po chwili przeglądarka pyta, czy okładka się zmieniła.
-        cache = "private, no-store" if visibility.of(conn, [track_id]) else "public, max-age=86400" if v == version else "no-cache" if v else "public, max-age=300"
+        cache = "private, no-store" if visibility.private(conn, track_id) else "public, max-age=86400" if v == version else "no-cache" if v else "public, max-age=300"
         headers = {"Cache-Control": cache, "ETag": f'"{version}-{media.snap_size(size)}"'}
         if headers["ETag"] in request.headers.get("if-none-match", ""):
             return Response(status_code=304, headers=headers)
@@ -787,7 +796,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         except Exception as exc:
             log.warning("Waveform %s: %s", track_id, exc)
             raise HTTPException(500, "Nie udało się wygenerować waveformu")
-        return JSONResponse(data, headers={"Cache-Control": "private, no-store" if visibility.of(conn, [track_id]) else "public, max-age=86400"})
+        return JSONResponse(data, headers={"Cache-Control": "private, no-store" if visibility.private(conn, track_id) else "public, max-age=86400"})
 
     @app.post("/api/tracks/{track_id}/play", status_code=204)
     def play(track_id: int, request: Request, demo: bool = False, conn=Depends(get_conn)):

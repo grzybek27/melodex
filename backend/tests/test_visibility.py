@@ -29,8 +29,8 @@ def run(c, sql, *args):
         conn.execute(sql, args)
 
 
-def set_to(c, ids, state, at=None, code=200):
-    r = c.post(DO, json={"ids": ids, "state": state, **({"at": at} if at else {})})
+def set_to(c, ids, state, at=None, code=200, **more):
+    r = c.post(DO, json={"ids": ids, "state": state, **({"at": at} if at else {}), **more})
     assert r.status_code == code, r.text
     return r.json()
 
@@ -113,10 +113,12 @@ def test_the_secret_is_really_everywhere(shop, everywhere):
         assert words_in(ola.get(url).content), url
 
 
+@pytest.mark.parametrize("state", ["hidden", "groups"])
 @pytest.mark.parametrize("who", ["guest", "user", "helper"])
-def test_hidden_track_is_nowhere(shop, everywhere, who):
+def test_hidden_track_is_nowhere(shop, everywhere, who, state):
     ola, t = everywhere, shop.secret
-    assert set_to(shop, [t], "hidden") == {"changed": 1, "premiere": None}
+    group = shop.post("/api/settings/groups", json={"name": "Sezamowe konta"}).json()["items"][0]["id"]
+    assert set_to(shop, [t], state, **({"groups": [group]} if state == "groups" else {})) == {"changed": 1, "premiere": None}
     c = ola if who == "user" else other(shop) if who == "guest" else make_user(shop, KASIA, helper=True, can_download=True)
     real = {"track_id": t, "list_id": ola.list["id"], "token": ola.token, "pack_id": ola.pack, "user_id": ola.user["id"], "semitones": 2, "stem": "vocals", "name": "0v0i100", "kind": "logo",
             "slug": "nie-ma", "thread_id": 1, "session_id": 1, "entry_id": 1, "comment_id": 1, "request_id": 1, "item_id": 1, "code_id": 1, "group_id": 1, "page_id": 1, "broadcast_id": 1, "key": "1_1", "watch_id": ola.watch}
@@ -143,7 +145,8 @@ def test_hidden_track_is_nowhere(shop, everywhere, who):
             assert not words_in(r.content), (method, path)
     for method, path in all_routes(shop.app):   # dla administratora nic się nie zmienia
         if method == "GET" and path == "/api/tracks/{track_id}":
-            assert shop.get(path.format(**real)).json()["hidden"] == {"premiere": None, "waiting": False}
+            mine = shop.get(path.format(**real)).json()
+            assert (mine.get("hidden"), mine.get("groups")) == (({"premiere": None, "waiting": False}, None) if state == "hidden" else (None, [{"id": group, "name": "Sezamowe konta"}]))
 
 
 def test_search_does_not_betray_it(shop, everywhere):
@@ -327,7 +330,7 @@ def test_bad_requests(shop):
 
 def test_settings_list(shop):
     ids = [shop.secret, *shop.rest][:4]
-    assert shop.get(SET).json() == {"hide_new": False, "total": 0, "planned": 0, "items": []}
+    assert shop.get(SET).json() == {"hide_new": False, "total": 0, "planned": 0, "limited": 0, "items": []}
     assert set_to(shop, ids[:2], "hidden")["changed"] == 2 and set_to(shop, ids[:2], "hidden")["changed"] == 0
     set_to(shop, [ids[2]], "premiere", later(days=9))
     set_to(shop, [ids[3]], "premiere", later(days=2))
@@ -519,16 +522,16 @@ def test_link_preview_example_is_a_track_that_clients_see(shop):
 def test_digest_content(shop, everywhere):
     set_to(shop, [shop.secret], "hidden")
     with db.closing(db.connect(shop.app_settings.db_path)) as conn:
-        visibility.only_visible(conn)
+        visibility.only_visible(conn, None)
         found = digest.content(conn, everywhere.user["id"], "2020-01-01T00:00:00Z", 50)
     assert found["total"] == len(shop.rest) and not words_in(str([tuple(r) for _, rows in found["parts"] for r in rows]))
 
 
 def test_a_shop_without_hidden_tracks_pays_nothing(shop):
     with db.closing(db.connect(shop.app_settings.db_path)) as conn:
-        visibility.only_visible(conn)
+        visibility.only_visible(conn, None)
         assert conn.execute("SELECT COUNT(*) FROM temp.sqlite_master").fetchone()[0] == 0
         set_to(shop, [shop.secret], "hidden")
-        visibility.only_visible(conn)
+        visibility.only_visible(conn, None)
         assert conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0] == len(shop.rest)
         assert conn.execute("SELECT COUNT(*) FROM main.tracks").fetchone()[0] == len(shop.rest) + 1
