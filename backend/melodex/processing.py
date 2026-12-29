@@ -23,8 +23,8 @@ log = logging.getLogger(__name__)
 TASKS = ("lyrics", "key", "demo", "clean")
 DEFAULT_TASKS = TASKS[:3]     # clean: kilka minut pracy kontenera separacji i kilka MB na utwór, więc tylko na wyraźne życzenie
 NEEDS = {"lyrics": ("lyrics",), "key": ("pitch",), "demo": ("demo",), "clean": ("stems", "lyrics")}      # praca -> funkcje, które muszą być włączone
-FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice")
-LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
+FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "metronome", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice")
+LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "metronome": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
             "stage": True, "stage_text": False,
             "clean": True, "cleanmix": True,      # clean: odtwarzanie bez niepożądanych treści, cleanmix: pobieranie bez niepożądanych treści
             "matching": True,                     # „Co pasuje do tego utworu”

@@ -119,6 +119,10 @@ class Net:
 
     def beats(self, spec: np.ndarray) -> np.ndarray:
         """Ocena każdej klatki; powyżej zera jest uderzenie. Najwyżej FRAMES klatek."""
+        return self.scores(spec)[:, 0]
+
+    def scores(self, spec: np.ndarray) -> np.ndarray:
+        """(klatki × 2): ocena uderzenia i osobno pierwszego uderzenia taktu."""
         x = self._norm(spec.T, "frontend.stem.bn1d")[None]
         x = _gelu(self._norm(self._conv(x, "frontend.stem.conv2d.weight"), "frontend.stem.bn2d"))
         for i in range(3):
@@ -134,7 +138,9 @@ class Net:
             x = x + self._attention(x, f"transformer_blocks.layers.{i}.0")
             x = x + self._feed(x, f"transformer_blocks.layers.{i}.1")
         x = self._rms(x, "transformer_blocks.norm.gamma")[0]
-        return (x @ self.w["task_heads.beat_downbeat_lin.weight"].T + self.w["task_heads.beat_downbeat_lin.bias"]).sum(-1)
+        out = x @ self.w["task_heads.beat_downbeat_lin.weight"].T + self.w["task_heads.beat_downbeat_lin.bias"]
+        out[:, 0] += out[:, 1]
+        return out
 
 
 def peaks(scores: np.ndarray) -> list[float]:

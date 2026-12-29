@@ -39,7 +39,7 @@ import { noSimilar } from './panel-mock.js';
 import { initWatches } from './watches-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix, reviewFetch } from './clean-mock.js';
-import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
+import { bpmFetch, beatsOf, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { mergesFetch, qualityFetch } from './quality-mock.js';
 import { artistMergesFetch } from './artist-merges-mock.js';
 import { matchesOf } from './matching-mock.js';
@@ -708,6 +708,7 @@ export async function mockFetch(input, init = {}) {
     const t = visibleTracks().find((x) => x.id === Number(m[1]));
     return t ? cleanFetch({ t, places: !!m[2], method, body, params: u.searchParams, offered, marks: isAdmin() || switches.content, admin: isAdmin(), full: canDownload(), stemJobs, stemKept, everyone: state.stems.access === 'everyone', json, err }) : err(404, 'Nie znaleziono utworu');
   }
+  if ((m = /^\/api\/tracks\/(\d+)\/beats$/.exec(path))) return offered('metronome') ? json(beatsOf(known(Number(m[1])))) : err(403, 'Metronom jest wyłączony');
   if (/^\/api\/(settings|tracks\/\d+)\/bpm$/.test(path)) {
     return switches.bpm || path.startsWith('/api/settings') ? bpmFetch({ path, method, body, tracks: visibleTracks(), admin: isAdmin(), json, err }) : err(404, 'Tempo utworów jest wyłączone');
   }

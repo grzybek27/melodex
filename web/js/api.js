@@ -139,6 +139,8 @@ export const api = {
   saveVisibility: (d) => req('/api/settings/visibility', json('PUT', d)),
   /** Tempo utworu: {status, bpm}; processing = odpytuj dalej. Zapis (administrator) obowiązuje wszystkich, null przywraca automat. */
   trackBpm: (id, signal) => req(`/api/tracks/${id}/bpm`, { signal }),
+  /** {status: ready|processing|error, beats: [[sekunda, miejsce w takcie]]|null}. Pierwsze pytanie zleca liczenie. */
+  trackBeats: (id, signal) => req(`/api/tracks/${id}/beats`, { signal }),
   saveTrackBpm: (id, value) => req(`/api/tracks/${id}/bpm`, json('PUT', { value })),
   bpmSummary: (signal) => req('/api/settings/bpm', { signal }),
   /** Oznaczenie treści (administrator), z linijkami tekstu; `kinds` null przywraca wynik automatyczny. */

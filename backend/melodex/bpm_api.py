@@ -1,10 +1,10 @@
-"""Tempo utworu: GET i PUT /api/tracks/{id}/bpm oraz postęp dla administratora, GET /api/settings/bpm."""
+"""Tempo utworu: GET i PUT /api/tracks/{id}/bpm, metronom GET /api/tracks/{id}/beats oraz postęp dla administratora, GET /api/settings/bpm."""
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import bpm, processing
+from . import bpm, metronome, processing
 
 
 class BpmUpdate(BaseModel):
@@ -13,7 +13,7 @@ class BpmUpdate(BaseModel):
 
 
 def register(app: FastAPI) -> None:
-    from .main import get_conn, load_track, require_admin  # main importuje ten moduł
+    from .main import get_conn, is_admin, load_track, require_admin  # main importuje ten moduł
 
     state, S = app.state, app.state.settings
 
@@ -34,6 +34,13 @@ def register(app: FastAPI) -> None:
         """Zapisany wynik od razu; brakujący jest liczony w tle, a odpowiedź to `processing`."""
         load_track(conn, track_id, S)
         return B.describe(conn, track_id)
+
+    @app.get("/api/tracks/{track_id}/beats")
+    def get_beats(track_id: int, request: Request, conn=Depends(get_conn)):
+        """Uderzenia całego utworu; pierwsze zapytanie zleca pracę, a odpowiedź to `processing`. Pełnego dostępu pilnuje access.FULL_ONLY."""
+        if not (processing.features(conn)[metronome.FEATURE] or is_admin(request, conn)):
+            raise HTTPException(403, "Metronom jest wyłączony")
+        return B.rhythm(conn, load_track(conn, track_id, S))
 
     @app.put("/api/tracks/{track_id}/bpm", dependencies=[Depends(require_admin)])
     def put_bpm(track_id: int, body: BpmUpdate, conn=Depends(enabled)):

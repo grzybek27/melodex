@@ -31,7 +31,7 @@ ROUTES = {
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
              f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
-             f"GET {T}/stems/mix/stream", f"GET {T}/stems/mix_level/stream", f"GET {T}/karaoke", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file",
+             f"GET {T}/stems/mix/stream", f"GET {T}/stems/mix_level/stream", f"GET {T}/karaoke", f"GET {T}/beats", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file",
              f"GET {T}/mixes/{{name}}/stream", f"POST {T}/clean"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
              "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",

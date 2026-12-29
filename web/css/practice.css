@@ -6,6 +6,13 @@
 .practice .range { width: 140px; }
 .practice-value { min-width: 42px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .practice-text { font-size: 13px; color: var(--text-2); }
+[data-testid="metronome"] .label { display: inline-flex; align-items: center; gap: var(--s-2); }
+[data-testid="metronome"] .label .ico { width: 18px; height: 18px; }
+[data-testid="metronome"] [aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--on-accent); }
+.beat-dots { display: inline-flex; gap: 6px; }
+.beat-dots i { width: 10px; height: 10px; border: 1px solid var(--text-2); border-radius: 50%; }
+.beat-dots i.on { background: var(--accent); border-color: var(--accent); }
+.beat-dots i.on:first-child { box-shadow: 0 0 0 3px var(--accent); }
 .mixer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-4); padding-bottom: var(--s-4); border-bottom: 1px solid var(--line); }
 .mix-balance { flex: 1 0 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-1) var(--s-3); }
 .mix-end { font-size: 14px; font-weight: 600; }

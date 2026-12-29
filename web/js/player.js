@@ -6,6 +6,7 @@ import { consentOf, mutedIn, prepareClean, Refused } from './clean.js';
 import { playsDemo, prepareDemo } from './demo.js';
 import { store, clamp } from './util.js';
 
+const START_MS = 30; // tyle zwykle mija od play() do pierwszego dźwięku
 const MP3_IN_MP4 = 'audio/mp4; codecs="mp3"';
 
 class Player extends EventTarget {
@@ -29,6 +30,8 @@ class Player extends EventTarget {
     this._anyway = null; // zgoda „Odtwórz mimo to”: utwór albo jedna jego wersja (consentOf), dopóki nie zacznie się inny
     this._seq = 0; // rośnie przy każdym starcie i anulowaniu
     this._counted = false; // ten odsłuch jest już w statystykach
+    this.countIn = null; // (utwór, sekunda) -> plan odliczania z metronome.js albo null
+    this.counting = null; // trwa odliczanie: {at, zero} (utwór jeszcze nie gra albo gra niesłyszalnie)
     this._whole = false; // cały utwór także na stronie przełączonej na „Demo”
 
     const a = this.audio;
@@ -38,7 +41,9 @@ class Player extends EventTarget {
 
     const emit = (n, detail) => this.dispatchEvent(new CustomEvent(n, { detail }));
     this.emit = emit;
+    a.addEventListener('pause', () => this._uncount());
     for (const ev of ['play', 'pause', 'waiting', 'playing', 'ended']) a.addEventListener(ev, () => { emit('state'); this._media(); });
+    a.addEventListener('playing', () => this._listen());
     a.addEventListener('timeupdate', () => { emit('time'); this._positionState(); this._checkMix(); });
     a.addEventListener('durationchange', () => emit('time'));
     a.addEventListener('volumechange', () => { store.set('volume', a.volume); store.set('muted', a.muted); emit('volume'); });
@@ -63,9 +68,11 @@ class Player extends EventTarget {
 
   get playing() { return !this.audio.paused && !this.audio.ended && !this.audio.error; }
   /** Gra albo zaraz zacznie. */
-  get active() { return this.playing || this.preparing; }
+  get active() { return this.playing || this.preparing || !!this.counting; }
   /** Chwila w utworze; zanim plik się wczyta, ta, od której zacznie. */
   get time() { return this._startAt || this.audio.currentTime || 0; }
+  /** Zegar metronomu: przed początkiem utworu, w czasie odliczania, idzie od wartości ujemnych. */
+  get clock() { return this.counting?.zero != null ? (this.ctx.currentTime - this.counting.zero) * (this.audio.playbackRate || 1) : this.audio.currentTime; }
   /** Skąd grać dalej: po końcu utworu od początku. */
   get position() { return this.audio.ended ? 0 : this.time; }
   /** Rodzaje treści, których nie słychać w załadowanej wersji; [] = oryginał. */
@@ -86,6 +93,7 @@ class Player extends EventTarget {
       `preview`: administrator sprawdza fragment, więc to nie jest odsłuch do statystyk. */
   async playTrack(t, at = 0, { anyway = this._agreed(t), same = false, whole = same && this._whole, preview = false } = {}) {
     const my = ++this._seq;
+    this._uncount();
     if (!same) this._counted = preview;
     this._anyway = !anyway ? null : this._agreed(t) ? this._anyway : consentOf(t);
     this._muted = this._wanted(t);
@@ -154,6 +162,7 @@ class Player extends EventTarget {
   /** Zatrzymuje i zapomina utwór. */
   stop() {
     this._seq++;
+    this._uncount();
     this.preparing = false;
     this.current = null;
     this._startAt = 0;
@@ -166,7 +175,7 @@ class Player extends EventTarget {
     if (this.preparing) { this.pause(); return; }
     // Po błędzie (np. chwilowy brak sieci) element audio trzeba załadować od nowa.
     if (this.audio.error) { await this._reload(); return; }
-    if (this.audio.paused) await this.resume(); else this.audio.pause();
+    if (this.audio.paused && !this.counting) await this.resume(); else this.pause();
   }
 
   async resume() {
@@ -181,13 +190,14 @@ class Player extends EventTarget {
     this._watch();
     try { await this.ctx?.resume(); } catch { /* */ }
     if (my !== this._seq) return; // w tej chwili ktoś wstrzymał przygotowywanie albo włączył co innego
+    if (!await this._count(my)) return;
     try { await this.audio.play(); } catch (e) {
       if (e.name === 'NotAllowedError') this.emit('error', { message: 'Przeglądarka zablokowała odtwarzanie — kliknij ▶ jeszcze raz.' });
     }
   }
 
   pause() {
-    if (!this.preparing) { this.audio.pause(); return; }
+    if (!this.preparing) { if (this.counting?.zero != null) this._seq++; this._uncount(); this.audio.pause(); return; } // utwór w czasie odliczania jeszcze nie ruszył
     if (!this._startAt) { this.stop(); return; }
     // Wersja przygotowywana w środku utworu: ▶ zacznie ją od tej samej chwili.
     this.audio.pause(); // resume() w czasie przygotowywania ustawia pusty element jako grający
@@ -199,9 +209,49 @@ class Player extends EventTarget {
 
   seek(sec) {
     if (!this.current) return;
+    this._release();
     const d = this.duration, at = clamp(sec, 0, d ? d - 0.05 : Math.max(0, sec));
     if (this.preparing || this._startAt) this._startAt = at; else this.audio.currentTime = at; // plik mógł się jeszcze nie wczytać
     this.emit('time');
+  }
+  // ---------- odliczanie ----------
+  /** Takt stuknięć przed startem. Gdy przed miejscem startu jest dość utworu, gra on niesłyszalnie, więc stuknięcia trafiają co do milisekundy; na samym początku czekamy w ciszy.
+      false = w tym czasie ktoś wstrzymał albo zmienił utwór. */
+  async _count(my) {
+    const at = this.audio.ended ? 0 : this.time, plan = this.ctx && !this.demo && this.audio.paused ? this.countIn?.(this.current, at) : null;
+    if (!plan) return true;
+    const start = at - plan.lead, rate = this.audio.playbackRate || 1;
+    this.counting = { at, zero: null };
+    if (plan.lead) this._gate.gain.setValueAtTime(0, this.ctx.currentTime);
+    if (start >= 0) {
+      this._goTo(start);
+      this.emit('counting', plan);
+      return true;
+    }
+    this._goTo(at);
+    this.counting.zero = this.ctx.currentTime + 0.1 - start / rate;
+    this.emit('counting', plan);
+    this.emit('state');
+    await new Promise((r) => setTimeout(r, Math.max(0, (this.counting.zero + at / rate - this.ctx.currentTime) * 1000 - START_MS)));
+    if (my !== this._seq) return false;
+    this._release();
+    return true;
+  }
+  _goTo(sec) { if (this.audio.readyState < 1) this._startAt = sec; else this.audio.currentTime = sec; }
+  /** Utwór znowu słychać. */
+  _release() {
+    if (!this.counting) return;
+    this.counting = null;
+    this._gate.gain.cancelScheduledValues(0);
+    this._gate.gain.setTargetAtTime(1, this.ctx.currentTime, 0.002);
+  }
+  /** Przerwane odliczanie: następny start liczy od tego samego miejsca. */
+  _uncount() {
+    if (!this.counting) return;
+    const { at } = this.counting;
+    this._release();
+    this._goTo(at);
+    this.emit('state');
   }
   seekBy(delta) { this.seek(this.time + delta); }
 
@@ -234,6 +284,17 @@ class Player extends EventTarget {
     }, 30);
   }
 
+  /** Odsłania utwór w chwili, od której miał zagrać po odliczaniu. */
+  _listen() {
+    if (!this.counting || this._opening) return;
+    this._opening = setInterval(() => {
+      const left = this.counting && !this.audio.paused ? (this.counting.at - this.audio.currentTime) / (this.audio.playbackRate || 1) : null;
+      if (left != null && left > 0.02) return;
+      clearInterval(this._opening); this._opening = 0;
+      if (left != null) this._release();
+    }, 8);
+  }
+
   // ---------- mikser ----------
   setLevel(part, v) {
     this.levels[part] = clamp(v, 0, 1);
@@ -246,7 +307,9 @@ class Player extends EventTarget {
     if (!this.ctx || !this.analyser || this._mixed === mix) return;
     this._mixed = mix;
     this._source.disconnect();
-    if (!mix) { this._source.connect(this.analyser); return; }
+    this._source.connect(this._gate);
+    this._gate.disconnect();
+    if (!mix) { this._gate.connect(this.analyser); return; }
     if (!this._parts) {
       this._split = this.ctx.createChannelSplitter(4);
       const part = (id, from) => {
@@ -262,7 +325,7 @@ class Player extends EventTarget {
       this._parts = { vocals: part('vocals', 0), instrumental: part('instrumental', 2) };
     }
     this._silent = 0;
-    this._source.connect(this._split);
+    this._gate.connect(this._split);
   }
 
   /** Przeglądarka, która zmiesza plik do stereo, oddaje drugi tor jako dokładne zera. */
@@ -294,7 +357,8 @@ class Player extends EventTarget {
       // Szerszy zakres dB niż domyślne -100..-30: głośny bas nie nasyca się do 255 (płaskie wierzchołki).
       this.analyser.minDecibels = -85;
       this.analyser.maxDecibels = -12;
-      this._source.connect(this.analyser);
+      this._gate = this.ctx.createGain(); // cisza w czasie odliczania
+      this._source.connect(this._gate).connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
     } catch (e) {
       console.warn('Web Audio niedostępne:', e);

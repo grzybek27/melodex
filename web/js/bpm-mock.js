@@ -7,6 +7,15 @@ const auto = (t) => (t.id % 10 === 9 && (asked.get(t.id) || 0) < 2) || t.id % 10
 export const bpmOf = (t) => (manual.has(t.id) ? { value: manual.get(t.id), sure: true, source: 'manual' } : auto(t));
 export const bpmWhere = (v) => ({ pewne: (t) => !!bpmOf(t)?.sure, niepewne: (t) => bpmOf(t)?.sure === false, brak: (t) => !bpmOf(t) })[v];
 
+/** Uderzenia dla metronomu: co drugie zapytanie dopiero liczy, co siódmy utwór nie ma równego rytmu. */
+const counted = new Set();
+export function beatsOf(t) {
+  if (!counted.has(t.id)) { counted.add(t.id); return { status: 'processing', beats: null }; }
+  if (t.id % 10 === 7) return { status: 'ready', beats: null };
+  const gap = 60 / (bpmOf(t)?.value || 120), meter = t.id % 4 === 2 ? 3 : 4;
+  return { status: 'ready', beats: Array.from({ length: Math.floor((t.duration - 0.4) / gap) }, (_, i) => [Math.round((0.4 + i * gap) * 1000) / 1000, i % meter + 1]) };
+}
+
 export function bpmFetch({ path, method, body, tracks, admin, json, err }) {
   const m = /^\/api\/tracks\/(\d+)\/bpm$/.exec(path);
   if (!m) {

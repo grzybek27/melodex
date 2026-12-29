@@ -30,6 +30,7 @@ FULL_ONLY = frozenset({
     ("GET", "/api/tracks/{track_id}/stems/mix/stream"),
     ("GET", "/api/tracks/{track_id}/stems/mix_level/stream"),
     ("GET", "/api/tracks/{track_id}/karaoke"),
+    ("GET", "/api/tracks/{track_id}/beats"),
     ("POST", "/api/tracks/{track_id}/mixes"),
     ("GET", "/api/tracks/{track_id}/mixes/{name}"),
     ("GET", "/api/tracks/{track_id}/mixes/{name}/file"),

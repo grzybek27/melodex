@@ -1156,6 +1156,16 @@ Trends = {
   ma dane z mniej niż 90% dni.
 - `available: false`: utworu nie ma już w bibliotece.
 
+### Metronom
+
+`GET /api/tracks/{id}/beats` (pełny dostęp, funkcja `metronome`; administrator zawsze) → `{"status": "ready", "beats": [[0.42, 1], [0.91, 2], …]}`: sekunda uderzenia i jego miejsce w takcie, od 1.
+
+- Pierwsze zapytanie zleca pracę i odpowiada `processing` (do minuty jednego rdzenia na utwór), potem wynik jest w bazie do zmiany pliku. `error`: pliku nie udało się przeanalizować, następna próba po godzinie.
+- `beats: null` przy `ready`: nie słychać równego rytmu albo wyraźnych taktów, albo nagranie jest dłuższe niż 15 minut.
+- Krótkie przerwy w rytmie są uzupełnione. Gdy administrator poprawił tempo dwa razy w górę albo w dół, lista idzie za poprawką.
+- Pomiar na 124 fragmentach GTZAN, których sieć nie widziała w nauce: wynik dostaje 84%, uderzenia F1 0,93, początki taktów F1 0,87. Disco, pop i hip-hop powyżej 0,99, najsłabiej jazz, reggae i klasyka.
+- Strona stuka przez Web Audio w tym samym kontekście co odtwarzacz. Odliczanie to jeden takt przed najbliższym początkiem taktu; przesunięcie taktu wybrane przez słuchacza zostaje w jego przeglądarce.
+
 ### Zgłaszanie pomyłek
 
 Zalogowany klient zgłasza na stronie utworu, co się nie zgadza. Sprawdza to administrator, samo zgłoszenie niczego w utworze nie zmienia. Klient ma wtedy w `features` (`GET /api/auth/me`) `track-reports`.
@@ -1414,7 +1424,7 @@ Kończy się, gdy zajęte jest 95% `kept_limit_mb` albo na dysku zostaje mniej n
 
 ```json
 Processing = {
-  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true,
+  "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true, "metronome": true,
                "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true},
                // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean, matching i voice także gości
                // (administrator ma je zawsze, a voice, gdy działa pitch); /api/auth/me podaje te, które ma pytający

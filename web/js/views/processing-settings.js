@@ -17,6 +17,7 @@ const FEATURES = [
   ['bpm', 'Tempo utworów (BPM)', 'Rozpoznaje w tle, ile uderzeń na minutę ma utwór: na stronie utworu, w wyszukiwarce i na liście na występ. Po wyłączeniu nic się nie liczy, a wyniki zostają.'],
   ['matching', 'Co pasuje do tego utworu', 'Podpowiedzi na stronie utworu, co zagrać następne: zgodna tonacja i podobne tempo. Dla wszystkich, także bez konta.'],
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
+  ['metronome', 'Metronom i odliczanie dla użytkowników', 'Stukanie w rytm utworu i takt odliczania przed startem. Rytm liczy się dopiero przy pierwszym użyciu, około minuty na utwór.'],
   ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],
   ['mixdown', 'Pobieranie własnego miksu dla użytkowników', 'Plik z głośnością wokalu i podkładu oraz tonacją ustawionymi w mikserze.'],

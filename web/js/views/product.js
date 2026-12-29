@@ -17,6 +17,7 @@ import { ratingPanel } from '../components/rating.js';
 import { commentsSection } from '../components/comments.js';
 import { demoPanel } from '../components/demo-panel.js';
 import { practicePanel } from '../components/practice.js';
+import { metronomePanel } from '../components/metronome-panel.js';
 import { demoVersions } from '../components/demo-versions.js';
 import { playsDemo, isPreview } from '../demo.js';
 import { reportLink } from './me-messages.js';
@@ -59,7 +60,7 @@ export async function productView(root, { params, signal }) {
 
   const hears = session.canDownload || session.offers('demo');
   const versions = at.demo_versions ? demoVersions(t, signal, cleanups) : null;
-  fill('listen', true, (el) => el.append(listen(t, cleanups, () => versions?.show(playsDemo(t)))));
+  fill('listen', true, (el) => el.append(listen(t, signal, cleanups, () => versions?.show(playsDemo(t)))));
   fill('demo_versions', versions, (el) => el.append(versions.el));
   fill('clean', hears && ['clean', 'cleanmix'].some((f) => session.features.has(f)), (el) => el.append(cleanPanel(t, signal, cleanups)));
   fill('pitch', session.canDownload && session.offers('pitch'), (el) => el.append(pitchPanel(t, signal, cleanups)));
@@ -101,7 +102,7 @@ function hero(t, bpm) {
 }
 
 // ---------- odsłuch ----------
-function listen(t, cleanups, onMode) {
+function listen(t, signal, cleanups, onMode) {
   const cur = h('span.p-time', { text: '0:00' });
   const dur = h('span.p-time', { text: fmtTime(t.duration) });
   const waveEl = h('div.wave.product-wave', {
@@ -157,16 +158,18 @@ function listen(t, cleanups, onMode) {
   const demo = demoPanel(t, {
     position: () => (mine() ? player.time + (player.demo && info ? info.start : 0) : 0),
     onRange: (r, draft) => { if (!draft) info = r; wave.setRange(r); drawTime(); }, // podgląd nie zmienia granego fragmentu
-    onMode: () => { drawTime(); tools?.refresh(); onMode(); },
+    onMode: () => { drawTime(); tools?.refresh(); rhythm?.refresh(); onMode(); },
   });
   const tools = session.features.has('tempo') ? practicePanel(t, { onLoop: (r) => wave.setLoop(r), hidden: () => playsDemo(t) }) : null;
   if (tools) cleanups.push(() => tools.destroy());
+  const rhythm = session.features.has('metronome') ? metronomePanel(t, signal, { hidden: () => playsDemo(t) }) : null;
+  if (rhythm) cleanups.push(() => rhythm.destroy());
   cleanups.push(() => demo.destroy());
   onState();
   drawVolume();
 
   return h('section.listen', { 'aria-label': 'Odsłuch' }, viz,
-    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)), demo.el, tools?.el);
+    h('div.listen-row', cur, waveEl, dur, h('div.listen-vol', mute, vol)), demo.el, tools?.el, rhythm?.el);
 }
 
 // ---------- sekcje dodatkowe ----------

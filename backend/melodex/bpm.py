@@ -21,7 +21,7 @@ from pathlib import Path
 from statistics import median
 from typing import Callable
 
-from . import db, processing
+from . import db, metronome, processing
 from .scanner import utcnow
 
 log = logging.getLogger(__name__)
@@ -98,6 +98,7 @@ class BpmService:
         self.db_path = db_path
         self._busy = busy
         self._asked: deque[int] = deque()
+        self._rhythm: deque[int] = deque()                     # metronom całego utworu, tylko na życzenie
         self._errors: dict[int, tuple[float, float]] = {}      # id -> (mtime pliku, kiedy)
         self._wake, self._stop = threading.Event(), threading.Event()
         self._proc: subprocess.Popen | None = None
@@ -126,6 +127,19 @@ class BpmService:
             self._wake.set()
         return {"status": "processing", "bpm": public(track)}
 
+    def rhythm(self, conn: sqlite3.Connection, track: sqlite3.Row) -> dict:
+        """{status, beats} dla metronomu; brakujący wynik trafia do kolejki."""
+        if row := metronome.stored(conn, track):
+            return {"status": "ready", "beats": metronome.shown(conn, track, row)}
+        if not 0 < (track["duration"] or 0) <= metronome.MAX_SECONDS:
+            return {"status": "ready", "beats": None}
+        if self._failed(track):
+            return {"status": "error", "beats": None}
+        if track["id"] not in self._rhythm and len(self._rhythm) < MAX_QUEUE:
+            self._rhythm.append(track["id"])
+            self._wake.set()
+        return {"status": "processing", "beats": None}
+
     def summary(self, conn: sqlite3.Connection) -> dict:
         total, known, unsure, manual = conn.execute(
             f"SELECT COUNT(*), COUNT(bpm), COALESCE(SUM(bpm IS NOT NULL AND bpm_state = {UNSURE}), 0), COALESCE(SUM(bpm_state = {MANUAL}), 0) FROM tracks").fetchone()
@@ -153,6 +167,12 @@ class BpmService:
 
     def step(self, conn: sqlite3.Connection) -> float | None:
         """Jeden utwór albo czekanie. Zwraca, ile sekund odpocząć; None, gdy nie ma nic do zrobienia."""
+        if self._rhythm:
+            if self._busy():
+                return WAIT
+            self._count(conn, self._rhythm[0])
+            self._rhythm.popleft()
+            return 0.0
         if not processing.features(conn)["bpm"]:
             self._asked.clear()
             return None
@@ -174,11 +194,27 @@ class BpmService:
             self._asked.remove(track["id"])
         return 0.0 if asked else REST * (time.monotonic() - begun)
 
+    def _count(self, conn: sqlite3.Connection, track_id: int) -> None:
+        """Uderzenia całego utworu, na który ktoś czeka z metronomem."""
+        track = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+        if track is None or metronome.stored(conn, track):
+            return
+        try:
+            metronome.save(conn, track, self.analyse("beatgrid", track["path"], track["duration"]))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            if not self._stop.is_set():
+                log.warning("Metronom utworu %s nie powstał: %s", track["id"], exc)
+                self._errors[track["id"]] = (track["mtime"], time.monotonic())
+
     def beats(self, path: str, duration: float | None) -> list[list[float]]:
-        """Około 5 s pracy jednego rdzenia na wycinek (najwyżej trzy). Osobny proces oddaje pamięć i nie blokuje usługi."""
+        """Około 5 s pracy jednego rdzenia na wycinek, najwyżej trzy."""
+        return self.analyse("temponet", path, duration)
+
+    def analyse(self, module: str, path: str, duration: float | None) -> list:
+        """Osobny proces oddaje pamięć i nie blokuje usługi."""
         nice = ["nice", "-n", "19"] if shutil.which("nice") else []
         env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "PYTHONPATH": str(Path(__file__).parents[1])}
-        with subprocess.Popen([*nice, sys.executable, "-m", "melodex.temponet", path, f"{duration or 0:.3f}"],
+        with subprocess.Popen([*nice, sys.executable, "-m", f"melodex.{module}", path, f"{duration or 0:.3f}"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as proc:
             self._proc = proc
             try:

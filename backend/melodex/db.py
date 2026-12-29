@@ -573,6 +573,17 @@ CREATE TABLE IF NOT EXISTS track_reports (
 );
 CREATE INDEX IF NOT EXISTS ix_track_reports_track ON track_reports(track_id);
 CREATE INDEX IF NOT EXISTS ix_track_reports_user ON track_reports(user_id);
+
+-- v37: uderzenia całego utworu dla metronomu (metronome.py)
+CREATE TABLE IF NOT EXISTS track_beats (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    mtime    REAL NOT NULL,               -- plik, z którego pochodzi wynik
+    version  INTEGER NOT NULL,            -- metronome.VERSION
+    beats    TEXT NOT NULL,               -- JSON [[sekunda, miejsce w takcie], …]
+    even     REAL NOT NULL,               -- jaka część uderzeń idzie równo
+    sure     REAL NOT NULL,               -- o ile początki taktów odstają od reszty uderzeń
+    at       TEXT NOT NULL
+);
 """
 
 
