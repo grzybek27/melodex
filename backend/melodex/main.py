@@ -24,7 +24,7 @@ from . import (access, accounts, accounts_api, asr, asr_api, auth, backup, backu
                demo_api, edits, edits_api, ending_api, first_steps,
                groups_api, helpers, helpers_api, home, home_api, inbox_api, joining_api, keys_api, labels, labels_api, link_preview, list_trash_api, lists_api, live_lists_api, mail, mail_api, media, merges, merges_api, missing_api, mixes, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, pairing_api, panel,
                panel_api, pitch, pitch_api, prefs_api, preview, processing, processing_api, profile_api, quality_api, reports_api, requests_api, search, social_api, sonic, speaker_api, stage_api, stats_api,
-               status_api, stems, stems_api, stems_manage_api, stems_queue_api, support_api, tagcopy, text, trends, trends_api,
+               status_api, stems, stems_api, stems_manage_api, stems_queue_api, support_api, tagcopy, text, trends, trends_api, tv_api,
                update_api, uploads, uploads_api, users_api, visibility, visibility_api, voice_api, watches_api)
 from .artists import current as current_artist
 from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings, may_be_library
@@ -254,6 +254,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     uploads_api.register(app)
     merges_api.register(app)
     labels_api.register(app)
+    tv_api.register(app)
     preview.register(app)
 
     if settings.web_dir.is_dir():

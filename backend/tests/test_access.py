@@ -28,7 +28,7 @@ ROUTES = {
              "GET /api/auth/me", "POST /api/auth/setup", "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/logout", "POST /api/auth/reset",
              "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
              "GET /api/home", "GET /api/packs", "GET /api/packs/{pack_id}", "GET /api/packs/{pack_id}/cover", "GET /api/pages", "GET /api/pages/{slug}", "GET /api/brand", "GET /api/brand/logo", "GET /api/brand/icon/{kind}", "GET /api/brand/style.css",
-             "GET /u/{track_id}",
+             "GET /u/{track_id}", "POST /api/tv", "POST /api/tv/sync", "DELETE /api/tv", "GET /api/tv/lines", "GET /api/tv/audio/{track_id}/{semitones}",  # ekran karaoke; bez połączenia z kontem 401 albo 409 (test_tv.py)
              "GET /api/digest/unsubscribe/{token}", "POST /api/digest/unsubscribe/{token}"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
@@ -42,7 +42,7 @@ ROUTES = {
              "GET /api/me/deleted-lists", "POST /api/me/deleted-lists/{entry_id}/restore", "DELETE /api/me/deleted-lists/{entry_id}", "DELETE /api/me/deleted-lists",
              "PATCH /api/lists/{list_id}/share", "POST /api/lists/{list_id}/share/link", "POST /api/lists/{list_id}/share/invite",
              "DELETE /api/lists/{list_id}/share/invite", "DELETE /api/lists/{list_id}/share/members/{user_id}", "POST /api/invites/{token}",
-             f"GET {T}/path", "PATCH /api/me", "GET /api/me/export", "DELETE /api/me", "PUT /api/me/email", "PUT /api/me/avatar", "DELETE /api/me/avatar", "GET /api/me/sessions", "GET /api/me/consents", "POST /api/me/consents", "GET /api/me/consents/{page_id}/{version}",
+             f"GET {T}/path", "PATCH /api/me", "GET /api/me/export", "GET /api/me/tv", "POST /api/me/tv", "PUT /api/me/tv", "DELETE /api/me/tv", "GET /api/me/tv/tracks", "DELETE /api/me", "PUT /api/me/email", "PUT /api/me/avatar", "DELETE /api/me/avatar", "GET /api/me/sessions", "GET /api/me/consents", "POST /api/me/consents", "GET /api/me/consents/{page_id}/{version}",
              "DELETE /api/me/sessions", "DELETE /api/me/sessions/{session_id}", "POST /api/me/listened", "GET /api/me/history",
              "DELETE /api/me/history", "PUT /api/me/history/settings", "DELETE /api/me/history/{entry_id}", "GET /api/me/stats",
              "GET /api/me/following", "PUT /api/me/following", "DELETE /api/me/following", "GET /api/me/following/new",

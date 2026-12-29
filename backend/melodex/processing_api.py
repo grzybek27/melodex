@@ -34,6 +34,7 @@ class Features(BaseModel):
     matching: bool | None = None
     voice: bool | None = None
     labels: bool | None = None
+    tv: bool | None = None
 
 
 class Schedule(BaseModel):
