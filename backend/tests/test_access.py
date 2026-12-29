@@ -152,6 +152,7 @@ def shop(admin, monkeypatch):
         state.clean.save_edits(conn, row, {"add": [[0.2, 0.6, "vulgar"]]})
         muted = state.clean.spec(conn, row, mixes.Spec(0, (100, 100), 1))
     state.pitch.path_for(row, 2).write_bytes(PITCHED)
+    state.pitch.path_for(row, 0, "_arr-" + "0" * 16).write_bytes(PITCHED)
     job = {"status": "ready", "progress": 1, "error": None, "queue_position": 0, "files": {s: {"size": len(STEM), "ext": "mp3"} for s in ("vocals", "instrumental")}}
     for spec in (mixes.Spec(2), mixes.Spec(0, (0, 100)), muted):
         state.pitch.path_for(row, spec.semitones, mixes.suffix(spec, job), mixes.extension(spec, row)).write_bytes(PITCHED)

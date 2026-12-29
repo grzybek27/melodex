@@ -69,6 +69,7 @@ def test_copy_disappears_and_everything_moves_and_comes_back(shop):
     run(shop, "UPDATE tracks SET plays = 10, downloads = 4 WHERE id = ?", b)
     run(shop, "INSERT INTO daily_tracks VALUES('2026-01-01', ?, 3, 1, 1), ('2026-01-01', ?, 7, 2, 4), ('2026-01-02', ?, 3, 0, 0)", a, b, b)
     run(shop, "INSERT INTO history(user_id, track_id, kind, at) VALUES(?, ?, 'play', '2026-01-01T00:00:00Z')", ola.user["id"], b)
+    assert ola.post(f"/api/me/arrangements/{b}", json={"name": "Krótko", "parts": [[0, 1]]}).status_code == 201
     assert ola.post(f"/api/me/loops/{b}", json={"name": "Refren", "start": 0, "end": 1}).status_code == 201
     assert ola.post(f"/api/tracks/{b}/reports", json={"kind": "lyrics"}).status_code == 204
     before, everyone = dump(shop), seen(shop)

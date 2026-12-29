@@ -68,3 +68,4 @@
   .arrange-acts { flex: 1 0 100%; justify-content: flex-end; }
   .arrange-options .btn { flex: 1 0 100%; margin-left: 0; }
 }
+@media (max-width: 700px) { .arrange .play-btn { width: 44px; height: 44px; } }

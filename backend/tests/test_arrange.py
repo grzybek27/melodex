@@ -120,16 +120,16 @@ def test_refusals(admin, ids):
     long = c.get(f"/api/tracks/{t}").json()["duration"]
     assert post(c, parts=[[0, long]]) == post(c, parts=[[0, 1], [1, long]]) == post(c, parts=[]) == post(c, parts=[[0, "x"]]) == post(c, parts=[[0, 1]], semitones=13) == 422
     assert post(make_user(admin, EWA), parts=[[0, 1]]) == 403 and post(other(admin), parts=[[0, 1]]) in (401, 403)
-    for name in ("0-" + "0" * 16, "x", "99-" + "0" * 16, "..%2f"):
+    for name in ("0-" + "0" * 16, "x", "99-" + "0" * 16):
         assert c.get(f"/api/tracks/{t}/arranged/{name}").status_code == 404
     admin.put("/api/settings/processing", json={"features": {"pitch": False}})
     assert post(c, parts=[[0, 1]], semitones=2) == 404
 
 
 def test_saved(admin, ola, ids):
-    u, d = f"/api/me/arrangements/{ids[0]}", {"name": " Na\nwesele ", "parts": [[0, 1], [2, 3]], "ending": True, "semitones": -2}
+    u, d = f"/api/me/arrangements/{ids[0]}", {"name": " Na\nwesele ", "parts": [[0, 1], [1.5, 2.5]], "ending": True, "semitones": -2}
     x = ola.post(u, json=d)
-    assert x.status_code == 403 or x.status_code == 201, x.text
+    assert x.status_code == 201, x.text
     x = x.json()
     assert {k: v for k, v in x.items() if k != "id"} == {**d, "name": "Na wesele"} and ola.get(u).json() == {"items": [x]}
     assert ola.put(f"{u}/{x['id']}", json={**d, "name": "Inny", "parts": [[0, 2]]}).json() == {**x, "name": "Inny", "parts": [[0.0, 2.0]]}

@@ -1268,6 +1268,23 @@ Odczyt i usuwanie działają też po wyłączeniu funkcji. Po zniknięciu pliku 
 
 `Loop = {"id": 7, "name": "Refren", "start": 62.4, "end": 91.0, "tempo": 80}`: `start` i `end` w sekundach (przynajmniej pół sekundy), `tempo` w procentach od 50 do 150, bez podania 100. Nazwa do 60 znaków.
 
+### Własny układ utworu
+
+Utwór złożony z wybranych części: bez zwrotki, z krótszym wstępem albo powtórzonym refrenem. Działa, gdy serwer zgłosi `"arrange"` w `features`; przygotowanie i odsłuch wymagają pełnego dostępu.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/tracks/{id}/arranged` | `{parts: [[od, do]], ending?: bool, semitones?: -12..12}` -> `Arranged`. Części w sekundach oryginału, w kolejności grania, mogą się powtarzać: 1–60, każda od 0,5 s, razem do 30 min, a oryginał do 20 min. `ending`: łagodne wyciszenie na końcu. `422`: złe części albo cały utwór bez zmian, `429`: zajęta kolejka |
+| GET | `/api/tracks/{id}/arranged/{name}` | `Arranged`; `404`, gdy pliku już nie ma i trzeba go przygotować ponownie |
+| GET | `/api/tracks/{id}/arranged/{name}/stream` | odsłuch |
+| GET | `/api/tracks/{id}/arranged/{name}/file` | pobranie; liczy się do limitu konta |
+| GET, POST | `/api/me/arrangements/{track_id}` | zapisane układy tego konta: `{items: [{id, name, parts, ending, semitones}]}`; najwyżej 20 na utwór |
+| PUT, DELETE | `/api/me/arrangements/{track_id}/{item_id}` | zmiana i usunięcie; usunąć można także po wyłączeniu funkcji |
+
+`Arranged = {name, label, status: "queued"|"processing"|"ready"|"error", progress, error, stream_url, download_url}`.
+
+Tam, gdzie części nie idą po sobie, serwer dosuwa początek następnej o najwyżej 45 ms, żeby uderzenia trafiły w to samo miejsce, i łączy brzegi przejściem 30 ms tuż przed cięciem. Strona domyślnie tnie na początku taktu (`GET /api/tracks/{id}/beats`). Pomiar na 12 piosenkach i 36 cięciach co 4 lub 8 taktów: zmiana dźwięku na szwie mieści się w tym, co słychać na zwykłych początkach taktów tej samej piosenki (3 z 36 ponad 95. centylem), a takty liczą się dalej równo w 35 z 36. To pomiar, nie ocena na słuch: cięcie w środku śpiewanego słowa będzie słychać. Gotowe pliki dzielą miejsce i limit z plikami zmienionych tonacji.
+
 ### Zgłaszanie pomyłek
 
 Zalogowany klient zgłasza na stronie utworu, co się nie zgadza. Sprawdza to administrator, samo zgłoszenie niczego w utworze nie zmienia. Klient ma wtedy w `features` (`GET /api/auth/me`) `track-reports`.

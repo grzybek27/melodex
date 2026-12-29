@@ -88,7 +88,7 @@ export function panelFetch({ path, method, body, url, u, db, done, json, err, em
     return done(json(comment(c), 201));
   }
 
-  if (!/^\/api\/(me(\/|$)|comments\/|tracks\/\d+\/rating$|settings\/mail)/.test(path) || /^\/api\/me\/(library|favorites|deleted-lists|voice|loops)/.test(path)) return null;
+  if (!/^\/api\/(me(\/|$)|comments\/|tracks\/\d+\/rating$|settings\/mail)/.test(path) || /^\/api\/me\/(library|favorites|deleted-lists|voice|loops|arrangements)/.test(path)) return null;
   if (!u) return err(401, 'Zaloguj się');
 
   // ---------- oceny i komentarze ----------

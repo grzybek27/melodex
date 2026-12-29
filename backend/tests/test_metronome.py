@@ -144,7 +144,7 @@ def test_who_can_use_it(rhythm):
     full, demo, guest = make_user(rhythm, can_download=True), make_user(rhythm, {"email": "d@example.com", "name": "D", "password": "haslo-dd-1"}), other(rhythm)
     has = lambda c: "metronome" in me(c)["features"]  # noqa: E731
     assert [(has(c), c.get(url(t)).status_code) for c in (rhythm, full, demo, guest)] == [(True, 200), (True, 200), (False, 403), (False, 403)]
-    assert rhythm.put("/api/settings/processing", json={"features": {"metronome": False, "bpm": False}}).status_code == 200
+    assert rhythm.put("/api/settings/processing", json={"features": {"metronome": False, "arrange": False, "bpm": False}}).status_code == 200
     assert [(has(c), c.get(url(t)).status_code) for c in (rhythm, full)] == [(True, 200), (False, 403)]
     assert step(rhythm) == 0.0 and rhythm.counted == [t]               # działa także przy wyłączonym rozpoznawaniu tempa
     assert len(query(rhythm, "SELECT 1 FROM track_beats")) == 1

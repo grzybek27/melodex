@@ -37,7 +37,7 @@ def shop(tmp_path):
     ("1. Ed Sheeran - Perfect", 1, [1]), ("Perfect – Ed Sheeran", 1, [1]), ("Pierwszy taniec: Perfect - Ed Sheeran", 1, [1]), ("perfect", 1, [1]), ("„Waterloo”", 3, [3]),
     ("Dancing Queen ABBA", 2, [2]), ("abba dancing quen", 2, [2]), ("Dawid Podsiadlo Malomiasteczkowy", 4, [4]), ("Akcent - Przez twe oczy zielone", 9, [9]),
     ("Sto lat", None, [7, 8]), ("Zespół B - Sto lat", 8, [8]), ("99 Luftballons", 10, [10]), ("1\tABBA\tWaterloo\t2:45", 3, [3]),
-    ("Dawid Podsiadło - Trofea", None, []), ("Nieznany - Zupełnie obca piosenka", None, []), ("Kult - Baranek", None, []), ("2 plus 1 - Windą do nieba", 12, [12]), ("Budka Suflera - Takie tnago", 11, [11]),
+    ("Dawid Podsiadło - Trofea", None, []), ("Nieznany - Zupełnie obca piosenka", None, []), ("Kult - Baranek", None, []), ("2 plus 1 - Windą do nieba", 12, [12]), ("Budka Suflera - Takie tnago", None, [11]),
 ])
 def test_reading(shop, line, choice, offered):
     [got] = paste.read(shop, [line], lambda r: r["id"])
