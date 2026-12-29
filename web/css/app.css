@@ -831,7 +831,7 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .asr-row { flex-wrap: wrap; gap: 0 var(--s-2); padding-bottom: var(--s-2); }
   .asr-row .icon-btn { margin: 0 0 0 auto; width: 40px; height: 40px; }
   .asr-field { order: 1; flex-basis: 100%; }
-  [data-testid=lyrics-out] .btn { min-height: 44px; }
+  [data-testid=lyrics-out] .btn:not(.times-mark) { min-height: 44px; }
   .times-list li { flex-wrap: wrap; gap: 0 var(--s-1); }
   .times-list .asr-time, .times-line { min-height: 44px; }
   .times-nudge { flex-basis: 100%; justify-content: flex-end; }
