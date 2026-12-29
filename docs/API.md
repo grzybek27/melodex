@@ -1492,7 +1492,7 @@ Kończy się, gdy zajęte jest 95% `kept_limit_mb` albo na dysku zostaje mniej n
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true, "metronome": true,
-               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true, "labels": true},
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true, "labels": true, "tv": true},
                // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean, matching, voice i labels także gości
                // (administrator ma je zawsze, a voice, gdy działa pitch); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
@@ -1510,6 +1510,25 @@ Processing = {
               "estimate": {"lyrics": {"average": 268.4, "seconds": 13160}, "key": {…}, "demo": {"average": null, "seconds": null}}}   // null: jeszcze nie zmierzono
 }
 ```
+
+## Karaoke na telewizorze
+
+Ekran (`/tv` przekierowuje na `/#/tv`) działa bez konta. Pokazuje 6-cyfrowy kod, a kod wpisuje zalogowana osoba w telefonie, który staje się pilotem.
+Ekran działa na prawach tego logowania i serwer sprawdza je przy każdym żądaniu: po wylogowaniu, utracie dostępu, zablokowaniu konta albo wyłączeniu funkcji ekran wraca do kodu.
+Wymaga pełnego dostępu oraz funkcji `karaoke` i `tv` (administrator ma ją zawsze). Stan jest tylko w pamięci, więc po restarcie usługi trzeba połączyć ekran ponownie. Konto steruje jednym ekranem naraz.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/tv` | nowy ekran albo dalszy ciąg tego samego (ciasteczko `melodex_tv`): `{"paired":false,"code":"123456"}` lub `{"paired":true}`. `429` przy zbyt wielu nowych. Kod jest ważny 10 minut i działa raz |
+| POST | `/api/tv/sync` | ekran zgłasza `{"rev","state":"idle\|loading\|playing\|paused\|ended\|blocked\|error","position","duration"}` i dostaje `{"paired":true,"who","rev","track","url","semitones","want","progress","vocals","playing","seek":{"n","to"},"position"}`. `url: null`, gdy utwór czeka na plik w tonacji `want`. `401`: serwer nie zna już tego ekranu |
+| GET | `/api/tv/lines?track_id=` | tekst z czasami wybranego utworu; `409`, gdy wybrany jest inny |
+| GET | `/api/tv/audio/{id}/{półtony}` | plik miksera wybranego utworu, z Range; innego utworu ekran nie dostanie (`409`) |
+| DELETE | `/api/tv` | zamyka ekran |
+| GET 👤 | `/api/me/tv` | `{"paired":false}` albo stan ekranu: `online`, `track`, `semitones`, `want`, `progress`, `error`, `vocals`, `playing`, `state`, `position`, `duration` |
+| POST 👤 | `/api/me/tv` | `{"code":"123 456"}` łączy; `404` zły kod, `429` po 10 złych próbach w 10 minut |
+| PUT 👤 | `/api/me/tv` | `{"track_id","semitones","vocals","playing","seek"}`, każde pole osobno; `409` bez ekranu, bez wybranego utworu albo gdy utwór nie jest gotowy do karaoke |
+| DELETE 👤 | `/api/me/tv` | rozłącza |
+| GET 👤 | `/api/me/tv/tracks?q=&limit=&offset=` | utwory rozdzielone i z tekstem z czasami: `{"state":"online\|offline\|off","total","offset","items":[Track]}` |
 
 ## Teksty piosenek 🔒
 
