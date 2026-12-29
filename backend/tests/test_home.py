@@ -165,9 +165,9 @@ def test_track_page_order_and_hidden_sections(admin):
 def test_track_page_saved_by_older_version(admin):
     default = list(home.TRACK_SECTIONS)
     with db.closing(db.connect(admin.app_settings.db_path)) as conn:
-        db.set_setting(conn, home.TRACK_SETTING, ["comments", "usunieta", "pitch", *[s for s in default if s not in ("comments", "pitch", "stems", "listen")]])
+        db.set_setting(conn, home.TRACK_SETTING, ["comments", "usunieta", "pitch", *[s for s in default if s not in ("comments", "pitch", "arrange", "stems", "listen")]])
         got = home.track_sections(conn)
-        assert got[:4] == ["listen", "comments", "pitch", "stems"] and sorted(got) == sorted(default)   # nowe sekcje są widoczne, na swoich miejscach
+        assert got[:5] == ["listen", "comments", "pitch", "arrange", "stems"] and sorted(got) == sorted(default)   # nowe sekcje są widoczne, na swoich miejscach
         assert admin.put(TRACK_PAGE, json={"sections": track_page(*got, off=("pitch",))}).status_code == 200
         assert db.get_setting(conn, home.TRACK_SETTING, None) == got   # sama kolejność, więc odczyta ją też wersja bez ukrywania
 

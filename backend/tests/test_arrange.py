@@ -127,7 +127,7 @@ def test_refusals(admin, ids):
 
 
 def test_saved(admin, ola, ids):
-    u, d = f"/api/me/arrangements/{ids[0]}", {"name": " Na\nwesele ", "parts": [[0, 1], [1.5, 2.5]], "ending": True, "semitones": -2}
+    u, d = f"/api/me/arrangements/{ids[0]}", {"name": " Na\nwesele ", "parts": [[0, 1], [1.5, 2]], "ending": True, "semitones": -2}
     x = ola.post(u, json=d)
     assert x.status_code == 201, x.text
     x = x.json()
