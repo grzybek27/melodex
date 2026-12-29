@@ -22,7 +22,7 @@ export function practicePanel(t, signal, { onLoop, hidden, saving, file }) {
   const rate = h('input.range', { type: 'range', min: String(MIN), max: String(MAX), step: String(STEP), value: '100', testid: 'tempo', 'aria-label': 'Tempo' });
   const shown = h('output.practice-value', { testid: 'tempo-value', text: '100%' });
   const reset = button('Normalne', 'tempo-reset', () => { setRate(100); rate.focus(); });
-  const setRate = (pct) => { player.setRate(pct / 100, t.id); refresh(); };
+  const setRate = (pct) => { player.setRate(pct / 100, t.id); copy?.follow(pct); refresh(); };
   rate.addEventListener('input', () => setRate(Number(rate.value)));
 
   const text = h('span.practice-text', { testid: 'loop-text', 'aria-live': 'polite' });
@@ -44,6 +44,7 @@ export function practicePanel(t, signal, { onLoop, hidden, saving, file }) {
   const use = (l) => {
     from = l.start; to = l.end;
     player.setRate(l.tempo / 100, t.id);
+    copy?.follow(l.tempo);
     const here = mine();
     if (here) player.seek(from); else player.playTrack(t, from, { whole: true });
     apply();

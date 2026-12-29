@@ -8,6 +8,8 @@ import { store, clamp } from './util.js';
 
 /** Własny układ utworu ma inny czas niż oryginał, więc nie dotyczą go pętla, metronom, tekst ani wykres na stronie. */
 export const isArranged = (t) => /#arr/.test(t?._key || '');
+/** Gotowy plik w innym tempie: suwak tempa już go nie przyspiesza. */
+const isRetimed = (t) => /#arr-t/.test(t?._key || '');
 /** Gra (albo czeka) utwór `t` w swoim zwykłym czasie. */
 export const holds = (t) => player.current?.id === t.id && !isArranged(player.current);
 const toolsKey = (t) => (isArranged(t) ? t._key : t.id);
@@ -275,7 +277,7 @@ class Player extends EventTarget {
     this._rate = clamp(rate, 0.5, 1.5);
     const a = this.audio;
     a.preservesPitch = a.webkitPreservesPitch = true;
-    if (this.current?.id === id && !this.demo) { a.defaultPlaybackRate = a.playbackRate = this._rate; this._positionState(); }
+    if (this.current?.id === id && !this.demo && !isRetimed(this.current)) { a.defaultPlaybackRate = a.playbackRate = this._rate; this._positionState(); }
   }
   setLoop(loop, id) {
     if (id !== this._toolsId) return;

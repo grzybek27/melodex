@@ -9,9 +9,9 @@ import { ctaButton, keyOf, playButton, semitoneLabel, syncPlayState } from './pr
 const POLL_MS = 1200, MIN = 50, MAX = 150;
 const tenth = (x) => Math.round(x * 10) / 10;
 
-/** retempoPanel(t, signal, {setRate(pct)}) -> {el, refresh(), destroy()}; tempo jest jedno: to samo pokazuje suwak i słychać w odtwarzaczu. */
+/** retempoPanel(t, signal, {setRate(pct)}) -> {el, follow(pct), refresh(), destroy()}. Tempo ustawia się razem z suwakiem (`follow`), ale zostaje, gdy odtwarzacz wraca do 100% przy zmianie wersji. */
 export function retempoPanel(t, signal, { setRate }) {
-  let seq = 0, timer = 0, busy = false, made = '';
+  let seq = 0, timer = 0, busy = false, made = '', speed = tenth(player.rateOf(t.id) * 100);
   const field = (id, label, min, max) => h('input.field', { id, type: 'number', testid: id, min, max, step: 'any', inputmode: 'decimal', 'aria-label': label });
   const pct = field('retempo-percent', 'Tempo w procentach', String(MIN), String(MAX)), bpm = field('retempo-bpm', 'Tempo w uderzeniach na minutę');
   const bpmPart = h('span.retempo-part', { testid: 'retempo-bpm-part' }, h('span.muted', { text: 'czyli' }), bpm, h('label', { for: 'retempo-bpm', text: 'BPM' }));
@@ -22,7 +22,6 @@ export function retempoPanel(t, signal, { setRate }) {
   const form = h('form.retempo-form', { testid: 'retempo-form' }, h('span.retempo-part', pct, h('label', { for: 'retempo-percent', text: '%' })), bpmPart, session.offers('pitch') ? tune : null, make);
   const el = h('div.practice-group.retempo', { testid: 'retempo', role: 'group', 'aria-label': 'Plik w innym tempie' }, h('span.label', { text: 'Plik w innym tempie' }), form, out);
 
-  const speed = () => tenth(player.rateOf(t.id) * 100);
   const semitones = () => (session.offers('pitch') ? Number(tune.value) : 0);
   const forget = () => { seq++; clearTimeout(timer); busy = false; made = ''; out.replaceChildren(); };
   const typed = (input, to) => input.addEventListener('change', () => {
@@ -35,7 +34,7 @@ export function retempoPanel(t, signal, { setRate }) {
   tune.addEventListener('change', () => refresh());
 
   function refresh() {
-    const now = speed(), mark = `${now}/${semitones()}`;
+    const now = speed, mark = `${now}/${semitones()}`;
     if (made && made !== mark) forget(); // gotowy plik ma inne tempo niż ustawione
     pct.value = String(now);
     bpmPart.hidden = !t.bpm;
@@ -53,7 +52,7 @@ export function retempoPanel(t, signal, { setRate }) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (make.disabled) return;
-    const my = ++seq, d = { speed: speed(), semitones: semitones() };
+    const my = ++seq, d = { speed, semitones: semitones() };
     busy = true;
     made = `${d.speed}/${d.semitones}`;
     refresh();
@@ -85,5 +84,5 @@ export function retempoPanel(t, signal, { setRate }) {
     out.replaceChildren(h('div.pitch-row', { testid: 'retempo-ready', dataset: { cardKey: keyOf(v) } }, playButton(v, { testid: 'retempo-play' }), h('b.pitch-name', { text: `Gotowe: ${fmtNum(job.speed)}%, ${fmtTime(length)}` }), ctaButton(v, { size: 'md', testid: 'retempo-download' })));
     syncPlayState();
   }
-  return { el, refresh, destroy: forget };
+  return { el, refresh, follow(pct) { speed = tenth(pct); }, destroy: forget };
 }
