@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 TASKS = ("lyrics", "key", "demo", "clean")
 DEFAULT_TASKS = TASKS[:3]     # clean: kilka minut pracy kontenera separacji i kilka MB na utwór, więc tylko na wyraźne życzenie
 NEEDS = {"lyrics": ("lyrics",), "key": ("pitch",), "demo": ("demo",), "clean": ("stems", "lyrics")}      # praca -> funkcje, które muszą być włączone
-FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "metronome", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice", "labels", "tv", "loops")
+FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "metronome", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice", "labels", "tv", "loops", "paste", "gapless", "arrange")
 LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "metronome": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
             "stage": True, "stage_text": False,
             "clean": True, "cleanmix": True,      # clean: odtwarzanie bez niepożądanych treści, cleanmix: pobieranie bez niepożądanych treści
@@ -31,9 +31,12 @@ LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "metronome": True, "
             "voice": True,                        # Tonacja do mojego głosu; bez zmiany tonacji nie ma czego dopasować
             "loops": True,                        # zapisane fragmenty; bez pętli i tempa nie ma czego zapisać
             "tv": True,                           # karaoke na telewizorze z telefonem jako pilotem; działa tylko razem z karaoke
+            "paste": True,                        # lista z wklejonego spisu tytułów
+            "gapless": True,                      # granie listy bez przerw, na stronie listy
+            "arrange": True,                      # własny układ utworu do odsłuchu i pobrania
             "labels": True}                       # własne etykiety; bez nich słuchacz nie zobaczy ich nigdzie (labels.hide_all)
-ANY_ACCOUNT = {"stage"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu
-EVERYONE = {"clean", "matching", "voice", "labels"}     # z LISTENER: także bez konta. clean dotyczy też dema, matching to tylko lista utworów, a voice dwie liczby
+ANY_ACCOUNT = {"stage", "paste"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu
+EVERYONE = {"gapless", "clean", "matching", "voice", "labels"}     # z LISTENER: także bez konta. clean dotyczy też dema, matching to tylko lista utworów, a voice dwie liczby
 SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(DEFAULT_TASKS)}
 TICK = 15.0
 SAMPLES = 40                  # z tylu ostatnich utworów liczymy średni czas

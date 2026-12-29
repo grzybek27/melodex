@@ -56,6 +56,7 @@ export const accounts = {
   emptyTrash: () => req('/api/me/deleted-lists', { method: 'DELETE' }),
   listTrash: (signal) => req('/api/settings/list-trash', { signal }),
   saveListTrash: (on) => req('/api/settings/list-trash', json('PUT', { on })),
+  pasteList: (lines) => req('/api/lists/paste', json('POST', { lines })),
   matchTracks: (entries) => req('/api/lists/match', json('POST', { entries })),
 
   // Udostępnianie: wszystkie zmiany zwracają ListShare {visibility, share_token, invite_token, members}.
@@ -149,6 +150,7 @@ export const accounts = {
   dismissReports: (id) => req(`/api/comments/${id}/dismiss`, { method: 'POST' }),
   // ---------- zgłoszenia brakujących utworów ----------
   /** 201 = nowe, 200 = głos na istniejące (created: false), 409 = utwór jest już w katalogu. */
+  requestMany: (items) => req('/api/requests/batch', json('POST', { items })),
   requestTrack: (d) => req('/api/requests', json('POST', d)),
   /** {url, title, state: ok | unknown, same}; 422 z wyjaśnieniem, gdy link jest zły. */
   checkLink: (url, title) => req('/api/requests/link', json('POST', { url, title })),

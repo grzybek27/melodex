@@ -170,6 +170,8 @@ def test_search_does_not_betray_it(shop, everywhere):
     assert not words_in(ola.get("/api/suggest", params={"q": "widmovy zespol"}).content)
     match = ola.post("/api/lists/match", json={"entries": [{"artist": SECRET["artist"], "title": SECRET["title"]}, {"path": str(shop.path)}]})
     assert match.status_code == 200 and str(t) not in re.findall(r'"id":\s*(\d+)', match.text)
+    pasted = ola.post("/api/lists/paste", json={"lines": [f"{SECRET['artist']} - {SECRET['title']}", SECRET["title"]]})
+    assert [x["tracks"] for x in pasted.json()["items"]] == [[], []]
     preview = ola.post("/api/live-lists/preview", json={"rule": {"q": "skarbiec", "category": None, "sort": "title", "limit": 100}})
     assert preview.status_code == 200 and not words_in(preview.content.replace(b"skarbiec", b""))
     assert not words_in(ola.get("/api/requests/matches", params={"title": SECRET["title"], "artist": SECRET["artist"]}).content)

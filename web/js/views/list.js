@@ -19,6 +19,7 @@ import { canMakeLive, liveDialog, liveNote } from '../components/live-list.js';
 import { listActions, trackTools, itemKey, putBack, reuse, UNDO_MS } from '../components/list-tools.js';
 import { guest, load } from './me.js';
 import { stageDialog } from '../components/stage-prep.js';
+import { gaplessDialog } from '../components/gapless-dialog.js';
 import { openStage } from '../components/stage.js';
 import { stageOf } from '../stage-data.js';
 import { unavailableNote, unavailableState } from '../components/visibility.js';
@@ -188,6 +189,7 @@ function listPage(root, list, signal) {
   applyGradient(hero, list.name);
   draw();
   root.append(hero, h('div.actions', nodes,
+    can('gapless') && list.items.filter((i) => i.track).length > 1 ? button('list-gapless', 'playNext', 'Graj bez przerw', () => gaplessDialog(list.name, rows.visible.filter((i) => i.track).map((i) => i.track))) : null,
     canStage && list.items.length ? button('list-stage', 'mic', 'Występ', prepare) : null,
     isOwner && can('list-share') ? button('list-share', 'share', 'Udostępnij', share) : null,
     list.role === 'viewer' && list.items.length ? button('list-copy', 'listAdd', 'Zapisz jako moją listę', (e) => copy(e, list.name, 'Zapisano na Twoich listach')) : null,

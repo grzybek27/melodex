@@ -216,6 +216,7 @@ Wiadomość administratora do klientów, tylko pod dzwonek:
 | PATCH | `/api/lists/{id}/items/{item_id}` | `{"note": "wejście po 4 taktach", "semitones": -2}`, pola pominięte zostają -> `{item_id, note, semitones}`. Notatka do 200 znaków, półtony −12…12; `null` czyści. Dostęp jak wyżej |
 | PUT | `/api/lists/{id}/order` | `{item_ids: [wszystkie pozycje w nowej kolejności]}` -> `204`; `409`, gdy zbiór pozycji jest inny niż na liście |
 | DELETE | `/api/lists/{id}/membership` | współtwórca opuszcza listę, `204`; właściciel `409` |
+| POST | `/api/lists/paste` | lista z wklejonego spisu: `{lines: [str]}` (1–300) -> `{items: [{text, artist, title, choice: id\|null, tracks: [{id, title, artist, duration}]}]}`. `choice` to pewne trafienie; przy kilku możliwych albo literówce wybiera człowiek z `tracks` (najwyżej 6), a pusta lista znaczy, że utworu nie ma. Puste wiersze i nagłówki z dwukropkiem na końcu znikają. Niczego nie zapisuje; `404` po wyłączeniu (`paste`) |
 | POST | `/api/lists/match` | import: `{entries: [{path, artist, title}]}` (1–500, pola opcjonalne) -> `{track_ids: [id\|null]}` w tej samej kolejności |
 
 ```json
@@ -288,6 +289,7 @@ Działają, gdy `features` zawiera `"requests"` (wyłącznik w `/api/settings/ac
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
+| POST | `/api/requests/batch` | braki ze spisu: `{items: [{title, artist}]}` (1–50) -> `{sent, known, left}`; `left`: nie zmieściły się w limicie zgłoszeń konta |
 | POST | `/api/requests/link` | `{url, title?}` -> `Spotify`: sprawdza link przed wysłaniem. `422`: to nie jest link do utworu ani playlisty albo Spotify go nie zna (także playlista prywatna), `403`: linki wyłączone, `429`: ponad 20 na minutę |
 | POST | `/api/requests` | `{title, artist?, note?, spotify?}` -> `Request` + `created`; przy linku do playlisty `title` i `artist` są zbędne i pomijane; `201` nowe, `200` głos na istniejące, `409` utwór jest już w katalogu, `422` złe dane albo ponad 200 zgłoszeń konta, `429` ponad 10 na minutę |
 | GET | `/api/requests/matches?title=&artist=` | `{"items": [Request]}`: do 5 podobnych, bez odrzuconych |

@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, list_trash, lists, matching, panel, search, stage, voice, watches
+from . import accounts, list_trash, lists, matching, panel, paste, processing, search, stage, voice, watches
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Ids = Annotated[list[Annotated[int, Field(ge=1, le=2**53)]], Field(min_length=1, max_length=500)]
@@ -56,6 +56,10 @@ class MatchRequest(BaseModel):
     entries: list[MatchEntry] = Field(min_length=1, max_length=500)
 
 
+class Pasted(BaseModel):
+    lines: list[Annotated[str, Field(max_length=20_000)]] = Field(min_length=1, max_length=paste.MAX_LINES)
+
+
 def values(body: ListUpdate, sent: set[str]) -> dict:
     out = {}
     if "name" in sent:
@@ -70,7 +74,7 @@ def values(body: ListUpdate, sent: set[str]) -> dict:
 
 
 def register(app: FastAPI) -> None:
-    from .main import current_user, get_conn, require_user, tracks_out  # main importuje ten moduł
+    from .main import current_user, get_conn, is_admin, require_user, tracks_out  # main importuje ten moduł
 
     @app.exception_handler(lists.Full)
     def full(_request, exc: lists.Full):
@@ -189,6 +193,14 @@ def register(app: FastAPI) -> None:
         text = lambda value: " ".join((value or "")[:2000].split())[:300]  # noqa: E731
         entries = [((e.path or "")[:4096], text(e.artist), text(e.title)) for e in body.entries]
         return {"track_ids": matching.match_entries(conn, entries)}
+
+    @app.post("/api/lists/paste")
+    def pasted(body: Pasted, request: Request, _user=Depends(require_user), conn=Depends(get_conn)):
+        """Wklejony spis tytułów -> utwory z katalogu i propozycje do wyboru. Niczego nie zapisuje."""
+        if not processing.features(conn)["paste"] and not is_admin(request, conn):
+            raise HTTPException(404, "Układanie listy ze spisu jest wyłączone")
+        out = lambda r: {"id": r["id"], "title": r["title"], "artist": r["artist"], "duration": r["duration"]}  # noqa: E731
+        return JSONResponse({"items": paste.read(conn, [line[:paste.LINE_MAX] for line in body.lines], out)}, headers=NO_STORE)
 
     # --- udostępnianie (właściciel) -----------------------------------------------------
 

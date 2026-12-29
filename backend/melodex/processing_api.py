@@ -36,6 +36,9 @@ class Features(BaseModel):
     labels: bool | None = None
     tv: bool | None = None
     loops: bool | None = None
+    paste: bool | None = None
+    gapless: bool | None = None
+    arrange: bool | None = None
 
 
 class Schedule(BaseModel):

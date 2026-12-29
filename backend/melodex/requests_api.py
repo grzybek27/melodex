@@ -25,6 +25,15 @@ class NewRequest(BaseModel):
     spotify: str = Field("", max_length=2000)
 
 
+class Wanted(BaseModel):
+    title: str = Field(max_length=5000)
+    artist: str = Field("", max_length=5000)
+
+
+class Batch(BaseModel):
+    items: list[Wanted] = Field(min_length=1, max_length=50)
+
+
 class Link(BaseModel):
     url: str = Field(min_length=1, max_length=2000)
     title: str = Field("", max_length=5000)
@@ -134,6 +143,26 @@ def register(app: FastAPI) -> None:
         if row is None:  # administrator usunął w tej samej chwili
             raise HTTPException(404, NOT_FOUND)
         return private({**out(row), "created": created}, 201 if created else 200)
+
+    @app.post("/api/requests/batch", dependencies=[Depends(enabled)])
+    def submit_many(body: Batch, user=Depends(require_user), conn=Depends(get_conn)):
+        """Braki z wklejonego spisu. Całość liczy się do limitu na minutę jak jedno zgłoszenie, a do limitu na konto każda pozycja."""
+        wanted = [(line(x.title, "Tytuł", True), line(x.artist, "Wykonawca", False)) for x in body.items]
+
+        def send() -> dict:
+            sent = known = 0
+            for title, artist in wanted:
+                try:
+                    requests.submit(conn, user["id"], title, artist, None)
+                    sent += 1
+                except requests.InCatalogue:
+                    known += 1
+                except requests.TooMany:
+                    if not sent:
+                        raise
+                    return {"sent": sent, "known": known, "left": len(wanted) - sent - known}
+            return {"sent": sent, "known": known, "left": 0}
+        return private(guarded(conn, user, send))
 
     @app.put("/api/requests/{request_id}/vote", status_code=204, dependencies=[Depends(enabled)])
     def vote(request_id: RowId, user=Depends(require_user), conn=Depends(get_conn)):

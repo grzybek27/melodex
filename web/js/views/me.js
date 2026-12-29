@@ -5,6 +5,7 @@ import { icon } from '../components/icons.js';
 import { emptyState } from '../components/ui.js';
 import { avatar } from '../components/avatar.js';
 import { listCard, listDialog, listHref } from '../components/lists.js';
+import { pasteDialog } from '../components/paste-list.js';
 import { importDialog } from '../components/list-files.js';
 import { loginHref } from '../components/track-actions.js';
 import { toolFields, matcher, compare } from '../components/list-tools.js';
@@ -111,10 +112,11 @@ async function lists(body, signal) {
   add.addEventListener('click', () => listDialog({ onSaved: (l) => navigate(listHref(l)) }));
   const can = (f) => session.features.has(f);
   const imp = can('list-import') && h('button.btn', { type: 'button', testid: 'import-list', on: { click: () => importDialog((l) => navigate(listHref(l))) } }, icon('folderOpen'), 'Importuj z pliku');
+  const paste = can('paste') && h('button.btn', { type: 'button', testid: 'paste-list', on: { click: () => pasteDialog((l) => navigate(listHref(l))) } }, icon('listAdd'), 'Ułóż ze spisu');
   const way = can('similar') && h('a.btn.ghost', { href: '#/path', testid: 'path-link', text: 'Droga do…' });
   const others = can('list-share') && h('a.btn.ghost', { href: '#/lists', testid: 'public-lists', text: 'Publiczne listy' });
   const bin = deleted > 0 && h('a.btn.ghost', { href: '#/me/kosz', testid: 'trash-link' }, icon('trash'), `Usunięte listy (${deleted})`);
-  body.append(h('div.actions', add, imp || null, others || null, way || null, bin || null), ...(session.lists.length ? listGrid(session.lists)
+  body.append(h('div.actions', add, paste || null, imp || null, others || null, way || null, bin || null), ...(session.lists.length ? listGrid(session.lists)
     : [emptyState('queue', 'Nie masz jeszcze list', 'Utwórz pierwszą albo użyj przycisku „Dodaj do listy” przy dowolnym utworze.')]));
 }
 

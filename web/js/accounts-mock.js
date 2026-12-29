@@ -22,6 +22,7 @@ import { stageFetch, stageFields } from './stage-mock.js';
 import { liveFetch, liveEntries, liveOptions, liveRefusal, LIVE_PATHS } from './live-mock.js';
 import { deleteToTrash, trashFetch, trashOn, TRASH_PATHS } from './list-trash-mock.js';
 import { watchesFetch, watchCount, watchLibrary, watchOptions, WATCH_PATHS } from './watches-mock.js';
+import { fold } from './util.js';
 import { LOOP_PATHS, loopsFetch } from './loops-mock.js';
 import { myVoice } from './voice-mock.js';
 import { previewFetch, previewOut, shownAs } from './preview-mock.js';
@@ -87,9 +88,9 @@ export function takeDownloads(items, check = false) {
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true, tv: true, loops: true };
-const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels', 'tv', 'loops']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
-export const offered = (f) => (f !== 'voice' || switches.pitch) && (f !== 'loops' || (signedIn() && (switches.tempo || isAdmin()))) && (f !== 'tv' || switches.karaoke || isAdmin()) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels'].includes(f) || (f === 'stage' ? signedIn() : canDownload())) && switches[f]));
+export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true, tv: true, loops: true, paste: true, gapless: true, arrange: true };
+const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels', 'tv', 'loops', 'paste', 'gapless', 'arrange']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
+export const offered = (f) => (f !== 'voice' || switches.pitch) && (f !== 'loops' || (signedIn() && (switches.tempo || isAdmin()))) && (f !== 'tv' || switches.karaoke || isAdmin()) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels', 'gapless'].includes(f) || (f === 'stage' || f === 'paste' ? signedIn() : canDownload())) && switches[f]));
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(me() && db.dataExport !== false ? ['my-data'] : []), ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? [...missingFeatures(db, isAdmin()), ...reportFeatures(db, me())] : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, helper: isHelper(u), can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar', 'sex', 'violence', 'drugs', 'alcohol', 'hate', 'selfharm'] });
@@ -252,6 +253,17 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
     const l = { id: db.nextId++, owner: u.id, name: body.name.trim(), description: (body.description || '').trim(), updated_at: now(), items: [] };
     db.lists.push(l);
     return done(json(summary(l), 201));
+  }
+  if (at('POST', '/api/lists/paste')) {
+    if (!offered('paste')) return err(404, 'Układanie listy ze spisu jest wyłączone');
+    const all = Array.from({ length: 200 }, (_, i) => getTrack(i + 1)).filter(Boolean), out = (t) => ({ id: t.id, title: t.title, artist: t.artist, duration: t.duration });
+    return json({ items: body.lines.map((line) => { // prawdziwe reguły są w backend/melodex/paste.py; atrapa zna tylko tyle, ile pokazuje strona
+      const text = line.replace(/^\s*\d+[.)]\s*/, '').trim(), words = fold(text).split(/[^\p{L}\d]+/u).filter(Boolean);
+      const rest = (t) => fold(`${t.artist} ${t.title}`).split(/[^\p{L}\d]+/u).filter(Boolean);
+      const hits = words.length ? all.filter((t) => words.every((w) => rest(t).includes(w))).slice(0, 6) : [];
+      const [artist, title] = text.includes(' – ') ? text.split(' – ') : [null, text];
+      return { text, artist, title, choice: hits.length === 1 ? hits[0].id : null, tracks: hits.map(out) };
+    }).filter((x) => x.text && !x.text.endsWith(':')) });
   }
   if (at('POST', '/api/lists/match')) {
     const norm = (s) => String(s || '').toLowerCase().trim();

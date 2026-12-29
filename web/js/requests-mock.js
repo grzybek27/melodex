@@ -66,6 +66,11 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
     const x = spotifyOf(body.url);
     return s.links === false ? err(403, 'Linki do Spotify są wyłączone') : x.error ? err(422, x.error) : json(withSame(x, body.title));
   }
+  if (at('POST', '/api/requests/batch')) {
+    if (!s.on) return off();
+    for (const x of body.items) if (!same(x.title, x.artist, null)) s.items.push({ id: db.nextId++ + 1000, title: x.title, artist: x.artist, status: 'new', track: null, reply: null, created_at: ago(0), updated_at: ago(0), votes: { [u.id]: null } });
+    return done(json({ sent: body.items.length, known: 0, left: 0 }));
+  }
   if (at('POST', '/api/requests')) {
     if (!s.on) return off();
     const link = body.spotify ? spotifyOf(body.spotify) : null;
