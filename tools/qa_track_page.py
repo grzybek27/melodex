@@ -60,7 +60,7 @@ def _change(page, q, name):
     _settings(page, q)
     expect(tid("track-order-form")).to_be_visible()
     boxes = tid("track-order").locator("input[type=checkbox]")
-    q.check(page.evaluate(ROWS) == DEFAULT and boxes.count() == 13 and all(boxes.nth(i).is_checked() for i in range(13)) and tid("track-order-reset").is_disabled() and tid("track-order-unsaved").inner_text() == "",
+    q.check(page.evaluate(ROWS) == DEFAULT and boxes.count() == len(DEFAULT) and all(boxes.nth(i).is_checked() for i in range(len(DEFAULT))) and tid("track-order-reset").is_disabled() and tid("track-order-unsaved").inner_text() == "",
             f"{name}: ustawienia zaczynają od domyślnego układu, wszystko widoczne")
     handle = q.tid(tid("track-row-comments"), "row-handle"); handle.focus()
     for _ in DEFAULT:
