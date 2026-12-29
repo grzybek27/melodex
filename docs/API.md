@@ -1021,6 +1021,25 @@ TrackEdits = {
   Obsługiwane: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV i AAC. Pliku uszkodzonego albo nietypowego (np. M4A w kawałkach, WAV powyżej 4 GB) Melodex nie rusza: pobiera się oryginał, a w dzienniku jest powód.
 - Kopia bazy robiona przy aktualizacji nie obejmuje folderu `covers/` (kopia zapasowa z panelu tak). Gdy brakuje pliku przesłanej okładki, widać tę z utworu.
 
+### Porządki w opisach 🔒
+
+Podejrzane opisy z gotową poprawką. Melodex porównuje tytuły i wykonawców w samej bazie: nic nie wychodzi do internetu i nic nie zmienia się bez zgody administratora.
+Zatwierdzona propozycja to zwykła poprawka z rozdziału wyżej, więc plik zostaje bez zmian, a utwór pojawia się też na liście poprawionych opisów.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/tidy?kind=unknown&limit=50&offset=0` | `{"counts": {"unknown": {"total": 1008, "sure": 834}, "swapped": {…}, "leftover": {…}}, "total": 1008, "skipped": 2, "last": {"id", "at", "tracks": 40}, "items": [{"id": 42, "kind": "unknown", "sure": true, "old": {"artist": "Nieznany wykonawca", "title": "Akcent Krolowa Nocy"}, "new": {"artist": "Akcent", "title": "Królowa Nocy"}}]}`. Najpierw pewne. Bez `kind` wszystkie rodzaje, `limit` do 100. `last`: ostatnie zatwierdzenie, które da się cofnąć, albo `null` |
+| POST 🔒 | `/api/settings/tidy` | `{"items": [{"id", "old", "new"}]}`, 1–500, `old` i `new` jak w liście -> `{"changed": 40, "stale": 1, "undo": "…"}`. `stale`: utwory, których opis w międzyczasie się zmienił albo które zniknęły; te zostają bez zmian |
+| POST 🔒 | `/api/settings/tidy/undo` | `{"id"}` -> `{"restored": 40, "skipped": 0}`. Cofnąć da się 20 ostatnich zatwierdzeń, każde przez dobę; potem `409`. Opis poprawiony później zostaje (`skipped`) |
+| POST 🔒 | `/api/settings/tidy/skips` | treść jak przy zatwierdzaniu; odrzuca propozycje na stałe -> `204` |
+| DELETE 🔒 | `/api/settings/tidy/skips` | odrzucone wracają na listę -> `204` |
+
+- `unknown`: utwór bez wykonawcy, a tytuł zaczyna się nazwą wykonawcy, który ma w bibliotece inne utwory, albo jest taki sam jak tytuł jednego znanego wykonawcy.
+- `swapped`: tytuł jest wykonawcą, a wykonawca tytułem. Pewne tylko wtedy, gdy w bibliotece jest też poprawny zapis. Gdy nie wiadomo, który z dwóch zapisów jest dobry, na liście są oba.
+- `leftover`: dopiski typu „Official Video”, „(320 kbps)”, „Full HD 1080p”, „.mp3”, „TEKST PIOSENKI” albo wykonawca powtórzony w tytule.
+- Jeśli wykonawca ma już ten sam tytuł z polskimi znakami, propozycja bierze pisownię z niego.
+- Utwory z tytułem albo wykonawcą poprawionym wcześniej przez administratora nie dostają propozycji.
+
 ### Ukrywanie i premiery 🔒
 
 Administrator ukrywa utwór, pokazuje go tylko wybranym grupom kont albo wybiera chwilę, w której utwór sam pojawi się w katalogu. Pliki zostają na miejscu, a skanowanie dalej je odświeża.

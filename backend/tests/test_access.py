@@ -99,6 +99,7 @@ ROUTES = {
               f"GET {T}/content", f"PUT {T}/content", f"GET {T}/clean/places", f"PUT {T}/clean/places", "GET /api/settings/content", "POST /api/settings/content/check",
               "GET /api/settings/clean/review", "POST /api/settings/clean/review", "GET /api/settings/content/words", "PUT /api/settings/content/words", "GET /api/settings/content/words/where",
               "POST /api/edits/preview", "PUT /api/edits/cover", "POST /api/edits", "POST /api/edits/undo",
+              "GET /api/settings/tidy", "POST /api/settings/tidy", "POST /api/settings/tidy/undo", "POST /api/settings/tidy/skips", "DELETE /api/settings/tidy/skips",
               "POST /api/visibility", "GET /api/settings/visibility", "PUT /api/settings/visibility",
               "GET /api/settings/merges", "POST /api/settings/merges", "POST /api/settings/merges/identical", "DELETE /api/settings/merges/{track_id}",
               "GET /api/settings/artist-merges", "POST /api/settings/artist-merges", "DELETE /api/settings/artist-merges",

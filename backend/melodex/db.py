@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 43
+SCHEMA_VERSION = 44
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -627,6 +627,14 @@ CREATE TABLE IF NOT EXISTS track_groups (
     PRIMARY KEY (track_id, group_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_track_groups_group ON track_groups(group_id);
+
+-- v44: odrzucone propozycje porządków w opisach (tidy.py). Inna propozycja dla tego samego utworu znowu się pokaże.
+CREATE TABLE IF NOT EXISTS tidy_skips (
+    track_id INTEGER NOT NULL,
+    artist   TEXT NOT NULL,
+    title    TEXT NOT NULL,
+    PRIMARY KEY (track_id, artist, title)
+) WITHOUT ROWID;
 """
 
 

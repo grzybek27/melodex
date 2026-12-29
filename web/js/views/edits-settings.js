@@ -89,6 +89,8 @@ export function editsSettings(signal, onUnauthorized) {
     try { await load(); } catch (e) { if (!signal.aborted) { if (e.status === 401) onUnauthorized(); else toastError(e, 'Nie udało się wczytać utworów'); } } finally { more.disabled = false; }
   });
 
+  // Porządki w opisach na tej samej stronie właśnie coś poprawiły albo cofnęły.
+  window.addEventListener('melodex:edits', () => { shown.clear(); list.replaceChildren(); load().catch(() => {}); }, { signal });
   load().catch((e) => {
     if (signal.aborted) return;
     if (e.status === 401) onUnauthorized(); else count.replaceWith(h('p.field-error', { role: 'alert', text: e.message }));

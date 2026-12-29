@@ -43,6 +43,7 @@ import { bpmFetch, beatsOf, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
 import { mergesFetch, qualityFetch } from './quality-mock.js';
 import { labelsFetch, labelsOf, labelRule, labelWhere, labelCategories } from './labels-mock.js';
 import { artistMergesFetch } from './artist-merges-mock.js';
+import { tidyFetch } from './tidy-mock.js';
 import { matchesOf } from './matching-mock.js';
 import { trackVoice } from './voice-mock.js';
 import { keyName } from './views/pitch.js';
@@ -710,6 +711,10 @@ export async function mockFetch(input, init = {}) {
     const a = needAuth(); if (a) return a;
     const call = { path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, mainArtist, json, err };
     return path === '/api/settings/artist-merges' ? artistMergesFetch(call) : mergesFetch(call);
+  }
+  if (path.startsWith('/api/settings/tidy')) {
+    const a = needAuth(); if (a) return a;
+    return tidyFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), json, err });
   }
   if (path.startsWith('/api/settings/quality')) {
     const a = needAuth(); if (a) return a;

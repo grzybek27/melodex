@@ -130,6 +130,9 @@ def save(conn: sqlite3.Connection, track_id: int, changes: dict, reset: set[str]
 
 def _unify(conn: sqlite3.Connection, names: set[str]) -> None:
     """Wspólna pisownia wykonawców, których dotknęły poprawki; raz na nazwę, nie raz na utwór."""
+    if len(names) > 20:   # każda nazwa to przejście po całej bibliotece, więc taniej raz po wszystkich
+        artists.unify(conn)
+        return
     for name in {fold(n): n for n in sorted(names)}.values():
         artists.unify(conn, name)
 
@@ -250,6 +253,37 @@ def _undo_covers(conn: sqlite3.Connection) -> set:
     return {old[COVER][0] for old in last["before"].values() if old.get(COVER)} if last else set()
 
 
+def save_each(conn: sqlite3.Connection, values: dict[int, dict]) -> tuple[str, dict]:
+    """Każdemu utworowi jego własne wartości. (kiedy, stan sprzed zmiany dla restore_each()). Wołaj w transakcji."""
+    before, now, names = {}, utcnow(), set()
+    for track_id, due in values.items():
+        old = _rows(conn, track_id)
+        before[str(track_id)] = {f: [old[f]["value"], old[f]["at"]] if f in old else None for f in due}
+        _apply(conn, track_id, due, at=dict.fromkeys(due, now), names=names)
+    _unify(conn, names)
+    return now, before
+
+
+def restore_each(conn: sqlite3.Connection, at: str, before: dict, values: dict[str, dict]) -> tuple[int, int]:
+    """Cofa save_each(). (ile utworów wróciło, ile pominięto, bo ktoś poprawił je później). Wołaj w transakcji."""
+    return _restore(conn, at, before, values.__getitem__)
+
+
+def _restore(conn: sqlite3.Connection, at: str, saved: dict, values) -> tuple[int, int]:
+    restored, skipped, names = 0, 0, set()
+    for key, before in saved.items():
+        track_id, wanted = int(key), values(key)
+        row, now = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone(), _rows(conn, track_id)
+        mine = {f: old for f, old in before.items() if row is not None and _changing({**dict(row), "artist": _own(row, "artist")}, {f: wanted[f]}) == {} and (f not in now or now[f]["at"] == at)}
+        skipped += len(mine) < len(before)
+        if mine:
+            back = {f: old[0] for f, old in mine.items() if old}
+            _apply(conn, track_id, back, {f for f, old in mine.items() if not old}, at={f: old[1] for f, old in mine.items() if old}, names=names, restore=True)
+            restored += 1
+    _unify(conn, names)
+    return restored, skipped
+
+
 def undo_many(conn: sqlite3.Connection, token: str) -> tuple[int, int, set]:
     """Przywraca poprawki sprzed wspólnej zmiany. (ile utworów wróciło, ile pominięto, okładki do sprzątnięcia).
 
@@ -259,17 +293,8 @@ def undo_many(conn: sqlite3.Connection, token: str) -> tuple[int, int, set]:
         last = last_bulk(conn)
         if last is None or last["id"] != token:
             raise KeyError(token)
-        values, restored, skipped, names = last["values"], 0, 0, set()
-        for track_id, before in last["before"].items():
-            track_id = int(track_id)
-            row, now = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone(), _rows(conn, track_id)
-            mine = {f: old for f, old in before.items() if row is not None and _changing({**dict(row), "artist": _own(row, "artist")}, {f: values[f]}) == {} and (f not in now or now[f]["at"] == last["at"])}
-            skipped += len(mine) < len(before)
-            if mine:
-                back = {f: old[0] for f, old in mine.items() if old}
-                _apply(conn, track_id, back, {f for f, old in mine.items() if not old}, at={f: old[1] for f, old in mine.items() if old}, names=names, restore=True)
-                restored += 1
-        _unify(conn, names)
+        values = last["values"]
+        restored, skipped = _restore(conn, last["at"], last["before"], lambda _: values)
         conn.execute("DELETE FROM settings WHERE key = ?", (_UNDO,))
         return restored, skipped, {values.get(COVER)} | {old[COVER][0] for old in last["before"].values() if old.get(COVER)}
 
