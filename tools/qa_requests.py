@@ -14,7 +14,7 @@ def requests(browser, q, mobile=False):
     ctx = q.new_ctx(browser, mobile)
     page = ctx.new_page(); q.attach(page)
     name = "telefon" if mobile else "komputer"
-    for step in (_guest, _user, _admin):
+    for step in (_guest, _user, _admin, _listen):
         step(page, q, name)
     ctx.close()
 
@@ -145,3 +145,54 @@ def _admin(page, q, name):
     q.check(tid("request-open").count() == 0 and tid("empty-state").count() == 1, f"{name}: po wyłączeniu przycisk znika")
     q.go(page, "/?mock=1#/settings/zgloszenia", 500)
     tid("requests-enabled").check(); expect(tid("requests-enabled")).to_be_enabled()
+
+
+# Ramka Spotify na niby: melduje to, co prawdziwa; koniec utworu wywołuje test.
+FRAME = """<!doctype html><body style="background:#222;color:#fff"><p id=t></p><script>
+  const song = (i) => location.pathname + '#' + i, say = (type, payload) => parent.postMessage({ type, payload }, '*');
+  let i = 0, list = location.pathname.includes('playlist'), dead = location.pathname.endsWith('E');
+  const at = (position, isPaused = false) => say('playback_update', { isPaused, position, duration: 30000, playingURI: song(i) });
+  const start = () => { say('playback_started', { playingURI: song(i) }); at(0); at(900); };
+  window.finish = () => { at(30000); if (list) { i++; start(); } };
+  addEventListener('message', (e) => { const c = e.data.command; (window.got ||= []).push(c); if (c === 'play') { if (dead) say('error', { code: 'playback_error' }); else start(); } if (c === 'pause') at(1200, true); if (c === 'resume') at(1300); });
+  document.getElementById('t').textContent = location.pathname; say('ready');
+</script>"""
+
+
+def _listen(page, q, name):
+    tid = lambda t: q.tid(page, t)  # noqa: E731
+    page.route("https://open.spotify.com/embed/**", lambda r: r.fulfill(content_type="text/html", body=FRAME))
+    q.mock_as(page, "full"); q.go(page, "/?mock=1#/", 300)
+    for title, url in (("Utwór pierwszy", LINK("A")), ("Utwór drugi", LINK("E")), ("", LIST("C")), ("Utwór trzeci", LINK("D"))):
+        page.evaluate(CALL, ["POST", "/api/requests", {"title": title, "spotify": url}])
+    q.mock_as(page, "admin"); q.go(page, "/?mock=1#/settings/zgloszenia", 600)
+    sw, title, where = tid("spotify-queue"), tid("spotify-queue-name"), tid("spotify-queue-where")
+    q.check(tid("spotify-queue-frame").count() == 0 and not tid("spotify-queue-box").is_visible(), f"{name}: bez włączenia nic nie łączy się ze Spotify")
+    tid("requests-sort").select_option("newest")
+    finish = lambda: page.locator("iframe[data-testid=spotify-queue-frame]").element_handle().content_frame().evaluate("finish()")  # noqa: E731
+    playing = lambda: page.locator("[data-testid=request][aria-current]").inner_text()  # noqa: E731
+    sw.check(); expect(title).to_have_text("Utwór trzeci")
+    total = int(where.inner_text().split(" z ")[1])
+    q.check(where.inner_text().startswith("1 z ") and total >= 4 and "Utwór trzeci" in playing() and tid("spotify-queue-prev").is_disabled(), f"{name}: włączenie gra pierwsze zgłoszenie z listy ({where.inner_text()})")
+    _look(page, q, name, "odtwarzanie zgłoszeń", "8-sluchanie"); tid("spotify-queue-box").scroll_into_view_if_needed(); page.screenshot(path=q.OUT / f"req-{name}-8-sluchanie-panel.png")
+    pause = tid("spotify-queue-pause"); pause.click(); expect(pause).to_have_text("Wznów"); pause.click(); expect(pause).to_have_text("Pauza")
+    tid("spotify-queue-take").select_option("3"); page.wait_for_timeout(200)
+    finish(); expect(title).to_have_text("Letnie wieczory")
+    page.wait_for_timeout(300); finish(); page.wait_for_timeout(300); finish(); page.wait_for_timeout(300)
+    q.check(title.inner_text() == "Letnie wieczory", f"{name}: playlista gra dalej do wybranej liczby utworów")
+    finish(); expect(title).to_have_text("Utwór pierwszy")  # „Utwór drugi” nie działa, więc sam odpada
+    q.check(where.inner_text().startswith("4 z "), f"{name}: niedziałający utwór jest pomijany")
+    page.evaluate(CALL, ["POST", "/api/requests", {"title": "Dopisany w trakcie", "spotify": LINK("F")}])
+    page.wait_for_timeout(300); finish(); expect(title).to_have_text("Dopisany w trakcie")
+    tid("spotify-queue-prev").click(); expect(title).to_have_text("Utwór pierwszy")
+    q.check(page.evaluate("history.length") < 40, f"{name}: ramka nie zaśmieca historii")
+    q.tid(page.locator("[data-testid=request]").filter(has_text="Utwór trzeci"), "request-play").click(); expect(title).to_have_text("Utwór trzeci")
+    tid("requests-search").fill("dopisany"); page.wait_for_timeout(600); tid("spotify-queue-again").uncheck()
+    tid("spotify-queue-next").click(); expect(title).to_have_text("Dopisany w trakcie")
+    tid("spotify-queue-next").click(); expect(tid("spotify-queue-box")).to_be_hidden()
+    q.check(not sw.is_checked() and tid("spotify-queue-frame").count() == 0, f"{name}: po ostatnim bez powtarzania odtwarzanie się kończy")
+    tid("spotify-queue-again").evaluate("e => { e.checked = true; e.dispatchEvent(new Event('change')); }")
+    sw.check(); expect(title).to_have_text("Dopisany w trakcie"); page.wait_for_timeout(300); finish(); page.wait_for_timeout(300)
+    q.check(title.inner_text() == "Dopisany w trakcie" and where.inner_text() == "1 z 1", f"{name}: jedno zgłoszenie gra od nowa")
+    sw.uncheck(); q.check(tid("spotify-queue-frame").count() == 0, f"{name}: wyłączenie od razu ucisza")
+    sw.check(); expect(tid("spotify-queue-frame")).to_have_count(1); q.go(page, "/?mock=1#/", 400); q.check(tid("spotify-queue-frame").count() == 0, f"{name}: wyjście z działu kończy odtwarzanie")

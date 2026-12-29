@@ -170,12 +170,14 @@ def withheld(conn: sqlite3.Connection) -> set[int]:
 
 # --- administrator ----------------------------------------------------------------
 
-def page(conn: sqlite3.Connection, viewer: int | None, status: str | None, q: str, sort: str, limit: int, offset: int) -> tuple[int, list[sqlite3.Row], dict[str, int]]:
-    """(liczba pasujących, strona wyników, liczba zgłoszeń w każdym statusie)."""
+def page(conn: sqlite3.Connection, viewer: int | None, status: str | None, q: str, sort: str, limit: int, offset: int, playable: bool = False) -> tuple[int, list[sqlite3.Row], dict[str, int]]:
+    """(liczba pasujących, strona wyników, liczba zgłoszeń w każdym statusie). `playable`: do odsłuchu, czyli z działającym linkiem, a bez `status` tylko te, które czekają."""
     rows = conn.execute(f"SELECT * FROM ({_SELECT}) WHERE {_VISIBLE} ORDER BY {'votes DESC, id DESC' if sort == 'votes' else 'id DESC'}", {"viewer": viewer}).fetchall()
     counts = {s: sum(r["status"] == s for r in rows) for s in STATUSES}
     words = fold(q).split()
     rows = [r for r in rows if (not status or r["status"] == status) and all(w in fold(f"{r['title']} {r['artist']}") for w in words)]
+    if playable:
+        rows = [r for r in rows if r["spotify_id"] and r["spotify_state"] != "missing" and (status or r["status"] in ("new", "talks"))]
     return len(rows), rows[offset:offset + limit], counts
 
 

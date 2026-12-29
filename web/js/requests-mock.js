@@ -94,7 +94,7 @@ export function requestsFetch({ path, method, body, url, u, db, done, json, err,
   if (!staff(db, u, 'requests')) return err(403, 'Tylko administrator');
   if (at('GET', '/api/requests')) {
     const all = s.items.filter(visible), q = fold(p.get('q') || '').split(/\s+/).filter(Boolean), status = p.get('status');
-    const found = all.filter((x) => (!status || x.status === status) && q.every((w) => fold(`${x.title} ${x.artist}`).includes(w)))
+    const found = all.filter((x) => (!status || x.status === status) && (!p.get('playable') || (x.spotify && (status || ['new', 'talks'].includes(x.status)))) && q.every((w) => fold(`${x.title} ${x.artist}`).includes(w)))
       .sort((a, b) => (p.get('sort') === 'newest' ? 0 : votes(b) - votes(a)) || b.id - a.id);
     const o = +(p.get('offset') || 0);
     return json({ total: found.length, counts: Object.fromEntries(STATUSES.map((x) => [x, all.filter((y) => y.status === x).length])),

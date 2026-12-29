@@ -357,6 +357,15 @@ def test_playlist_gets_its_name_later(admin, ola, ewa, spot):
     assert ewa.post("/api/requests", json={"spotify": f"spotify:playlist:{REAL}"}).json()["title"] == "Lato 2026" and b["title"] == "Playlista ze Spotify"
 
 
+
+def test_playable(admin, ola, spot):
+    ids = [ola.post("/api/requests", json=b).json()["id"] for b in ({**SONG, "spotify": f"spotify:track:{REAL}"}, {"title": "Bez linku"}, {"spotify": f"spotify:playlist:{REAL}"}, {"title": "Dodany", "spotify": f"spotify:track:{OTHER}"})]
+    assert admin.patch(f"/api/requests/{ids[3]}", json={"status": "added"}).status_code == 204
+    get = lambda **p: [i["id"] for i in admin.get("/api/requests", params={"playable": True, "sort": "newest", **p}).json()["items"]]  # noqa: E731
+    assert get() == [ids[2], ids[0]] and get(status="added") == [ids[3]] and get(q="lato") == [ids[2]]
+    assert len(page(admin)["items"]) == 4
+
+
 def test_links_switch(admin, ola, spot):
     assert "request-links" in me(ola)["features"]
     assert admin.put("/api/settings/accounts", json={"request_links": False}).json()["request_links"] is False

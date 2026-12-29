@@ -144,7 +144,7 @@ export const accounts = {
   voteRequest: (id, on) => req(`/api/requests/${id}/vote`, { method: on ? 'PUT' : 'DELETE' }),
   myRequests: (signal) => req('/api/me/requests', { signal }),
   requestsSeen: () => req('/api/me/requests/seen', { method: 'POST' }),
-  requests: ({ q = '', status = '', sort = 'votes', limit = 20, offset = 0 } = {}, signal) => req(`/api/requests?${new URLSearchParams({ q, sort, limit, offset, ...(status ? { status } : {}) })}`, { signal }),
+  requests: ({ q = '', status = '', sort = 'votes', limit = 20, offset = 0, playable = false } = {}, signal) => req(`/api/requests?${new URLSearchParams({ q, sort, limit, offset, ...(status ? { status } : {}), ...(playable ? { playable } : {}) })}`, { signal }),
   wantedArtists: (signal) => req('/api/requests/artists', { signal }),
   updateRequest: (id, d) => req(`/api/requests/${id}`, json('PATCH', d)),
   mergeRequest: (id, into) => req(`/api/requests/${id}/merge`, json('POST', { into })),

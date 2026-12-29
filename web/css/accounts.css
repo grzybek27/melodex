@@ -270,6 +270,13 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px var(--glow); }
 .req-status[data-status="added"] { background: var(--accent-2-soft); color: var(--on-accent); }
 .request-tools .field { max-width: none; }
 [data-testid="requests-count"] { margin: 0 0 var(--s-3); }
+.request[aria-current] { box-shadow: inset 3px 0 0 var(--accent); padding-left: var(--s-3); }
+.spotify-queue { max-width: 820px; margin: 0 0 var(--s-4); padding: var(--s-4); border: 1px solid var(--line); border-radius: var(--radius); }
+.spotify-frame { min-height: 152px; margin: var(--s-3) 0; }
+.spotify-frame iframe { display: block; width: 100%; border: 0; border-radius: 12px; }
+.spotify-queue-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-5); margin-top: var(--s-3); }
+.spotify-queue-options .check-row { margin: 0; align-items: center; }
+.spotify-queue-options select.field { display: inline-block; width: auto; height: auto; min-height: 44px; margin-left: var(--s-2); }
 .request-tools { display: grid; grid-template-columns: 1fr auto auto; gap: var(--s-2); margin: var(--s-4) 0 var(--s-3); }
 .wanted { list-style: none; margin: var(--s-2) 0 0; padding: 0; }
 .wanted li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-1) 0; }

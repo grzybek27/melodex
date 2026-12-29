@@ -159,9 +159,9 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/requests", dependencies=staff)
     def page(request: Request, tasks: BackgroundTasks, status: Status | None = None, q: Text = "", sort: Literal["votes", "newest"] = "votes",
-             limit: Limit = 30, offset: Offset = 0, conn=Depends(get_conn)):
+             limit: Limit = 30, offset: Offset = 0, playable: bool = False, conn=Depends(get_conn)):
         user = current_user(request, conn)
-        total, rows, counts = requests.page(conn, user and user["id"], status, q, sort, limit, offset)
+        total, rows, counts = requests.page(conn, user and user["id"], status, q, sort, limit, offset, playable)
         items = []
         for r in rows:
             t = requests.candidate(conn, r)

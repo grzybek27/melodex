@@ -9,6 +9,7 @@ import { confirmDialog } from '../components/lists.js';
 import { pickDialog } from '../components/pick-dialog.js';
 import { STATUS, requestName, statusBadge, nVotes } from '../components/request-track.js';
 import { spotifyField, spotifyLine, playlistBadge } from '../components/spotify-link.js';
+import { spotifyQueue } from '../components/spotify-queue.js';
 import { productHref } from '../components/product.js';
 import { hiddenBadge } from '../components/visibility.js';
 import { session } from '../session.js';
@@ -74,6 +75,19 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
   const more = h('button.btn', { type: 'button', testid: 'requests-more', text: 'Pokaż więcej', hidden: true });
   let items = [], total = 0, turn = 0;
 
+  /** Wszystko, co ma działający link, w tej samej kolejności i z tym samym filtrem co lista. */
+  const playable = async () => {
+    const all = [];
+    for (let i = 0; i < 5; i++) {
+      const r = await accounts.requests({ q: search.value.trim(), status: status.value, sort: sort.value, limit: 100, offset: all.length, playable: true }, signal);
+      all.push(...r.items);
+      if (!r.items.length || all.length >= r.total) break;
+    }
+    return all;
+  };
+  const mark = (id) => { for (const li of list.children) if (+li.dataset.id === id) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current'); };
+  const queue = spotifyQueue({ signal, failed, load: playable, label: (r) => ({ name: requestName(r), votes: nVotes(r.votes) }), onChange: mark });
+
   const drawFilter = (counts) => {
     const was = status.value;
     const all = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -89,6 +103,7 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
     drawFilter(r.counts);
     info.textContent = total ? nRequests(total) : search.value.trim() || status.value ? 'Żadne zgłoszenie nie pasuje.' : 'Nikt jeszcze nic nie zgłosił.';
     list.replaceChildren(...items.map(row));
+    mark(queue.current);
     more.hidden = items.length >= total;
   }
   const reload = () => load(false).catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń'));
@@ -134,7 +149,7 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
     const later = (r.waits || r.candidate?.hidden) && h('div.muted', { testid: 'request-later', text: 'Kto na niego czeka, dowie się, gdy utwór pojawi się w katalogu.' });
     const known = r.candidate && h('div.request-known', { testid: 'request-candidate' }, h('span', song('W katalogu jest: ', r.candidate)),
       h('button.btn.sm', { type: 'button', testid: 'request-accept', text: 'To ten utwór', on: { click: async (e) => { e.target.disabled = true; try { await save(r, { status: 'added', track_id: r.candidate.id }, 'Oznaczono jako dodane'); } catch (x) { e.target.disabled = false; failed(x, 'Nie udało się zapisać'); } } } }));
-    return h('li.request', { testid: 'request' },
+    return h('li.request', { testid: 'request', dataset: { id: r.id } },
       h('div.request-votes', { title: nVotes(r.votes) }, h('b', { text: fmtNum(r.votes) }), h('span', { text: plural(r.votes, 'osoba', 'osoby', 'osób').replace(/^\S+\s/, '') })),
       h('div.request-main', h('div.request-name', h('b', { text: r.title }), playlistBadge(r), statusBadge(r.status)), r.artist ? h('div', { text: r.artist }) : null,
         h('div.muted', { title: fmtDate(r.created_at, true), text: `zgłoszone ${fmtAgo(r.created_at)}` }),
@@ -143,7 +158,7 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
         r.reply ? h('p.request-reply', h('b', { text: 'Odpowiedź: ' }), r.reply) : null, known, later,
         r.voters.length ? h('details', { testid: 'request-voters' }, h('summary', { text: r.voters.some((v) => v.note) ? 'Kto czeka i uwagi' : 'Kto czeka' }),
           h('ul', r.voters.map((v) => h('li', h('b', { text: v.name }), v.note ? `: ${v.note}` : ''))), r.votes > r.voters.length ? h('p.muted', { text: `i jeszcze ${fmtNum(r.votes - r.voters.length)}` }) : null) : null,
-        h('div.request-actions', state, button('Edytuj', 'request-edit-open', () => edit(r)), button('Połącz', 'request-merge', () => mergeInto(r)),
+        h('div.request-actions', state, queue.button(r), button('Edytuj', 'request-edit-open', () => edit(r)), button('Połącz', 'request-merge', () => mergeInto(r)),
           button('Usuń', 'request-delete', () => confirmDialog({ title: 'Usunąć zgłoszenie?', text: `${requestName(r)}. Zniknie też u osób, które na nie czekają. Nie da się tego cofnąć.`, label: 'Usuń', run: async () => { await accounts.deleteRequest(r.id); await refresh(); } })))));
   }
 
@@ -151,5 +166,5 @@ function requestsList(signal, failed, onChange = () => {}, heading = 'h3') {
   reload();
   addEventListener('melodex:visibility', () => load(null).catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń')), { signal });
   artists().catch((e) => failed(e, 'Nie udało się wczytać zgłoszeń'));
-  return { wanted, list: [h('div.request-tools', search, status, sort), info, list, more] };
+  return { wanted, list: [queue.el, h('div.request-tools', search, status, sort), info, list, more] };
 }
