@@ -130,7 +130,7 @@ def _admin(page, q, name):
     expect(tid("request-status")).to_have_text("Dodane")
     q.check("Utwór:" in rows.first.inner_text(), f"{name}: dodane wskazuje utwór z katalogu")
     page.evaluate(CALL, ["POST", "/api/requests", {"spotify": LIST("B")}])
-    tid("requests-search").fill("letnie"); expect(rows).to_have_count(1)
+    tid("requests-search").fill("letnie"); expect(rows.first).to_contain_text("Letnie wieczory"); expect(rows).to_have_count(1)
     q.check(tid("request-playlist").count() == 1 and tid("request-candidate").count() == 0, f"{name}: playlista na liście obsługi")
     tid("request-state").select_option("added"); expect(tid("request-status")).to_have_text("Dodane")
     q.check(tid("pick-dialog").count() == 0, f"{name}: playlista „dodana” nie pyta o utwór")
