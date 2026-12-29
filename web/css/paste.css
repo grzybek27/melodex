@@ -69,3 +69,27 @@
   .arrange-options .btn { flex: 1 0 100%; margin-left: 0; }
 }
 @media (max-width: 700px) { .arrange .play-btn { width: 44px; height: 44px; } }
+
+/* Najlepsza kolejność listy */
+.order-options { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3) var(--s-5); margin: var(--s-3) 0; }
+.order-options .check-line { min-height: 44px; }
+.order-summary { margin: 0 0 var(--s-3); }
+.order-rows[aria-busy="true"] { opacity: .5; }
+.order-rows .paste-row { align-items: center; }
+.order-no { flex: none; min-width: 24px; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.order-facts { flex: none; max-width: 45%; text-align: right; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* Plik w innym tempie */
+.retempo { flex: 1 0 100%; }
+.retempo-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-width: 0; }
+.retempo-part { display: inline-flex; align-items: center; gap: var(--s-2); }
+.retempo-part .field { width: 88px; }
+.retempo-form select.field { width: auto; max-width: 100%; }
+.retempo-result { flex: 1 0 100%; }
+.retempo-result:empty { display: none; }
+@media (max-width: 700px) {
+  .order-options .field, .order-options > div { width: 100%; }
+  .order-options .field, .retempo .field, .retempo .btn { min-height: 44px; font-size: 16px; }
+  .retempo .play-btn { width: 44px; height: 44px; }
+  .retempo-form > .field, .retempo-form > .btn { flex: 1 0 100%; }
+}

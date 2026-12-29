@@ -4,6 +4,7 @@
 
 //   &users=60 → tyle dodatkowych kont do panelu użytkowników
 //   &stage=1 → serwer bez etapów 2–4    &stage=2 → bez etapów 3 i 4
+import { smartOrder } from './smart-order-mock.js';
 import { CONSENT_PATHS, allAccepted, consentsFetch, dueConsents, storeConsents, wantedConsents } from './pages-mock.js';
 import { serverAlert } from './status-mock.js';
 import { inboxBadge, inboxFeatures } from './inbox-mock.js';
@@ -89,9 +90,9 @@ export function takeDownloads(items, check = false) {
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true, tv: true, loops: true, paste: true, gapless: true, arrange: true };
-const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels', 'tv', 'loops', 'paste', 'gapless', 'arrange']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
-export const offered = (f) => (f !== 'voice' || switches.pitch) && (f !== 'loops' || (signedIn() && (switches.tempo || isAdmin()))) && (f !== 'tv' || switches.karaoke || isAdmin()) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels', 'gapless'].includes(f) || (f === 'stage' || f === 'paste' ? signedIn() : canDownload())) && switches[f]));
+export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true, tv: true, loops: true, paste: true, gapless: true, arrange: true, smart_order: true, retempo: true };
+const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels', 'tv', 'loops', 'paste', 'gapless', 'arrange', 'smart_order', 'retempo']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
+export const offered = (f) => (f !== 'voice' || switches.pitch) && (f !== 'loops' || (signedIn() && (switches.tempo || isAdmin()))) && (f !== 'retempo' || switches.tempo || isAdmin()) && (f !== 'smart_order' || switches.pitch || switches.bpm) && (f !== 'tv' || switches.karaoke || isAdmin()) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels', 'gapless'].includes(f) || (['stage', 'paste', 'smart_order'].includes(f) ? signedIn() : canDownload())) && switches[f]));
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(me() && db.dataExport !== false ? ['my-data'] : []), ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? [...missingFeatures(db, isAdmin()), ...reportFeatures(db, me())] : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, helper: isHelper(u), can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar', 'sex', 'violence', 'drugs', 'alcohol', 'hate', 'selfharm'] });
@@ -272,9 +273,16 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
     const all = Array.from({ length: 200 }, (_, i) => getTrack(i + 1)).filter(Boolean);
     return json({ track_ids: body.entries.map((e) => all.find((t) => norm(t.title) === norm(e.title) && (!e.artist || norm(t.artist) === norm(e.artist)))?.id ?? null) });
   }
-  if ((m = /^\/api\/lists\/(\w+)\/(order|membership|share)(?:\/(link|invite|members\/(\d+)))?$/.exec(path))) {
+  if ((m = /^\/api\/lists\/(\w+)\/(order|smart-order|membership|share)(?:\/(link|invite|members\/(\d+)))?$/.exec(path))) {
     const l = mine().find((x) => String(x.id) === m[1]);
     if (!l) return err(404, 'Nie znaleziono listy');
+    if (m[2] === 'smart-order') {
+      if (!offered('smart_order')) return err(404, 'Układanie kolejności listy jest wyłączone');
+      return json(smartOrder(l.items.map((i) => {
+        const t = getTrack(i.track_id), k = t && switches.pitch ? keyOf(t.id).key : null;
+        return { item_id: i.item_id, key: k || null, bpm: t?.bpm?.value ?? null, sure: t?.bpm?.sure !== false };
+      }), body));
+    }
     if (m[2] === 'order') {
       const by = new Map(l.items.map((i) => [i.item_id, i]));
       if (body.item_ids.length !== by.size || body.item_ids.some((id) => !by.has(id))) return err(409, 'Lista zmieniła się w międzyczasie');

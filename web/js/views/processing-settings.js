@@ -30,6 +30,8 @@ const FEATURES = [
   ['paste', 'Lista ze spisu', 'Klient wkleja tytuły, np. z wiadomości, a sklep układa z nich listę. Brakujące może od razu zgłosić, jeśli zgłoszenia są włączone. Dla każdego konta.'],
   ['gapless', 'Granie listy bez przerw', 'Na stronie listy utwory płynnie przechodzą jeden w drugi, np. jako muzyka w przerwie. Dla wszystkich; bez pełnego dostępu słychać dema.'],
   ['arrange', 'Własny układ utworu dla użytkowników', 'Klient wycina lub powtarza części utworu, słucha i pobiera gotową wersję. Dla kont z dostępem do pełnych utworów.'],
+  ['smart_order', 'Najlepsza kolejność listy', 'Przycisk na własnej liście układa utwory tak, żeby sąsiednie pasowały tonacją i tempem. Klient widzi nową kolejność, zanim ją zapisze. Dla każdego konta.'],
+  ['retempo', 'Plik w innym tempie dla użytkowników', 'Klient pobiera utwór wolniejszy albo szybszy, także na wybrane BPM, bez zmiany wysokości dźwięku. Działa razem z pętlą i tempem, dla kont z dostępem do pełnych utworów.'],
   ['stage', 'Lista na występ', 'Widok własnej listy na scenę: tonacja, notatka i następny utwór. Dla każdego konta, bez tekstów piosenek.'],
   ['stage_text', 'Teksty na liście na występ', 'Pełne teksty wszystkich utworów z listy w widoku na scenę, dla kont z dostępem do pełnych utworów. Teksty chroni prawo autorskie, więc włącz tylko, jeśli wolno Ci je pokazywać.'],
 ];

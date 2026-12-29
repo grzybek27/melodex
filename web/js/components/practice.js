@@ -1,15 +1,16 @@
 // Pętla i tempo na stronie utworu. Dotyczą każdej wersji tego utworu (oryginał, tonacja, ścieżki, mikser), ale nie dema.
-import { h, fmtTime } from '../util.js';
+import { h, fmtNum, fmtTime } from '../util.js';
 import { icon } from './icons.js';
 import { bpmText } from './bpm.js';
 import { holds, player } from '../player.js';
 import { savedLoops } from './saved-loops.js';
+import { retempoPanel } from './retempo.js';
 
 const MIN = 50, MAX = 150, STEP = 5;
 const MIN_LOOP = 0.5;
 
-/** practicePanel(t, signal, {onLoop({start, duration}|null), hidden(), saving}) -> {el, refresh(), destroy()}; `saving`: czy ta osoba może zapisywać fragmenty */
-export function practicePanel(t, signal, { onLoop, hidden, saving }) {
+/** practicePanel(t, signal, {onLoop({start, duration}|null), hidden(), saving, file}) -> {el, refresh(), destroy()}; `saving`: czy ta osoba może zapisywać fragmenty, `file`: czy może pobrać plik w innym tempie */
+export function practicePanel(t, signal, { onLoop, hidden, saving, file }) {
   let from = null, to = null;
   const mine = () => holds(t) && !player.demo;
   const button = (label, testid, onClick, props = {}, ...kids) => {
@@ -51,22 +52,25 @@ export function practicePanel(t, signal, { onLoop, hidden, saving }) {
   const saved = saving ? savedLoops(t, signal, { use, rest: () => (start.disabled ? rate : start).focus(),
     now: () => (from != null && to != null ? { start: from, end: to, tempo: Math.round(player.rateOf(t.id) * 100) } : null) }) : null;
 
+  const copy = file ? retempoPanel(t, signal, { setRate }) : null;
+
   const el = h('div.practice', { testid: 'practice', role: 'group', 'aria-label': 'Pętla i tempo' },
     h('div.practice-group', h('span.label', { text: 'Tempo' }), rate, shown, reset),
-    h('div.practice-group', h('span.label', { text: 'Pętla' }), start, end, off, text), saved?.el);
+    h('div.practice-group', h('span.label', { text: 'Pętla' }), start, end, off, text), saved?.el, copy?.el);
 
   function refresh() {
     el.hidden = hidden();
-    const pct = Math.round(player.rateOf(t.id) * 100), playing = mine();
+    const pct = Math.round(player.rateOf(t.id) * 1000) / 10, playing = mine();
     rate.value = String(pct);
     rate.style.setProperty('--p', `${((pct - MIN) / (MAX - MIN)) * 100}%`);
-    shown.textContent = t.bpm ? `${pct}% · ${bpmText(t.bpm, pct / 100)}` : `${pct}%`;
+    shown.textContent = t.bpm ? `${fmtNum(pct)}% · ${bpmText(t.bpm, pct / 100)}` : `${fmtNum(pct)}%`;
     reset.hidden = pct === 100;
     start.disabled = end.disabled = !playing;
     off.hidden = from == null && to == null;
     text.textContent = from != null && to != null ? `${fmtTime(from)}–${fmtTime(to)}` : from != null ? `Od ${fmtTime(from)}, teraz wybierz koniec`
       : playing ? 'Kliknij w chwili, od której i do której ma się powtarzać' : 'Włącz utwór, żeby zaznaczyć fragment';
     saved?.refresh();
+    copy?.refresh();
     onLoop(!el.hidden && from != null ? { start: from, duration: (to ?? from) - from } : null);
   }
   const onTrack = () => { if (player.current && player.current.id !== t.id) from = to = null; refresh(); }; // po zatrzymaniu pętla zostaje, tak jak w odtwarzaczu
@@ -74,5 +78,5 @@ export function practicePanel(t, signal, { onLoop, hidden, saving }) {
   player.addEventListener('track', onTrack);
   document.addEventListener('melodex:bpm', onBpm);
   refresh();
-  return { el, refresh, destroy() { player.removeEventListener('track', onTrack); document.removeEventListener('melodex:bpm', onBpm); player.setLoop(null, t.id); player.setRate(1, t.id); } };
+  return { el, refresh, destroy() { copy?.destroy(); player.removeEventListener('track', onTrack); document.removeEventListener('melodex:bpm', onBpm); player.setLoop(null, t.id); player.setRate(1, t.id); } };
 }

@@ -45,6 +45,7 @@ import { tvFetch } from './tv-mock.js';
 import { labelsFetch, labelsOf, labelRule, labelWhere, labelCategories } from './labels-mock.js';
 import { artistMergesFetch } from './artist-merges-mock.js';
 import { tidyFetch } from './tidy-mock.js';
+import { retimedFetch } from './smart-order-mock.js';
 import { arrangedFetch } from './arrange-mock.js';
 import { genresFetch } from './genres-mock.js';
 import { matchesOf } from './matching-mock.js';
@@ -618,6 +619,7 @@ export async function mockFetch(input, init = {}) {
   }
   // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
   if ((m = /^\/api\/tracks\/(\d+)\/arranged(?:\/(-?\d+-[0-9a-f]{16}))?$/.exec(path))) return offered('arrange') ? arrangedFetch({ id: m[1], name: m[2], method, body, label: (n) => `${n > 0 ? '+' : '−'}${Math.abs(n)} półt.`, json, err }) : err(404, 'Własny układ utworu jest wyłączony');
+  if ((m = /^\/api\/tracks\/(\d+)\/retimed(?:\/(-?\d+-\d{3,4}))?$/.exec(path))) return offered('retempo') ? retimedFetch({ id: m[1], name: m[2], method, body, label: (n) => `${n > 0 ? '+' : '−'}${Math.abs(n)} półt.`, json, err }) : err(404, 'Pobieranie w innym tempie jest wyłączone');
   if ((m = /^\/api\/tracks\/(\d+)\/mixes(?:\/([\dvicw-]+))?$/.exec(path))) {
     if (!offered(body ? (body.vocals == null ? 'mixer' : 'mixdown') : 'mixer')) return err(403, 'Mikser jest wyłączony');
     const quiet = body?.remove?.length ? cleanMix(TRACKS.find((x) => x.id === Number(m[1])), body.remove) : { mask: 0 };

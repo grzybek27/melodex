@@ -1306,6 +1306,25 @@ Utwór złożony z wybranych części: bez zwrotki, z krótszym wstępem albo po
 
 Tam, gdzie części nie idą po sobie, serwer dosuwa początek następnej o najwyżej 45 ms, żeby uderzenia trafiły w to samo miejsce, i łączy brzegi przejściem 30 ms tuż przed cięciem. Strona domyślnie tnie na początku taktu (`GET /api/tracks/{id}/beats`). Pomiar na 12 piosenkach i 36 cięciach co 4 lub 8 taktów: zmiana dźwięku na szwie mieści się w tym, co słychać na zwykłych początkach taktów tej samej piosenki (3 z 36 ponad 95. centylem), a takty liczą się dalej równo w 35 z 36. To pomiar, nie ocena na słuch: cięcie w środku śpiewanego słowa będzie słychać. Gotowe pliki dzielą miejsce i limit z plikami zmienionych tonacji.
 
+### Najlepsza kolejność listy
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/lists/{id}/smart-order` | `{pace?: "even"\|"rising"\|"falling", keep_first?: bool}` -> `{items: [{item_id, key, bpm, sure}], before, after, of, unknown, changed}` |
+
+Działa, gdy serwer zgłosi `"smart_order"` w `features`: dla każdego konta, na własnej i współtworzonej liście do 500 utworów. To sama propozycja, zapisuje ją dopiero `PUT /api/lists/{id}/order`. `before` i `after`: ile z `of` przejść pasuje teraz i po zmianie; przejście pasuje, gdy zgadza się i tonacja, i tempo, według tych samych zasad co w „Co pasuje do tego utworu”. `unknown`: ile utworów stoi na końcu, bo nie znamy ich tempa (przy `even`: ani tempa, ani tonacji). `sure: false`: tonacja albo tempo są niepewne. Tonacje ustawione na liście na występ nie są brane pod uwagę. `409`: wyłączone jest tempo utworów potrzebne do wybranego przebiegu albo i tempo, i tonacje.
+
+### Utwór w innym tempie
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/api/tracks/{id}/retimed` | `{speed: 50–150, semitones?: -12..12}` -> `Retimed`. `speed` to procent zwykłego tempa, z dokładnością do 0,1; `422` przy 100, `429`: zajęta kolejka |
+| GET | `/api/tracks/{id}/retimed/{name}` | `Retimed`; `404`, gdy pliku już nie ma i trzeba go przygotować ponownie |
+| GET | `/api/tracks/{id}/retimed/{name}/stream` | odsłuch |
+| GET | `/api/tracks/{id}/retimed/{name}/file` | pobranie; liczy się do limitu konta |
+
+`Retimed = {name, label, speed, semitones, status: "queued"|"processing"|"ready"|"error", progress, error, stream_url, download_url}`. Działa, gdy serwer zgłosi `"retempo"` w `features` (razem z `"tempo"`), i wymaga pełnego dostępu. Wysokość dźwięku zostaje bez zmian. Wpis o tempie w pliku zmienia się razem z tempem, a tekst z czasami wersów znika z niego, bo czasy by się nie zgadzały. Gotowe pliki dzielą miejsce i limit z plikami zmienionych tonacji.
+
 ### Zgłaszanie pomyłek
 
 Zalogowany klient zgłasza na stronie utworu, co się nie zgadza. Sprawdza to administrator, samo zgłoszenie niczego w utworze nie zmienia. Klient ma wtedy w `features` (`GET /api/auth/me`) `track-reports`.

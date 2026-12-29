@@ -60,6 +60,8 @@ export const accounts = {
   addArrangement: (id, d) => req(`/api/me/arrangements/${id}`, json('POST', d)),
   changeArrangement: (id, item, d) => req(`/api/me/arrangements/${id}/${item}`, json('PUT', d)),
   removeArrangement: (id, item) => req(`/api/me/arrangements/${id}/${item}`, { method: 'DELETE' }),
+  /** Propozycja kolejności, bez zapisu: {items: [{item_id, key, bpm, sure}], before, after, of, unknown, changed} */
+  smartOrder: (id, d) => req(`/api/lists/${id}/smart-order`, json('POST', d)),
   pasteList: (lines) => req('/api/lists/paste', json('POST', { lines })),
   matchTracks: (entries) => req('/api/lists/match', json('POST', { entries })),
 

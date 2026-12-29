@@ -169,6 +169,9 @@ export const api = {
   /** {status: ready|processing|error, beats: [[sekunda, miejsce w takcie]]|null}. Pierwsze pytanie zleca liczenie. */
   arrange: (id, d) => req(`/api/tracks/${id}/arranged`, json('POST', d)),
   arranged: (id, name, signal) => req(`/api/tracks/${id}/arranged/${name}`, { signal }),
+  /** Plik w innym tempie: {speed (procent), semitones} -> {name, status, …}; potem odpytuj `retimed`. */
+  retime: (id, d) => req(`/api/tracks/${id}/retimed`, json('POST', d)),
+  retimed: (id, name, signal) => req(`/api/tracks/${id}/retimed/${name}`, { signal }),
   trackBeats: (id, signal) => req(`/api/tracks/${id}/beats`, { signal }),
   saveTrackBpm: (id, value) => req(`/api/tracks/${id}/bpm`, json('PUT', { value })),
   bpmSummary: (signal) => req('/api/settings/bpm', { signal }),

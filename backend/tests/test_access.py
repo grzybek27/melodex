@@ -33,12 +33,12 @@ ROUTES = {
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
              f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
-             f"GET {T}/stems/mix/stream", f"GET {T}/stems/mix_level/stream", f"GET {T}/karaoke", f"GET {T}/beats", f"POST {T}/arranged", f"GET {T}/arranged/{{name}}", f"GET {T}/arranged/{{name}}/stream", f"GET {T}/arranged/{{name}}/file", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file",
+             f"GET {T}/stems/mix/stream", f"GET {T}/stems/mix_level/stream", f"GET {T}/karaoke", f"GET {T}/beats", f"POST {T}/retimed", f"GET {T}/retimed/{{name}}", f"GET {T}/retimed/{{name}}/stream", f"GET {T}/retimed/{{name}}/file", f"POST {T}/arranged", f"GET {T}/arranged/{{name}}", f"GET {T}/arranged/{{name}}/stream", f"GET {T}/arranged/{{name}}/file", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file",
              f"GET {T}/mixes/{{name}}/stream", f"POST {T}/clean"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
              "DELETE /api/me/favorites/{track_id}", "GET /api/lists", "POST /api/lists", "GET /api/lists/{list_id}", "PATCH /api/lists/{list_id}",
              "DELETE /api/lists/{list_id}", "POST /api/lists/{list_id}/items", "DELETE /api/lists/{list_id}/items", "GET /api/lists/{list_id}/stage", "PATCH /api/lists/{list_id}/items/{item_id}",
-             "PUT /api/lists/{list_id}/order", "DELETE /api/lists/{list_id}/membership", "POST /api/lists/match", "POST /api/lists/paste", "POST /api/live-lists", "POST /api/live-lists/preview", "PUT /api/live-lists/{list_id}", "POST /api/live-lists/{list_id}/freeze", "GET /api/lists/{list_id}/share",
+             "PUT /api/lists/{list_id}/order", "DELETE /api/lists/{list_id}/membership", "POST /api/lists/match", "POST /api/lists/paste", "POST /api/lists/{list_id}/smart-order", "POST /api/live-lists", "POST /api/live-lists/preview", "PUT /api/live-lists/{list_id}", "POST /api/live-lists/{list_id}/freeze", "GET /api/lists/{list_id}/share",
              "GET /api/me/deleted-lists", "POST /api/me/deleted-lists/{entry_id}/restore", "DELETE /api/me/deleted-lists/{entry_id}", "DELETE /api/me/deleted-lists",
              "PATCH /api/lists/{list_id}/share", "POST /api/lists/{list_id}/share/link", "POST /api/lists/{list_id}/share/invite",
              "DELETE /api/lists/{list_id}/share/invite", "DELETE /api/lists/{list_id}/share/members/{user_id}", "POST /api/invites/{token}",
@@ -155,6 +155,7 @@ def shop(admin, monkeypatch):
         muted = state.clean.spec(conn, row, mixes.Spec(0, (100, 100), 1))
     state.pitch.path_for(row, 2).write_bytes(PITCHED)
     state.pitch.path_for(row, 0, "_arr-" + "0" * 16).write_bytes(PITCHED)
+    state.pitch.path_for(row, 0, "_tempo-900").write_bytes(PITCHED)
     job = {"status": "ready", "progress": 1, "error": None, "queue_position": 0, "files": {s: {"size": len(STEM), "ext": "mp3"} for s in ("vocals", "instrumental")}}
     for spec in (mixes.Spec(2), mixes.Spec(0, (0, 100)), muted):
         state.pitch.path_for(row, spec.semitones, mixes.suffix(spec, job), mixes.extension(spec, row)).write_bytes(PITCHED)
@@ -169,8 +170,8 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, version=999, label_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, loop_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0-" + "0" * 16 if "/arranged/" in path else "0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
-    body = {"parts": [[0, 1]]} if path.endswith("/arranged") else {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, version=999, label_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, loop_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0-" + "0" * 16 if "/arranged/" in path else "0-900" if "/retimed/" in path else "0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    body = {"parts": [[0, 1]]} if path.endswith("/arranged") else {"speed": 90} if path.endswith("/retimed") else {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 
 

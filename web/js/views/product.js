@@ -164,7 +164,7 @@ function listen(t, signal, cleanups, onMode) {
     onRange: (r, draft) => { if (!draft) info = r; wave.setRange(r); drawTime(); }, // podgląd nie zmienia granego fragmentu
     onMode: () => { drawTime(); tools?.refresh(); rhythm?.refresh(); onMode(); },
   });
-  const tools = session.features.has('tempo') ? practicePanel(t, signal, { onLoop: (r) => wave.setLoop(r), hidden: () => playsDemo(t), saving: session.features.has('loops') }) : null;
+  const tools = session.features.has('tempo') ? practicePanel(t, signal, { onLoop: (r) => wave.setLoop(r), hidden: () => playsDemo(t), saving: session.features.has('loops'), file: session.features.has('retempo') && session.canDownload }) : null;
   if (tools) cleanups.push(() => tools.destroy());
   const rhythm = session.features.has('metronome') ? metronomePanel(t, signal, { hidden: () => playsDemo(t) }) : null;
   if (rhythm) cleanups.push(() => rhythm.destroy());

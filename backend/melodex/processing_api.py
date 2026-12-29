@@ -39,6 +39,8 @@ class Features(BaseModel):
     paste: bool | None = None
     gapless: bool | None = None
     arrange: bool | None = None
+    smart_order: bool | None = None
+    retempo: bool | None = None
 
 
 class Schedule(BaseModel):

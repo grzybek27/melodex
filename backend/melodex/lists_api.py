@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Respo
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, list_trash, lists, matching, panel, paste, processing, search, stage, voice, watches
+from . import accounts, list_trash, lists, matching, panel, paste, processing, search, smart_order, stage, voice, watches
 
 RowId = Annotated[int, Path(ge=1, le=2**53)]
 Ids = Annotated[list[Annotated[int, Field(ge=1, le=2**53)]], Field(min_length=1, max_length=500)]
@@ -23,6 +23,11 @@ class ListUpdate(BaseModel):
     """Pola pominięte zostają bez zmian."""
     name: str = Field("", max_length=1000)
     description: str = Field("", max_length=5000)
+
+
+class SmartOrder(BaseModel):
+    pace: Literal["even", "rising", "falling"] = "even"
+    keep_first: bool = False
 
 
 class ItemStage(stage.Values):
@@ -178,6 +183,24 @@ def register(app: FastAPI) -> None:
     def reorder(body: ItemsOrder, list_id: int = Depends(my_list), conn=Depends(get_conn)):
         lists.reorder(conn, list_id, body.item_ids)
         return Response(status_code=204)
+
+    @app.post("/api/lists/{list_id}/smart-order")
+    def best_order(body: SmartOrder, request: Request, list_id: int = Depends(my_list), conn=Depends(get_conn)):
+        """Propozycja kolejności. Niczego nie zapisuje: robi to PUT …/order, gdy ktoś ją przyjmie."""
+        on = processing.features(conn)
+        if not on["smart_order"] and not is_admin(request, conn):
+            raise HTTPException(404, "Układanie kolejności listy jest wyłączone")
+        if not on["pitch"] and not on["bpm"]:
+            raise HTTPException(409, "Zmiana tonacji i tempo utworów są wyłączone, więc nie ma po czym ułożyć listy")
+        if body.pace != "even" and not on["bpm"]:
+            raise HTTPException(409, "Tempo utworów jest wyłączone, więc listy nie da się ułożyć według tempa")
+        rows = lists.items(conn, list_id)
+        if len(rows) > smart_order.MAX_ITEMS:
+            raise HTTPException(422, f"Tak można ułożyć listę do {smart_order.MAX_ITEMS} utworów")
+        songs = smart_order.load(conn, rows, on["pitch"], on["bpm"])
+        found, by_id = smart_order.arrange(songs, body.pace, body.keep_first), {s.id: s for s in songs}
+        order = found.pop("order")
+        return JSONResponse({"items": [smart_order.describe(by_id[i]) for i in order], **found, "changed": order != [s.id for s in songs]}, headers=NO_STORE)
 
     @app.delete("/api/lists/{list_id}/membership", status_code=204)
     def leave(list_id: int = Depends(my_list), user=Depends(require_user), conn=Depends(get_conn)):
