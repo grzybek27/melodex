@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
-from . import accounts, db, groups, groups_api
+from . import accounts, db, groups
 
 NOBODY = -1   # numer zmyślonego konta; żadne prawdziwe go nie ma
 KINDS = ("guest", "demo", "full", "group")
@@ -93,6 +93,7 @@ def refuse(request: Request) -> None:
 
 
 def register(app: FastAPI) -> None:
+    from .groups_api import out as group_out  # ten moduł sięga do access, a access do nas
     from .main import get_conn, real_user  # main importuje ten moduł
 
     def admin(request: Request, conn=Depends(get_conn)) -> sqlite3.Row:
@@ -107,7 +108,7 @@ def register(app: FastAPI) -> None:
     @app.get("/api/preview", dependencies=[Depends(admin)])
     def current(request: Request, conn=Depends(get_conn)):
         """Także w trakcie podglądu, gdy zwykła lista grup jest już niedostępna."""
-        return {"preview": out(conn, real_user(request, conn)), "groups": [groups_api.out(g) for g in groups.every(conn)]}
+        return {"preview": out(conn, real_user(request, conn)), "groups": [group_out(g) for g in groups.every(conn)]}
 
     @app.put("/api/preview", status_code=204, dependencies=[Depends(admin)])
     def start(body: Choice, request: Request, conn=Depends(get_conn)):
