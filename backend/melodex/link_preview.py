@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, StrictBool
 
-from . import brand, db, mail, media, processing
+from . import brand, db, mail, media, merges, processing
 from .metadata import UNKNOWN_ARTIST
 
 FEATURE, KEY, URL = "link_preview", "link_preview", "/api/settings/link-preview"
@@ -105,7 +105,7 @@ def register(app: FastAPI) -> None:
     @app.api_route("/u/{track_id}", methods=["GET", "HEAD"])
     def open_link(track_id: str, request: Request, conn=Depends(get_conn)):
         number = int(track_id) if re.fullmatch(r"[0-9]{1,18}", track_id) else 0
-        track = conn.execute("SELECT * FROM tracks WHERE id = ?", (number,)).fetchone() if enabled(conn) else None
+        track = conn.execute("SELECT * FROM tracks WHERE id = ?", (merges.current(conn, number),)).fetchone() if enabled(conn) else None
         if track is None:
             return RedirectResponse(f"../#/t/{number}", 303, headers=HEADERS)
         robot = bool(_ROBOT.search(request.headers.get("user-agent", "")))

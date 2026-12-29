@@ -74,7 +74,7 @@ def _file_genre(row: sqlite3.Row) -> str | None:
 
 def _write(conn: sqlite3.Connection, track_id: int, columns: dict) -> None:
     if columns:
-        conn.execute(f"UPDATE tracks SET {', '.join(f'{c} = :{c}' for c in columns)} WHERE id = :id", {**columns, "id": track_id})
+        conn.execute(f"UPDATE main.tracks SET {', '.join(f'{c} = :{c}' for c in columns)} WHERE id = :id", {**columns, "id": track_id})
 
 
 def _rows(conn: sqlite3.Connection, track_id: int) -> dict[str, sqlite3.Row]:
@@ -286,9 +286,11 @@ def in_file(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
 def for_download(conn: sqlite3.Connection, row: sqlite3.Row, folder: Path, version: str | None = None) -> tagcopy.Changes | None:
     """Co wpisać do pobieranego pliku; None, gdy utwór nie ma poprawek. `version`: dopisek do tytułu, np. „+2 półtony”."""
     found = _rows(conn, row["id"])
-    if not found:
-        return None
     values, names = {f: found[f]["value"] for f in FIELDS if f in found}, set()
+    if row["own_artist"] and fold(main_artist(row["own_artist"])) != fold(row["main_artist"]):
+        values["artist"] = row["artist"]    # inny wykonawca, a nie tylko inna pisownia: administrator połączył nazwy (artists.merge)
+    if not values and not found:
+        return None
     if "title" in values or "artist" in values:
         # Stary tag bywa w całości w tytule („Wykonawca - Tytuł”) albo mówi co innego niż katalog, więc oba pola idą razem.
         for f in ("title", "artist"):

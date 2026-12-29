@@ -86,7 +86,7 @@ def set_manual(conn: sqlite3.Connection, track_id: int, kinds: list[str] | None)
 
 
 def _apply(conn: sqlite3.Connection, track_id: int) -> None:
-    conn.execute(f"UPDATE tracks SET content = COALESCE((SELECT kinds | {rules.MANUAL} FROM content_manual WHERE track_id = tracks.id), "
+    conn.execute(f"UPDATE main.tracks SET content = COALESCE((SELECT kinds | {rules.MANUAL} FROM content_manual WHERE track_id = tracks.id), "
                  "(SELECT found FROM track_content WHERE track_id = tracks.id)) WHERE id = ?", (track_id,))
 
 

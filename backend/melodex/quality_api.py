@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel
 
-from . import quality, search
+from . import merges, quality, search
 from .config import Settings
 
 Below = Query(quality.BELOW, ge=32, le=512)
@@ -54,8 +54,9 @@ def register(app: FastAPI) -> None:
     @app.get("/api/settings/quality", dependencies=admin)
     def summary(below: int = Below, conn=Depends(get_conn)):
         dup = groups(conn)
-        return {"duplicates": {"groups": len(dup), "files": sum(len(g["files"]) for g in dup), "bytes": sum(g["bytes"] for g in dup)},
-                "low": quality.low_count(conn, below), "check": check_state(conn)}
+        return {"duplicates": {"groups": len(dup), "files": sum(len(g["files"]) for g in dup), "bytes": sum(g["bytes"] for g in dup),
+                               "identical": sum(g["match"] == "content" for g in dup)},
+                "merged": merges.total(conn), "low": quality.low_count(conn, below), "check": check_state(conn)}
 
     @app.get("/api/settings/quality/duplicates", dependencies=admin)
     def duplicates(limit: int = Limit, offset: int = Offset, conn=Depends(get_conn)):

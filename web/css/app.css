@@ -1099,6 +1099,13 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
 .quality-file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-1) 0; }
 .quality-text { display: grid; gap: 2px; min-width: 0; }
 .quality-specs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.quality-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2) var(--s-3); }
+.quality-pick { display: inline-flex; align-items: center; gap: var(--s-2); min-height: 44px; cursor: pointer; }
+.quality-pick input { width: 20px; height: 20px; accent-color: var(--accent); }
+.quality-copy-mark { display: grid; place-items: center; width: 40px; color: var(--text-2); }
+.artist-merge-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3); margin-top: var(--s-3); }
+.artist-merge-form .form-field { flex: 1 1 220px; min-width: 0; }
+.artist-merge-form :is(.field, .btn) { min-height: 44px; }
 .quality-detail { color: var(--text-2); font-size: 13px; }
 .quality-text code { color: var(--text-2); font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
 @media (max-width: 767px) {
@@ -1107,5 +1114,6 @@ mark.unsure { background: none; color: var(--warn); text-decoration: underline d
   .quality-tabs .quality-n { display: block; }
   .quality-name { display: inline-block; padding: var(--s-1) 0; }
   .quality-file { align-items: start; }
-  .quality-file > .btn { grid-column: 2; justify-self: start; }
+  .quality-file > .quality-acts { grid-column: 2; justify-content: flex-start; }
+  #artist-merge-from, #artist-merge-into { font-size: 16px; }
 }

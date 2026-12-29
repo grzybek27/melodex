@@ -84,13 +84,13 @@ def delete(conn: sqlite3.Connection, track_id: int, *, source: str) -> bool:
         if conn.execute("DELETE FROM lyrics WHERE track_id = ? AND source = ?", (track_id, source)).rowcount == 0:
             return False
         if source == "manual":
-            conn.execute("UPDATE tracks SET lyrics_sig = NULL WHERE id = ?", (track_id,))
+            conn.execute("UPDATE main.tracks SET lyrics_sig = NULL WHERE id = ?", (track_id,))
         _refresh(conn, track_id, False)
     return True
 
 
 def _refresh(conn: sqlite3.Connection, track_id: int, has_lyrics: bool) -> None:
-    conn.execute("UPDATE tracks SET has_lyrics = ? WHERE id = ?", (int(has_lyrics), track_id))
+    conn.execute("UPDATE main.tracks SET has_lyrics = ? WHERE id = ?", (int(has_lyrics), track_id))
     search.index_track(conn, track_id)
 
 

@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -541,6 +541,23 @@ CREATE TABLE IF NOT EXISTS user_voice (
     high    INTEGER NOT NULL,
     at      TEXT NOT NULL
 );
+
+-- v36: scalone utwory (merges.py) i wykonawcy połączeni ręcznie (artists.py). Bez kluczy obcych: plik, który zniknie i wróci, dalej jest scalony.
+CREATE TABLE IF NOT EXISTS track_merges (
+    track_id INTEGER PRIMARY KEY,         -- kopia, której nie widać w sklepie
+    into_id  INTEGER NOT NULL,            -- utwór, który zostaje
+    moved    TEXT NOT NULL,               -- JSON: co przeszło z kopii, żeby dało się to oddać
+    at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_track_merges_into ON track_merges(into_id);
+CREATE TABLE IF NOT EXISTS artist_merges (
+    key     TEXT PRIMARY KEY,             -- text.fold(nazwa), której już nie używamy
+    name    TEXT NOT NULL,
+    into_key TEXT NOT NULL,
+    into_name TEXT NOT NULL,
+    follows TEXT NOT NULL,                -- JSON [[konto, since, seen, czy obserwowało już drugą nazwę]]
+    at      TEXT NOT NULL
+);
 """
 
 
@@ -645,7 +662,7 @@ def _add_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) 
 
 
 # Średnia z poprawką: trzy umowne głosy po 3,5, żeby jedna piątka nie wyprzedzała utworu z wieloma dobrymi ocenami.
-_RATING = ("UPDATE tracks SET (rating_count, rating_avg, rating_score) = (SELECT COUNT(*), AVG(value), "
+RATING = ("UPDATE tracks SET (rating_count, rating_avg, rating_score) = (SELECT COUNT(*), AVG(value), "
            "CASE WHEN COUNT(*) > 0 THEN (SUM(value) + 10.5) / (COUNT(*) + 3) END FROM ratings WHERE track_id = {id}) WHERE id = {id}")
 
 
@@ -663,7 +680,7 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
     # Usunięcie konta kasuje oceny kaskadą, a ta też uruchamia wyzwalacze. Utwór, który wrócił po skanie, odzyskuje swoje oceny.
     for name, event, track in (("insert", "INSERT ON ratings", "NEW.track_id"), ("update", "UPDATE ON ratings", "NEW.track_id"),
                                ("delete", "DELETE ON ratings", "OLD.track_id"), ("back", "INSERT ON tracks", "NEW.id")):
-        conn.execute(f"CREATE TRIGGER IF NOT EXISTS tr_ratings_{name} AFTER {event} BEGIN {_RATING.format(id=track)}; END")
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS tr_ratings_{name} AFTER {event} BEGIN {RATING.format(id=track)}; END")
 
 
 def init(db_path: Path) -> None:

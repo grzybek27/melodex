@@ -77,7 +77,7 @@ def public(r: sqlite3.Row) -> dict | None:
 
 
 def _apply(conn: sqlite3.Connection, track_id: int) -> None:
-    conn.execute(f"UPDATE tracks SET (bpm, bpm_state) = (SELECT value, {MANUAL} FROM bpm_manual WHERE track_id = tracks.id UNION ALL "
+    conn.execute(f"UPDATE main.tracks SET (bpm, bpm_state) = (SELECT value, {MANUAL} FROM bpm_manual WHERE track_id = tracks.id UNION ALL "
                  f"SELECT value, confidence >= {SURE} FROM track_bpm WHERE track_id = tracks.id LIMIT 1) WHERE id = ?", (track_id,))
 
 

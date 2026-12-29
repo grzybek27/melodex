@@ -143,9 +143,10 @@ def _items(table: str, author: str, where: str, extra: str = "") -> str:
 
 
 def unavailable(conn: sqlite3.Connection, table: str, owner: int) -> int:
-    """Ile pozycji listy (list_items) albo ulubionych (favorites) jest teraz ukrytych przed oglądającym. Bez tych, których plik zniknął: one mogą nie wrócić."""
+    """Ile pozycji listy (list_items) albo ulubionych (favorites) jest teraz ukrytych przed oglądającym. Bez tych, których plik zniknął: one mogą nie wrócić, i bez kopii utworu, który i tak jest na liście."""
     column = {"list_items": "list_id", "favorites": "user_id"}[table]
-    return conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {column} = ? AND track_id IN (SELECT track_id FROM unseen) AND track_id IN (SELECT id FROM main.tracks)", (owner,)).fetchone()[0]
+    return conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {column} = ? AND track_id IN (SELECT track_id FROM unseen) AND track_id IN (SELECT id FROM main.tracks) "
+                        "AND track_id NOT IN (SELECT track_id FROM main.track_merges)", (owner,)).fetchone()[0]
 
 
 def add_items(conn: sqlite3.Connection, list_id: int, user_id: int, track_ids: list[int],

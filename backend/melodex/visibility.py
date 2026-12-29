@@ -15,7 +15,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import db
+from . import db, merges
 from .accounts import iso, utcnow
 from .text import _key, fold, main_artist, song_key
 
@@ -38,14 +38,17 @@ def any_hidden(conn: sqlite3.Connection) -> bool:
     return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM hidden_tracks)").fetchone()[0])
 
 
-def only_visible(conn: sqlite3.Connection) -> None:
-    """Od tej chwili to połączenie nie zna ukrytych utworów. Bez ukrytych nic nie robi, więc sklep, który z tego nie korzysta, nic nie płaci.
+def only_visible(conn: sqlite3.Connection, *, admin: bool = False) -> None:
+    """Od tej chwili to połączenie nie zna ukrytych utworów ani scalonych kopii (merges.py), a administratora tylko kopii.
+    Bez jednych i drugich nic nie robi, więc sklep, który z tego nie korzysta, nic nie płaci.
 
     `unseen` to ich numery: dla zapytań, które czytają listy albo historię bez tabeli utworów. Na innych połączeniach to pusta tabela.
     """
-    if any_hidden(conn):
-        conn.execute("CREATE TEMP VIEW IF NOT EXISTS tracks AS SELECT * FROM main.tracks WHERE id NOT IN (SELECT track_id FROM main.hidden_tracks)")
-        conn.execute("CREATE TEMP VIEW IF NOT EXISTS unseen AS SELECT track_id FROM main.hidden_tracks")
+    without = [*(["SELECT track_id FROM main.hidden_tracks"] if not admin and any_hidden(conn) else []), *([merges.ACTIVE] if merges.any_merged(conn) else [])]
+    if without:
+        without = " UNION ALL ".join(without)
+        conn.execute(f"CREATE TEMP VIEW IF NOT EXISTS tracks AS SELECT * FROM main.tracks WHERE id NOT IN ({without})")
+        conn.execute(f"CREATE TEMP VIEW IF NOT EXISTS unseen AS {without}")
 
 
 def of(conn: sqlite3.Connection, track_ids: list[int]) -> dict[int, dict]:
@@ -118,7 +121,7 @@ def _publish(conn: sqlite3.Connection, track_ids: list[int], now: str) -> int:
     Teraz, a nie o godzinie premiery: kto sprawdził nowości między jedną a drugą chwilą, ten inaczej nigdy by się o nim nie dowiedział.
     """
     chosen = json.dumps(track_ids)
-    conn.execute("UPDATE tracks SET added_at = ?1 WHERE id IN (SELECT track_id FROM hidden_tracks WHERE (fresh OR until <= ?1) "
+    conn.execute("UPDATE main.tracks SET added_at = ?1 WHERE id IN (SELECT track_id FROM hidden_tracks WHERE (fresh OR until <= ?1) "
                  "AND track_id IN (SELECT value FROM json_each(?2)))", (now, chosen))
     # Odpowiedź na zgłoszenie czekała razem z utworem, więc jest z tej chwili.
     conn.execute("UPDATE requests SET updated_at = ? WHERE track_id IN (SELECT track_id FROM hidden_tracks WHERE track_id IN (SELECT value FROM json_each(?))) "

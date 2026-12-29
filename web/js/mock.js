@@ -40,7 +40,8 @@ import { initWatches } from './watches-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix } from './clean-mock.js';
 import { bpmFetch, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
-import { qualityFetch } from './quality-mock.js';
+import { mergesFetch, qualityFetch } from './quality-mock.js';
+import { artistMergesFetch } from './artist-merges-mock.js';
 import { matchesOf } from './matching-mock.js';
 import { trackVoice } from './voice-mock.js';
 import { keyName } from './views/pitch.js';
@@ -692,6 +693,11 @@ export async function mockFetch(input, init = {}) {
     if (method === 'PUT') Object.assign(state.asr, body);
     const left = visibleTracks().filter((t) => !t._lyrics && !asrTexts.has(t.id) && t.duration <= state.asr.max_minutes * 60);
     return json({ ...state.asr, ready: true, models: ASR_MODELS, waiting: asrJobs.size, errors: 0, recognized: asrTexts.size, left: left.length, left_seconds: left.reduce((n, t) => n + t.duration, 0) });
+  }
+  if (path.startsWith('/api/settings/merges') || path === '/api/settings/artist-merges') {
+    const a = needAuth(); if (a) return a;
+    const call = { path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, mainArtist, json, err };
+    return path === '/api/settings/artist-merges' ? artistMergesFetch(call) : mergesFetch(call);
   }
   if (path.startsWith('/api/settings/quality')) {
     const a = needAuth(); if (a) return a;

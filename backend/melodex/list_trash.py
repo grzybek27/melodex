@@ -10,7 +10,7 @@ import math
 import sqlite3
 import time
 
-from . import db, home, lists, live_lists
+from . import db, home, lists, live_lists, merges
 from .accounts import iso, utcnow
 
 FEATURE = "list_trash"      # także nazwa ustawienia
@@ -136,6 +136,7 @@ def restore(conn: sqlite3.Connection, user_id: int, trash_id: int, without_full:
         list_id = _insert(conn, "lists", _own_ids(conn, "lists", [lst]))
         _insert(conn, "list_items", [{**i, "list_id": list_id, "added_by": i["added_by"] if i["added_by"] in people else None}
                                      for i in _own_ids(conn, "list_items", items)])
+        merges.adopt(conn, list_id)
         _insert(conn, "list_members", [{**m, "list_id": list_id} for m in members if m["user_id"] in people and m["user_id"] not in full])
         for comment, who in zip(comments, reports):
             comment_id = _insert(conn, "comments", _own_ids(conn, "comments", [{**comment, "list_id": list_id}]))

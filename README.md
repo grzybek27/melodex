@@ -14,7 +14,8 @@ tego samego utworu i zmiana tonacji (±6 półtonów, bez zmiany tempa) z pobran
 - Goście słyszą **demo z refrenem**, który Melodex znajduje sam; administrator może wskazać inny fragment. Zalogowani mogą posłuchać dema w innej tonacji i bez wokalu
 - **Podgląd linku**: adres z przycisku „Udostępnij” pokazuje w Messengerze albo WhatsAppie okładkę, tytuł i wykonawcę. Sklep musi być dostępny z internetu bez dodatkowego logowania
 - Gatunki z tagów albo z serwera **Navidrome** (opcjonalnie, w Ustawieniach)
-- **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate (tylko podgląd i eksport CSV)
+- **Duplikaty i jakość**: lista powtórzonych nagrań, plików uszkodzonych i o niskim bitrate, z eksportem CSV
+- **Scalanie**: to samo nagranie w kilku plikach staje się w sklepie jednym utworem, a różne nazwy wykonawcy (np. „2Pac” i „Tupac”) jedną. Pliki na dysku się nie zmieniają i wszystko da się cofnąć
 - **Tempo (BPM)** rozpoznawane samo, w tle: na stronie utworu, w wyszukiwarce (`bpm:120-130`) i na liście na występ; niepewny wynik jest oznaczony, a pomyłkę poprawisz przyciskiem „×2” lub „÷2”
 - **Tonacja do mojego głosu**: podajesz najniższy i najwyższy dźwięk, który śpiewasz bez wysiłku (do mikrofonu albo z listy), a Melodex podpowiada, o ile zmienić tonację utworu. Skalę melodii liczy sam z rozdzielonego wokalu, więc wymaga kontenera Melodex Stems; mikrofon wymaga HTTPS
 - **Co pasuje do tego utworu**: na stronie utworu podpowiedzi, co zagrać następne (zgodna tonacja i podobne tempo). Dla DJ-ów i wodzirejów

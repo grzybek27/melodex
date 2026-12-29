@@ -8,7 +8,7 @@ def quality(browser, q, mobile=False):
     name = "telefon" if mobile else "komputer"
     ctx = q.new_ctx(browser, mobile)
     page = ctx.new_page(); q.attach(page); q.mock_as(page, "admin")
-    for step in (_duplicates, _low, _damaged, _search):
+    for step in (_duplicates, _low, _damaged, _search, _merge, _artists):
         step(page, q, name)
     ctx.close()
 
@@ -85,3 +85,51 @@ def _search(page, q, name):
         q.tid(page, "settings-search").fill(words); q.tid(page, "settings-result").first.click()
         page.wait_for_function("(t) => document.activeElement.dataset.testid === t", arg=target, timeout=8000)
         q.check(q.tid(page, target).is_visible(), f"{name}: „{words}” w wyszukiwarce ustawień prowadzi do karty")
+
+
+def _count(page):
+    return int("".join(c for c in page.evaluate("document.querySelector('[data-testid=quality-duplicates] .quality-n').textContent") if c.isdigit()))
+
+
+def _merge(page, q, name):
+    _open(page, q)
+    groups, n, toast = q.tid(page, "quality-group"), _count(page), q.tid(page, "toast").last
+    first = groups.nth(0)
+    q.check(q.tid(first, "quality-keep").nth(0).is_checked() and q.tid(first, "quality-keep").count() == 3, f"{name}: na starcie zostaje najlepszy plik")
+    title = first.locator(".quality-name").inner_text()
+    q.tid(first, "quality-keep").nth(1).check(); q.tid(first, "quality-merge").click(); expect(toast).to_contain_text("Scalono")
+    expect(q.tid(page, "quality-duplicates")).to_contain_text(str(n - 1))
+    q.check(title not in q.tid(page, "quality-list").inner_text() and page.evaluate("document.activeElement.dataset.testid") == "quality-merge", f"{name}: scalone nagranie znika z listy, a fokus idzie dalej")
+    toast.get_by_role("button", name="Cofnij").click(); expect(q.tid(page, "toast").last).to_contain_text("Cofnięto"); expect(q.tid(page, "quality-duplicates")).to_contain_text(str(n))
+    q.check(title in q.tid(page, "quality-list").inner_text(), f"{name}: „Cofnij” oddaje wszystkie kopie")
+    q.tid(groups.nth(0), "quality-keep").nth(1).check(); q.tid(groups.nth(0), "quality-merge").click(); expect(q.tid(page, "quality-duplicates")).to_contain_text(str(n - 1))
+    every = q.tid(page, "quality-merge-identical"); q.check("(1)" in every.inner_text(), f"{name}: wiadomo, ile nagrań ma identyczne pliki")
+    every.click(); expect(q.tid(page, "confirm-dialog")).to_contain_text("identycznej zawartości"); page.screenshot(path=q.OUT / f"jakosc-{name}-pytanie.png")
+    q.tid(page, "confirm-yes").click(); expect(q.tid(page, "confirm-dialog")).to_have_count(0); expect(q.tid(page, "quality-duplicates")).to_contain_text(str(n - 2))
+    q.check(not every.is_visible(), f"{name}: po scaleniu identycznych przycisk znika")
+    q.tid(page, "quality-merged").first.click(); rows = page.locator("li[data-testid=quality-merged]"); expect(rows).to_have_count(2)
+    text = page.locator(f"{AREA} .quality-list").inner_text()
+    q.check("2 kopie" in text and "1 kopia" in text and "W sklepie" in text and "320" in rows.nth(1).locator(".quality-specs").first.inner_text(), f"{name}: widać, co zostało i co jest kopią")
+    _look(page, q, name, "scalone")
+    q.tid(rows.nth(1), "quality-split").first.click(); expect(rows.nth(1)).to_contain_text("1 kopia")
+    q.tid(rows.nth(1), "quality-split").first.click(); expect(rows).to_have_count(1)
+    q.tid(rows.first, "quality-split").first.click(); expect(q.tid(page, "quality-info")).to_contain_text("Nie ma jeszcze scalonych")
+    q.check(_count(page) == n, f"{name}: po rozdzieleniu lista powtórzonych jest jak na początku")
+
+
+def _artists(page, q, name):
+    card = q.tid(page, "settings-artist-merges"); card.scroll_into_view_if_needed()
+    artists = lambda: {a["name"]: a["track_count"] for a in page.evaluate("async () => (await (await import('/js/api.js')).api.artists()).items")}  # noqa: E731
+    before = artists(); a, b = list(before)[:2]
+    source, target, save, error = (q.tid(page, f"artist-merge-{x}") for x in ("from", "into", "save", "error"))
+    save.click(); q.check("obie nazwy" in error.inner_text(), f"{name}: puste pola opisane")
+    source.fill("Nie ma takiego"); target.fill(b); save.click(); expect(error).to_contain_text("Nie ma wykonawcy")
+    source.fill(a); save.click(); expect(q.tid(page, "artist-merge-row")).to_have_count(1)
+    after = artists()
+    q.check(a not in after and after[b] == before[a] + before[b] and source.input_value() == "" and error.inner_text() == "", f"{name}: {a} i {b} to teraz jeden wykonawca")
+    for w in ((390, 320) if name == "telefon" else (1440,)):
+        page.set_viewport_size({"width": w, "height": 844}); page.wait_for_timeout(150)
+        q.check(q.overflow(page) <= 1, f"{name}: wykonawcy, {w}px: bez poziomego przewijania")
+        card.evaluate("e => e.scrollIntoView({ block: 'center' })"); page.screenshot(path=q.OUT / f"wykonawcy-{name}-{w}.png")
+    q.tid(page, "artist-merge-split").click(); expect(q.tid(page, "artist-merge-row")).to_have_count(0)
+    q.check(artists() == before, f"{name}: po rozdzieleniu wszystko wraca")

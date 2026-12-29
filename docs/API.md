@@ -1019,11 +1019,11 @@ OpenSubsonic `sonicSimilarity` (Navidrome 0.62 lub nowsze, wtyczka 8 lub nowsza)
 
 ### Duplikaty i jakość plików
 
-Tylko odczyt: żaden z tych endpointów nie zmienia ani nie usuwa plików muzyki. `limit` 1–100 (domyślnie 20), `offset` od 0.
+Żaden z tych endpointów nie zmienia ani nie usuwa plików muzyki. `limit` 1–100 (domyślnie 20), `offset` od 0.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET 🔒 | `/api/settings/quality?below=192` | `{"duplicates": {groups, files, bytes}, "low": 14, "check": QualityCheck}`; `bytes` = rozmiar kopii poza najlepszą |
+| GET 🔒 | `/api/settings/quality?below=192` | `{"duplicates": {groups, files, bytes, identical}, "merged": 2, "low": 14, "check": QualityCheck}`; `bytes` = rozmiar kopii poza najlepszą, `identical` = grupy z samych identycznych plików, `merged` = utwory ze scalonymi kopiami |
 | GET 🔒 | `/api/settings/quality/duplicates?limit=&offset=` | `{total, items: [{match, bytes, files: [{track, path, best}]}]}`, pliki od najlepszego. `match`: `content` (identyczne pliki) albo `tags` (to samo nagranie) |
 | GET 🔒 | `/api/settings/quality/damaged?limit=&offset=` | `{total, items: [{track, path, problem, detail}]}`, `problem`: `unreadable`, `truncated`, `errors`, `header`; `detail` to gotowy opis po polsku |
 | GET 🔒 | `/api/settings/quality/low?below=192&limit=&offset=` | `{total, below, items: [{track, path}]}`: pliki stratne poniżej progu (32–512 kb/s), od najniższego |
@@ -1047,6 +1047,35 @@ QualityCheck = {
 - Bez sprawdzania widać tylko pliki puste i takie, których długości nie odczytał skaner (`header`). Sprawdzanie dekoduje pliki przez ffmpeg:
   jeden wątek, najniższy priorytet, tylko na polecenie. Po restarcie usługi trzeba je wznowić, ale wyniki zostają (`sprawdzone-pliki.json` w folderze danych).
 - MP3 bez nagłówka z długością i surowe AAC mają długość tylko szacowaną, więc przy nich nie zgłaszamy ucięcia. Uszkodzeń w WAV, które nie skracają pliku, nie da się wykryć.
+
+### Scalanie utworów
+
+To samo nagranie w kilku plikach może być w sklepie jednym utworem. Zmienia się tylko baza, a scalenie zawsze da się cofnąć.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/merges?limit=&offset=` | `{total, items: [{track, path, copies: [{id, title, artist, format, bitrate, size, duration, path, merged_at}]}]}`, ostatnio scalone pierwsze. `track` to utwór, który został |
+| POST 🔒 | `/api/settings/merges` | body `{"keep": 5, "copies": [6, 7]}` (1–100) → `{"merged": 2}`, ile kopii przybyło. `404`, gdy któregoś utworu nie ma w bibliotece, `409`, gdy `keep` sam jest kopią |
+| POST 🔒 | `/api/settings/merges/identical` | scala wszystkie grupy `match: "content"` z listy duplikatów → `{"merged": n}`; wszystko albo nic |
+| DELETE 🔒 | `/api/settings/merges/{id kopii}` | znowu osobny utwór; `204`, `404`, gdy nie jest scalony |
+
+- Kopii nie widzi nikt, także administrator: nie ma jej w wyszukiwarce, na listach ani w liczbach. Skaner dalej zna jej plik.
+- `GET /api/tracks/{id kopii}` i `/u/{id kopii}` oddają utwór, który został, więc stare linki działają. Inne adresy kopii zwracają `404`.
+- Na utwór, który zostaje, przechodzą: ulubione, pozycje na listach i w paczkach, oceny, „Moja tonacja”, historia, komentarze, zgłoszenia, rozmowy z obsługą, liczniki i statystyki dzienne.
+  Kto ma już oba utwory, zostaje przy głównym. Rozdzielenie oddaje dokładnie to, co przeszło i dalej istnieje; wyczyszczone statystyki nie wracają.
+- Przy kopii zostają jej poprawki opisu, tekst, oznaczenie treści, tempo oraz gotowe pliki tonacji i separacji. Wracają po rozdzieleniu.
+- Gdy plik głównego utworu zniknie, kopia sama wraca do sklepu, a gdy plik wróci, znowu się chowa.
+
+### Łączenie wykonawców
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/artist-merges` | `{items: [{key, name, into, tracks}]}`: `name` to nazwa, która zniknęła, `tracks`: ile utworów ma ją w pliku |
+| POST 🔒 | `/api/settings/artist-merges` | body `{"name": "2Pac", "into": "Tupac"}` → `{changed, items}`. `409` z opisem, gdy nie ma takiego wykonawcy albo to już ten sam |
+| DELETE 🔒 | `/api/settings/artist-merges?key=2pac` | rozdziela i oddaje obserwujących; `{items}`, `404`, gdy nie są połączeni |
+
+Dotyczy też utworów dodanych później. Obserwujący przechodzą razem z nazwą, a `?artist=` ze starą nazwą dalej działa. Pobierany plik dostaje wspólną nazwę, plik na dysku się nie zmienia.
+Pisownie różniące się tylko znakami diakrytycznymi i wielkością liter łączą się same.
 
 ### Czyszczenie statystyk
 

@@ -42,6 +42,7 @@ export async function productView(root, { params, signal }) {
     root.append(emptyState('note', 'Nie ma takiego utworu', 'Mógł zostać usunięty z biblioteki.', h('a.btn', { href: '#/', text: 'Przeglądaj' })));
     return;
   }
+  if (String(t.id) !== String(params.id)) history.replaceState(history.state, '', productHref(t)); // link prowadził do scalonej kopii
   remember(t.id);
   setTitle(`${t.title} · ${t.artist}`);
 

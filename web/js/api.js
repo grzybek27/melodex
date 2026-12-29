@@ -106,6 +106,13 @@ export const api = {
   /** Duplikaty i jakość plików (administrator). `list`: duplicates | damaged | low. Sprawdzanie uszkodzeń trwa w tle. */
   qualitySummary: (below, signal) => req(`/api/settings/quality?${qs({ below })}`, { signal }),
   quality: (list, p, signal) => req(`/api/settings/quality/${list}?${qs(p)}`, { signal }),
+  merges: (p, signal) => req(`/api/settings/merges?${qs(p)}`, { signal }),
+  mergeTracks: (keep, copies) => req('/api/settings/merges', json('POST', { keep, copies })),
+  mergeIdentical: () => req('/api/settings/merges/identical', json('POST', {})),
+  splitTrack: (id) => req(`/api/settings/merges/${id}`, { method: 'DELETE' }),
+  artistMerges: (signal) => req('/api/settings/artist-merges', { signal }),
+  mergeArtists: (name, into) => req('/api/settings/artist-merges', json('POST', { name, into })),
+  splitArtist: (key) => req(`/api/settings/artist-merges?${qs({ key })}`, { method: 'DELETE' }),
   qualityCheck: (signal) => req('/api/settings/quality/check', { signal }),
   qualityStart: (full) => req('/api/settings/quality/check', json('POST', { full })),
   qualityStop: () => req('/api/settings/quality/check', { method: 'DELETE' }),

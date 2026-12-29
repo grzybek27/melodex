@@ -376,7 +376,7 @@ class NavidromeService:
                 self._check(conn, connection_id)
                 for genre, nav_id, track_id in changes[at:at + BATCH]:
                     old = conn.execute("SELECT genre FROM tracks WHERE id = ?", (track_id,)).fetchone()
-                    conn.execute("UPDATE tracks SET nav_genre = :g, genre = COALESCE(:g, file_genre), nav_id = :n WHERE id = :id",
+                    conn.execute("UPDATE main.tracks SET nav_genre = :g, genre = COALESCE(:g, file_genre), nav_id = :n WHERE id = :id",
                                  {"g": genre, "n": nav_id, "id": track_id})
                     conn.execute("DELETE FROM sonic_similar WHERE track_id = ? AND ? IS NULL", (track_id, nav_id))
                     edits.overlay(conn, track_id)  # gatunek poprawiony przez administratora zostaje

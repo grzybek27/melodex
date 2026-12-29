@@ -51,7 +51,7 @@ def register(app: FastAPI) -> None:
                 conn.execute("DELETE FROM stats_backup")
                 conn.execute("INSERT INTO stats_backup(track_id, plays, downloads, at) "
                              f"SELECT id, plays * :p, downloads * :d, :at FROM tracks WHERE {dirty}", {**chosen, "at": utcnow()})
-                conn.execute("UPDATE tracks SET plays = CASE WHEN :p THEN 0 ELSE plays END, "
+                conn.execute("UPDATE main.tracks SET plays = CASE WHEN :p THEN 0 ELSE plays END, "
                              f"downloads = CASE WHEN :d THEN 0 ELSE downloads END WHERE {dirty}", chosen)
                 trends.reset(conn, req.plays, req.downloads)
             return out(conn)
@@ -60,7 +60,7 @@ def register(app: FastAPI) -> None:
     def undo_stats(conn=Depends(get_conn)):
         with db.transaction(conn):
             # Dodajemy, a nie przywracamy: odsłuchy i pobrania zebrane po czyszczeniu zostają.
-            cur = conn.execute("UPDATE tracks SET plays = tracks.plays + b.plays, downloads = tracks.downloads + b.downloads "
+            cur = conn.execute("UPDATE main.tracks SET plays = tracks.plays + b.plays, downloads = tracks.downloads + b.downloads "
                                "FROM stats_backup b WHERE b.track_id = tracks.id")
             if cur.rowcount == 0:
                 raise HTTPException(409, "Nie ma czyszczenia, które można cofnąć")
