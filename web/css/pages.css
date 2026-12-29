@@ -32,7 +32,10 @@
 /* Zgody (components/consents.js) */
 .consents .check-row { padding: var(--s-2) 0; }
 .consent a, .consents > p a { color: var(--accent-soft); text-decoration: underline; text-underline-offset: 3px; }
-.consent-text { max-height: min(38vh, 360px); margin: var(--s-2) 0; padding: var(--s-3) var(--s-4); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.consent-text { max-height: min(30vh, 320px); margin: var(--s-2) 0; padding: var(--s-3) var(--s-4); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.consent .check-row b { display: inline; }
+.consent .field-error { margin: 0; }
+.consent-text + .consent .check-row { padding-bottom: var(--s-1); }
 .consents h3 { margin: var(--s-4) 0 0; font-size: 16px; }
 .consents > .actions-inline { margin-top: var(--s-4); }
-@media (max-width: 767px) { .consent .check-row { min-height: 44px; } }
+@media (max-width: 767px) { .consent .check-row { min-height: 44px; } .consent-text { max-height: 26vh; } }
