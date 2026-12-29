@@ -277,13 +277,18 @@ textarea.field:focus-visible { box-shadow: 0 0 0 3px var(--glow); }
 .speaker-status { display: flex; align-items: flex-start; gap: var(--s-3); max-width: 820px; margin: var(--s-3) 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--radius); }
 .speaker-status > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .speaker-status :is(b, .muted) { display: block; }
+.speaker-status .muted { color: var(--text-2); }
 .speaker-status .btn { flex: none; }
 .speaker-dot { flex: none; width: 12px; height: 12px; margin-top: 5px; border-radius: 50%; background: var(--text-3); }
-.speaker-status[data-kind="ok"] .speaker-dot { background: var(--ok); }
+.speaker-status[data-kind="ok"] .speaker-dot { background: var(--accent-2-soft); }
 .speaker-status[data-kind="warn"] .speaker-dot { background: var(--warn); }
 .speaker-status[data-kind="bad"] .speaker-dot { background: var(--danger); }
 .speaker-status:is([data-kind="warn"], [data-kind="bad"]) { background: var(--note-warn-bg); }
-@media (max-width: 767px) { .speaker-status .btn { min-height: 44px; } }
+@media (max-width: 767px) {
+  .speaker-status { flex-wrap: wrap; }
+  .speaker-status > div { flex: 1 1 calc(100% - 12px - var(--s-3)); max-width: calc(100% - 12px - var(--s-3)); }
+  .speaker-status .btn { min-height: 44px; margin-left: calc(12px + var(--s-3)); }
+}
 @media (forced-colors: active) { .speaker-dot { forced-color-adjust: none; } }
 .speaker-song { margin-top: var(--s-3); overflow-wrap: anywhere; }
 .speaker-progress { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-2) 0 var(--s-3); }

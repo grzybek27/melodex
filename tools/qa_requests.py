@@ -1,6 +1,8 @@
 """Zgłoszenia brakujących utworów na atrapie: gość, zwykłe konto i administrator."""
 from playwright.sync_api import expect
 
+from qa_ending import looks
+
 NONE = "/?mock=1#/?q=P%C3%B3%C5%82nocny+Peron+-+Latarnie"
 CALL = """async ([method, path, body]) => { const { mockFetch } = await import(new URL('mock.js', document.querySelector('script[type=module]').src).href);
     const r = await mockFetch(path, { method, body: body && JSON.stringify(body) }); if (!r.ok) throw new Error(path + r.status); }"""
@@ -207,8 +209,9 @@ def _status(page, q, name):
         page.evaluate("s => sessionStorage.setItem('mock-speaker', s)", state)
         q.tid(card, "speaker-check").click(); expect(box).to_contain_text(text)
         box.screenshot(path=q.OUT / f"naglosnienie-{name}-{state}.png")
-    q.check("Ostatnio odpowiedział" in box.inner_text() and tid("speaker-status-where").first.is_hidden(), f"{name}: brak połączenia mówi, kiedy odtwarzacz ostatnio odpowiadał")
+    q.check("Ostatnio odpowiedział" in box.inner_text() and q.tid(card, "speaker-status-where").is_hidden(), f"{name}: brak połączenia mówi, kiedy odtwarzacz ostatnio odpowiadał")
     _look(page, q, name, "status nagłośnienia", "9-status")
+    looks(page, q, name, "naglosnienie", "[data-testid=settings-speaker] [data-testid=speaker-status]")
     page.evaluate("() => sessionStorage.removeItem('mock-speaker')"); q.tid(card, "speaker-check").click(); expect(box).to_contain_text("Gotowe do grania")
     q.check(box.get_attribute("data-kind") == "ok", f"{name}: po naprawie status wraca do normy")
 
