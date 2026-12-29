@@ -35,6 +35,7 @@ class Features(BaseModel):
     voice: bool | None = None
     labels: bool | None = None
     tv: bool | None = None
+    loops: bool | None = None
 
 
 class Schedule(BaseModel):

@@ -80,6 +80,7 @@ def collect(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
         "historia": rows(_tracks("history", "CASE x.kind WHEN 'play' THEN 'odtworzenie' ELSE 'pobranie' END AS rodzaj, x.at AS kiedy, x.seconds AS sekund", "x.user_id = ? ORDER BY x.id DESC")),
         "oceny": rows(_tracks("ratings", "x.value AS ocena", "x.user_id = ?")),
         "tonacje": rows(_tracks("user_keys", "x.semitones AS poltony", "x.user_id = ?")),
+        "fragmenty": rows(_tracks("loops", "x.name AS nazwa, x.start_sec AS od_sekundy, x.end_sec AS do_sekundy, x.tempo AS tempo_procent, x.created_at AS kiedy", "x.user_id = ? ORDER BY x.track_id, x.start_sec")),
         "glos": one("SELECT low AS najnizszy_midi, high AS najwyzszy_midi, at AS kiedy FROM user_voice WHERE user_id = ?"),
         "komentarze": [{"kiedy": c["created_at"], "utwor": _name(conn, c["track_id"]) if c["track_id"] else None, "lista": c["list_name"], "tresc": c["text"]} for c in conn.execute(
             "SELECT c.*, (SELECT name FROM lists WHERE id = c.list_id) AS list_name FROM comments c WHERE c.user_id = ? ORDER BY c.id", (me,)).fetchall()],

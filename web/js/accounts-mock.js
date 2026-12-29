@@ -22,6 +22,7 @@ import { stageFetch, stageFields } from './stage-mock.js';
 import { liveFetch, liveEntries, liveOptions, liveRefusal, LIVE_PATHS } from './live-mock.js';
 import { deleteToTrash, trashFetch, trashOn, TRASH_PATHS } from './list-trash-mock.js';
 import { watchesFetch, watchCount, watchLibrary, watchOptions, WATCH_PATHS } from './watches-mock.js';
+import { LOOP_PATHS, loopsFetch } from './loops-mock.js';
 import { myVoice } from './voice-mock.js';
 import { previewFetch, previewOut, shownAs } from './preview-mock.js';
 
@@ -86,9 +87,9 @@ export function takeDownloads(items, check = false) {
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true, tv: true };
-const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels', 'tv']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
-export const offered = (f) => (f !== 'voice' || switches.pitch) && (f !== 'tv' || switches.karaoke || isAdmin()) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels'].includes(f) || (f === 'stage' ? signedIn() : canDownload())) && switches[f]));
+export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true, tv: true, loops: true };
+const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels', 'tv', 'loops']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
+export const offered = (f) => (f !== 'voice' || switches.pitch) && (f !== 'loops' || (signedIn() && (switches.tempo || isAdmin()))) && (f !== 'tv' || switches.karaoke || isAdmin()) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels'].includes(f) || (f === 'stage' ? signedIn() : canDownload())) && switches[f]));
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(me() && db.dataExport !== false ? ['my-data'] : []), ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? [...missingFeatures(db, isAdmin()), ...reportFeatures(db, me())] : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, helper: isHelper(u), can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar', 'sex', 'violence', 'drugs', 'alcohol', 'hate', 'selfharm'] });
@@ -225,6 +226,7 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
 
   if (at('GET', '/api/me/library')) return json({ favorites: fav.filter((i) => getTrack(i.track_id)).map((i) => i.track_id), lists: mine().map(summary), ...(STAGE < 4 ? {} : { ...libraryExtras(db, u), watches: watchLibrary(db, u.id), voice: db.voices?.[u.id] || null }) });
   if (path === '/api/me/voice') return done(myVoice({ method, body, voices: db.voices ||= {}, user: u.id, allowed: offered('voice'), json, err, empty }));
+  if (LOOP_PATHS.test(path)) return done(loopsFetch({ path, method, body, all: db.loops ||= [], user: u.id, allowed: offered('loops'), getTrack, newId: () => db.nextId++, json, err, empty }));
   if (at('GET', '/api/me/favorites')) return json({ items: fav.filter((i) => !unseen(i.track_id)).map(outItem), unavailable: away(fav) });
   if ((m = match('PUT', /^\/api\/me\/favorites\/(\d+)$/))) {
     if (!getTrack(+m[1])) return err(404, 'Nie znaleziono utworu');

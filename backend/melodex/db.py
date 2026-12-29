@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 44
+SCHEMA_VERSION = 46
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -635,6 +635,20 @@ CREATE TABLE IF NOT EXISTS tidy_skips (
     title    TEXT NOT NULL,
     PRIMARY KEY (track_id, artist, title)
 ) WITHOUT ROWID;
+
+-- v46: zapisane fragmenty (loops.py). track_id bez klucza obcego: utwór, który zniknął, może wrócić.
+CREATE TABLE IF NOT EXISTS loops (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id   INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    start_sec  REAL NOT NULL,
+    end_sec    REAL NOT NULL,
+    tempo      INTEGER NOT NULL,          -- procent
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_loops_user ON loops(user_id, track_id);
+CREATE INDEX IF NOT EXISTS ix_loops_track ON loops(track_id);
 """
 
 

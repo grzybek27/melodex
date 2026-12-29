@@ -273,7 +273,8 @@ class Player extends EventTarget {
   }
   setLoop(loop, id) {
     if (id !== this._toolsId) return;
-    this.loop = loop && { start: loop.start, end: Math.min(loop.end, this.duration - 0.15) }; // zdarzenie „ended” przerwałoby pętlę
+    const end = loop && Math.min(loop.end, (this.duration || Infinity) - 0.15); // zdarzenie „ended” przerwałoby pętlę
+    this.loop = loop && end > loop.start ? { start: loop.start, end } : null;
     this._watch();
   }
   /** `timeupdate` przychodzi co ok. 250 ms, za rzadko na równą pętlę. */

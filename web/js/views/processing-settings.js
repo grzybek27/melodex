@@ -18,6 +18,7 @@ const FEATURES = [
   ['matching', 'Co pasuje do tego utworu', 'Podpowiedzi na stronie utworu, co zagrać następne: zgodna tonacja i podobne tempo. Dla wszystkich, także bez konta.'],
   ['labels', 'Etykiety', 'Własne oznaczenia utworów, np. „wesele”: kafelki na stronie głównej, filtr i znaczki na stronie utworu. Dla wszystkich, także bez konta. Po wyłączeniu widzisz je tylko Ty, a układasz je w Bibliotece.'],
   ['tempo', 'Pętla i tempo dla użytkowników', 'Powtarzanie wybranego fragmentu i wolniejsze lub szybsze granie bez zmiany tonacji.'],
+  ['loops', 'Zapisane fragmenty dla użytkowników', 'Klient nadaje nazwę zaznaczonej pętli, np. „Refren”, i wraca do niej jednym kliknięciem, w zapisanym tempie. Działa razem z pętlą i tempem. Po wyłączeniu nic nie przepada.'],
   ['metronome', 'Metronom i odliczanie dla użytkowników', 'Stukanie w rytm utworu i takt odliczania przed startem. Rytm liczy się dopiero przy pierwszym użyciu, około minuty na utwór.'],
   ['mixer', 'Mikser dla użytkowników', 'Jeden suwak: od samego wokalu, przez całość, do samego podkładu. Działa dla utworów już rozdzielonych.'],
   ['karaoke', 'Karaoke dla użytkowników', 'Podkład i duży tekst na ekranie. Użytkownicy widzą wtedy cały tekst piosenki, a teksty chroni prawo autorskie.'],

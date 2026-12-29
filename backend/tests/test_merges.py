@@ -26,7 +26,7 @@ def run(c, sql, *args):
 def dump(c):
     """Wszystko, co scalenie przenosi, bez kolejności wierszy."""
     out = {}
-    for table in ("favorites", "list_items", "ratings", "user_keys", "pack_items", "history", "comments", "requests", "support_threads", "track_reports", "track_labels", "daily_tracks", "track_merges", "artist_merges", "follows"):
+    for table in ("favorites", "list_items", "ratings", "user_keys", "pack_items", "history", "comments", "requests", "support_threads", "track_reports", "loops", "track_labels", "daily_tracks", "track_merges", "artist_merges", "follows"):
         out[table] = sorted(map(repr, (tuple(r) for r in query(c, f"SELECT * FROM {table}"))))
     out["tracks"] = [tuple(r) for r in query(c, "SELECT id, artist, main_artist, own_artist, sort_artist, plays, downloads, rating_count, rating_avg, rating_score FROM tracks ORDER BY id")]
     return out
@@ -69,6 +69,7 @@ def test_copy_disappears_and_everything_moves_and_comes_back(shop):
     run(shop, "UPDATE tracks SET plays = 10, downloads = 4 WHERE id = ?", b)
     run(shop, "INSERT INTO daily_tracks VALUES('2026-01-01', ?, 3, 1, 1), ('2026-01-01', ?, 7, 2, 4), ('2026-01-02', ?, 3, 0, 0)", a, b, b)
     run(shop, "INSERT INTO history(user_id, track_id, kind, at) VALUES(?, ?, 'play', '2026-01-01T00:00:00Z')", ola.user["id"], b)
+    assert ola.post(f"/api/me/loops/{b}", json={"name": "Refren", "start": 0, "end": 1}).status_code == 201
     assert ola.post(f"/api/tracks/{b}/reports", json={"kind": "lyrics"}).status_code == 204
     before, everyone = dump(shop), seen(shop)
 
@@ -81,6 +82,7 @@ def test_copy_disappears_and_everything_moves_and_comes_back(shop):
     assert [tuple(r) for r in query(shop, "SELECT day, plays, demos, downloads FROM daily_tracks WHERE track_id = ? ORDER BY day", a)] == [("2026-01-01", 10, 3, 5), ("2026-01-02", 3, 0, 0)]
     assert [tuple(r) for r in query(shop, "SELECT rating_count, rating_avg FROM tracks WHERE id = ?", a)] == [(2, 3.5)]       # Ewa oceniła oba: liczy się ocena głównego
     assert [x["track_id"] if "track_id" in x else x["track"]["id"] for x in ola.get(f"/api/lists/{lst['id']}").json()["items"]] == [a]
+    assert [x["name"] for x in ola.get(f"/api/me/loops/{a}").json()["items"]] == ["Refren"]
     assert [x["track"]["id"] for x in shop.get("/api/settings/reports").json()["items"]] == [a]
     shown = ola.get(f"/api/lists/{both['id']}").json()
     assert len(shown["items"]) == 1 and "ukryt" not in str(shown).lower() and shown["track_count"] == 1

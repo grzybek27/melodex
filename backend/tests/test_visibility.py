@@ -82,6 +82,7 @@ def everywhere(shop):
         assert c.put(f"/api/tracks/{t}/rating", json={"value": 5}).status_code == 200
         assert c.post(f"/api/tracks/{t}/comments", json={"text": "Dobre."}).status_code == 201
         assert c.put(f"/api/me/keys/{t}", json={"semitones": 2}).status_code in (200, 204)
+        assert c.post(f"/api/me/loops/{t}", json={"name": "Wejście", "start": 0, "end": 1}).status_code == 201
         assert c.post(f"/api/tracks/{t}/play").status_code == 204
         assert c.post("/api/me/listened", json={"track_id": t, "seconds": 60}).status_code == 204
         assert c.put("/api/me/following", params={"artist": SECRET["artist"]}).status_code == 204
@@ -123,7 +124,7 @@ def test_hidden_track_is_nowhere(shop, everywhere, who, state):
     assert set_to(shop, [t], state, **({"groups": [group]} if state == "groups" else {})) == {"changed": 1, "premiere": None}
     c = ola if who == "user" else other(shop) if who == "guest" else make_user(shop, KASIA, helper=True, can_download=True)
     real = {"track_id": t, "list_id": ola.list["id"], "token": ola.token, "pack_id": ola.pack, "user_id": ola.user["id"], "semitones": 2, "stem": "vocals", "name": "0v0i100", "kind": "logo",
-            "slug": "nie-ma", "thread_id": 1, "session_id": 1, "entry_id": 1, "comment_id": 1, "request_id": 1, "item_id": 1, "code_id": 1, "group_id": 1, "page_id": 1, "version": 1, "broadcast_id": 1, "key": "1_1", "watch_id": ola.watch}
+            "slug": "nie-ma", "thread_id": 1, "session_id": 1, "entry_id": 1, "comment_id": 1, "request_id": 1, "item_id": 1, "code_id": 1, "group_id": 1, "page_id": 1, "version": 1, "broadcast_id": 1, "key": "1_1", "watch_id": ola.watch, "loop_id": 1}
     rules = {x: kind for kind, items in ROUTES.items() for x in items}
     asked = 0
     for method, path in all_routes(shop.app):

@@ -42,6 +42,7 @@ def test_the_whole_account_in_one_file(admin, ola, ids):
     ola.post(f"/api/lists/{gone}/items", json={"track_ids": ids[:1]})
     ola.delete(f"/api/lists/{gone}")
     ola.put(f"/api/me/favorites/{ids[0]}")
+    ola.post(f"/api/me/loops/{ids[0]}", json={"name": "Refren", "start": 1, "end": 2.5, "tempo": 80})
     ola.post(f"/api/tracks/{ids[0]}/comments", json={"text": "=1+1 żółw"})
     ola.post("/api/me/listened", json={"track_id": ids[0], "seconds": 31})
     ola.post("/api/requests", json={"title": "Brakujący utwór", "note": "na sobotę"})
@@ -51,6 +52,7 @@ def test_the_whole_account_in_one_file(admin, ola, ids):
     got = json.loads(files["dane.json"])
     assert got["konto"]["email"] == "ola@example.com" and len(got["ulubione"]) == 1 and got["komentarze"][0]["tresc"] == "=1+1 żółw" and got["komentarze"][0]["utwor"]
     assert got["listy"][0]["nazwa"] == "Na wesele" and len(got["listy"][0]["utwory"]) == 2 and got["kosz_list"][0]["nazwa"] == "Stara lista" and len(got["kosz_list"][0]["utwory"]) == 1
+    assert [(x["nazwa"], x["od_sekundy"], x["do_sekundy"], x["tempo_procent"]) for x in got["fragmenty"]] == [("Refren", 1, 2.5, 80)] and got["fragmenty"][0]["tytul"]
     assert got["zgloszenia_utworow"][0]["dopisek"] == "na sobotę" and got["zalogowane_urzadzenia"] and got["sklep"]
     assert files["komentarze.csv"].startswith(b"\xef\xbb\xbf") and "\"'=1+1 żółw\"" in files["komentarze.csv"].decode("utf-8-sig") and "czytaj.txt" in files and "zgody.csv" not in files
     assert "password" not in files["dane.json"].decode() and "token" not in files["dane.json"].decode()

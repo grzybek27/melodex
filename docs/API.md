@@ -1252,6 +1252,20 @@ Trends = {
 - Pomiar na 124 fragmentach GTZAN, których sieć nie widziała w nauce: wynik dostaje 84%, uderzenia F1 0,93, początki taktów F1 0,87. Disco, pop i hip-hop powyżej 0,99, najsłabiej jazz, reggae i klasyka.
 - Strona stuka przez Web Audio w tym samym kontekście co odtwarzacz. Odliczanie to jeden takt przed najbliższym początkiem taktu; przesunięcie taktu wybrane przez słuchacza zostaje w jego przeglądarce.
 
+### Zapisane fragmenty
+
+Pętla z nazwą i tempem, zapisana na koncie. Widzi ją tylko właściciel. Zapis wymaga funkcji `tempo` i `loops` (administrator ma je zawsze); `loops` w `/api/auth/me` dostają konta z pełnym dostępem.
+Odczyt i usuwanie działają też po wyłączeniu funkcji. Po zniknięciu pliku fragmenty zostają i wracają razem z nim, a przy scalaniu utworów przechodzą na główny.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 👤 | `/api/me/loops/{track_id}` | `{"items":[Loop]}` w kolejności z utworu |
+| POST 👤 | `/api/me/loops/{track_id}` | `{"name","start","end","tempo"}` → `201` Loop; `409` po 50 fragmentach w utworze albo 5000 na koncie |
+| PUT 👤 | `/api/me/loops/{track_id}/{id}` | te same pola → Loop; `404`, gdy fragmentu już nie ma |
+| DELETE 👤 | `/api/me/loops/{track_id}/{id}` | `204`, także gdy go nie było |
+
+`Loop = {"id": 7, "name": "Refren", "start": 62.4, "end": 91.0, "tempo": 80}`: `start` i `end` w sekundach (przynajmniej pół sekundy), `tempo` w procentach od 50 do 150, bez podania 100. Nazwa do 60 znaków.
+
 ### Zgłaszanie pomyłek
 
 Zalogowany klient zgłasza na stronie utworu, co się nie zgadza. Sprawdza to administrator, samo zgłoszenie niczego w utworze nie zmienia. Klient ma wtedy w `features` (`GET /api/auth/me`) `track-reports`.
@@ -1511,7 +1525,7 @@ Kończy się, gdy zajęte jest 95% `kept_limit_mb` albo na dysku zostaje mniej n
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true, "metronome": true,
-               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true, "labels": true, "tv": true},
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true, "labels": true, "tv": true, "loops": true},
                // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean, matching, voice i labels także gości
                // (administrator ma je zawsze, a voice, gdy działa pitch); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once

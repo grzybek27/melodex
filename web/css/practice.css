@@ -5,6 +5,14 @@
 .practice .label, .mix-part .label { margin: 0; }
 .practice .range { width: 140px; }
 .practice-value { min-width: 42px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.saved-loops { flex: 1 0 100%; }
+.loop-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); min-width: 0; max-width: 100%; }
+.loop-chips .chip { padding-right: var(--s-3); }
+.loop-chips .chip span:first-child { max-width: 260px; }
+.loop-chips .chip[aria-pressed="true"] { background: var(--surface-4); border-color: var(--accent-2-soft); }
+.loop-when { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.loop-form { display: flex; flex-wrap: wrap; gap: var(--s-2); min-width: 0; max-width: 100%; }
+.loop-form .field { width: 220px; max-width: 100%; }
 .practice-text { font-size: 13px; color: var(--text-2); }
 [data-testid="metronome"] .label { display: inline-flex; align-items: center; gap: var(--s-2); }
 [data-testid="metronome"] .label .ico { width: 18px; height: 18px; }
@@ -53,6 +61,8 @@
   .practice .range { flex: 1; min-width: 120px; height: 44px; }
   .practice .btn, .mix-tools .btn, .mix-tools .field, .karaoke .modal-foot .field { min-height: 44px; }
   .practice-group { width: 100%; }
+  .loop-form { width: 100%; }
+  .loop-form .field { flex: 1 1 100%; min-height: 44px; }
   .mix-part .range, .karaoke .range { height: 44px; }
   .karaoke .modal-foot .icon-btn, .karaoke .modal-foot .play-btn { width: 44px; height: 44px; }
   .mixer .segmented { display: flex; flex: 1 1 100%; }

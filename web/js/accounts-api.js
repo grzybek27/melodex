@@ -130,6 +130,11 @@ export const accounts = {
   /** Skrajne dźwięki głosu jako numery MIDI. */
   saveVoice: ({ low, high }) => req('/api/me/voice', json('PUT', { low, high })),
   forgetVoice: () => req('/api/me/voice', { method: 'DELETE' }),
+  /** Zapisane fragmenty utworu: {items: [{id, name, start, end, tempo}]}; tempo w procentach. */
+  loops: (id, signal) => req(`/api/me/loops/${id}`, { signal }),
+  addLoop: (id, d) => req(`/api/me/loops/${id}`, json('POST', d)),
+  changeLoop: (id, loop, d) => req(`/api/me/loops/${id}/${loop}`, json('PUT', d)),
+  removeLoop: (id, loop) => req(`/api/me/loops/${id}/${loop}`, { method: 'DELETE' }),
   rememberKey: (id, semitones) => req(`/api/me/keys/${id}`, semitones ? json('PUT', { semitones }) : { method: 'DELETE' }),
 
   // ---------- etap 4: oceny, komentarze, poczta ----------

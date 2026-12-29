@@ -3,12 +3,13 @@ import { h, fmtTime } from '../util.js';
 import { icon } from './icons.js';
 import { bpmText } from './bpm.js';
 import { player } from '../player.js';
+import { savedLoops } from './saved-loops.js';
 
 const MIN = 50, MAX = 150, STEP = 5;
 const MIN_LOOP = 0.5;
 
-/** practicePanel(t, {onLoop({start, duration}|null), hidden()}) -> {el, refresh(), destroy()} */
-export function practicePanel(t, { onLoop, hidden }) {
+/** practicePanel(t, signal, {onLoop({start, duration}|null), hidden(), saving}) -> {el, refresh(), destroy()}; `saving`: czy ta osoba może zapisywać fragmenty */
+export function practicePanel(t, signal, { onLoop, hidden, saving }) {
   let from = null, to = null;
   const mine = () => player.current?.id === t.id && !player.demo;
   const button = (label, testid, onClick, props = {}, ...kids) => {
@@ -38,9 +39,21 @@ export function practicePanel(t, { onLoop, hidden }) {
   const off = button('Wyłącz', 'loop-off', () => { from = to = null; apply(); start.focus(); }, {}, icon('close'));
   const apply = () => { player.setLoop(from != null && to != null ? { start: from, end: to } : null, t.id); refresh(); };
 
+  /** Zapisany fragment: gra od swojego początku, w swoim tempie i w tej wersji utworu, która teraz gra. */
+  const use = (l) => {
+    from = l.start; to = l.end;
+    player.setRate(l.tempo / 100, t.id);
+    const here = mine();
+    if (here) player.seek(from); else player.playTrack(t, from, { whole: true });
+    apply();
+    if (here && !player.active) player.resume();
+  };
+  const saved = saving ? savedLoops(t, signal, { use, rest: () => (start.disabled ? rate : start).focus(),
+    now: () => (from != null && to != null ? { start: from, end: to, tempo: Math.round(player.rateOf(t.id) * 100) } : null) }) : null;
+
   const el = h('div.practice', { testid: 'practice', role: 'group', 'aria-label': 'Pętla i tempo' },
     h('div.practice-group', h('span.label', { text: 'Tempo' }), rate, shown, reset),
-    h('div.practice-group', h('span.label', { text: 'Pętla' }), start, end, off, text));
+    h('div.practice-group', h('span.label', { text: 'Pętla' }), start, end, off, text), saved?.el);
 
   function refresh() {
     el.hidden = hidden();
@@ -53,6 +66,7 @@ export function practicePanel(t, { onLoop, hidden }) {
     off.hidden = from == null && to == null;
     text.textContent = from != null && to != null ? `${fmtTime(from)}–${fmtTime(to)}` : from != null ? `Od ${fmtTime(from)}, teraz wybierz koniec`
       : playing ? 'Kliknij w chwili, od której i do której ma się powtarzać' : 'Włącz utwór, żeby zaznaczyć fragment';
+    saved?.refresh();
     onLoop(!el.hidden && from != null ? { start: from, duration: (to ?? from) - from } : null);
   }
   const onTrack = () => { if (player.current && player.current.id !== t.id) from = to = null; refresh(); }; // po zatrzymaniu pętla zostaje, tak jak w odtwarzaczu
