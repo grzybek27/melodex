@@ -28,8 +28,8 @@ LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "metronome": True, "
             "stage": True, "stage_text": False,
             "clean": True, "cleanmix": True,      # clean: odtwarzanie bez niepożądanych treści, cleanmix: pobieranie bez niepożądanych treści
             "matching": True,                     # „Co pasuje do tego utworu”
-            "labels": True,                       # własne etykiety; bez nich słuchacz nie zobaczy ich nigdzie (labels.hide_all)
-            "voice": True}                        # Tonacja do mojego głosu; bez zmiany tonacji nie ma czego dopasować
+            "voice": True,                        # Tonacja do mojego głosu; bez zmiany tonacji nie ma czego dopasować
+            "labels": True}                       # własne etykiety; bez nich słuchacz nie zobaczy ich nigdzie (labels.hide_all)
 ANY_ACCOUNT = {"stage"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu
 EVERYONE = {"clean", "matching", "voice", "labels"}     # z LISTENER: także bez konta. clean dotyczy też dema, matching to tylko lista utworów, a voice dwie liczby
 SCHEDULE = {"when": "off", "at": "01:00", "day": 0, "date": None, "until": None, "scope": "new", "tasks": list(DEFAULT_TASKS)}
