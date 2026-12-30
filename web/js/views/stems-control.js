@@ -184,7 +184,7 @@ export function stemsCards(signal, onUnauthorized) {
       const drop = h('button.btn', { type: 'button', testid: `model-remove-${m.id}`, 'aria-label': `Usuń model ${m.name}`, on: { click: () => confirmDialog({ title: `Usunąć model ${m.name}?`, label: 'Usuń model',
         text: `Zwolni to ${fmtSize(m.size)} na dysku kontenera. Gotowe ścieżki i teksty zostają, a model możesz pobrać ponownie.`,
         run: async () => { await api.stemsModelRemove(m.id); toast('Usunięto model', { type: 'ok' }); refresh(); } }) } }, icon('trash'), 'Usuń');
-      what.append(`${m.kind === 'lyrics' ? LYRICS[m.id] || 'Rozpoznaje teksty.' : 'Rozdziela wokal i podkład.'} ${m.author}, licencja ${m.license}, ${fmtSize(m.size)}. `,
+      what.append(`${m.kind === 'lyrics' ? LYRICS[m.id] || 'Rozpoznaje teksty.' : m.kind === 'instruments' ? 'Usuwa perkusję albo bas.' : 'Rozdziela wokal i podkład.'} ${m.author}, licencja ${m.license}, ${fmtSize(m.size)}. `,
         h('a', { href: m.source_url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Źródło modelu ${m.name}`, text: 'Źródło' }));
       const li = h('li', { testid: `model-${m.id}` }, h('div.model-main', h('b', { text: m.name }), what, progress, text), h('div.model-acts', get, stop, drop));
       rows.set(m.id, (x) => {

@@ -23,7 +23,7 @@ READS = frozenset({"GET", "HEAD", "OPTIONS"})
 # Zlecenia bez śladu na koncie (gotowy plik służy wszystkim) i wyjście z podglądu.
 WORKS = frozenset({
     ("PUT", "/api/preview"), ("DELETE", "/api/preview"), ("POST", "/api/auth/logout"), ("POST", "/api/admin/logout"),
-    ("POST", "/api/tracks/{track_id}/demo"), ("POST", "/api/tracks/{track_id}/pitch"), ("POST", "/api/tracks/{track_id}/stems"),
+    ("POST", "/api/tracks/{track_id}/demo"), ("POST", "/api/tracks/{track_id}/pitch"), ("POST", "/api/tracks/{track_id}/stems"), ("POST", "/api/tracks/{track_id}/instruments"),
     ("POST", "/api/tracks/{track_id}/arranged"), ("POST", "/api/tracks/{track_id}/retimed"),
     ("POST", "/api/tracks/{track_id}/mixes"), ("POST", "/api/tracks/{track_id}/clean"), ("POST", "/api/download/zip"),
     ("POST", "/api/lists/match"), ("POST", "/api/lists/paste"), ("POST", "/api/lists/{list_id}/smart-order"), ("POST", "/api/live-lists/preview"),

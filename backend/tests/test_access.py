@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
-from melodex import access, demo, helpers, mixes
+from melodex import access, demo, helpers, mixes, processing
 from test_accounts import OLA, accounts, admin, make_user, me, other  # noqa: F401 — fixtures
 from test_api import PASSWORD, by_title, client, library, tracks  # noqa: F401 — fixtures
 
@@ -32,7 +32,7 @@ ROUTES = {
              "GET /api/digest/unsubscribe/{token}", "POST /api/digest/unsubscribe/{token}"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
-             f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
+             f"GET {T}/pitch/{{semitones}}/download", f"POST {T}/stems", f"GET {T}/instruments", f"POST {T}/instruments", f"GET {T}/instruments/{{name}}/stream", f"GET {T}/instruments/{{name}}/download", f"GET {T}/stems/{{stem}}/stream", f"GET {T}/stems/{{stem}}/download",
              f"GET {T}/stems/mix/stream", f"GET {T}/stems/mix_level/stream", f"GET {T}/karaoke", f"GET {T}/beats", f"POST {T}/retimed", f"GET {T}/retimed/{{name}}", f"GET {T}/retimed/{{name}}/stream", f"GET {T}/retimed/{{name}}/file", f"POST {T}/arranged", f"GET {T}/arranged/{{name}}", f"GET {T}/arranged/{{name}}/stream", f"GET {T}/arranged/{{name}}/file", f"POST {T}/mixes", f"GET {T}/mixes/{{name}}", f"GET {T}/mixes/{{name}}/file",
              f"GET {T}/mixes/{{name}}/stream", f"POST {T}/clean"],
     "user": ["PUT /api/auth/password", "GET /api/me/library", "GET /api/me/favorites", "PUT /api/me/favorites/{track_id}",
@@ -162,6 +162,11 @@ def shop(admin, monkeypatch):
     monkeypatch.setattr(state.stems, "status", lambda: {"mix": True})
     monkeypatch.setattr(state.stems, "job", lambda track: job)
     monkeypatch.setattr(state.stems, "order", lambda track, model=None, again=False: job)
+    without = {**job, "files": {s: {"size": len(STEM), "ext": "mp3"} for s in ("no_drums", "no_bass")}}
+    monkeypatch.setattr(state.stems, "instruments", lambda track: without)
+    monkeypatch.setattr(state.stems, "order_instruments", lambda track: without)
+    with accounts.db.closing(accounts.db.connect(admin.app_settings.db_path)) as conn:
+        processing.set_features(conn, {"instruments": True})
     monkeypatch.setattr(state.stems, "open_file", lambda *a: (200, {"content-type": "audio/mpeg"}, iter([STEM])))
     admin.track, admin.path = t, row["path"]
     with open(row["path"], "rb") as f:
@@ -170,7 +175,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, version=999, label_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, loop_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="0-" + "0" * 16 if "/arranged/" in path else "0-900" if "/retimed/" in path else "0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, version=999, label_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, loop_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="no_bass" if "/instruments/" in path else "0-" + "0" * 16 if "/arranged/" in path else "0-900" if "/retimed/" in path else "0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"parts": [[0, 1]]} if path.endswith("/arranged") else {"speed": 90} if path.endswith("/retimed") else {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 
@@ -467,3 +472,14 @@ def test_own_mix_follows_admin_switch(shop):
     assert codes(full) == [allowed[0], 403]
     for c in (demo_only, guest):
         assert codes(c) == [403, 403] and c.get(f"/api/tracks/{tid}/mixes/2").status_code == 403 and "mixdown" not in me(c)["features"]
+
+
+def test_versions_without_an_instrument_need_full_access(shop):
+    url = f"/api/tracks/{shop.track['id']}/instruments"
+    full, demo_only, guest = make_user(shop, can_download=True), make_user(shop, {**OLA, "email": "druga@example.com"}), TestClient(shop.app)
+    for c in (demo_only, guest):
+        assert "instruments" not in me(c)["features"] and [c.get(url).status_code, c.post(url).status_code, c.get(f"{url}/no_bass/download").status_code] == [403] * 3
+    assert "instruments" in me(full)["features"] and full.get(url).json()["can_order"] is False and full.post(url).status_code == 403
+    assert full.get(f"{url}/no_bass/stream").status_code == 200
+    shop.put("/api/settings/stems", json={"access": "everyone"})
+    assert full.post(url).status_code == 200

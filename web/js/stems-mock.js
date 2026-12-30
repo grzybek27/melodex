@@ -10,6 +10,7 @@ export const STEMS_WORKER = {
   model: { name: 'Mel-Band RoFormer', author: 'Kimberley Jensen', license: 'MIT', source_url: `${hf}KimberleyJSN/melbandroformer`, ready: true },
   models: [model('kim', 'stems', 'Mel-Band RoFormer', 'Kimberley Jensen', 'MIT', 'KimberleyJSN/melbandroformer', 913106900, true, true),
     model('duality', 'stems', 'Mel-Band RoFormer Duality', 'Aname-Tommy', 'Apache-2.0', 'Aname-Tommy/Mel-Band-Roformer_Duality', 913043907, false, false),
+    model('scformer', 'instruments', 'SC-Former Small', 'ZFTurbo', 'MIT', '', 40268927, new URLSearchParams(location.search).get('instr') !== 'model', false),
     model('cohere', 'lyrics', 'Cohere Transcribe 2.0', 'Cohere', 'Apache-2.0', 'CohereLabs/cohere-transcribe-2.0', 2352361856, true, true),
     model('whisper', 'lyrics', 'Whisper large-v3', 'OpenAI', 'MIT', 'openai/whisper-large-v3', 3090835702, true, false)],
   system: { cpus: 4, cpu: 0.42, memory: { total: 8589934592, available: 7900000000 }, disk: { total: 21474836480, free: 17000000000 } },
@@ -37,7 +38,7 @@ function build(tracks) {
   return Array.from({ length: 30 }, (_, i) => {
     const t = tracks[i % tracks.length], gone = i === 3;
     return { key: `${t.id}_${i + 1}`, track_id: gone ? null : t.id, title: gone ? 'Usunięty utwór' : t.title, artist: t.artist, cover_url: gone ? null : t.cover_url, part: i === 2, current: i !== 2 && !gone,
-      duration: t.duration || 200, size: 48e6 + i * 1e6, model: choiceName('kim'), model_id: 'kim', level: i % 4 !== 1, created: new Date(Date.now() - (i + 1) * 5 * 3600e3).toISOString(), used: new Date(Date.now() - i * 3600e3).toISOString() };
+      duration: t.duration || 200, size: 48e6 + i * 1e6, model: choiceName('kim'), model_id: 'kim', level: i % 4 !== 1, instruments: i % 5 === 0, created: new Date(Date.now() - (i + 1) * 5 * 3600e3).toISOString(), used: new Date(Date.now() - i * 3600e3).toISOString() };
   });
 }
 

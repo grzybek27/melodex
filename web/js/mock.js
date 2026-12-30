@@ -19,6 +19,7 @@ import { fold } from './util.js';
 import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads, previewed } from './accounts-mock.js';
 import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
+import { instrumentsFetch } from './instruments-mock.js';
 import { STEMS_WORKER, choiceName, stemsChoices, stemsFetch, stemsStatus } from './stems-mock.js';
 import { dashboard } from './dashboard-mock.js';
 import { firstStepsFetch } from './first-steps-mock.js';
@@ -612,6 +613,11 @@ export async function mockFetch(input, init = {}) {
       return json(stemJob(t), 202);
     }
     return json(stemJob(t));
+  }
+  if ((m = /^\/api\/tracks\/(\d+)\/instruments$/.exec(path))) {
+    const t = visibleTracks().find((x) => x.id === Number(m[1]));
+    return !switches.instruments ? err(404, 'Wersje bez perkusji i bez basu są wyłączone') : !t ? err(404, 'Nie znaleziono utworu.')
+      : instrumentsFetch({ t, method, can: isAdmin() || state.stems.access === 'everyone', minutes: state.stems.max_minutes, json, err });
   }
   if ((m = /^\/api\/tracks\/(\d+)\/karaoke$/.exec(path))) {
     if (!offered('karaoke')) return err(403, 'Karaoke jest wyłączone');

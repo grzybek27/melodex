@@ -1,7 +1,7 @@
 // Atrapa podglądu jako klient (docs/API.md, /api/preview). Woła ją accounts-mock.js i mock.js; reguły jak w backend/melodex/preview.py.
 import { joinGroup } from './users-mock.js';
 
-const WORKS = /^\/api\/(preview|(auth|admin)\/logout|tracks\/\d+\/(demo|pitch|stems|mixes|clean)|download\/zip|lists\/match|live-lists\/preview)$/;
+const WORKS = /^\/api\/(preview|(auth|admin)\/logout|tracks\/\d+\/(demo|pitch|stems|instruments|mixes|clean)|download\/zip|lists\/match|live-lists\/preview)$/;
 const QUIET = /^\/api\/(tracks\/\d+\/play|me\/(listened|(following|watches|requests)\/seen)|search\/missing)$/;
 
 /** Zmyślone konto zamiast administratora `real`; null = gość. */

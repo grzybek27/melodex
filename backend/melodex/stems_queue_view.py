@@ -33,11 +33,11 @@ REASONS = {
     "space": "Zabrakło miejsca na dysku kontenera separacji. Usuń gotowe ścieżki albo powiększ dysk.",
     "timeout": "Praca trwała zbyt długo i została przerwana.",
 }
-FAILED = {"stems": "Nie udało się rozdzielić utworu.", "lyrics": "Nie udało się rozpoznać tekstu."}
+FAILED = {"stems": "Nie udało się rozdzielić utworu.", "lyrics": "Nie udało się rozpoznać tekstu.", "instruments": "Nie udało się usunąć instrumentów."}
 
 
 class Ref(BaseModel):
-    kind: Literal["stems", "lyrics"]
+    kind: Literal["stems", "lyrics", "instruments"]
     key: str = Field(pattern=r"^\d{1,18}_\d{1,18}$")
 
 
@@ -74,7 +74,7 @@ def forget_orders(service: clean.CleanService, conn, kind: str, key: str) -> Non
 
 def work(kind: str, key: str, model: str | None) -> str:
     """Rodzaj pracy o wspólnym tempie. Krótkie fragmenty osobno, bo przeważa w nich wczytywanie modelu."""
-    return f"lyrics:{model or asr.DEFAULT_MODEL}" if kind == "lyrics" else "fragment" if is_fragment(key) else "stems" if model in (None, BASIC) else f"stems:{model}"
+    return f"lyrics:{model or asr.DEFAULT_MODEL}" if kind == "lyrics" else kind if kind == "instruments" else "fragment" if is_fragment(key) else "stems" if model in (None, BASIC) else f"stems:{model}"
 
 
 def paces(history: list[dict]) -> dict[str, float]:
@@ -346,6 +346,11 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
             A.order(conn, r["id"], row["model"])
             C.resume(conn, r["id"])
             return True
+        if ref.kind == "instruments":
+            W.order_instruments(r)
+            if W.key(r) != ref.key:
+                drop("instruments", ref.key)
+            return True
         if is_fragment(ref.key):
             return app.state.demo_variants.retry(r["id"])       # ponawia usługa, która czeka na wynik
         failed = next((j for j in worker_queue()["jobs"] if j["kind"] == "stems" and j["key"] == ref.key), {})
@@ -369,7 +374,7 @@ def register(app: FastAPI, worker_queue: Callable[[], dict], drop: Callable[[str
         else:
             done, full = 0, False
             for ref in refs:
-                if full and ref.kind == "stems":
+                if full and ref.kind != "lyrics":
                     continue
                 try:
                     if retry(conn, ref):

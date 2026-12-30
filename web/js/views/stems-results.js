@@ -59,7 +59,7 @@ export function stemsResults(signal, onUnauthorized) {
   function row(x) {
     const box = h('input', { type: 'checkbox', testid: 'results-pick', 'aria-label': `Zaznacz: ${nameOf(x)}`, checked: picked.has(x.key) });
     box.addEventListener('change', () => { if (box.checked) picked.set(x.key, x); else picked.delete(x.key); drawPicked(); });
-    const facts = [kindOf(x), fmtTime(x.duration), fmtSize(x.size), x.model, x.level ? 'dwa podkłady' : 'jeden podkład'].filter(Boolean).join(' · ');
+    const facts = [kindOf(x), fmtTime(x.duration), fmtSize(x.size), x.model, x.model_id === 'scformer' ? null : x.level ? 'dwa podkłady' : 'jeden podkład', x.instruments && 'bez perkusji i basu'].filter(Boolean).join(' · ');
     return h('li.q-row.res-row', { testid: 'results-row', 'data-key': x.key }, h('label.u-pick', box), h('div.q-art', { 'aria-hidden': 'true' }, x.track_id ? trackCover({ ...x, id: x.track_id, has_cover: !!x.cover_url }, 64) : h('div.cover.ph', icon('note'))),
       h('div.q-main', x.track_id ? h('a.q-title', { href: `#/t/${x.track_id}`, text: nameOf(x), title: nameOf(x) }) : h('b.q-title', { text: nameOf(x) }), h('div.q-sub', { text: facts })),
       h('div.q-when', { title: `Rozdzielono: ${fmtDate(x.created, true)}`, text: fmtAgo(x.created) }),

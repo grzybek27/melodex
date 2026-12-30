@@ -40,21 +40,21 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def job(self, ready):
-        files = {s: {"name": f"{s}.mp3", "ext": "mp3", "size": len(AUDIO)} for s in stems.STEMS if s not in self.state.get("without", ())} if ready else None
+    def job(self, ready, kind="jobs"):
+        files = {s: {"name": f"{s}.mp3", "ext": "mp3", "size": len(AUDIO)} for s in (stems.STEMS if kind == "jobs" else ("no_drums", "no_bass")) if s not in self.state.get("without", ())} if ready else None
         return {"status": "ready" if ready else "queued", "progress": 1.0 if ready else 0.0, "error": None,
                 "queue_position": 0 if ready else 1, "files": files, **self.state.get("job", {})}
 
     def do_GET(self):
         st, path = self.state, self.path.split("?")[0]
         if path == "/status":
-            return self.reply(200, {"version": "t", "config": st["config"], **({k: True for k in ("mix", "mix_level") if st.get(k)})})
-        m = re.fullmatch(r"/jobs/([^/]+)(?:/(\w+))?", path)
-        if m[1] not in st["jobs"]:
+            return self.reply(200, {"version": "t", "config": st["config"], **({k: True for k in ("mix", "mix_level") if st.get(k)}), **st.get("status", {})})
+        kind, key, name = re.fullmatch(r"/(jobs|instruments)/([^/]+)(?:/(\w+))?", path).groups()
+        if key not in st.get(kind, {}):
             return self.reply(404, {"detail": "Brak zadania"})
-        if not m[2]:
-            return self.reply(200, self.job(st["ready"]))
-        st["served"] = m[2]
+        if not name:
+            return self.reply(200, self.job(st["ready"], kind))
+        st["served"] = name if kind == "jobs" else f"{kind}/{name}"
         st["if_range"] = self.headers.get("If-Range")
         rng = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
         if rng:
@@ -68,9 +68,13 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if self.state.get("full"):
             return self.reply(429, {"detail": "Kolejka separacji jest pełna. Spróbuj za chwilę."})
-        self.state["jobs"][self.path.split("?")[0].split("/")[2]] = body
+        kind = self.path.split("/")[1]
+        if kind == "models" or (kind == "instruments" and kind not in self.state):
+            self.state.setdefault("models", []).append(self.path)
+            return self.reply(202, {}) if kind == "models" else self.reply(404, {"detail": "Not Found"})
+        self.state[kind][self.path.split("?")[0].split("/")[2]] = body
         self.state["query"] = self.path
-        self.reply(202, self.job(False))
+        self.reply(202, self.job(False, kind))
 
     def do_PUT(self):
         changes = json.loads(self.rfile.read(int(self.headers["Content-Length"])))

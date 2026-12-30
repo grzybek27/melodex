@@ -29,6 +29,7 @@ import { holds, player } from '../player.js';
 import { setTitle } from '../brand.js';
 import { pitchPanel } from './pitch.js';
 import { loadStemsPanel } from './stems.js';
+import { loadInstrumentsPanel } from './instruments.js';
 import { loadLyricsPanel } from './lyrics-asr.js';
 import { bpmLine } from '../components/bpm.js';
 import { contentLine } from '../components/content-mark.js';
@@ -67,7 +68,10 @@ export async function productView(root, { params, signal }) {
   fill('clean', hears && ['clean', 'cleanmix'].some((f) => session.features.has(f)), (el) => el.append(cleanPanel(t, signal, cleanups)));
   fill('pitch', session.canDownload && session.offers('pitch'), (el) => el.append(pitchPanel(t, signal, cleanups)));
   fill('arrange', session.canDownload && session.features.has('arrange'), (el) => el.append(arrangePanel(t, signal, cleanups)));
-  fill('stems', session.canDownload, (el) => loadStemsPanel(el, t, signal, cleanups));
+  fill('stems', session.canDownload, async (el) => {
+    await loadStemsPanel(el, t, signal, cleanups);
+    if (session.features.has('instruments') && !signal.aborted) loadInstrumentsPanel(el, t, signal, cleanups);
+  });
   fill('lyrics', session.isAdmin, (el) => loadLyricsPanel(el, t, signal, cleanups));
   fill('content', session.isAdmin && session.features.has('content'), (el) => loadContentPanel(el, t, signal));
   fill('comments', session.features.has('comments'), (el) => el.append(commentsSection({ track: t.id }, signal)));

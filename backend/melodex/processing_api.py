@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import db, pairing, processing, voice
+from . import db, instruments_api, pairing, processing, stems, voice
 from .config import Settings
 
 Task = Literal["lyrics", "key", "demo", "clean"]
@@ -41,6 +41,7 @@ class Features(BaseModel):
     arrange: bool | None = None
     smart_order: bool | None = None
     retempo: bool | None = None
+    instruments: bool | None = None
 
 
 class Schedule(BaseModel):
@@ -108,6 +109,11 @@ def register(app: FastAPI) -> None:
             P.save(conn, cfg)
         if body.features:
             processing.set_features(conn, body.features.model_dump(exclude_none=True))
+            if body.features.instruments:
+                try:            # model (40 MB) nie należy do podstawowej instalacji kontenera; gdy się nie uda, pobiera się go ze strony utworu
+                    app.state.stems.call("POST", f"/models/{instruments_api.MODEL}")
+                except (stems.Offline, stems.WorkerError):
+                    pass
             P._poke()
             app.state.bpm.wake()
         return out(conn)

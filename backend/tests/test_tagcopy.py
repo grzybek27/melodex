@@ -314,7 +314,7 @@ def test_pitch(shop, tmp_path):
 def test_stems(shop, tmp_path, monkeypatch):
     t, files = shop.tracks["mp3"], {"vocals": make_file(tmp_path, "mp3", name="wokal"), "instrumental": make_file(tmp_path, "flac", name="podklad")}
 
-    def open_file(track, stem, method, headers):
+    def open_file(track, stem, method, headers, kind="jobs"):
         data, kind = files[stem].read_bytes(), "audio/flac" if files[stem].suffix == ".flac" else "audio/mpeg"
         out = {"content-type": kind, "content-length": str(len(data)), "etag": '"e1"'}
         if method == "HEAD":

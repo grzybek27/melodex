@@ -69,7 +69,7 @@ export function dashboardSettings(signal, onUnauthorized, open) {
           !run && next && `Następny start: ${serverTime(next)}`, bad > 0 && `Nierozpoznane teksty: ${fmtNum(bad)}`]]),
       part('queue', 'Kolejka separacji', ['kolejka', 'queue-pause'], s.queue, (q) => (q.state === 'not_installed' ? ['niepodłączona'] : [
         q.now.length ? 'pracuje' : q.paused ? 'wstrzymana' : q.waiting ? 'zaraz ruszy' : 'pusta',
-        [...q.now.map((x) => `${x.kind === 'lyrics' ? 'Tekst' : 'Wokal i podkład'}: ${x.title || 'utwór usunięty z biblioteki'} (${Math.round(x.progress * 100)}%)`), q.waiting > 0 && `Czeka: ${fmtNum(q.waiting)}`, q.paused && q.now.length > 0 && 'Potem wstrzymana']])),
+        [...q.now.map((x) => `${x.kind === 'lyrics' ? 'Tekst' : x.kind === 'instruments' ? 'Bez perkusji i basu' : 'Wokal i podkład'}: ${x.title || 'utwór usunięty z biblioteki'} (${Math.round(x.progress * 100)}%)`), q.waiting > 0 && `Czeka: ${fmtNum(q.waiting)}`, q.paused && q.now.length > 0 && 'Potem wstrzymana']])),
       'server' in s ? part('server', 'Stan serwera', ['system'], s.server, (x) => [x.ok ? 'działa' : plural(x.problems, 'problem', 'problemy', 'problemów')]) : null,
     ].filter(Boolean);
   }

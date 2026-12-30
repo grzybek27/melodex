@@ -15,7 +15,7 @@ from . import asr, clean, stems, stems_queue_view
 
 LIMIT = 200     # tyle pozycji pokazuje panel; `total` podaje wszystkie
 Key = Path(pattern=r"^\d{1,18}_\d{1,18}$")
-Kind = Literal["stems", "lyrics"]
+Kind = Literal["stems", "lyrics", "instruments"]
 
 
 class QueueUpdate(BaseModel):
@@ -133,7 +133,7 @@ def register(app: FastAPI) -> None:
         jobs = worker_queue(W)["jobs"]
         running = [r["id"] for j in jobs if j["kind"] == "lyrics" and j["status"] == "processing" and (r := lyrics_track(conn, j["key"])) is not None]
         kept = json.dumps(running)
-        busy = {stems_queue_view.id_of(j["key"]) for j in jobs if j["status"] == "processing" and not stems_queue_view.is_fragment(j["key"])}
+        busy = {stems_queue_view.id_of(j["key"]) for j in jobs if j["status"] == "processing" and j["kind"] != "instruments" and not stems_queue_view.is_fragment(j["key"])}
         C.drop(conn, lambda track_id: track_id not in busy, "words", "stems")      # także te, na które w kontenerze nie było jeszcze miejsca
         # Bieżący utwór z biblioteki przestaje do niej należeć, bo koniec przebiegu by go przerwał.
         conn.execute("UPDATE asr_jobs SET demand=1 WHERE state='waiting' AND manual=0 AND track_id IN (SELECT value FROM json_each(?))", (kept,))

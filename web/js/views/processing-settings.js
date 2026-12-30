@@ -12,6 +12,7 @@ const FEATURES = [
   ['pitch', 'Zmiana tonacji', 'Utwory podwyższone lub obniżone o wybraną liczbę półtonów, razem z rozpoznawaniem tonacji.'],
   ['voice', 'Tonacja do mojego głosu', 'Podpowiada na stronie utworu, o ile zmienić tonację, żeby melodia zmieściła się w głosie słuchacza. Śpiewanie do mikrofonu działa tylko na stronie z HTTPS, bez niego dźwięki wybiera się z listy.'],
   ['stems', 'Separacja wokalu i podkładu', 'Rozdziela utwór na śpiew i muzykę. Wymaga kontenera separacji.'],
+  ['instruments', 'Bez perkusji i bez basu', 'Dodatek do separacji: na stronie utworu można przygotować wersję bez perkusji i wersję bez basu. Zwykłe rozdzielanie na wokal i podkład działa jak dotąd. Po włączeniu kontener separacji pobiera mały model (40 MB).'],
   ['lyrics', 'Rozpoznawanie tekstu', 'Zamienia śpiew na tekst do wyszukiwania i znajdowania refrenu. Wymaga kontenera separacji.'],
   ['content', 'Oznaczanie treści', 'Rodzaj treści na kafelkach i stronie utworu, znak „E” na listach i filtry. Po wyłączeniu znikają ze strony, a teksty nadal sprawdzają się w tle.'],
   ['bpm', 'Tempo utworów (BPM)', 'Rozpoznaje w tle, ile uderzeń na minutę ma utwór: na stronie utworu, w wyszukiwarce i na liście na występ. Po wyłączeniu nic się nie liczy, a wyniki zostają.'],
@@ -72,7 +73,7 @@ export function processingSettings(signal, onUnauthorized, open) {
         try {
           update(await api.saveProcessing({ features: { [id]: box.checked } }));
           api.invalidate(); // `Track.content` i `Track.bpm` w zapamiętanych listach zależą od włącznika
-          for (const f of ['demo', 'pitch', 'bpm']) if (state.features[f]) session.features.add(f); else session.features.delete(f);
+          for (const f of ['demo', 'pitch', 'bpm', 'instruments']) if (state.features[f]) session.features.add(f); else session.features.delete(f);
           if (state.features.pitch) session.features.add('voice'); else session.features.delete('voice'); // administrator ma ją zawsze, gdy da się zmienić tonację
           toast(`${name}: ${box.checked ? 'włączone' : 'wyłączone'}`, { type: 'ok' });
         } catch (e) { box.checked = !box.checked; failed(e, 'Nie udało się zapisać'); } finally { box.disabled = false; box.focus(); }

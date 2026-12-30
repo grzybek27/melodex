@@ -1448,6 +1448,20 @@ StemsJob = {
 ```
 Separacja trwa **minuty**, nie sekundy (na 4 rdzeniach ok. 3,5 × długość utworu, czyli ok. 14 min dla 4-minutowego): odpytuj co 3–5 s i nie blokuj strony. Zadanie działa dalej po jej zamknięciu.
 
+### Bez perkusji i bez basu
+Dodatek z własnym włącznikiem `instruments` (`PUT /api/settings/processing`), **domyślnie wyłączony**; włączony daje `"instruments"` w `features` osobom z pełnym dostępem.
+Włączenie zleca kontenerowi pobranie modelu `scformer` (40 MB, MIT). Rozdzielanie na wokal i podkład nie zależy od niego i działa bez zmian.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/api/tracks/{id}/instruments` | InstrumentsJob; `404` funkcja wyłączona, `403` bez pełnego dostępu |
+| POST | `/api/tracks/{id}/instruments` | zleca obie wersje naraz; mogą to te same osoby co separację. `200` gotowe, `202` w toku, `403`, `409` stary kontener, `422` za długi, `429` kolejka pełna, `503` brak kontenera lub modelu |
+| GET | `/api/tracks/{id}/instruments/{no_drums\|no_bass}/stream` | audio, Range jak w `/stream` |
+| GET | `/api/tracks/{id}/instruments/{no_drums\|no_bass}/download` | załącznik „Wykonawca - Tytuł (bez basu).flac” (lub `.mp3`), liczony do pobrań |
+
+`InstrumentsJob = {status, progress, error, queue_position, can_order, max_minutes, versions: [{id, label, size, format, stream_url, download_url}], worker: {"state": "ready"|"offline"|"outdated"|"model"|"downloading", "download"?, "error"?}}`;
+`worker` ma znaczenie tylko przy `status` `none` i `error`. Praca trwa mniej więcej tyle co utwór (4 rdzenie). Zadania są w tej samej kolejce, z `kind: "instruments"`, a pliki w limicie miejsca kontenera. Usunięcie gotowych ścieżek utworu usuwa też te wersje.
+
 ### Ustawienia separacji 🔒
 
 | Metoda | Ścieżka | Opis |
@@ -1489,7 +1503,7 @@ StemsSettings = {
 StemsQueue = {
   "state": "online",                         // online | offline | not_installed | outdated
   "paused": false, "total": 2,               // items: najwyżej 200, w kolejności wykonania, nieudane na końcu
-  "items": [{"kind":"stems","key":"17_123456",  // kind: stems | lyrics
+  "items": [{"kind":"stems","key":"17_123456",  // kind: stems | lyrics | instruments
     "track_id":17,"title":"…","artist":"…",  // track_id null: utworu nie ma już w bibliotece
     "part":false,                            // true: fragment (demo), nie cały utwór
     "status":"processing","progress":0.4,     // queued | processing | error

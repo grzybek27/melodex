@@ -152,21 +152,33 @@ class StemsClient:
         identity = f"{track['path']}|{track['mtime']}|{track['size']}|{start:.3f}|{seconds:.3f}"
         return f"{track['id']}_{10 ** 12 + zlib.crc32(identity.encode('utf-8', 'surrogateescape'))}"
 
-    def order_file(self, key: str, path: Path, track, duration: float, model: str | None = None, again: bool = False) -> dict:
+    def instruments(self, track) -> dict | None:
+        """Wersje bez perkusji i bez basu; None także wtedy, gdy kontener jeszcze ich nie zna."""
+        try:
+            return self.call("GET", f"/instruments/{self.key(track)}")
+        except WorkerError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
+    def order_instruments(self, track) -> dict:
+        return self.order_file(self.key(track), Path(track["path"]), track, track["duration"], kind="instruments")
+
+    def order_file(self, key: str, path: Path, track, duration: float, model: str | None = None, again: bool = False, kind: str = "jobs") -> dict:
         query = urlencode({"title": track["title"], "artist": track["artist"], "duration": duration, **({"model": model} if model else {}), **({"again": "true"} if again else {})})
         with path.open("rb") as f:
-            return self.call("POST", f"/jobs/{key}?{query}", f,
+            return self.call("POST", f"/{kind}/{key}?{query}", f,
                              {"Content-Length": str(path.stat().st_size), "Content-Type": "application/octet-stream"},
                              timeout=120)
 
     def cancel(self, track) -> None:
         self.call("DELETE", f"/jobs/{self.key(track)}")
 
-    def open_file(self, track, stem: str, method: str, request_headers) -> tuple[int, dict, Iterator[bytes]]:
+    def open_file(self, track, stem: str, method: str, request_headers, kind: str = "jobs") -> tuple[int, dict, Iterator[bytes]]:
         """Przekazuje plik strumieniowo (z Range), bez kopiowania na dysk kontenera Melodex."""
         # If-Range razem z Range: wznowione pobieranie nie może skleić dwóch różnych plików.
         headers = {h: request_headers[h] for h in ("range", "if-range") if h in request_headers}
-        return self._file(self.key(track), stem, method, headers)
+        return self._file(self.key(track), stem, method, headers, kind)
 
     def save(self, key: str, stem: str, out: Path) -> None:
         """Ścieżka na dysk Melodexa, wyłącznie do wycięcia z niej fragmentu."""
@@ -180,9 +192,9 @@ class StemsClient:
         if not size or (expected and int(expected) != size):
             raise OSError("ścieżka nie dotarła w całości")
 
-    def _file(self, key: str, stem: str, method: str, headers: dict) -> tuple[int, dict, Iterator[bytes]]:
+    def _file(self, key: str, stem: str, method: str, headers: dict, kind: str = "jobs") -> tuple[int, dict, Iterator[bytes]]:
         # Plik miksera powstaje przy pierwszym użyciu, więc odpowiedź może przyjść po kilku sekundach.
-        conn, resp = self._open(method, f"/jobs/{key}/{stem}", headers=headers, timeout=300 if stem.startswith("mix") else 30)
+        conn, resp = self._open(method, f"/{kind}/{key}/{stem}", headers=headers, timeout=300 if stem.startswith("mix") else 30)
         if resp.status >= 400 and resp.status != 416:
             raw = resp.read()
             conn.close()
@@ -202,9 +214,9 @@ class StemsClient:
 class StemSource:
     """Gotowa ścieżka jako oryginał dla tagcopy: czyta z kontenera separacji tylko te kawałki, które są potrzebne."""
 
-    def __init__(self, client: StemsClient, track, stem: str):
-        self.client, self.track, self.stem = client, track, stem
-        _, headers, chunks = client.open_file(track, stem, "HEAD", {})
+    def __init__(self, client: StemsClient, track, stem: str, kind: str = "jobs"):
+        self.client, self.track, self.stem, self.kind = client, track, stem, kind
+        _, headers, chunks = client.open_file(track, stem, "HEAD", {}, kind)
         for _ in chunks:  # zamyka połączenie
             pass
         headers = {k.lower(): v for k, v in headers.items()}
@@ -220,7 +232,7 @@ class StemSource:
         return self._ahead[start - self._at:start - self._at + length]
 
     def stream(self, start: int, end: int) -> Iterator[bytes]:
-        status, _, chunks = self.client.open_file(self.track, self.stem, "GET", {"range": f"bytes={start}-{end}"})
+        status, _, chunks = self.client.open_file(self.track, self.stem, "GET", {"range": f"bytes={start}-{end}"}, self.kind)
         if status != 206:
             raise OSError("ścieżka zniknęła w trakcie odczytu")
         return chunks

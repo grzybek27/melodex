@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
-from . import edits, media, stems, stems_queue_view as view
+from . import edits, instruments_api, media, stems, stems_queue_view as view
 from .text import fold
 
 PAGE_MAX = 100
@@ -90,7 +90,7 @@ def register(app: FastAPI) -> None:
                         "cover_url": f"/api/tracks/{r['id']}/cover?v={media.cover_version(r)}" if r is not None and r["has_cover"] else None,
                         "part": part, "current": current,       # current false: fragment dema albo plik zmieniony od rozdzielenia
                         "duration": x["duration"] or (r["duration"] if r is not None else 0), "size": x["size"], "model": x["model"], "model_id": x["model_id"],
-                        "level": x["level"], "created": when(x["created"]), "used": when(x["used"])})
+                        "level": x["level"], "instruments": x.get("instruments", False), "created": when(x["created"]), "used": when(x["used"])})
         return {"state": "online", "total": len(items), "matched": len(out), "size": sum(x["size"] for x in items), "offset": offset, "items": out[offset:offset + limit]}
 
     @app.post("/api/settings/stems/results/batch", dependencies=ADMIN)
@@ -108,6 +108,9 @@ def register(app: FastAPI) -> None:
                     r = tracks.get(view.id_of(key))
                     if r is None or W.key(r) != key:
                         message = "Od nowa można rozdzielić tylko całe utwory, które nadal są w bibliotece."
+                        continue
+                    if known[key]["model_id"] == instruments_api.MODEL:      # nie ma tu wokalu ani podkładu, które można by odświeżyć
+                        message = "Wersje bez perkusji i basu usuń, a potem zamów ponownie na stronie utworu."
                         continue
                     app.state.clean.redo(conn, r["id"], W.order(edits.in_file(conn, r), body.model, again=True))
                 done += 1

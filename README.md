@@ -112,6 +112,9 @@ Osobny dodatek [Melodex Stems](https://github.com/grzybek27/melodex-stems) rozdz
 a steruje się nim w Ustawieniach Melodexa. Bez niego Melodex działa jak dotąd.
 Od wersji 1.1.0 dodatku Melodex może też rozpoznawać **tekst piosenki** ze śpiewu; administrator poprawia go na stronie utworu, a słowa trafiają do wyszukiwarki.
 
+Dodatek potrafi też przygotować wersję **bez perkusji** i wersję **bez basu**. Ta funkcja jest domyślnie wyłączona: włącza się ją w Ustawieniach, w kategorii Dźwięk,
+a model (SC-Former Small, ZFTurbo, MIT, 40 MB) pobiera się wtedy sam. Zwykłe rozdzielanie na wokal i podkład działa tak samo z nią i bez niej.
+
 ## Bezpieczeństwo
 
 - Katalog jest dostępny bez logowania, ale goście i zwykłe konta słyszą tylko **demo z refrenem**. Pełne utwory i pobieranie ma administrator

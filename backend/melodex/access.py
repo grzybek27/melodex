@@ -44,6 +44,10 @@ FULL_ONLY = frozenset({
     ("GET", "/api/tracks/{track_id}/retimed/{name}/stream"),
     ("GET", "/api/tracks/{track_id}/retimed/{name}/file"),
     ("POST", "/api/tracks/{track_id}/clean"),
+    ("GET", "/api/tracks/{track_id}/instruments"),
+    ("POST", "/api/tracks/{track_id}/instruments"),
+    ("GET", "/api/tracks/{track_id}/instruments/{name}/stream"),
+    ("GET", "/api/tracks/{track_id}/instruments/{name}/download"),
     ("GET", "/api/tracks/{track_id}/stems/{stem}/download"),
 })
 NO_ACCESS = "Pełne utwory i pobieranie wymagają zgody administratora"

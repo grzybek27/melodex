@@ -15,7 +15,7 @@ const UNKNOWN = 'jeszcze nie wiadomo';
 const nTasks = (n) => plural(n, 'zadanie', 'zadania', 'zadań');
 const refOf = (x) => `${x.kind}:${x.key}`;
 const nameOf = (x) => (x.artist ? `${x.title} – ${x.artist}` : x.title || 'Utwór usunięty z biblioteki');
-const kindOf = (x) => (x.kind === 'lyrics' ? 'Tekst' : x.part ? 'Fragment demo' : 'Wokal i podkład');
+const kindOf = (x) => (x.kind === 'lyrics' ? 'Tekst' : x.kind === 'instruments' ? 'Bez perkusji i basu' : x.part ? 'Fragment demo' : 'Wokal i podkład');
 /** Tekst zmieniamy tylko, gdy jest inny: czytnik nie powtarza tego samego przy każdym odświeżeniu. */
 const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 

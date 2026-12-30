@@ -222,6 +222,9 @@ export const api = {
   cleanPlaces: (id, signal) => req(`/api/tracks/${id}/clean/places`, { signal }),
   saveCleanPlaces: (id, d) => req(`/api/tracks/${id}/clean/places`, json('PUT', d)),
   mixStatus: (id, name, signal) => req(`/api/tracks/${id}/mixes/${name}`, { signal }),
+  /** Wersje bez perkusji i bez basu: {status, progress, versions, can_order, max_minutes, worker: {state}}. */
+  instruments: (id, signal) => req(`/api/tracks/${id}/instruments`, { signal }),
+  instrumentsOrder: (id) => req(`/api/tracks/${id}/instruments`, { method: 'POST' }),
   stemsStatus: (id, signal) => req(`/api/tracks/${id}/stems`, { signal }),
   /** Przy literówce: {suggestion: {q, total} | null}. */
   suggest: (q, signal) => req(`/api/suggest?${qs({ q })}`, { signal }),
