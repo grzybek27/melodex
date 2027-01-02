@@ -1315,11 +1315,12 @@ OpenSubsonic `sonicSimilarity` (Navidrome 0.62 lub nowsze, wtyczka 8 lub nowsza)
 | GET 🔒 | `/api/settings/quality/low?below=192&limit=&offset=` | `{total, below, items: [{track, path}]}`: pliki stratne poniżej progu (32–512 kb/s), od najniższego |
 | GET 🔒 | `/api/settings/quality/csv?kind=duplicates\|damaged\|low&below=192` | cała lista jako CSV (UTF-8 z BOM, średniki). Komórki zaczynające się od `=`, `+`, `-`, `@` dostają apostrof, więc arkusz ich nie wykona |
 | GET 🔒 | `/api/settings/quality/check` | QualityCheck; w trakcie odpytuj co 2 s |
-| POST 🔒 | `/api/settings/quality/check` | body `{"full": false}` → `202` QualityCheck. Bez `full` pomija pliki już sprawdzone i niezmienione; `409`, gdy sprawdzanie trwa |
+| POST 🔒 | `/api/settings/quality/check` | body `{"full": false}` → `202` QualityCheck. Bez `full` pomija pliki już sprawdzone i niezmienione; `409`, gdy to sprawdzanie już trwa. Gdy trwa szukanie podobnych nagrań albo fałszywej jakości, czeka na swoją kolej |
 | DELETE 🔒 | `/api/settings/quality/check` | zatrzymuje, wyniki zostają; `204`, także gdy nic nie trwa |
 
 ```json
 QualityCheck = {
+  "waiting": false, // true: czeka, aż skończy się inne sprawdzanie plików
   "running": true, "done": 120, "total": 4980,       // bieżący przebieg
   "checked": 140, "tracks": 5000, "damaged": 3,      // ile plików ma aktualny wynik i ile jest na liście uszkodzonych
   "last": {"finished": "2026-12-26T10:00:00Z", "reason": "done", "done": 5000, "skipped": 1}   // done | stopped | error; null = nigdy
@@ -1341,14 +1342,14 @@ Dwie zakładki karty „Duplikaty i jakość”. **Podobne nagrania** to powtór
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET 🔒 | `/api/settings/sound` | `{"similar": {on, total, skipped}, "fake": {on, total, skipped}, "check": SoundCheck}`; `skipped` = ile decyzji zapamiętano |
-| PUT 🔒 | `/api/settings/sound` | `{"similar": false}`, `{"fake": true}` albo oba; odpowiedź jak wyżej. Domyślnie obie są włączone. Wyłączenie obu zatrzymuje sprawdzanie |
+| GET 🔒 | `/api/settings/sound` | `{"similar": {on, total, skipped, check}, "fake": {on, total, skipped, check}}`; `skipped` = ile decyzji zapamiętano, `check` = SoundCheck |
+| PUT 🔒 | `/api/settings/sound` | `{"similar": false}`, `{"fake": true}` albo oba; odpowiedź jak wyżej. Domyślnie obie są włączone. Wyłączenie zatrzymuje sprawdzanie tego rodzaju, także czekające |
 | GET 🔒 | `/api/settings/sound/similar?limit=&offset=` | `{total, items: [{match, share, files: [{track, path}, {track, path}]}]}`, pierwszy plik jest lepszy. `share` = zgodna część krótszego nagrania (0–1) |
 | GET 🔒 | `/api/settings/sound/fake?limit=&offset=` | `{total, items: [{track, path, hz, source}]}`; `hz` = gdzie nagle kończy się dźwięk, `source` = jaki plik tak wygląda, np. `"MP3 128 kb/s"` |
 | GET 🔒 | `/api/settings/sound/csv?kind=similar\|fake` | cała lista jako CSV, w tym samym układzie co przy duplikatach |
-| GET 🔒 | `/api/settings/sound/check` | SoundCheck = QualityCheck bez `damaged`; w trakcie odpytuj co 2 s |
-| POST 🔒 | `/api/settings/sound/check` | `{"full": false}` → `202` SoundCheck. Jeden przebieg liczy obie listy. `409`, gdy już trwa, gdy trwa sprawdzanie uszkodzeń (i odwrotnie) albo gdy obie funkcje są wyłączone |
-| DELETE 🔒 | `/api/settings/sound/check` | zatrzymuje, wyniki zostają; `204` |
+| GET 🔒 | `/api/settings/sound/check?kind=similar\|fake` | SoundCheck = QualityCheck bez `damaged`; w trakcie odpytuj co 2 s. Przy `fake` `tracks` to tylko pliki, które obiecują najlepszą jakość |
+| POST 🔒 | `/api/settings/sound/check` | `{"kind": "similar", "full": false}` → `202` SoundCheck. Każdy rodzaj sprawdza się osobno. Gdy trwa drugi albo sprawdzanie uszkodzeń, nowe czeka na swoją kolej (`waiting: true`) i rusza samo. `409`, gdy to samo już trwa lub czeka albo gdy ta funkcja jest wyłączona |
+| DELETE 🔒 | `/api/settings/sound/check?kind=similar\|fake` | zatrzymuje albo odwołuje czekające, wyniki zostają; `204` |
 | POST 🔒 | `/api/settings/sound/skips` | `{"kind": "similar", "ids": [5, 9]}`: to różne nagrania, `{"kind": "fake", "ids": [5]}`: plik jest dobry. `204`, `422` |
 | DELETE 🔒 | `/api/settings/sound/skips?kind=similar&ids=5&ids=9` | cofa decyzję, a bez `ids` wszystkie tego rodzaju; `204` |
 
@@ -1356,8 +1357,8 @@ Dwie zakładki karty „Duplikaty i jakość”. **Podobne nagrania** to powtór
   Remiks, wersja na żywo, cover, „radio edit” itp. nigdy nie dostają `same`, jeśli wynika to z opisu. Scalanie idzie zwykłą drogą: `POST /api/settings/merges`.
 - Kopie z „Powtórzonych” liczą się tu jako jeden utwór, pokazywany najlepszym plikiem. Para scalona albo odrzucona znika, podmieniony plik też, do następnego sprawdzenia.
   Decyzja „to różne nagrania” dotyczy pary utworów, a „plik jest dobry” tego jednego pliku: po podmianie ocenia się go od nowa.
-- Przebieg: na polecenie, po jednym utworze, z najniższym priorytetem; po zatrzymaniu i po restarcie rusza od miejsca, w którym skończył. Liczy się najwyżej 20 pierwszych minut pliku.
-  Wyniki leżą w `brzmienie.db` w folderze danych (około 22 KB na utwór), poza kopiami zapasowymi, bo zawsze da się je policzyć od nowa. Decyzje są w bazie (`sound_skips`).
+- Przebieg: na polecenie, po jednym utworze, z najniższym priorytetem i na jednym rdzeniu procesora razem z ffmpeg; po zatrzymaniu i po restarcie rusza od miejsca, w którym skończył. Liczy się najwyżej 20 pierwszych minut pliku.
+  Wyniki leżą w `brzmienie.db` w folderze danych (około 22 KB na utwór), i w `falszywa-jakosc.json`, poza kopiami zapasowymi, bo zawsze da się je policzyć od nowa. Decyzje są w bazie (`sound_skips`).
 - Odcisk dźwięku liczy ffmpeg (Chromaprint) zainstalowany w systemie. Nic nie wychodzi do internetu.
 
 **Zmierzona trafność** (nagrania na wolnych licencjach z archive.org: elektronika i rock, koncerty, klasyka, płyty z lat 1920–1950; przerobione kopie zrobione przez ffmpeg)
@@ -1391,7 +1392,7 @@ Fałszywa jakość, 31 nagrań po około minucie (17 elektronika i rock, 11 klas
 
 Brak na liście nie znaczy więc, że plik jest dobry: najczęściej umykają nagrania, które i tak nie mają wysokich dźwięków. `source` to przybliżenie, bo przy ciemnych nagraniach uskok wypada niżej.
 Progi dobrano na tych samych nagraniach, a prawdziwych cyfrowych kopii starych płyt w tej części nie było, więc na innej bibliotece wynik może być gorszy.
-Czas: około 2–3 s na czterominutowy utwór, czyli kilka godzin na 5000 utworów; przy muzyce na dysku sieciowym dłużej.
+Czas na jednym rdzeniu: około sekundy na czterominutowy utwór przy każdym z dwóch sprawdzań, na słabszym procesorze i przy muzyce na dysku sieciowym kilka razy dłużej.
 
 ### Etykiety
 

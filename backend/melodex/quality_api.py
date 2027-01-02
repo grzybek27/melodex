@@ -110,8 +110,6 @@ def register(app: FastAPI) -> None:
 
     @app.post("/api/settings/quality/check", status_code=202, dependencies=admin)
     def start_check(body: CheckRequest, conn=Depends(get_conn)):
-        if app.state.sound.running():
-            raise HTTPException(409, "Trwa porównywanie dźwięku. Poczekaj, aż się skończy, albo je zatrzymaj")
         if not Q.start(conn, full=body.full):
             raise HTTPException(409, "Sprawdzanie plików już trwa")
         return check_state(conn)

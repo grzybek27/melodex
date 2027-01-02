@@ -209,12 +209,13 @@ def judge(path: Path, duration: float | None, code: int, decoded: float, stderr:
 
 
 class QualityService:
-    def __init__(self, db_path: Path, store: Path):
+    def __init__(self, db_path: Path, store: Path, turn: threading.Lock | None = None):
         self.db_path, self.store = db_path, store
+        self.turn = turn or threading.Lock()    # wspólny z pozostałymi sprawdzaniami plików: naraz pracuje jedno, reszta czeka
         self._lock = threading.Lock()           # stan przebiegu i wyniki
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._run: dict | None = None           # {done, total, skipped}
+        self._run: dict | None = None           # {done, total, skipped, waiting}
         self._results, self._last = self._load()  # {id: [mtime, size, kod, opis]}
 
     # --- wyniki --------------------------------------------------------------------------
@@ -260,8 +261,8 @@ class QualityService:
 
     def state(self, tracks: int, checked: int) -> dict:
         with self._lock:
-            run = self._run or {"done": 0, "total": 0}
-            return {"running": self._run is not None, "done": run["done"], "total": run["total"], "checked": checked, "tracks": tracks, "last": self._last}
+            run = self._run or {"done": 0, "total": 0, "waiting": False}
+            return {"running": self._run is not None, "waiting": run["waiting"], "done": run["done"], "total": run["total"], "checked": checked, "tracks": tracks, "last": self._last}
 
     # --- przebieg ------------------------------------------------------------------------
 
@@ -271,7 +272,7 @@ class QualityService:
 
     def start(self, conn: sqlite3.Connection, *, full: bool = False) -> bool:
         """False, gdy sprawdzanie już trwa. Bez `full` pomija pliki sprawdzone i od tego czasu niezmienione."""
-        rows = conn.execute("SELECT id, path, mtime, size, duration, disk_mtime, disk_size FROM tracks ORDER BY id").fetchall()
+        rows = self._wanted(conn.execute("SELECT id, path, mtime, size, duration, disk_mtime, disk_size, format, bitrate, sample_rate FROM tracks ORDER BY id").fetchall())
         roots = [Path(p) for p in db.get_setting(conn, "library_dirs", [])]
         with self._lock:
             if self._run is not None:
@@ -279,11 +280,16 @@ class QualityService:
             known = {r["id"] for r in rows}
             self._results = {k: v for k, v in self._results.items() if k in known}
             todo = [dict(r) for r in rows if full or (self._results.get(r["id"]) or [])[:2] != [r["mtime"], r["size"]]]
-            self._run = {"done": 0, "total": len(todo), "skipped": 0}
+            self._run = {"done": 0, "total": len(todo), "skipped": 0, "waiting": True}
             self._stop.clear()
             self._thread = threading.Thread(target=self._work, args=(todo, roots), name="melodex-quality", daemon=True)
             self._thread.start()
         return True
+
+    @staticmethod
+    def _wanted(rows: list) -> list:
+        """Które utwory w ogóle sprawdzać."""
+        return rows
 
     def stop(self, wait: float = 5.0) -> None:
         self._stop.set()
@@ -292,6 +298,19 @@ class QualityService:
             thread.join(wait)
 
     def _work(self, todo: list[dict], roots: list[Path]) -> None:
+        while not self.turn.acquire(timeout=0.3):
+            if self._stop.is_set():             # nic nie zrobił, więc ostatnie sprawdzanie zostaje to samo
+                with self._lock:
+                    self._run = None
+                return
+        try:
+            with self._lock:
+                self._run["waiting"] = False
+            self._go(todo, roots)
+        finally:
+            self.turn.release()
+
+    def _go(self, todo: list[dict], roots: list[Path]) -> None:
         reason, saved = "done", time.monotonic()
         try:
             for r in todo:

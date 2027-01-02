@@ -209,7 +209,7 @@ export function qualitySettings(signal, onUnauthorized) {
   const reload = () => load(false, Math.max(shown, PAGE));
   let refreshed = 0;
   const sound = soundTabs({
-    signal, failed, onUnauthorized, file, change, undoMerge: undo, writes: () => summary.writes, reload: async () => { await sound.load(); await reload(); },
+    signal, failed, onUnauthorized, file, change, undoMerge: undo, writes: () => summary.writes, reload: async () => { await sound.load(); await reload(); }, refresh: async () => { await sound.load(); drawTabs(); },
     // W trakcie przebiegu lista rośnie, ale nie pod ręką kogoś, kto właśnie z niej korzysta.
     async changed() {
       if (!sound.owns(tab) || shown > PAGE || (shown && (Date.now() - refreshed < 15000 || list.contains(document.activeElement)))) return;

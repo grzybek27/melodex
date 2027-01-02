@@ -24,18 +24,23 @@ def _n(page, q, which):
 
 def _run(page, q, name):
     _open(page, q); _tab(page, q, "similar")
-    status = q.tid(page, "sound-status")
-    q.check("Sprawdzone: 0 z" in status.inner_text() and _n(page, q, "similar") == "0" and not q.tid(page, "sound-stop").is_visible(), f"{name}: porównywanie nie rusza samo")
+    status = q.tid(page, "similar-status")
+    q.check("Sprawdzone: 0 z" in status.inner_text() and _n(page, q, "similar") == "0" and not q.tid(page, "similar-stop").is_visible(), f"{name}: porównywanie nie rusza samo")
     _look(page, q, name, "podobne-start")
-    q.tid(page, "sound-start").click(); expect(q.tid(page, "sound-stop")).to_be_focused()
+    q.tid(page, "similar-start").click(); expect(q.tid(page, "similar-stop")).to_be_focused()
     expect(q.tid(page, "sound-pair").first).to_be_visible(timeout=8000)
-    now = int(page.locator(f"{AREA} [data-testid=sound-check] [role=progressbar]").get_attribute("aria-valuenow"))
+    now = int(page.locator(f"{AREA} [data-testid=similar-check] [role=progressbar]").get_attribute("aria-valuenow"))
     q.check(0 < now < 100, f"{name}: wyniki pojawiają się w trakcie ({now}%)")
-    q.tid(page, "sound-stop").click(); expect(status).to_contain_text("zatrzymane"); expect(q.tid(page, "sound-start")).to_contain_text("Sprawdź pozostałe")
-    _tab(page, q, "damaged"); q.check(q.tid(page, "quality-check").is_visible() and not q.tid(page, "sound-check").is_visible(), f"{name}: uszkodzenia mają osobne sprawdzanie")
-    _tab(page, q, "fake"); q.tid(page, "sound-start").click(); expect(status).to_contain_text("zakończone", timeout=15000)
+    _tab(page, q, "fake"); other = q.tid(page, "fake-status")
+    q.check("Sprawdzone: 0 z" in other.inner_text() and not status.is_visible(), f"{name}: fałszywa jakość ma osobne sprawdzanie")
+    q.tid(page, "fake-start").click(); expect(other).to_contain_text("Czeka, aż skończy się inne sprawdzanie"); expect(q.tid(page, "fake-stop")).to_have_text("Zrezygnuj")
+    _look(page, q, name, "falszywa-czeka")
+    _tab(page, q, "similar"); q.tid(page, "similar-stop").click(); expect(status).to_contain_text("zatrzymane"); expect(q.tid(page, "similar-start")).to_contain_text("Sprawdź pozostałe")
+    _tab(page, q, "damaged"); q.check(q.tid(page, "quality-check").is_visible() and not q.tid(page, "similar-check").is_visible(), f"{name}: uszkodzenia mają osobne sprawdzanie")
+    _tab(page, q, "fake"); expect(other).to_contain_text("zakończone", timeout=15000)  # ruszyło samo, gdy pierwsze się zatrzymało
+    _tab(page, q, "similar"); q.tid(page, "similar-start").click(); expect(status).to_contain_text("zakończone", timeout=15000)
     expect(q.tid(page, "quality-similar")).to_contain_text("4"); expect(q.tid(page, "quality-fake")).to_contain_text("3")
-    q.check(_n(page, q, "similar") == "4" and _n(page, q, "fake") == "3" and not q.tid(page, "sound-start").is_visible(), f"{name}: jeden przebieg daje obie listy")
+    q.check(_n(page, q, "similar") == "4" and _n(page, q, "fake") == "3" and not q.tid(page, "similar-start").is_visible(), f"{name}: każde sprawdzanie daje swoją listę")
 
 
 def _similar(page, q, name):
@@ -83,7 +88,7 @@ def _fake(page, q, name):
 
 def _switches(page, q, name):
     on = q.tid(page, "sound-on"); on.click(); expect(q.tid(page, "quality-info")).to_contain_text("Wyłączone"); expect(on).to_be_focused()
-    q.check(_n(page, q, "fake") == "" and _n(page, q, "similar") == "4" and not q.tid(page, "sound-check").is_visible(), f"{name}: wyłączenie jednej nie rusza drugiej")
+    q.check(_n(page, q, "fake") == "" and _n(page, q, "similar") == "4" and not q.tid(page, "fake-check").is_visible(), f"{name}: wyłączenie jednej nie rusza drugiej")
     _look(page, q, name, "wylaczona")
     _tab(page, q, "similar"); q.check(on.is_checked() and q.tid(page, "sound-pair").count() == 4, f"{name}: podobne nagrania dalej działają")
     _tab(page, q, "fake"); on.click(); expect(q.tid(page, "sound-fake")).to_have_count(3)

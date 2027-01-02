@@ -137,9 +137,9 @@ export const api = {
   sound: (signal) => req('/api/settings/sound', { signal }),
   saveSound: (d) => req('/api/settings/sound', json('PUT', d)),
   soundList: (kind, p, signal) => req(`/api/settings/sound/${kind}?${qs(p)}`, { signal }),
-  soundCheck: (signal) => req('/api/settings/sound/check', { signal }),
-  soundStart: (full) => req('/api/settings/sound/check', json('POST', { full })),
-  soundStop: () => req('/api/settings/sound/check', { method: 'DELETE' }),
+  soundCheck: (kind, signal) => req(`/api/settings/sound/check?kind=${kind}`, { signal }),
+  soundStart: (kind, full) => req('/api/settings/sound/check', json('POST', { kind, full })),
+  soundStop: (kind) => req(`/api/settings/sound/check?kind=${kind}`, { method: 'DELETE' }),
   skipSound: (kind, ids) => req('/api/settings/sound/skips', json('POST', { kind, ids })),
   /** Bez `ids` wracają wszystkie odrzucone. */
   restoreSound: (kind, ids = []) => req(`/api/settings/sound/skips?${[`kind=${kind}`, ...ids.map((i) => `ids=${i}`)].join('&')}`, { method: 'DELETE' }),

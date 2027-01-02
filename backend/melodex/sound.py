@@ -1,20 +1,20 @@
 """„Podobne nagrania” i „Fałszywa jakość”: powtórki poznane po dźwięku i pliki zrobione ze słabszych. Kontrakt: docs/API.md, „Podobne nagrania i fałszywa jakość”.
 
-Jeden przebieg liczy oba wyniki, bo najdłużej trwa samo zdekodowanie pliku. Działa jak sprawdzanie uszkodzeń (quality.py): na polecenie, po jednym
-utworze, z najniższym priorytetem; przerwany zaczyna tam, gdzie skończył. Plików muzyki nie zmienia i nic sam nie łączy.
+Każda z nich ma osobny przebieg, ruszający na polecenie. Działa jak sprawdzanie uszkodzeń (quality.py): po jednym utworze, z najniższym priorytetem,
+a do tego na jednym rdzeniu; przerwany zaczyna tam, gdzie skończył. Naraz pracuje jedno sprawdzanie, pozostałe czekają. Plików muzyki nie zmienia i nic sam nie łączy.
 
-Wyniki leżą w osobnym pliku obok bazy, bo odciski są duże i zawsze da się je policzyć od nowa. W głównej bazie zostają tylko decyzje administratora (`sound_skips`).
+Wyniki leżą w osobnych plikach obok bazy, bo odciski są duże i zawsze da się je policzyć od nowa. W głównej bazie zostają tylko decyzje administratora (`sound_skips`).
 Odcisk dźwięku liczy ffmpeg (Chromaprint), czyli osobny program z systemu; Melodex go nie rozprowadza.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import shutil
 import sqlite3
 import subprocess
-import tempfile
 import threading
 from collections import Counter
 from contextlib import contextmanager, suppress
@@ -29,7 +29,8 @@ log = logging.getLogger(__name__)
 
 SETTING = "sound"                # {"similar": bool, "fake": bool}
 KINDS = ("similar", "fake")
-VERSION = 1                      # podbij przy zmianie liczenia: utwory policzą się od nowa
+PRINTS, FAKES = "brzmienie.db", "falszywa-jakosc.json"     # wyniki, w folderze danych
+VERSION = 2                      # podbij przy zmianie liczenia: utwory policzą się od nowa
 
 # --- odcisk ---
 FRAME = 4096 / 3 / 11025         # sekundy między liczbami odcisku
@@ -148,8 +149,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS files (
     track_id INTEGER PRIMARY KEY,
     mtime REAL NOT NULL, size INTEGER NOT NULL,     -- plik, z którego pochodzi wynik
-    print BLOB NOT NULL,                            -- liczby uint32
-    hz REAL NOT NULL, fall REAL NOT NULL            -- edge()
+    print BLOB NOT NULL                             -- liczby uint32
 );
 CREATE TABLE IF NOT EXISTS words (word INTEGER NOT NULL, track_id INTEGER NOT NULL, PRIMARY KEY (word, track_id)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_words_track ON words(track_id);
@@ -168,7 +168,57 @@ def sampled(print_) -> list[int]:
 
 
 class SoundService(quality.QualityService):
-    """Przebieg, postęp, zatrzymanie i wznowienie są te same co przy uszkodzeniach. `_results`: {id: [mtime, size, hz, fall]}."""
+    """Przebieg, postęp, zatrzymanie i wznowienie są te same co przy uszkodzeniach."""
+
+    def _go(self, todo: list[dict], roots: list[Path]) -> None:
+        one_core()
+        super()._go(todo, roots)
+
+    def check(self, r: dict, roots: list[Path]) -> tuple | None:
+        path = Path(r["path"])
+        if not is_within(path, roots) or not self._unchanged(r):
+            return None
+        found = self._listen(path) if r["size"] else None
+        # Zatrzymany, odłączony albo podmieniony w trakcie plik wróci przy następnym przebiegu.
+        if self._stop.is_set() or not self._unchanged(r):
+            return None
+        return self._keep(r, found)
+
+    def fresh(self, rows) -> dict[int, list]:
+        """Wyniki, które dalej dotyczą tych samych plików."""
+        with self._lock:
+            return {r["id"]: found for r in rows if (found := self._results.get(r["id"])) and found[:2] == [r["mtime"], r["size"]]}
+
+    def checked(self, conn: sqlite3.Connection) -> dict:
+        rows = self._wanted(conn.execute("SELECT id, mtime, size, format, bitrate, sample_rate FROM tracks").fetchall())
+        return self.state(len(rows), len(self.fresh(rows)))
+
+
+def one_core() -> None:
+    """Najniższy priorytet i jeden rdzeń dla tego wątku i programów, które uruchomi: samo `-threads 1` zostawia ffmpeg kilka wątków obok siebie."""
+    with suppress(AttributeError, OSError):  # w Linuksie i jedno, i drugie ma każdy wątek osobno
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
+        os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
+
+
+@contextmanager
+def decoder(path: Path, *out: str) -> Iterator[subprocess.Popen]:
+    """ffmpeg piszący na wyjście; po wyjściu z bloku na pewno już nie działa."""
+    nice = ["nice", "-n", "19"] if shutil.which("nice") else []
+    proc = subprocess.Popen([*nice, "ffmpeg", "-nostdin", "-v", "quiet", "-threads", "1", "-i", str(path), "-map", "0:a:0", "-t", str(LONGEST), "-ac", "2", "-threads", "1", *out, "pipe:1"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    late = threading.Timer(quality.FILE_LIMIT, proc.kill)    # dysk nie odpowiada
+    late.start()
+    try:
+        yield proc
+    finally:
+        late.cancel()
+        proc.kill()
+        proc.communicate()
+
+
+class SimilarService(SoundService):
+    """Odciski i pary. `_results`: {id: [mtime, size]}."""
 
     @contextmanager
     def _open(self) -> Iterator[sqlite3.Connection]:
@@ -182,18 +232,36 @@ class SoundService(quality.QualityService):
         for _ in range(2):
             try:
                 with self._open() as conn, conn:
-                    if conn.execute("PRAGMA user_version").fetchone()[0] in (0, VERSION):
+                    version = conn.execute("PRAGMA user_version").fetchone()[0]
+                    if version == 1:             # wynik fałszywej jakości leżał tu razem z odciskami; zabiera go fakes()
+                        self.fakes(conn)
+                        version = VERSION
+                    if version in (0, VERSION):
                         conn.execute("PRAGMA journal_mode=WAL")
                         conn.executescript(SCHEMA)
                         conn.execute(f"PRAGMA user_version={VERSION}")
                         last = conn.execute("SELECT finished, reason, done, skipped FROM last").fetchone()
-                        return {r[0]: list(r[1:]) for r in conn.execute("SELECT track_id, mtime, size, hz, fall FROM files")}, \
+                        return {r[0]: list(r[1:]) for r in conn.execute("SELECT track_id, mtime, size FROM files")}, \
                             last and dict(zip(("finished", "reason", "done", "skipped"), last))
             except sqlite3.DatabaseError as exc:
                 log.warning("Wyniki porównywania dźwięku nie dały się odczytać, policzą się od nowa: %s", exc)
             for end in ("", "-wal", "-shm"):
                 Path(f"{self.store}{end}").unlink(missing_ok=True)
         return {}, None
+
+    def fakes(self, conn: sqlite3.Connection) -> None:
+        """Przenosi dawny wynik fałszywej jakości do jego własnego pliku, żeby nie liczyć godzin od nowa."""
+        store = self.store.with_name(FAKES)
+        conn.execute("BEGIN")
+        if not store.exists():
+            files = {r[0]: list(r[1:]) for r in conn.execute("SELECT track_id, mtime, size, hz, fall FROM files")}
+            last = conn.execute("SELECT finished, reason, done, skipped FROM last").fetchone()
+            with suppress(OSError):
+                store.write_text(json.dumps({"last": last and dict(zip(("finished", "reason", "done", "skipped"), last)), "files": files}), "utf-8")
+        for column in ("hz", "fall"):
+            conn.execute(f"ALTER TABLE files DROP COLUMN {column}")
+        conn.execute(f"PRAGMA user_version={VERSION}")
+        conn.commit()
 
     def _save(self) -> None:
         """Wyniki utworów zapisują się od razu w check(), tu zostaje podsumowanie i sprzątanie po utworach, których już nie ma."""
@@ -215,24 +283,21 @@ class SoundService(quality.QualityService):
         for where in ("files WHERE track_id = ?", "words WHERE track_id = ?", "pairs WHERE a = ?", "pairs WHERE b = ?"):
             conn.execute(f"DELETE FROM {where}", (track_id,))
 
-    def _work(self, todo: list[dict], roots: list[Path]) -> None:
-        with suppress(AttributeError, OSError):  # w Linuksie priorytet ma każdy wątek osobno
-            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
-        super()._work(todo, roots)
+    def _keep(self, r: dict, found: bytes | None) -> tuple:
+        self._store(r, found or b"")         # nieczytelny: zajmują się nim „Uszkodzone”
+        return ()
 
-    def check(self, r: dict, roots: list[Path]) -> tuple[float, float] | None:
-        path = Path(r["path"])
-        if not is_within(path, roots) or not self._unchanged(r):
-            return None
-        found = self._listen(path) if r["size"] else None
-        # Zatrzymany, odłączony albo podmieniony w trakcie plik wróci przy następnym przebiegu.
-        if self._stop.is_set() or not self._unchanged(r):
-            return None
-        print_, hz, fall = found or (b"", 0.0, 0.0)      # nieczytelny: zajmują się nim „Uszkodzone”
-        self._store(r, print_, hz, fall)
-        return hz, fall
+    def _listen(self, path: Path) -> bytes | None:
+        """Odcisk; None, gdy nie ma czytelnego dźwięku albo ktoś zatrzymał liczenie."""
+        with decoder(path, "-f", "chromaprint", "-fp_format", "raw") as proc:
+            while True:
+                try:
+                    return proc.communicate(timeout=0.3)[0] or None
+                except subprocess.TimeoutExpired:
+                    if self._stop.is_set():
+                        return None
 
-    def _store(self, r: dict, print_: bytes, hz: float, fall: float) -> None:
+    def _store(self, r: dict, print_: bytes) -> None:
         import numpy as np
 
         mine = np.frombuffer(print_, "<u4")
@@ -251,53 +316,8 @@ class SoundService(quality.QualityService):
                 found = compare(mine, theirs)
                 if found.share >= PART:
                     conn.execute("INSERT INTO pairs VALUES(?, ?, ?, ?)", (*sorted((r["id"], other)), *found))
-            conn.execute("INSERT INTO files VALUES(?, ?, ?, ?, ?, ?)", (r["id"], r["mtime"], r["size"], print_, hz, fall))
+            conn.execute("INSERT INTO files VALUES(?, ?, ?, ?)", (r["id"], r["mtime"], r["size"], print_))
             conn.executemany("INSERT INTO words VALUES(?, ?)", [(w, r["id"]) for w in words])
-
-    def _listen(self, path: Path) -> tuple[bytes, float, float] | None:
-        """(odcisk, uskok w Hz, uskok w dB); None, gdy nie ma czytelnego dźwięku albo ktoś zatrzymał liczenie."""
-        import numpy as np
-
-        nice = ["nice", "-n", "19"] if shutil.which("nice") else []
-        with tempfile.TemporaryDirectory(prefix="melodex-odcisk-") as tmp:
-            out, seen = Path(tmp) / "odcisk", []
-            one = ["-map", "0:a:0", "-t", str(LONGEST), "-ac", "2", "-threads", "1"]
-            proc = subprocess.Popen(
-                [*nice, "ffmpeg", "-nostdin", "-v", "quiet", "-threads", "1", "-i", str(path),
-                 *one, "-ar", str(RATE), "-f", "f32le", "pipe:1", *one, "-f", "chromaprint", "-fp_format", "raw", str(out)],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            late = threading.Timer(quality.FILE_LIMIT, proc.kill)    # dysk nie odpowiada
-            late.start()
-            try:
-                while block := proc.stdout.read(SIZE * 2 * 4 * 128):
-                    if self._stop.is_set():
-                        return None
-                    if len(block) >= SIZE * 2 * 4:
-                        seen.append(levels(np.frombuffer(block[:len(block) // 8 * 8], "<f4").reshape(-1, 2)))
-            finally:
-                late.cancel()
-                if self._stop.is_set():
-                    proc.kill()
-                proc.stdout.close()
-                proc.wait()
-            if not seen or not out.exists():
-                return None
-            return out.read_bytes(), *edge(np.percentile(np.concatenate(seen).astype(np.float32), LOUD, axis=0))
-
-    # --- listy dla administratora --------------------------------------------------------------
-
-    def fresh(self, rows) -> dict[int, list]:
-        """Wyniki, które dalej dotyczą tych samych plików."""
-        with self._lock:
-            return {r["id"]: found for r in rows if (found := self._results.get(r["id"])) and found[:2] == [r["mtime"], r["size"]]}
-
-    def fake(self, conn: sqlite3.Connection) -> list[dict]:
-        """[{id, hz, source}] od najsłabszego źródła. Plik uznany za dobry wraca na listę dopiero po podmianie."""
-        rows = conn.execute("SELECT id, format, bitrate, sample_rate, mtime, size FROM tracks ORDER BY sort_artist, sort_title, id").fetchall()
-        known, fine = self.fresh(rows), skips(conn, "fake")
-        out = [{"id": r["id"], "hz": known[r["id"]][2], "source": source(known[r["id"]][2])} for r in rows
-               if r["id"] in known and known[r["id"]][3] >= DROP and promises(r) and (r["id"], r["size"]) not in fine]
-        return sorted(out, key=lambda x: x["hz"] // 500)
 
     def similar(self, conn: sqlite3.Connection, broken: set[int]) -> list[dict]:
         """[{match, share, ids: [lepszy, drugi]}]. Bez par, które widać już w „Powtórzonych”, i bez tych, które ktoś uznał za różne."""
@@ -320,6 +340,38 @@ class SoundService(quality.QualityService):
             found[key] = {"match": match(*both, straight), "share": round(share, 2), "ids": [r["id"] for r in both]}
         order = ("same", "version", "part")
         return sorted(found.values(), key=lambda g: (order.index(g["match"]), -g["share"], g["ids"]))
+
+
+class FakeService(SoundService):
+    """Uskok w górze pasma, tylko dla plików, które obiecują najlepszą jakość. `_results`: {id: [mtime, size, hz, dB]}, w pliku JSON."""
+
+    @staticmethod
+    def _wanted(rows: list) -> list:
+        return [r for r in rows if promises(r)]
+
+    def _keep(self, _r: dict, found: tuple[float, float] | None) -> tuple:
+        return found or (0.0, 0.0)
+
+    def _listen(self, path: Path) -> tuple[float, float] | None:
+        """(uskok w Hz, uskok w dB); None, gdy nie ma czytelnego dźwięku albo ktoś zatrzymał liczenie."""
+        import numpy as np
+
+        seen = []
+        with decoder(path, "-ar", str(RATE), "-f", "f32le") as proc:
+            while block := proc.stdout.read(SIZE * 2 * 4 * 128):
+                if self._stop.is_set():
+                    return None
+                if len(block) >= SIZE * 2 * 4:
+                    seen.append(levels(np.frombuffer(block[:len(block) // 8 * 8], "<f4").reshape(-1, 2)))
+        return edge(np.percentile(np.concatenate(seen).astype(np.float32), LOUD, axis=0)) if seen else None
+
+    def fake(self, conn: sqlite3.Connection) -> list[dict]:
+        """[{id, hz, source}] od najsłabszego źródła. Plik uznany za dobry wraca na listę dopiero po podmianie."""
+        rows = self._wanted(conn.execute("SELECT id, format, bitrate, sample_rate, mtime, size FROM tracks ORDER BY sort_artist, sort_title, id").fetchall())
+        known, fine = self.fresh(rows), skips(conn, "fake")
+        out = [{"id": r["id"], "hz": known[r["id"]][2], "source": source(known[r["id"]][2])} for r in rows
+               if r["id"] in known and known[r["id"]][3] >= DROP and (r["id"], r["size"]) not in fine]
+        return sorted(out, key=lambda x: x["hz"] // 500)
 
 
 def match(a, b, straight: float) -> str:

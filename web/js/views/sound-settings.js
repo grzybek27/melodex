@@ -17,28 +17,30 @@ const SWITCH = {
   similar: ['Szukaj podobnych nagrań', 'Powtórki z inną pisownią albo długością, poznane po dźwięku. Melodex sam niczego nie łączy.'],
   fake: ['Szukaj fałszywej jakości', 'Pliki FLAC i MP3 320, które wyglądają na zrobione ze słabszych.'],
 };
+const NOTE = {
+  similar: ['Serwer słucha po kolei wszystkich plików.', 'Postęp szukania podobnych nagrań'],
+  fake: ['Serwer słucha po kolei plików bezstratnych i MP3 320 kb/s, bo tylko one obiecują najlepszą jakość.', 'Postęp szukania fałszywej jakości'],
+};
 const khz = (hz) => (hz / 1000).toLocaleString('pl', { maximumFractionDigits: 1 });
 
-/** `reload()` wczytuje otwartą listę od nowa, `changed()` po nowych wynikach w tle. */
-export function soundTabs({ signal, failed, onUnauthorized, file, change, undoMerge, reload, changed, writes }) {
+/** `reload()` wczytuje otwartą listę od nowa, `refresh()` same liczby przy zakładkach, `changed()` po nowych wynikach w tle. */
+export function soundTabs({ signal, failed, onUnauthorized, file, change, undoMerge, reload, refresh, changed, writes }) {
   let s = null, kind = 'similar';
-  const check = checkBox({
-    id: 'sound', signal, failed, onUnauthorized, calls: { get: api.soundCheck, start: api.soundStart, stop: api.soundStop },
-    words: {
-      note: 'Serwer słucha każdego pliku w całości, po jednym i w tle. Przy dużej bibliotece trwa to nawet kilka godzin. Możesz zamknąć stronę. Jedno sprawdzanie wystarcza dla podobnych nagrań i fałszywej jakości.',
-      bar: 'Postęp porównywania dźwięku', start: 'Sprawdź bibliotekę', again: 'Sprawdź wszystko od nowa', last: 'Ostatnie sprawdzanie',
-    },
+  const check = Object.fromEntries(Object.entries(NOTE).map(([id, [note, bar]]) => [id, checkBox({
+    id, signal, failed, onUnauthorized, calls: { get: (sig) => api.soundCheck(id, sig), start: (full) => api.soundStart(id, full), stop: () => api.soundStop(id) },
+    words: { note: `${note} Liczy się to powoli, w tle i na jednym rdzeniu procesora. Możesz zamknąć stronę.`, bar, start: 'Sprawdź bibliotekę', again: 'Sprawdź wszystko od nowa', last: 'Ostatnie sprawdzanie' },
     async onChange(was, c) {
-      s.check = c;
-      if (was.running && !c.running) await reload(); else if (was.checked !== c.checked) await changed();
+      s[id].check = c;
+      const open = id === kind && !el.hidden;
+      if (was.running && !c.running) await (open ? reload() : refresh()); else if (was.checked !== c.checked && open) await changed();
     },
-  });
+  })]));
   const on = h('input', { type: 'checkbox', testid: 'sound-on', on: { change: flip } });
   const title = h('b'), hint = h('span.muted');
   const back = h('button.btn.ghost', { type: 'button', testid: 'sound-restore', on: { click: restore } });
-  const el = h('div', { testid: 'sound-box', hidden: true }, h('label.check-row', on, h('span', title, hint)), check.el);
+  const el = h('div', { testid: 'sound-box', hidden: true }, h('label.check-row', on, h('span', title, hint)), Object.values(check).map((c) => c.el));
 
-  async function load() { s = await api.sound(signal); }
+  async function load() { s = await api.sound(signal); for (const id in check) check[id].draw(s[id].check); }
   function show(id) {
     el.hidden = id !== 'similar' && id !== 'fake';
     back.hidden = el.hidden || !s[id].on || !s[id].skipped;
@@ -46,9 +48,8 @@ export function soundTabs({ signal, failed, onUnauthorized, file, change, undoMe
     kind = id;
     [title.textContent, hint.textContent] = SWITCH[id];
     on.checked = s[id].on;
-    check.el.hidden = !s[id].on;
+    for (const k in check) check[k].el.hidden = k !== id || !s[k].on;
     back.textContent = `Przywróć odrzucone (${fmtNum(s[id].skipped)})`;
-    check.draw(s.check);
   }
   async function flip() {
     on.disabled = true;
@@ -111,7 +112,7 @@ export function soundTabs({ signal, failed, onUnauthorized, file, change, undoMe
   const ALL = { similar: 'Nie ma podobnych nagrań.', fake: 'Nie ma plików, które wyglądają na zrobione ze słabszych.' };
   function describe(id, total) {
     if (!s[id].on) return 'Wyłączone.';
-    if (!total) return s.check.checked < s.check.tracks ? 'Na razie nic nie znaleziono, ale nie wszystkie pliki są sprawdzone.' : ALL[id];
+    if (!total) return s[id].check.checked < s[id].check.tracks ? 'Na razie nic nie znaleziono, ale nie wszystkie pliki są sprawdzone.' : ALL[id];
     return id === 'similar' ? `${plural(total, 'para', 'pary', 'par')} do odsłuchania. Remiks, wersja na żywo i cover brzmią czasem podobnie, więc przed scaleniem posłuchaj obu.`
       : `${plural(total, 'plik', 'pliki', 'plików')} do sprawdzenia. To wskazówka, a nie pewność: tak samo wyglądają nagrania z radia i niektóre stare płyty.`;
   }

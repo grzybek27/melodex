@@ -24,10 +24,12 @@ export function checkBox({ id, calls, words, onChange, signal, failed, onUnautho
     state = c;
     const left = c.tracks - c.checked, pct = c.total ? Math.floor((c.done / c.total) * 100) : 0;
     const time = eta(c.running && c.total ? c.done / c.total : 0);
-    text.textContent = c.running ? withEta(`Sprawdzono ${fmtNum(c.done)} z ${fmtNum(c.total)} plików (${pct}%)`, time)
+    text.textContent = c.waiting ? `Czeka, aż skończy się inne sprawdzanie plików, i ruszy samo. Do sprawdzenia: ${fmtNum(c.total)}.` : c.running ? withEta(`Sprawdzono ${fmtNum(c.done)} z ${fmtNum(c.total)} plików (${pct}%)`, time)
       : `Sprawdzone: ${fmtNum(c.checked)} z ${fmtNum(c.tracks)}.${c.last ? ` ${words.last} ${REASON[c.last.reason] || c.last.reason}: ${fmtDate(c.last.finished, true)}.` : ''}${
         c.last?.skipped ? ` Pominięte, bo niedostępne lub zmienione: ${fmtNum(c.last.skipped)}.` : ''}`;
-    bar.hidden = stop.hidden = !c.running;
+    stop.hidden = !c.running;
+    bar.hidden = !c.running || c.waiting;
+    stop.lastChild.textContent = c.waiting ? 'Zrezygnuj' : 'Zatrzymaj';
     bar.firstChild.style.width = `${pct}%`;
     bar.setAttribute('aria-valuenow', String(pct));
     start.hidden = c.running || !left;

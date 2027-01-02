@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from . import quality, search, sound
 from .config import Settings
-from .quality_api import CheckRequest, Limit, Offset, table
+from .quality_api import Limit, Offset, table
 
 URL = "/api/settings/sound"
 Kind = Literal["similar", "fake"]
@@ -22,6 +22,12 @@ class Switch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     similar: StrictBool = True
     fake: StrictBool = True
+
+
+class Start(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Kind
+    full: StrictBool = False
 
 
 class Skip(BaseModel):
@@ -39,22 +45,21 @@ def register(app: FastAPI) -> None:
     from .main import get_conn, require_admin, tracks_out  # main importuje ten moduł
 
     S: Settings = app.state.settings
-    X = app.state.sound = sound.SoundService(S.db_path, S.data_dir / "brzmienie.db")
+    turn = app.state.quality.turn
+    # Odciski pierwsze: przy aktualizacji oddają wynik fałszywej jakości, który kiedyś leżał razem z nimi.
+    P = sound.SimilarService(S.db_path, S.data_dir / sound.PRINTS, turn)
+    X = app.state.sound = {"similar": P, "fake": sound.FakeService(S.db_path, S.data_dir / sound.FAKES, turn)}
     admin = [Depends(require_admin)]
 
     def similar(conn) -> list[dict]:
-        return X.similar(conn, {i for i, _, _ in app.state.quality.problems(conn)[0]}) if sound.config(conn)["similar"] else []
+        return P.similar(conn, {i for i, _, _ in app.state.quality.problems(conn)[0]}) if sound.config(conn)["similar"] else []
 
     def fake(conn) -> list[dict]:
-        return X.fake(conn) if sound.config(conn)["fake"] else []
-
-    def check_state(conn) -> dict:
-        rows = conn.execute("SELECT id, mtime, size FROM tracks").fetchall()
-        return X.state(len(rows), len(X.fresh(rows)))
+        return X["fake"].fake(conn) if sound.config(conn)["fake"] else []
 
     def summary(conn) -> dict:
         on, lists = sound.config(conn), {"similar": similar, "fake": fake}
-        return {**{k: {"on": on[k], "total": len(lists[k](conn)), "skipped": len(sound.skips(conn, k))} for k in sound.KINDS}, "check": check_state(conn)}
+        return {k: {"on": on[k], "total": len(lists[k](conn)), "skipped": len(sound.skips(conn, k)), "check": X[k].checked(conn)} for k in sound.KINDS}
 
     def files(conn, ids: list[int]) -> dict[int, dict]:
         rows = search.load_rows(conn, ids)
@@ -67,8 +72,9 @@ def register(app: FastAPI) -> None:
     @app.put(URL, dependencies=admin)
     def put_sound(body: Switch, conn=Depends(get_conn)):
         sound.switch(conn, body.model_dump(exclude_unset=True))
-        if not any(sound.config(conn).values()):
-            X.stop()
+        for kind, on in sound.config(conn).items():
+            if not on:
+                X[kind].stop()
         return summary(conn)
 
     @app.get(URL + "/similar", dependencies=admin)
@@ -94,22 +100,21 @@ def register(app: FastAPI) -> None:
         return table(FILENAMES[kind], ["Dźwięk kończy się przy (Hz)", "Jak w pliku"], [([round(x["hz"]), x["source"]], rows[x["id"]]) for x in fake(conn)])
 
     @app.get(URL + "/check", dependencies=admin)
-    def get_check(conn=Depends(get_conn)):
-        return check_state(conn)
+    def get_check(kind: Kind, conn=Depends(get_conn)):
+        return X[kind].checked(conn)
 
     @app.post(URL + "/check", status_code=202, dependencies=admin)
-    def start_check(body: CheckRequest, conn=Depends(get_conn)):
-        if not any(sound.config(conn).values()):
-            raise HTTPException(409, "Najpierw włącz podobne nagrania albo fałszywą jakość")
-        if app.state.quality.running():
-            raise HTTPException(409, "Trwa sprawdzanie uszkodzeń. Poczekaj, aż się skończy, albo je zatrzymaj")
-        if not X.start(conn, full=body.full):
-            raise HTTPException(409, "Porównywanie dźwięku już trwa")
-        return check_state(conn)
+    def start_check(body: Start, conn=Depends(get_conn)):
+        """Gdy trwa inne sprawdzanie plików, to zaczeka na swoją kolej."""
+        if not sound.config(conn)[body.kind]:
+            raise HTTPException(409, "Najpierw włącz tę funkcję")
+        if not X[body.kind].start(conn, full=body.full):
+            raise HTTPException(409, "To sprawdzanie już trwa")
+        return X[body.kind].checked(conn)
 
     @app.delete(URL + "/check", status_code=204, dependencies=admin)
-    def stop_check():
-        X.stop()
+    def stop_check(kind: Kind):
+        X[kind].stop()
         return Response(status_code=204)
 
     @app.post(URL + "/skips", status_code=204, dependencies=admin)

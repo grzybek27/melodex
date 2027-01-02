@@ -1,16 +1,22 @@
 // Atrapa „Podobnych nagrań” i „Fałszywej jakości” (docs/API.md, /api/settings/sound). Woła ją mock.js, a scala quality-mock.js.
 const PER_SECOND = 9;
 const on = { similar: true, fake: true }, skipped = { similar: new Set(), fake: new Set() };
-const check = { start: 0, base: 0, total: 0, checked: 0, last: null };
+const one = () => ({ start: 0, waiting: false, base: 0, total: 0, checked: 0, last: null });
+const checks = { similar: one(), fake: one() }; // naraz pracuje jedno, drugie czeka
 const key = (ids) => [...ids].map(Number).sort((a, b) => a - b).join('-');
 
 function settle(total) {
-  if (!check.start) return;
+  const now = Object.values(checks).find((c) => c.start && !c.waiting);
+  if (now) tick(now, total);
+  const next = !now?.start && Object.values(checks).find((c) => c.waiting);
+  if (next) Object.assign(next, { waiting: false, start: Date.now() });
+}
+function tick(check, total) {
   const done = Math.min(check.total, Math.floor(((Date.now() - check.start) / 1000) * PER_SECOND));
   check.checked = Math.min(total, check.base + done);
-  if (done >= check.total) finish('done', done);
+  if (done >= check.total) finish(check, 'done', done);
 }
-function finish(reason, done) { check.last = { finished: new Date().toISOString(), reason, done, skipped: 0 }; check.start = 0; }
+function finish(check, reason, done) { check.last = { finished: new Date().toISOString(), reason, done, skipped: 0 }; check.start = 0; }
 
 // [który utwór z kolei, ile sprawdzonych plików trzeba, ocena, zgodność, drugi plik: zmiany w opisie i długości, nazwa pliku]
 const PAIRS = [
@@ -39,25 +45,26 @@ export function soundFetch({ path, method, body, params, tracks, gone, pub, json
   const total = tracks.length, sub = path.slice('/api/settings/sound'.length);
   settle(total);
   const lists = {
-    similar: !on.similar ? [] : pairs(tracks, pub).filter((g) => g.after <= check.checked && !skipped.similar.has(key(g.files.map((f) => f.track.id))) && !g.files.some((f) => gone.has(f.track.id))),
-    fake: !on.fake ? [] : fakes(tracks, pub).filter((x) => x.after <= check.checked && !skipped.fake.has(key([x.track.id]))),
+    similar: !on.similar ? [] : pairs(tracks, pub).filter((g) => g.after <= checks.similar.checked && !skipped.similar.has(key(g.files.map((f) => f.track.id))) && !g.files.some((f) => gone.has(f.track.id))),
+    fake: !on.fake ? [] : fakes(tracks, pub).filter((x) => x.after <= checks.fake.checked && !skipped.fake.has(key([x.track.id]))),
   };
-  const state = () => ({ running: !!check.start, done: check.start ? check.checked - check.base : 0, total: check.start ? check.total : 0, checked: check.checked, tracks: total, last: check.last });
+  const state = (check) => ({ running: !!check.start, waiting: check.waiting, done: check.start ? check.checked - check.base : 0, total: check.start ? check.total : 0, checked: check.checked, tracks: total, last: check.last });
   const none = () => new Response(null, { status: 204 });
-  const part = (k) => ({ on: on[k], total: lists[k].length, skipped: skipped[k].size });
+  const part = (k) => ({ on: on[k], total: lists[k].length, skipped: skipped[k].size, check: state(checks[k]) });
   if (!sub) {
     if (method === 'PUT') { Object.assign(on, body); return soundFetch({ path, method: 'GET', params, tracks, gone, pub, json, err }); }
-    return json({ similar: part('similar'), fake: part('fake'), check: state() });
+    return json({ similar: part('similar'), fake: part('fake') });
   }
   if (sub === '/check') {
+    const check = checks[body?.kind || params.get('kind')];
     if (method === 'POST') {
-      if (check.start) return err(409, 'Porównywanie dźwięku już trwa');
+      if (check.start) return err(409, 'To sprawdzanie już trwa');
       if (body?.full || check.checked >= total) check.checked = 0;
-      Object.assign(check, { start: Date.now(), base: check.checked, total: total - check.checked });
-      return json(state(), 202);
+      Object.assign(check, { start: Date.now(), waiting: Object.values(checks).some((c) => c.start), base: check.checked, total: total - check.checked });
+      return json(state(check), 202);
     }
-    if (method === 'DELETE') { if (check.start) finish('stopped', check.checked - check.base); return none(); }
-    return json(state());
+    if (method === 'DELETE') { if (check.waiting) Object.assign(check, { waiting: false, start: 0 }); else if (check.start) finish(check, 'stopped', check.checked - check.base); return none(); }
+    return json(state(check));
   }
   if (sub === '/skips') {
     if (method === 'POST') { skipped[body.kind].add(key(body.ids)); return none(); }

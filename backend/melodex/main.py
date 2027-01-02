@@ -156,7 +156,8 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.premieres.stop()
         app.state.quality.stop()
         app.state.albums.stop()
-        app.state.sound.stop()
+        for service in app.state.sound.values():
+            service.stop()
         similar.stop()
         app.state.demo_variants.stop()
         app.state.demo.stop()

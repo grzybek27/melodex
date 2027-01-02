@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import csv
 import io
+import os
+import sqlite3
 import subprocess
+import sys
 import time
+from contextlib import suppress
 
 import numpy as np
 import pytest
@@ -50,38 +54,42 @@ def sounds(tmp_path_factory):
 
 @pytest.fixture()
 def service(tmp_path):
-    return sound.SoundService(tmp_path / "x.db", tmp_path / "brzmienie.db")
+    return sound.SimilarService(tmp_path / "x.db", tmp_path / "brzmienie.db")
+
+
+@pytest.fixture()
+def fakes(tmp_path):
+    return sound.FakeService(tmp_path / "x.db", tmp_path / "falszywa.json")
 
 
 def prints(service, path):
-    data, hz, fall = service._listen(path)
-    return np.frombuffer(data, "<u4"), hz, fall
+    return np.frombuffer(service._listen(path), "<u4")
 
 
 def test_same_recording_by_sound(service, sounds):
-    a, b = prints(service, sounds / "a.flac")[0], prints(service, sounds / "b.flac")[0]
+    a, b = prints(service, sounds / "a.flac"), prints(service, sounds / "b.flac")
     for name in ("a128.mp3", "przesuniety.flac"):
-        other = prints(service, sounds / name)[0]
+        other = prints(service, sounds / name)
         assert sound.compare(a, other).straight > 0.9 and sound.compare(other, a) == sound.compare(a, other), name
         assert len(set(sound.sampled(a)) & set(sound.sampled(other))) >= sound.VOTES, name
-    hole = sound.compare(a, prints(service, sounds / "dziura.flac")[0])
+    hole = sound.compare(a, prints(service, sounds / "dziura.flac"))
     assert hole.share > 0.8 > hole.straight
     assert sound.compare(a, b).share < 0.2
     empty = np.array([], "<u4")
     assert sound.compare(a, empty) == sound.compare(empty, empty) == (0, 0)
 
 
-def test_edge(service, sounds):
+def test_edge(fakes, sounds):
     for name, hurt in (("a.flac", False), ("a320.mp3", False), ("zle.flac", True), ("zle320.mp3", True)):
-        _, hz, fall = prints(service, sounds / name)
+        hz, fall = fakes._listen(sounds / name)
         assert (fall >= sound.DROP) is hurt, (name, hz, fall)
         assert not hurt or sound.source(hz) == "MP3 128 kb/s", (name, hz)
 
 
-def test_dark_or_quiet_is_not_fake(service, sounds, tmp_path):
+def test_dark_or_quiet_is_not_fake(fakes, sounds, tmp_path):
     """Ciche i stare nagranie nie ma góry, ale kończy się łagodnie."""
     for name, how in (("ciche", "volume=-35dB"), ("stare", "lowpass=f=4000:p=2,lowpass=f=5000:p=2"), ("cisza", "volume=0")):
-        _, hz, fall = prints(service, again(sounds / "a.flac", tmp_path / f"{name}.flac", "-af", how))
+        hz, fall = fakes._listen(again(sounds / "a.flac", tmp_path / f"{name}.flac", "-af", how))
         assert fall < sound.DROP, (name, hz, fall)
 
 
@@ -111,18 +119,22 @@ def test_match(a, b, straight, expected):
 
 # --- API -----------------------------------------------------------------------------------
 
-def wait(c):
+def wait(c, kind):
     for _ in range(600):
-        s = c.get(f"{URL}/check").json()
+        s = c.get(f"{URL}/check", params={"kind": kind}).json()
         if not s["running"]:
             return s
         time.sleep(0.1)
     raise AssertionError("porównywanie nie skończyło się")
 
 
-def run(c, full=False):
-    assert c.post(f"{URL}/check", json={"full": full}).status_code == 202
-    return wait(c)
+def run(c, kind, full=False):
+    assert c.post(f"{URL}/check", json={"kind": kind, "full": full}).status_code == 202
+    return wait(c, kind)
+
+
+def both(c, full=False):
+    return run(c, "similar", full), run(c, "fake", full)
 
 
 @pytest.fixture()
@@ -144,8 +156,12 @@ def titles(c, kind):
 def test_whole_run(shop):
     before = {p: p.read_bytes() for p in shop.music.rglob("*") if p.is_file()}
     s = shop.get(URL).json()
-    assert s["similar"] == s["fake"] == {"on": True, "total": 0, "skipped": 0} and s["check"]["checked"] == 0 and s["check"]["last"] is None
-    done = run(shop)
+    assert all({k: v for k, v in x.items() if k != "check"} == {"on": True, "total": 0, "skipped": 0} for x in s.values())
+    assert all(s[k]["check"]["checked"] == 0 and s[k]["check"]["last"] is None and not s[k]["check"]["waiting"] for k in s)
+    done = run(shop, "similar")
+    assert titles(shop, "fake") == [] and shop.get(URL).json()["fake"]["check"]["checked"] == 0        # każde sprawdzanie liczy tylko swoje
+    judged = run(shop, "fake")
+    assert judged["last"]["reason"] == "done" and 0 < judged["tracks"] < done["tracks"]
     assert done["last"]["reason"] == "done" and done["checked"] == done["tracks"] - done["last"]["skipped"]
     found = titles(shop, "similar")
     assert ("same", ["Piosenka", "Piosenka 1"]) in found and ("version", ["Piosenka", "Piosenka (Radio Edit)"]) in found
@@ -157,28 +173,28 @@ def test_whole_run(shop):
     assert {p: p.read_bytes() for p in shop.music.rglob("*") if p.is_file()} == before
 
     # Wyniki przeżywają restart, a drugi przebieg bierze tylko pliki, których nie dało się ocenić.
-    X = shop.app.state.sound
-    other = sound.SoundService(shop.app_settings.db_path, X.store)
-    assert other._results == X._results and other._last == X._last
-    assert run(shop)["last"]["done"] == done["last"]["skipped"]
+    for service in shop.app.state.sound.values():
+        other = type(service)(shop.app_settings.db_path, service.store)
+        assert other._results == service._results != {} and other._last == service._last
+    assert run(shop, "similar")["last"]["done"] == done["last"]["skipped"]
     assert titles(shop, "similar") == found
     # Podmieniony plik znika z list od razu, a po sprawdzeniu nie ma już starej pary.
     song(shop.music / "Zespul - Piosenka 1.flac", seed=9), song(shop.music / "Ktoś - Zła.flac", seed=8)
     shop.app.state.scanner.scan_blocking()
     assert ("same", ["Piosenka", "Piosenka 1"]) not in titles(shop, "similar") and titles(shop, "fake") == []
-    run(shop)
+    both(shop)
     assert not any("Piosenka 1" in names for _, names in titles(shop, "similar")) and titles(shop, "fake") == []
 
 
 def test_decisions(shop):
-    run(shop)
+    both(shop)
     pair = next(i for i in shop.get(f"{URL}/similar").json()["items"] if i["match"] == "same")
     ids = [f["track"]["id"] for f in pair["files"]]
     total = shop.get(URL).json()["similar"]["total"]
     assert shop.post(f"{URL}/skips", json={"kind": "similar", "ids": ids[::-1]}).status_code == 204
     s = shop.get(URL).json()["similar"]
     assert s["total"] == total - 1 and s["skipped"] == 1
-    run(shop, full=True)
+    both(shop, full=True)
     assert shop.get(URL).json()["similar"]["total"] == total - 1        # decyzja przeżywa ponowne liczenie
     assert shop.delete(f"{URL}/skips", params={"kind": "similar", "ids": ids}).status_code == 204 and shop.get(URL).json()["similar"]["total"] == total
     # Scalenie tą samą drogą co powtórki; rozdzielenie oddaje parę.
@@ -197,62 +213,120 @@ def test_known_duplicates_are_one_track(shop, sounds):
     """Para, którą widać w „Powtórzonych”, nie wraca tutaj, a trzeci plik pokazuje się przy niej raz."""
     again(sounds / "a.flac", shop.music / "Zespół - Piosenka.mp3", "-b:a", "320k")
     shop.app.state.scanner.scan_blocking()
-    run(shop)
+    run(shop, "similar")
     same = [i for i in shop.get(f"{URL}/similar").json()["items"] if i["match"] == "same" and any(f["track"]["title"] == "Piosenka 1" for f in i["files"])]
     assert len(same) == 1 and sorted(f["track"]["format"] for f in same[0]["files"]) == ["flac", "flac"]
     assert not any({f["track"]["title"] for f in i["files"]} == {"Piosenka"} for i in shop.get(f"{URL}/similar").json()["items"])
 
 
 def test_switches(shop):
-    run(shop)
+    both(shop)
     s = shop.put(URL, json={"similar": False}).json()
     assert s["similar"]["on"] is False and s["similar"]["total"] == 0 and s["fake"]["total"] == 1
     assert shop.get(f"{URL}/similar").json() == {"total": 0, "items": []}
-    assert shop.put(URL, json={"fake": False}).json()["similar"]["on"] is False and shop.post(f"{URL}/check", json={}).status_code == 409
+    assert shop.put(URL, json={"fake": False}).json()["similar"]["on"] is False and shop.post(f"{URL}/check", json={"kind": "fake"}).status_code == 409
     assert shop.put(URL, json={"similar": True, "fake": True}).json()["similar"]["total"] > 0
     assert shop.put(URL, json={"similar": "tak"}).status_code == 422 and shop.put(URL, json={"inne": True}).status_code == 422
     assert shop.get("/api/settings/journal").json()["items"][0]["detail"] == "włączono: Podobne nagrania; włączono: Fałszywa jakość"
 
 
 def test_stop_resume_and_one_at_a_time(shop, monkeypatch):
+    """Drugie i trzecie sprawdzanie czekają na swoją kolej; czekające da się odwołać, a poprzedni wynik zostaje."""
     X, Q = shop.app.state.sound, shop.app.state.quality
-    real = X._listen
-    monkeypatch.setattr(X, "_listen", lambda path: X._stop.wait(20) and None)
-    assert shop.post(f"{URL}/check", json={}).status_code == 202
-    assert shop.post(f"{URL}/check", json={}).status_code == 409 and shop.post("/api/settings/quality/check", json={}).status_code == 409
-    assert shop.delete(f"{URL}/check").status_code == 204
-    s = shop.get(f"{URL}/check").json()
+    quality_url = "/api/settings/quality/check"
+    state = lambda kind: shop.get(f"{URL}/check", params={"kind": kind}).json()  # noqa: E731
+    earlier = run(shop, "fake")["last"]
+    real = X["similar"]._listen
+    monkeypatch.setattr(X["similar"], "_listen", lambda path: X["similar"]._stop.wait(20) and None)
+    assert shop.post(f"{URL}/check", json={"kind": "similar"}).status_code == 202
+    assert shop.post(f"{URL}/check", json={"kind": "similar"}).status_code == 409
+    until(lambda: not state("similar")["waiting"])
+    assert shop.post(f"{URL}/check", json={"kind": "fake", "full": True}).status_code == 202 and shop.post(quality_url, json={}).status_code == 202
+    time.sleep(0.5)
+    assert all(s["running"] and s["waiting"] and s["done"] == 0 and s["total"] > 0 for s in (state("fake"), shop.get(quality_url).json()))
+    assert shop.delete(quality_url).status_code == 204 and not shop.get(quality_url).json()["running"] and shop.get(quality_url).json()["last"] is None
+    assert shop.delete(f"{URL}/check", params={"kind": "similar"}).status_code == 204
+    s = state("similar")
     assert not s["running"] and s["last"]["reason"] == "stopped" and s["checked"] == 0
-    monkeypatch.setattr(X, "_listen", real)
-    assert run(shop)["last"]["reason"] == "done"
+    after = wait(shop, "fake")["last"]                 # czekające ruszyło samo
+    assert after["reason"] == "done" and after["done"] == earlier["done"]
+    monkeypatch.setattr(X["similar"], "_listen", real)
+    assert run(shop, "similar")["last"]["reason"] == "done"
     monkeypatch.setattr(Q, "check", lambda r, roots: Q._stop.wait(20) and None)
-    assert shop.post("/api/settings/quality/check", json={}).status_code == 202 and shop.post(f"{URL}/check", json={}).status_code == 409
+    assert shop.post(quality_url, json={}).status_code == 202
+    until(lambda: not shop.get(quality_url).json()["waiting"])
+    assert shop.post(f"{URL}/check", json={"kind": "fake", "full": True}).status_code == 202
+    assert shop.put(URL, json={"fake": False}).json()["fake"]["check"]["running"] is False       # wyłączenie odwołuje też czekające
     Q.stop()
+    assert not Q.turn.locked()
+    for bad in ({}, {"kind": "x"}, {"kind": "fake", "full": 1}):
+        assert shop.post(f"{URL}/check", json=bad).status_code == 422, bad
 
 
-def test_stop_kills_decoder(service, sounds):
-    service._stop.set()
-    started = time.monotonic()
-    assert service._listen(sounds / "a.flac") is None and time.monotonic() - started < 5
+def until(ready):
+    for _ in range(100):
+        if ready():
+            return
+        time.sleep(0.05)
+    raise AssertionError("nie doczekał się")
+
+
+def test_stop_kills_decoder(service, fakes, sounds, monkeypatch):
+    real, made = sound.subprocess.Popen, []
+    monkeypatch.setattr(sound.subprocess, "Popen", lambda cmd, **kw: made.append(real([sys.executable, "-c", "import time; print('x' * 5_000_000, flush=True); time.sleep(60)"], **kw)) or made[-1])
+    for s in (service, fakes):
+        s._stop.set()
+        started = time.monotonic()
+        assert s._listen(sounds / "a.flac") is None and time.monotonic() - started < 5 and made[-1].poll() is not None
+
+
+@pytest.mark.skipif(not hasattr(os, "sched_getaffinity"), reason="tylko Linux")
+def test_one_core_for_everything(shop, monkeypatch):
+    """Jeden rdzeń ma wątek Melodexa i ffmpeg razem, a reszta serwera zostaje przy swoich."""
+    seen, before, real = [], os.sched_getaffinity(0), sound.subprocess.Popen
+
+    def popen(cmd, **kw):
+        proc = real(cmd, **kw)
+        with suppress(OSError):
+            seen.append((os.sched_getaffinity(proc.pid), os.sched_getaffinity(0)))
+        return proc
+    monkeypatch.setattr(sound.subprocess, "Popen", popen)
+    both(shop)
+    assert seen and all(a == b == {max(before)} for a, b in seen) and os.sched_getaffinity(0) == before
+
+
+def test_old_results_are_kept(tmp_path):
+    """Jedno wspólne sprawdzanie zostawiało oba wyniki w jednym pliku."""
+    store = tmp_path / sound.PRINTS
+    with sqlite3.connect(store) as conn:
+        conn.executescript("CREATE TABLE files (track_id INTEGER PRIMARY KEY, mtime REAL NOT NULL, size INTEGER NOT NULL, print BLOB NOT NULL, hz REAL NOT NULL, fall REAL NOT NULL);"
+                           "CREATE TABLE last (finished TEXT, reason TEXT, done INTEGER, skipped INTEGER); INSERT INTO files VALUES(7, 1.5, 20, x'01000000', 16000.0, 44.0);"
+                           "INSERT INTO last VALUES('2027-01-02T10:00:00', 'done', 1, 0); PRAGMA user_version=1;")
+    conn.close()
+    for _ in range(2):          # drugi raz już bez przenoszenia
+        similar = sound.SimilarService(tmp_path / "x.db", store)
+        fake = sound.FakeService(tmp_path / "x.db", tmp_path / sound.FAKES)
+        assert similar._results == {7: [1.5, 20]} and fake._results == {7: [1.5, 20, 16000.0, 44.0]}
+        assert similar._last == fake._last == {"finished": "2027-01-02T10:00:00", "reason": "done", "done": 1, "skipped": 0}
 
 
 def test_unreadable_files_and_broken_store(shop, monkeypatch):
     (shop.music / "X - Zły.mp3").write_bytes(b"to nie jest dzwiek" * 500)
     shop.app.state.scanner.scan_blocking()
-    s = run(shop)
+    s, _ = both(shop)
     assert s["last"]["reason"] == "done" and s["checked"] == s["tracks"] - s["last"]["skipped"]
-    store = shop.app.state.sound.store
+    store = shop.app.state.sound["similar"].store
     for end in ("-wal", "-shm"):
         store.with_name(store.name + end).unlink(missing_ok=True)
     store.write_bytes(b"to nie jest baza" * 500)
-    fresh = sound.SoundService(shop.app_settings.db_path, store)
+    fresh = sound.SimilarService(shop.app_settings.db_path, store)
     assert fresh._results == {} and fresh._last is None
     monkeypatch.setattr(sound.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("ffmpeg")))
-    assert run(shop, full=True)["last"]["reason"] == "error"
+    assert [s["last"]["reason"] for s in both(shop, full=True)] == ["error", "error"]
 
 
 def test_csv(shop):
-    run(shop)
+    both(shop)
     def table(kind):
         r = shop.get(f"{URL}/csv", params={"kind": kind})
         assert r.status_code == 200 and r.content.startswith(b"\xef\xbb\xbf") and "attachment" in r.headers["content-disposition"]
@@ -264,14 +338,14 @@ def test_csv(shop):
 
 def test_large_library_is_fast(tmp_path):
     """Dołożenie utworu do 5000 innych: szukanie po indeksie, a nie porównywanie z każdym."""
-    service, rng = sound.SoundService(tmp_path / "x.db", tmp_path / "b.db"), np.random.default_rng(1)
+    service, rng = sound.SimilarService(tmp_path / "x.db", tmp_path / "b.db"), np.random.default_rng(1)
     with service._open() as conn, conn:
         for i in range(1, 5001):
             p = rng.integers(0, 2**32, 1600, dtype=np.uint32)
-            conn.execute("INSERT INTO files VALUES(?, 1, 1, ?, 0, 0)", (i, p.tobytes()))
+            conn.execute("INSERT INTO files VALUES(?, 1, 1, ?)", (i, p.tobytes()))
             conn.executemany("INSERT INTO words VALUES(?, ?)", [(w, i) for w in sound.sampled(p)])
     started = time.perf_counter()
-    service._store({"id": 9999, "mtime": 1, "size": 1}, p.tobytes(), 0.0, 0.0)
+    service._store({"id": 9999, "mtime": 1, "size": 1}, p.tobytes())
     took = time.perf_counter() - started
     with service._open() as conn:
         assert conn.execute("SELECT a, b, share FROM pairs").fetchall() == [(5000, 9999, 1.0)]
