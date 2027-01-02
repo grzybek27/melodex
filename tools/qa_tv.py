@@ -91,6 +91,7 @@ def _end(page, screen, q, name):
 def _entry(page, screen, q, name):
     tid, on = (lambda t: q.tid(page, t)), (lambda t: q.tid(screen, t))
     q.go(page, "/?mock=1#/t/5", 700)
+    expect(page.locator("[data-testid=stems-order], [data-testid=karaoke-tv]").first).to_be_visible(timeout=20000)     # sekcja wczytuje się osobno
     if tid("stems-order").count():
         tid("stems-order").click()
     expect(tid("karaoke-tv")).to_be_visible(timeout=20000); title = page.locator(".product-hero h1").inner_text()

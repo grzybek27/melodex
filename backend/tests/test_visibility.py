@@ -214,6 +214,7 @@ def test_no_listener_route_opens_its_own_connection():
     """Połączenie słuchacza musi iść przez get_conn albo open_conn, bo tylko one zasłaniają ukryte utwory. Nowe miejsce: sprawdź, kto je woła."""
     allowed = {"main.py": 2,          # przygotowanie przy starcie i open_conn
                "brand_api.py": 1, "demo_api.py": 2, "edits_api.py": 2, "packs_api.py": 1, "pitch_api.py": 1, "profile_api.py": 1, "dashboard_api.py": 1,
+               "track_links_api.py": 1,  # link od administratora działa też dla utworu ukrytego (test_track_links.py)
                "tv_api.py": 1}           # telewizor nie ma konta: owner() zasłania utwory oczami tego, kto połączył ekran (test_tv.py)
     folder = Path(melodex.__file__).parent
     found = {p.name: p.read_text(encoding="utf-8").count("db.connect(") for p in folder.glob("*.py") if p.name == "main.py" or p.name.endswith("_api.py")}

@@ -18,6 +18,7 @@ import { groupField, groupsCard } from './groups.js';
 import { helpersCard } from './helpers-settings.js';
 import { joiningSettings } from './joining-settings.js';
 import { endingCard } from './ending.js';
+import { sharingCard } from './sharing-settings.js';
 
 const PAGE = 25, LOG_PAGE = 10;
 const BULK_MAX = 500, EXPORT_PAGE = 1000; // tyle przyjmuje serwer
@@ -40,7 +41,8 @@ export function usersSettings(signal, onExpired) {
     onShow: list.showGroup,
   });
   const [asks, codes] = joiningSettings(signal, onExpired, () => Promise.all([list.load(), summary.load(), log.load(), groups.load(), ending.load()]));
-  return [asks, previewCard(), ending.el, summary.el, defaults.el, groups.el, helpers.el, codes, list.el, log.el];
+  const sharing = sharingCard(signal, failed, (u, back) => manageDialog(u, { onChange: list.refresh, onExpired, onClose: () => { sharing.load(); back().focus(); } }));
+  return [asks, previewCard(), ending.el, sharing.el, summary.el, defaults.el, groups.el, helpers.el, codes, list.el, log.el];
 }
 
 // ---------- liczby i rejestracja ----------
@@ -316,7 +318,7 @@ function usersCsv(items) {
 }
 
 // ---------- dziennik ----------
-const ACTIONS = {
+export const ACTIONS = {
   created: 'Utworzono konto', request_declined: 'Odmówiono pełnego dostępu', codes_created: 'Utworzono kody', code_used: 'Użyto kodu', group_on: 'Przypisano do grupy', group_off: 'Wypisano z grupy', group_created: 'Utworzono grupę', group_changed: 'Zmieniono grupę', group_deleted: 'Usunięto grupę', role_admin: 'Nadano rolę administratora', role_user: 'Odebrano rolę administratora', helper_on: 'Nadano rolę pomocnika', helper_off: 'Odebrano rolę pomocnika', access_on: 'Dano pełny dostęp', access_off: 'Zabrano pełny dostęp', limit_on: 'Ustawiono limit pobrań', limit_off: 'Zdjęto limit pobrań',
   blocked: 'Zablokowano konto', unblocked: 'Odblokowano konto', reset_link: 'Utworzono link do nowego hasła', sessions_ended: 'Wylogowano z urządzeń', deleted: 'Usunięto konto', comment_deleted: 'Usunięto komentarz', request_deleted: 'Usunięto zgłoszenie utworu',
 };
@@ -338,6 +340,6 @@ function logCard(signal, failed) {
   }
   more.addEventListener('click', () => load(true));
   load();
-  return { load: () => load(), el: h('section.card-panel', { testid: 'settings-users-log' }, h('h2', { text: 'Dziennik zmian' }),
-    h('p.muted', { text: 'Co zrobili administratorzy i pomocnicy: zmiany na kontach, odmowy oraz usunięte komentarze i zgłoszenia utworów. Zostaje 1000 ostatnich wpisów.' }), empty, list, more) };
+  return { load: () => load(), el: h('section.card-panel', { testid: 'settings-users-log' }, h('h2', { text: 'Zmiany na kontach' }),
+    h('p.muted', { text: 'Co zrobili administratorzy i pomocnicy: zmiany na kontach, odmowy oraz usunięte komentarze i zgłoszenia utworów. Zostaje 1000 ostatnich wpisów. Inne zmiany w sklepie są w Systemie, w karcie „Dziennik zmian”.' }), empty, list, more) };
 }

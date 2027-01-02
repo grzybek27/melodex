@@ -342,6 +342,16 @@ export const api = {
   saveFirstSteps: (d) => req('/api/settings/first-steps', json('PUT', d)),
   linkPreview: (signal) => req('/api/settings/link-preview', { signal }),
   saveLinkPreview: (enabled) => req('/api/settings/link-preview', json('PUT', { enabled })),
+  // Pełny utwór z linku: administrator i osoba z linkiem
+  trackLinks: (trackId, signal) => req(`/api/settings/track-links${trackId ? `?track_id=${trackId}` : ''}`, { signal }),
+  saveTrackLinks: (on) => req('/api/settings/track-links', json('PUT', { on })),
+  createTrackLink: (d) => req('/api/settings/track-links', json('POST', d)), // {track_id, days, plays|null, note}
+  deleteTrackLink: (id) => req(`/api/settings/track-links/${id}`, { method: 'DELETE' }),
+  clearTrackLinks: () => req('/api/settings/track-links', { method: 'DELETE' }), // tylko te, które nie działają
+  fullTrack: (token, signal) => req(`/api/full/${encodeURIComponent(token)}`, { signal }),
+  listenFull: (token) => req(`/api/full/${encodeURIComponent(token)}/listen`, { method: 'POST' }),
+  journal: (f, signal) => req(`/api/settings/journal?${qs(f)}`, { signal }),
+  saveJournal: (on) => req('/api/settings/journal', json('PUT', { on })),
   serverStatus: (signal) => req('/api/settings/status', { signal }),
   updates: (signal) => req('/api/settings/update', { signal }),
   updateLog: (part, signal) => req(`/api/settings/update/log?part=${part}`, { signal }),

@@ -35,6 +35,7 @@ import { session } from './session.js';
 import { initListened } from './listened.js';
 import { themeMenu } from './theme.js';
 import { tvView } from './views/tv.js';
+import { fullTrackView } from './views/full-track.js';
 import { unsubscribeView } from './views/unsubscribe.js';
 import { errorView, notFoundView } from './views/common.js';
 
@@ -91,6 +92,7 @@ async function boot() {
   route('/strona/:slug', pageView, 'page');
   route('/shared/:token', sharedView, 'me');
   route('/invite/:token', inviteView, 'me');
+  route('/pelny/:token', fullTrackView, 'full');
   route('/tv', tvView, 'tv');
   route('/__error', async (root, ctx) => { toastError(ctx.error); return errorView(root, ctx); }, 'error');
   route('/__404', notFoundView, 'notfound');

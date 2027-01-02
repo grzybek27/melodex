@@ -1,14 +1,13 @@
 """Endpointy separacji wokal/podkład (/api/stems, /api/tracks/{id}/stems, /api/settings/stems)."""
 from __future__ import annotations
 
-import json
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import access, db, edits, processing, stems, tagcopy
+from . import access, db, duets_api, edits, processing, stems, tagcopy
 from .config import Settings
 
 
@@ -28,7 +27,7 @@ class StemsSettingsUpdate(BaseModel):
 
 def register(app: FastAPI) -> None:
     from .main import (  # main importuje ten moduł
-        content_disposition, download_name, get_conn, has_full_access, is_admin, load_track, require_admin, send_download, serve_file)
+        content_disposition, current_user, download_name, get_conn, has_full_access, is_admin, load_track, require_admin, send_download, serve_file)
 
     S: Settings = app.state.settings
     W: stems.StemsClient = app.state.stems
@@ -162,9 +161,7 @@ def register(app: FastAPI) -> None:
         if not offered(request, conn, "karaoke"):
             raise HTTPException(403, "Karaoke jest wyłączone")
         load_track(conn, track_id, S)
-        row = conn.execute("SELECT lines FROM lyrics WHERE track_id=?", (track_id,)).fetchone()
-        lines = json.loads(row["lines"]) if row and row["lines"] else []
-        return JSONResponse({"lines": [{k: x[k] for k in ("start", "end", "text")} for x in lines]}, headers={"Cache-Control": "no-store"})
+        return JSONResponse(duets_api.sung(conn, track_id, current_user(request, conn)), headers={"Cache-Control": "no-store"})
 
     @app.api_route("/api/tracks/{track_id}/stems/{stem}/stream", methods=["GET", "HEAD"])
     def stream(track_id: int, stem: str, request: Request, conn=Depends(get_conn)):

@@ -35,7 +35,7 @@ export function partSlider(id, label) {
 /**
  * mixPanel(t, url, levelUrl, signal, cleanups): mikser, tonacja i podkład miksera i karaoke oraz pobieranie własnego miksu.
  * `levelUrl`: plik z wyrównanym podkładem albo null, wtedy nie ma wyboru podkładu.
- * setKaraoke(open, more) dodaje przycisk i ewentualnie `more` obok niego; `open` dostaje wersję w wybranej tonacji i z wybranym podkładem oraz przełącznik podkładu.
+ * setKaraoke(open, ...more) dodaje przycisk i ewentualnie `more` obok niego; `open` dostaje wersję w wybranej tonacji i z wybranym podkładem oraz przełącznik podkładu.
  */
 export function mixPanel(t, url, levelUrl, signal, cleanups) {
   const has = (f) => session.features.has(f);
@@ -184,10 +184,10 @@ export function mixPanel(t, url, levelUrl, signal, cleanups) {
 
   return {
     el: h('div.mix-panel', { testid: 'mix-panel' }, row, tools, note),
-    setKaraoke(open, more = null) {
+    setKaraoke(open, ...more) {
       karaoke = karaokeButton(() => open(variant, levelUrl ? (on) => backing('karaoke-backing', on) : null));
       karaoke.disabled = select.getAttribute('aria-busy') === 'true';
-      tools.append(karaoke, ...(more ? [more] : []));
+      tools.append(karaoke, ...more.filter(Boolean));
     },
   };
 }

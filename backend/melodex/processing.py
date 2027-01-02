@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 TASKS = ("lyrics", "key", "demo", "clean")
 DEFAULT_TASKS = TASKS[:3]     # clean: kilka minut pracy kontenera separacji i kilka MB na utwór, więc tylko na wyraźne życzenie
 NEEDS = {"lyrics": ("lyrics",), "key": ("pitch",), "demo": ("demo",), "clean": ("stems", "lyrics")}      # praca -> funkcje, które muszą być włączone
-FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "metronome", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice", "labels", "tv", "loops", "paste", "gapless", "arrange", "smart_order", "retempo", "instruments")
+FEATURES = ("demo", "pitch", "stems", "lyrics", "content", "bpm", "mixer", "karaoke", "tempo", "metronome", "mixdown", "stage", "stage_text", "clean", "cleanmix", "matching", "voice", "labels", "tv", "loops", "paste", "gapless", "arrange", "smart_order", "retempo", "duet", "instruments")
 LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "metronome": True, "mixdown": True,    # dla użytkowników; administrator ma je zawsze. Karaoke pokazuje cały tekst
             "stage": True, "stage_text": False,
             "clean": True, "cleanmix": True,      # clean: odtwarzanie bez niepożądanych treści, cleanmix: pobieranie bez niepożądanych treści
@@ -36,6 +36,7 @@ LISTENER = {"mixer": True, "karaoke": False, "tempo": True, "metronome": True, "
             "arrange": True,                      # własny układ utworu do odsłuchu i pobrania
             "smart_order": True,                  # najlepsza kolejność listy według tonacji i tempa; bez jednego i drugiego nie ma po czym układać
             "retempo": True,                      # cały utwór w innym tempie do pobrania; działa razem z „Pętla i tempo”
+            "duet": True,                         # podział wersów na dwie osoby w karaoke; działa tylko razem z karaoke
             "labels": True}                       # własne etykiety; bez nich słuchacz nie zobaczy ich nigdzie (labels.hide_all)
 ANY_ACCOUNT = {"stage", "paste", "smart_order"}       # z LISTENER: nie oddaje utworów ani tekstów, więc wystarczy konto bez pełnego dostępu
 EVERYONE = {"gapless", "clean", "matching", "voice", "labels"}     # z LISTENER: także bez konta. clean dotyczy też dema, matching to tylko lista utworów, a voice dwie liczby

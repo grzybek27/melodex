@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import access, accounts, auth, db, edits, mixes, pitch, processing, search, stems, tv, visibility
+from . import access, accounts, auth, db, duets_api, edits, mixes, pitch, processing, search, stems, tv, visibility
 from .config import MIME_TYPES, Settings
 
 COOKIE, COOKIE_PATH = "melodex_tv", "/api/tv"
@@ -198,13 +198,11 @@ def register(app: FastAPI) -> None:
     def lines(request: Request, track_id: int = Query(1, ge=1, le=2 ** 53)):
         s = screen(request)
         current(s, track_id)
-        with owner(s) as (conn, _user):
+        with owner(s) as (conn, user):
             if conn is None:
                 raise HTTPException(401, GONE)
             load_track(conn, track_id, S)
-            row = conn.execute("SELECT lines FROM lyrics WHERE track_id = ?", (track_id,)).fetchone()
-        found = json.loads(row["lines"]) if row and row["lines"] else []
-        return private({"lines": [{k: x[k] for k in ("start", "end", "text")} for x in found]})
+            return private(duets_api.sung(conn, track_id, user))
 
     @app.api_route("/api/tv/audio/{track_id}/{semitones}", methods=["GET", "HEAD"])
     def audio(track_id: int, semitones: int, request: Request):

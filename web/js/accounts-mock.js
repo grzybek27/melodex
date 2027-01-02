@@ -11,6 +11,9 @@ import { inboxBadge, inboxFeatures } from './inbox-mock.js';
 import { newsOf, seedPanel, panelFetch, libraryExtras, ratingOf, logTo, PANEL_FEATURES, PANEL_PATHS } from './panel-mock.js';
 import { joiningFetch, joiningFeatures, myRequest } from './joining-mock.js';
 import { endingFetch } from './ending-mock.js';
+import { duetOf, duetsFetch } from './duets-mock.js';
+import { trackLinksFetch } from './track-links-mock.js';
+import { journalFetch, sharingFetch } from './journal-mock.js';
 import { missingFetch, missingFeatures } from './missing-mock.js';
 import { reportsFetch, reportFeatures } from './reports-mock.js';
 import { usersFetch, manyUsers, fullAccess } from './users-mock.js';
@@ -90,9 +93,9 @@ export function takeDownloads(items, check = false) {
 
 export const trackRating = (id) => (STAGE < 4 ? null : ratingOf(db, id));
 export const logUse = (kind, track) => { logTo(db, me(), kind, track); save(); };
-export const switches = { demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true, tv: true, loops: true, paste: true, gapless: true, arrange: true, smart_order: true, retempo: true, instruments: new URLSearchParams(location.search).has('instr') };
-const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels', 'tv', 'loops', 'paste', 'gapless', 'arrange', 'smart_order', 'retempo']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
-export const offered = (f) => (f !== 'voice' || switches.pitch) && (f !== 'loops' || (signedIn() && (switches.tempo || isAdmin()))) && (f !== 'retempo' || switches.tempo || isAdmin()) && (f !== 'smart_order' || switches.pitch || switches.bpm) && (f !== 'tv' || switches.karaoke || isAdmin()) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels', 'gapless'].includes(f) || (['stage', 'paste', 'smart_order'].includes(f) ? signedIn() : canDownload())) && switches[f]));
+export const switches = { duet: true, demo: true, pitch: true, bpm: true, content: true, tempo: true, metronome: true, mixer: true, karaoke: false, mixdown: true, stage: true, stage_text: false, clean: true, cleanmix: true, clean_smooth: false, matching: true, voice: true, labels: true, tv: true, loops: true, paste: true, gapless: true, arrange: true, smart_order: true, retempo: true, instruments: new URLSearchParams(location.search).has('instr') };
+const LISTENER = ['tempo', 'metronome', 'mixer', 'karaoke', 'mixdown', 'stage', 'stage_text', 'clean', 'cleanmix', 'matching', 'voice', 'labels', 'tv', 'loops', 'paste', 'gapless', 'arrange', 'smart_order', 'retempo', 'duet']; // administrator ma je zawsze, reszta z pełnym dostępem według przełącznika
+export const offered = (f) => (f !== 'voice' || switches.pitch) && (f !== 'loops' || (signedIn() && (switches.tempo || isAdmin()))) && (f !== 'retempo' || switches.tempo || isAdmin()) && (f !== 'smart_order' || switches.pitch || switches.bpm) && (!['tv', 'duet'].includes(f) || switches.karaoke || isAdmin()) && (isAdmin() || ((['clean', 'matching', 'voice', 'labels', 'gapless'].includes(f) || (['stage', 'paste', 'smart_order'].includes(f) ? signedIn() : canDownload())) && switches[f]));
 const features = () => (STAGE === 1 ? undefined : ['list-order', 'list-share', 'list-import', 'navidrome', ...(STAGE < 4 ? [] : [...PANEL_FEATURES, ...(me() && db.dataExport !== false ? ['my-data'] : []), ...(db.linkPreview === false ? [] : ['link_preview']), ...(Object.values(prefsOptions()).some(Boolean) ? ['prefs'] : []), ...inboxFeatures(), ...(liveOptions(db).on ? ['live-lists'] : []), ...(trashOn(db) ? ['list_trash'] : []), ...(watchOptions(db).on ? ['watches'] : []), ...(db.panel.commentsOn ? ['comments'] : []), ...(db.panel.requests?.on ? ['requests', ...(db.panel.requests.links === false ? [] : ['request-links'])] : [])]), ...Object.keys(switches).filter((k) => (k === 'instruments' ? switches[k] && canDownload() : LISTENER.includes(k) ? offered(k) && (k !== 'clean' || signedIn() || trackSections().includes('clean')) : switches[k] || (k === 'content' && isAdmin()))), ...(me() && STAGE === 4 ? [...versionRights(canDownload(), switches), ...joiningFeatures(db, me()), ...(me().role !== 'admin' && db.support?.on !== false ? ['support'] : [])] : []), ...(STAGE === 4 ? [...missingFeatures(db, isAdmin()), ...reportFeatures(db, me())] : [])]);
 
 const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, helper: isHelper(u), can_download: fullAccess(u), access_until: u.role === 'admin' ? null : u.access_until || null, download_limit: u.role === 'admin' ? null : u.download_limit || null, avatar_url: db.panel.avatars[u.id] || null, created_at: u.created_at, clean: !!u.clean, clean_kinds: (u.clean && u.clean_kinds) || ['vulgar', 'sex', 'violence', 'drugs', 'alcohol', 'hate', 'selfharm'] });
@@ -100,7 +103,7 @@ const pubUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, 
 /** Zwraca Response albo null, gdy ścieżka nie dotyczy kont. `tools`: {json, err, empty, getTrack(id), unseen(id)} z mock.js. */
 export function accountsFetch(url, method, body, { json, err, empty, getTrack, unseen, allTracks, keyOf, textOf, find, categoryName }) {
   const path = url.pathname.slice(url.pathname.indexOf('/api/'));
-  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/helpers|settings\/joining|settings\/ending|settings\/missing|settings\/reports|tracks\/\d+\/reports|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path) && !TRASH_PATHS.test(path) && !WATCH_PATHS.test(path)) return null;
+  if (!/^\/api\/(auth|me|lists|shared|invites|users|settings\/accounts|settings\/notices|settings\/groups|settings\/helpers|settings\/joining|settings\/ending|settings\/sharing|settings\/track-links|settings\/journal|full|settings\/missing|settings\/reports|tracks\/\d+\/reports|search\/missing)(\/|$)/.test(path) && !PANEL_PATHS.test(path) && !LIVE_PATHS.test(path) && !TRASH_PATHS.test(path) && !WATCH_PATHS.test(path)) return null;
   const done = (r) => { save(); return r; };
   const at = (m, p) => method === m && path === p;
   const match = (m, re) => (method === m ? re.exec(path) : null);
@@ -175,6 +178,9 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
   if (forJoining) return forJoining;
   const forNew = endingFetch({ path, method, body, url, u, db, done, json, err }) || missingFetch({ path, method, body, url, u, db, done, json, err, empty, find }) || reportsFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack });
   if (forNew) return forNew;
+  const forCare = duetsFetch({ path, method, body, u, db, done, json, err, empty, can: canDownload() && offered('duet') }) || trackLinksFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack })
+    || sharingFetch({ path, method, body, u, db, done, json, err, empty }) || journalFetch({ path, method, body, url, u, db, done, json, err });
+  if (forCare) return forCare;
   const forPanel = panelFetch({ path, method, body, url, u, db, done, json, err, empty, getTrack, allTracks, pubUser, limited });
   if (forPanel) return forPanel;
   const userRef = (id) => { const x = db.users.find((y) => y.id === id); return x ? { id: x.id, name: x.name } : null; };
@@ -345,3 +351,6 @@ export function accountsFetch(url, method, body, { json, err, empty, getTrack, u
   }
   return noticesFetch({ path, method, body, db, done, json, err }) || usersFetch({ path, method, body, url, u, db, done, json, err, empty, pubUser, quotaOf }) || err(404, 'Nie znaleziono');
 }
+
+/** Podział na głosy tej osoby: `{duet}` do odpowiedzi z tekstem karaoke albo nic. */
+export const myDuet = (trackId) => duetOf(db, offered('duet') && me(), trackId);

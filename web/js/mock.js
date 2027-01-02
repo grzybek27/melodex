@@ -16,7 +16,7 @@
 import { tokenize } from './query.js';
 import { fold } from './util.js';
 
-import { accountsFetch, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads, previewed } from './accounts-mock.js';
+import { accountsFetch, myDuet, switches, offered, isAdmin, canDownload, signedIn, adminPassword, trackRating, logUse, takeDownloads, previewed } from './accounts-mock.js';
 import { serverStatus } from './status-mock.js';
 import { versionsFetch, stemsState } from './demo-mock.js';
 import { instrumentsFetch } from './instruments-mock.js';
@@ -582,7 +582,7 @@ export async function mockFetch(input, init = {}) {
   if (INBOX_PATHS.test(path)) return inboxFetch({ path, method, body, json, err, empty, allTracks: () => visibleTracks().map(pub) });
   if (MESSAGES_PATHS.test(path)) return messagesFetch({ path, method, body, url: u, json, err, empty, getTrack: known });
   if (PREFS_PATHS.test(path)) return prefsFetch({ path, method, body, url: u, json, err, empty, allTracks: () => visibleTracks().map(pub) });
-  if (/^\/api\/(me\/)?tv(\/|$)/.test(path)) return tvFetch({ path, method, body, url: u, json, err, empty, signedIn: signedIn(), offered: offered('tv'), full: canDownload(), tracks: visibleTracks().map(pub), stems: state.stems.enabled, lines: tvLines });
+  if (/^\/api\/(me\/)?tv(\/|$)/.test(path)) return tvFetch({ path, method, body, url: u, json, err, empty, signedIn: signedIn(), offered: offered('tv'), full: canDownload(), tracks: visibleTracks().map(pub), stems: state.stems.enabled, lines: (id) => ({ lines: tvLines(id), ...myDuet(id) }) });
   const forAccounts = accountsFetch(u, method, body, { json, err, empty, unseen, getTrack: (id) => { const t = known(id); return t ? pub(t) : null; }, allTracks: () => visibleTracks().map(pub),
     keyOf: (id) => trackKey(TRACKS.find((x) => x.id === id)), textOf: (id) => TRACKS.find((x) => x.id === id)?._lyrics || (id % 4 === 1 ? null : [...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES, '', ...ASR_LINES].join('\n')),
     find: (p) => listTracks(p, (x) => x), categoryName: (id) => [...FEATURED, COLLECTION].find((c) => c.id === id)?.name || (offered('labels') && labelRule(id)?.name) || (/^genre:/.test(id) ? id.slice(6) : /^decade:/.test(id) ? `Lata ${id.slice(7)}.` : null) });
@@ -621,7 +621,7 @@ export async function mockFetch(input, init = {}) {
   }
   if ((m = /^\/api\/tracks\/(\d+)\/karaoke$/.exec(path))) {
     if (!offered('karaoke')) return err(403, 'Karaoke jest wyłączone');
-    return json({ lines: tvLines(Number(m[1])) });
+    return json({ lines: tvLines(Number(m[1])), ...myDuet(Number(m[1])) });
   }
   // Mikser w innej tonacji i własny miks (3 s); utwór 7 kończy się błędem.
   if ((m = /^\/api\/tracks\/(\d+)\/arranged(?:\/(-?\d+-[0-9a-f]{16}))?$/.exec(path))) return offered('arrange') ? arrangedFetch({ id: m[1], name: m[2], method, body, label: (n) => `${n > 0 ? '+' : '−'}${Math.abs(n)} półt.`, json, err }) : err(404, 'Własny układ utworu jest wyłączony');

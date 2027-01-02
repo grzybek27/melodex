@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
-from . import db, ending, first_steps, joining, mail, reports, requests, social, stems, support, update_api, users, visibility
+from . import db, ending, first_steps, joining, mail, reports, requests, sharing, social, stems, support, update_api, users, visibility
 from .stems_queue_api import whole_queue
 
 log = logging.getLogger(__name__)
@@ -94,6 +94,7 @@ def register(app: FastAPI) -> None:
         writing = ask("support", lambda: support.waiting(conn))
         mistakes = ask("reports", lambda: reports.waiting(conn))
         expiring = ask("ending", lambda: ending.due(conn))
+        shared = ask("sharing", lambda: sharing.waiting(conn))
         unseen = ask("visibility", lambda: visibility.waiting(conn))
         reported = ask("comments", lambda: social.reported(conn, None, 1, 0)[0])
         post = ask("mail", lambda: mail.enabled(conn))
@@ -128,6 +129,7 @@ def register(app: FastAPI) -> None:
                 todo.append({"kind": "server", "count": 1, "id": p["id"], "title": p["title"], "hint": p["hint"]})
         add("access", asking)
         add("ending", expiring)
+        add("sharing", shared)
         add("support", writing)
         add("requests", wanted)
         add("reports", mistakes)

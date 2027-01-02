@@ -229,8 +229,8 @@ def test_address_from_home_network(address, expected):
 
 def test_settings_show_what_will_be_sent(admin):
     t = by_title(admin, "01 Utwór bezimienny")
-    execute(admin, "UPDATE tracks SET added_at = '2027-01-01T00:00:00Z' WHERE id = ?", t["id"])  # najnowszy z okładką
-    execute(admin, "UPDATE tracks SET added_at = '2027-01-02T00:00:00Z' WHERE has_cover = 0")
+    execute(admin, "UPDATE tracks SET added_at = '2099-01-01T00:00:00Z' WHERE id = ?", t["id"])  # najnowszy z okładką
+    execute(admin, "UPDATE tracks SET added_at = '2099-01-02T00:00:00Z' WHERE has_cover = 0")
     d = admin.get(URL, headers=PUBLIC).json()
     page = opens(admin, t["id"])
     assert d == {"enabled": True, "site": "https://muzyka.example.com", "reachable": True, "example": {

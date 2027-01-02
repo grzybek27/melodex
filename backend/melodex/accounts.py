@@ -10,7 +10,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import NamedTuple, Sequence
 
-from . import auth, db, trends
+from . import auth, db, sharing, trends
 
 COOKIE = "melodex_session"
 SESSION_TTL = 30 * 24 * 3600
@@ -224,6 +224,7 @@ def _open_session(conn, user_id: int, client: Client) -> str:
     conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at, last_seen, user_agent, ip) VALUES(?, ?, ?, ?, ?, ?, ?)",
                  (_digest(token), user_id, iso(now), now + SESSION_TTL, iso(now), *client))
     trends.active(conn, user_id)
+    sharing.note(conn, user_id, now)
     conn.execute("UPDATE users SET last_active = ? WHERE id = ?", (iso(now), user_id))  # zostaje po wylogowaniu
     return token
 
@@ -268,6 +269,7 @@ def touch_session(conn: sqlite3.Connection, token: str, client: Client) -> None:
             if conn.execute("UPDATE sessions SET last_seen = ?, user_agent = ?, ip = ? WHERE token_hash = ? AND COALESCE(last_seen, '') < ?",
                             (iso(now), *client, digest, iso(now - SEEN_STEP))).rowcount:
                 trends.active(conn, row["user_id"])
+                sharing.note(conn, row["user_id"], now)
                 conn.execute("UPDATE users SET last_active = ? WHERE id = ?", (iso(now), row["user_id"]))
     except sqlite3.OperationalError:
         pass  # zapisze następne żądanie

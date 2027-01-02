@@ -168,6 +168,9 @@ export const accounts = {
   // Karaoke na telewizorze: ekran (tv…) i pilot (remote…)
   tvOpen: () => req('/api/tv', { method: 'POST' }),
   tvSync: (d, signal) => req('/api/tv/sync', { ...json('POST', d), signal }),
+  /** {names: [a, b], parts: [0 nikt | 1 | 2 | 3 razem]} → {duet}; sam podział przychodzi z tekstem karaoke. */
+  saveDuet: (id, d) => req(`/api/me/duets/${id}`, json('PUT', d)),
+  deleteDuet: (id) => req(`/api/me/duets/${id}`, { method: 'DELETE' }),
   tvLines: (id, signal) => req(`/api/tv/lines?track_id=${id}`, { signal }),
   tvClose: () => req('/api/tv', { method: 'DELETE' }),
   remote: (signal) => req('/api/me/tv', { signal }),
@@ -221,6 +224,9 @@ export const accounts = {
   ending: (days, signal) => req(`/api/settings/ending?${new URLSearchParams({ days })}`, { signal }),
   saveEnding: (reminder) => req('/api/settings/ending', json('PUT', { reminder })),
   extendAccess: (d, signal) => req('/api/settings/ending/extend', { ...json('POST', d), signal }),
+  sharing: (signal) => req('/api/settings/sharing', { signal }),
+  saveSharing: (changes) => req('/api/settings/sharing', json('PUT', changes)), // {on} albo {limit}
+  sharingFine: (userId) => req(`/api/settings/sharing/${userId}/fine`, { method: 'POST' }),
   joining: (signal) => req('/api/settings/joining', { signal }),
   saveJoining: (d) => req('/api/settings/joining', json('PUT', d)),
   accessRequests: (signal) => req('/api/settings/joining/requests', { signal }),

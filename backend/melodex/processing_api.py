@@ -41,6 +41,7 @@ class Features(BaseModel):
     arrange: bool | None = None
     smart_order: bool | None = None
     retempo: bool | None = None
+    duet: bool | None = None
     instruments: bool | None = None
 
 

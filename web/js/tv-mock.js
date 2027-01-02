@@ -20,7 +20,7 @@ export function tvFetch({ path, method, body, url, json, err, empty, signedIn, o
   const s = read();
   if (path === '/api/tv' && method === 'DELETE') { write(null); return empty(); }
   if (path === '/api/tv') { const x = write({ ...(s || fresh()), seen: Date.now() }); return json(x.paired ? { paired: true } : { paired: false, code: x.code }); }
-  if (path === '/api/tv/lines') return json({ lines: lines(Number(url.searchParams.get('track_id'))) });
+  if (path === '/api/tv/lines') return json(lines(Number(url.searchParams.get('track_id'))));
   if (path === '/api/tv/sync') {
     if (!s) return err(401, 'Ten ekran nie jest już połączony');
     s.seen = Date.now();
@@ -41,7 +41,7 @@ export function tvFetch({ path, method, body, url, json, err, empty, signedIn, o
     write(s);
     return json({ paired: true, online: Date.now() - s.seen < 12000, track: s.track, semitones: s.semitones, want: s.want, progress, error: s.error, vocals: s.vocals, playing: s.playing, state: s.state, position: s.position, duration: s.duration || s.track?.duration || 0 });
   };
-  const ready = tracks.filter((t) => lines(t.id).length).slice(0, 60);
+  const ready = tracks.filter((t) => lines(t.id).lines.length).slice(0, 60);
   if (path === '/api/me/tv/tracks') {
     const q = fold(url.searchParams.get('q') || ''), at = Number(url.searchParams.get('offset') || 0), limit = Number(url.searchParams.get('limit') || 50);
     const found = ready.filter((t) => fold(`${t.artist} ${t.title}`).includes(q));

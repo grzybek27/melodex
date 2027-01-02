@@ -26,7 +26,7 @@ def run(c, sql, *args):
 def dump(c):
     """Wszystko, co scalenie przenosi, bez kolejności wierszy."""
     out = {}
-    for table in ("favorites", "list_items", "ratings", "user_keys", "pack_items", "history", "comments", "requests", "support_threads", "track_reports", "loops", "arrangements", "track_labels", "daily_tracks", "track_merges", "artist_merges", "follows"):
+    for table in ("favorites", "list_items", "ratings", "user_keys", "pack_items", "history", "comments", "requests", "support_threads", "track_reports", "loops", "arrangements", "duets", "track_links", "track_labels", "daily_tracks", "track_merges", "artist_merges", "follows"):
         out[table] = sorted(map(repr, (tuple(r) for r in query(c, f"SELECT * FROM {table}"))))
     out["tracks"] = [tuple(r) for r in query(c, "SELECT id, artist, main_artist, own_artist, sort_artist, plays, downloads, rating_count, rating_avg, rating_score FROM tracks ORDER BY id")]
     return out
@@ -72,6 +72,8 @@ def test_copy_disappears_and_everything_moves_and_comes_back(shop):
     assert ola.post(f"/api/me/arrangements/{b}", json={"name": "Krótko", "parts": [[0, 1]]}).status_code == 201
     assert ola.post(f"/api/me/loops/{b}", json={"name": "Refren", "start": 0, "end": 1}).status_code == 201
     assert ola.post(f"/api/tracks/{b}/reports", json={"kind": "lyrics"}).status_code == 204
+    run(shop, "INSERT INTO duets VALUES(?, ?, '[\"\", \"\"]', '[[\"la\", 1]]', '2026-01-01T00:00:00Z')", ola.user["id"], b)
+    assert shop.post("/api/settings/track-links", json={"track_id": b}).status_code == 201
     before, everyone = dump(shop), seen(shop)
 
     assert merge(shop, a, b) == {"merged": 1}

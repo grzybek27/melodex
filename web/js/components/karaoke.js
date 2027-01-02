@@ -3,16 +3,19 @@ import { h, fmtTime, reducedMotion } from '../util.js';
 import { icon } from './icons.js';
 import { openModal } from './modal.js';
 import { partSlider } from './mixer.js';
+import { singer } from './duet.js';
 import { playButton, keyOf, syncPlayState } from './product.js';
 import { player } from '../player.js';
 
 const EARLY = 0.2;      // linijka zapala się chwilę przed śpiewem
 const LONG_BREAK = 5;   // w dłuższej przerwie pokazujemy odliczanie
 
-/** Tekst linijka po linijce i odliczanie w dłuższej przerwie; `draw(sekunda)` ustawia miejsce. Z `onPick` linijki są przyciskami. */
-export function lyricsView(lines, onPick = null) {
-  const rows = lines.map((x) => {
-    const b = onPick ? h('button.kar-line', { type: 'button', text: x.text, tabindex: '-1' }) : h('div.kar-line', { text: x.text });
+/** Tekst linijka po linijce i odliczanie w dłuższej przerwie; `draw(sekunda)` ustawia miejsce. Z `onPick` linijki są przyciskami, a `duet` ({names, parts}) podpisuje, kto śpiewa. */
+export function lyricsView(lines, onPick = null, duet = null) {
+  const rows = lines.map((x, i) => {
+    const part = duet?.parts[i] || 0, who = part && part !== duet.parts[i - 1] ? h('span.kar-who', { text: singer(duet, part) }) : null; // imię tylko tam, gdzie śpiewa ktoś inny niż przed chwilą
+    const b = h(onPick ? 'button.kar-line' : 'div.kar-line', onPick ? { type: 'button', tabindex: '-1' } : {}, who, x.text);
+    if (part) b.dataset.part = part;
     if (onPick) b.addEventListener('click', () => onPick(x));
     return b;
   });
@@ -35,10 +38,10 @@ export function lyricsView(lines, onPick = null) {
   return { els: [wait, box], draw };
 }
 
-/** `backing(on)` tworzy przełącznik podkładu (mixer.js) albo null; po zmianie dostajemy nową wersję utworu. */
-export function openKaraoke(t, variant, lines, backing = null) {
+/** `backing(on)` tworzy przełącznik podkładu (mixer.js) albo null; po zmianie dostajemy nową wersję utworu. `duet`: podział na głosy albo null. */
+export function openKaraoke(t, variant, lines, backing = null, duet = null) {
   const before = { ...player.levels };
-  const text = lyricsView(lines, (x) => { player.seek(Math.max(0, x.start - 0.5)); player.resume(); });
+  const text = lyricsView(lines, (x) => { player.seek(Math.max(0, x.start - 0.5)); player.resume(); }, duet);
   const seek = h('input.range', { type: 'range', min: '0', max: '1', step: 'any', value: '0', 'aria-label': 'Pozycja w utworze', testid: 'karaoke-seek' });
   const time = h('span.p-time');
   const vocals = partSlider('vocals', 'Wokal');

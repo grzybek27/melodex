@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 48
+SCHEMA_VERSION = 49
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -676,6 +676,52 @@ CREATE TABLE IF NOT EXISTS track_sounds (
 -- Utwory, dla których administrator nie chce podpowiedzi.
 CREATE TABLE IF NOT EXISTS genre_skips (
     track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE
+);
+
+-- v49: podział na głosy (duets.py). Klucz jak w user_keys, track_id bez klucza obcego.
+CREATE TABLE IF NOT EXISTS duets (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    track_id   INTEGER NOT NULL,
+    names      TEXT NOT NULL,             -- JSON [pierwsza osoba, druga osoba], '' = bez imienia
+    parts      TEXT NOT NULL,             -- JSON [[wers, 0 nikt | 1 | 2 | 3 razem], …]
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, track_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_duets_track ON duets(track_id);
+-- v49: dziennik zmian (journal.py); zmiany na kontach są dalej w account_log
+CREATE TABLE IF NOT EXISTS journal (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    at     TEXT NOT NULL,
+    actor  TEXT NOT NULL,                 -- nazwa z chwili zmiany
+    helper INTEGER NOT NULL DEFAULT 0,
+    area   TEXT NOT NULL,
+    text   TEXT NOT NULL,
+    target TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT ''
+);
+-- v49: linki do pełnych utworów dla osób bez konta (track_links.py)
+CREATE TABLE IF NOT EXISTS track_links (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    token      TEXT NOT NULL UNIQUE,
+    track_id   INTEGER NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',  -- dla administratora: dla kogo
+    until      TEXT NOT NULL,             -- ostatni dzień, liczony w całości
+    plays_max  INTEGER,                   -- NULL = bez limitu
+    plays      INTEGER NOT NULL DEFAULT 0,
+    last_at    TEXT,
+    created_at TEXT NOT NULL,
+    author     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_track_links_track ON track_links(track_id);
+-- v49: konta używane naraz na wielu urządzeniach (sharing.py); same liczby, bez adresów
+CREATE TABLE IF NOT EXISTS account_sharing (
+    user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    since       TEXT NOT NULL,
+    last_at     TEXT NOT NULL,
+    devices     INTEGER NOT NULL,         -- najwięcej naraz
+    addresses   INTEGER NOT NULL,
+    days        INTEGER NOT NULL,         -- w ilu dniach to zauważono
+    quiet_until TEXT                      -- administrator uznał, że jest w porządku
 );
 """
 

@@ -7,6 +7,7 @@ import { player } from '../player.js';
 import { session } from '../session.js';
 import { toast } from '../components/toast.js';
 import { mixPanel } from '../components/mixer.js';
+import { duetButton } from '../components/duet.js';
 import { openKaraoke } from '../components/karaoke.js';
 import { createEta, withEta } from '../eta.js';
 import { shownSections } from '../track-page.js';
@@ -128,15 +129,16 @@ export async function loadStemsPanel(host, t, signal, cleanups) {
   const onTv = () => h('a.btn', { href: `#/me/karaoke?utwor=${t.id}`, testid: 'karaoke-tv' }, icon('expand'), 'Na telewizorze');
 
   async function offerKaraoke(mix) {
-    let lines = [];
-    try { ({ lines } = await api.karaoke(t.id, signal)); } catch (e) { if (e.name !== 'AbortError') console.warn(e); return; }
+    let lines = [], duet = null;
+    try { ({ lines, duet = null } = await api.karaoke(t.id, signal)); } catch (e) { if (e.name !== 'AbortError') console.warn(e); return; }
     if (!alive || !mix.el.isConnected) return;
     if (!lines.length) {
       if (session.isAdmin) mix.el.append(h('p.muted', { testid: 'karaoke-missing', text: `Karaoke pojawi się, gdy utwór będzie miał tekst z czasami. Rozpoznasz go w części „Tekst piosenki”${shownSections(t.sections).includes('lyrics') ? '' : ', teraz ukrytej w układzie strony utworu'}.` }));
       return;
     }
     let open = null;
-    mix.setKaraoke((variant, backing) => { open = openKaraoke(t, variant, lines, backing); }, session.features.has('tv') ? onTv() : null);
+    mix.setKaraoke((variant, backing) => { open = openKaraoke(t, variant, lines, backing, duet); },
+      session.features.has('tv') ? onTv() : null, session.features.has('duet') ? duetButton(t, lines, duet, (d) => { duet = d; }) : null);
     cleanups.push(() => open?.close());
   }
 

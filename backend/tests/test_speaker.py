@@ -189,6 +189,31 @@ def test_requests_play_one_after_another_without_a_browser(shop, player):
     assert "wszystkie" in view(shop)["note"]
 
 
+def test_pause_wins_with_an_older_answer(shop, player):
+    """Odtwarzacz odpowiada „gra”, a zanim ta odpowiedź dotrze, ktoś naciska pauzę."""
+    a, = ask(shop, A)
+    shop.put("/api/requests/speaker", json={"id": a})
+    played(shop, player, A)
+    sp = shop.app.state.speaker
+    real, asking, go, old = sp._panel.now, threading.Event(), threading.Event(), []
+
+    def slow():
+        x = real()
+        if not go.is_set():
+            old.append(x["state"])
+            asking.set()
+            go.wait(5)
+        return x
+    sp._panel.now = slow
+    assert asking.wait(5)
+    assert shop.post("/api/requests/speaker/pause").json()["state"] == "paused"
+    seen = []
+    watch, sp._watch = sp._watch, lambda run, now: (seen.append(now["state"]), watch(run, now))
+    go.set()
+    until(lambda: seen)
+    assert old == ["playing"] and set(seen) == {"paused"} and view(shop)["state"] == "paused"
+
+
 def test_buttons(shop, player):
     a, b = ask(shop, A, B)
     assert shop.put("/api/requests/speaker", json={"id": 999}).status_code == 404

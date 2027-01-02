@@ -10,6 +10,7 @@ import { trackActions } from '../components/track-actions.js';
 import { trackCover, applyGradient } from '../components/cover.js';
 import { soundsLike } from '../components/mix.js';
 import { shareTrackButton } from '../components/share-track.js';
+import { trackLinkButton } from '../components/track-link.js';
 import { editTrackButton } from '../components/edit-track.js';
 import { hiddenNote, visibilityButton } from '../components/visibility.js';
 import { remember } from '../components/recent.js';
@@ -88,6 +89,7 @@ function hero(t, bpm) {
   const facts = [t.album, t.year, t.genre].filter(Boolean).join(' · ');
   const actions = trackActions(t);
   actions.append(shareTrackButton(t));
+  if (session.isAdmin) actions.append(trackLinkButton(t));
   const el = h('header.product-hero',
     h('div.ph-cover', trackCover(t, 600, { eager: true })),
     h('div.ph-info',

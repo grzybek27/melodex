@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, db, groups, preview
+from . import accounts, db, groups, journal, preview
 
 # 403 bez pełnego dostępu. /api/tracks/{id}/stream nie jest tutaj, bo zamiast całości oddaje demo.
 FULL_ONLY = frozenset({
@@ -61,6 +61,7 @@ async def guard(request: Request) -> None:
         raise HTTPException(403, NO_ACCESS)
     if method not in preview.READS:
         await run_in_threadpool(preview.refuse, request)
+        await journal.prepare(request)
 
 
 def _allowed(request: Request) -> bool:

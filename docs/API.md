@@ -814,6 +814,43 @@ Karta w Ustawienia → Użytkownicy: komu pełny dostęp niedługo minie, komu n
   - `reason`: dlaczego osoba zostaje bez zmian, np. termin jest już inny niż `access_until` z żądania (dlatego powtórzone żądanie nie dodaje dni drugi raz) albo dostęp trwa już dłużej niż do wybranego dnia.
   - Termin osoby w grupie ustala grupa. `leave_group: true` wypisuje ją z grupy i zostawia jej limit pobrań; bez tego jest pomijana.
 
+### Dzielenie konta 🔒
+
+Ostrzega, gdy z jednego konta korzysta naraz (w tym samym kwadransie) więcej urządzeń, niż ustawił administrator. Niczego nie blokuje. Zapisuje tylko liczby: ile urządzeń i z ilu adresów, bez samych adresów. Administratorzy są pomijani.
+
+- `GET /api/settings/sharing` → `{"on": true, "limit": 3, "items": [{"user": {"id", "name", "email"}, "since", "last_at", "devices": 6, "addresses": 4, "days": 3}]}`. `devices` i `addresses` to najwięcej naraz, `days`: w ilu dniach się powtórzyło. Ostrzeżenie znika po 60 dniach ciszy.
+- `PUT /api/settings/sharing` `{"on"?, "limit"? 1–20}` → to samo. Wyłączenie kasuje zebrane liczby.
+- `POST /api/settings/sharing/{user_id}/fine`: w porządku, przez 30 dni bez ostrzeżeń o tym koncie, `204`.
+
+To samo urządzenie po ponownym zalogowaniu liczy się raz, ale dwie przeglądarki na jednym komputerze to dwa urządzenia, a telefon, który przeszedł z Wi-Fi na sieć komórkową, może policzyć się jako drugi adres. Liczba jest więc wskazówką, nie dowodem.
+
+### Dziennik zmian 🔒
+
+Kto i co zmienił w sklepie, w jednej liście z dziennikiem kont (`/api/users/log`). Zostaje 5000 ostatnich wpisów.
+
+- `GET /api/settings/journal?area=&actor=&q=&limit=50&offset=0` → `{"on", "total", "areas": [{"id": "tracks", "name": "Utwory"}], "actors": ["Anna"], "items": [{"id", "at", "actor", "helper", "area", "text", "action", "target", "detail"}]}`, od najnowszych. `text` to gotowe zdanie; w wpisach z dziennika kont jest `null`, a rodzaj zmiany podaje `action`.
+- `PUT /api/settings/journal` `{"on": false}` przestaje zapisywać nowe wpisy. Dziennik kont zapisuje się zawsze.
+
+Wpis powstaje po udanym żądaniu administratora albo pomocnika. Nie ma w nim haseł ani treści wiadomości. Każda trasa zapisu musi być w `journal.ENTRIES` albo, z powodem, w `journal.SKIPPED`; pilnuje tego `test_journal.py`.
+
+### Pełny utwór z linku
+
+Wybrana osoba bez konta słucha jednego utworu w całości pod adresem `#/pelny/{token}`. Działa także dla utworu ukrytego przed klientami.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/track-links?track_id=` | `{"on", "items": [Link]}`, od najnowszego |
+| PUT 🔒 | `/api/settings/track-links` | `{"on": false}` odbiera dźwięk wszystkim linkom od razu, `true` przywraca te z ważnym terminem |
+| POST 🔒 | `/api/settings/track-links` | `{"track_id", "days": 1–365, "plays": 1–1000 \| null, "note"}` → `201` Link; `409`, gdy wyłączone albo jest już 500 linków |
+| DELETE 🔒 | `/api/settings/track-links/{id}` | usuwa link, `204` |
+| DELETE 🔒 | `/api/settings/track-links` | usuwa tylko te, które i tak nie działają |
+| GET | `/api/full/{token}` | `{"track": {"title", "artist", "album", "duration", "format", "cover_url"}, "until", "left"}`; `404` z powodem. Niczego nie zużywa |
+| POST | `/api/full/{token}/listen` | zalicza odsłuch → `{"stream_url", "left"}`; `409`, gdy odsłuchy się skończyły |
+| GET | `/api/full/{token}/stream?pass=` | dźwięk, z Range; `403` bez ważnej przepustki z `listen` |
+
+`Link = {id, path, track: {id, title, artist}, note, until, plays, plays_max, created_at, last_at, author, state: "ok"|"expired"|"spent"|"gone"}`. Przepustka jest ważna przez dwie długości utworu i 15 minut, więc odświeżenie strony nie zużywa kolejnego odsłuchu.
+Strona nie ma przycisku pobierania, ale dźwięk odtwarzany w przeglądarce da się technicznie zapisać. Link nie zabezpiecza przed kopiowaniem.
+
 ### Pulpit
 
 `GET /api/settings/dashboard` 🔒: sprawy do załatwienia i skrót tego, co się dzieje. Zbiera dane z pozostałych modułów, `Cache-Control: no-store`.
@@ -834,6 +871,7 @@ Karta w Ustawienia → Użytkownicy: komu pełny dostęp niedługo minie, komu n
 - `kind`: `folders` (niedostępne foldery), `scan_errors` (nieodczytane pliki), `scan`, `update`, `update_stems`, `queue` (nieudane zadania), `processing` (błędy ostatniego
   przygotowywania), `server` (problem ze „Stanu serwera”, ma też `id`, `title`, `hint`), `access` (prośby o dostęp),
   `reports` (utwory ze zgłoszonymi pomyłkami),
+  `sharing` (konta, które wyglądają na dzielone),
   `ending` (komu dostęp skończy się w ciągu 7 dni; można wyłączyć w „Kończących się dostępach”), `requests`, `visibility` (nowe pliki, które czekają ukryte na decyzję), `comments`, `mail` (poczta wyłączona; nie ma jej, dopóki widać pierwsze kroki).
 - `queue` bez zainstalowanego kontenera to `{"state": "not_installed"}`. Na odpowiedź kontenera czeka się razem najwyżej 2 s, potem źródło jest niedostępne.
 - `run` jest `null`, gdy nic nie trwa; `done` i `left` to suma prac, `finish` to czas serwera, a `seconds` i `finish` są `null`, dopóki nie wiadomo.
@@ -1426,7 +1464,7 @@ wymagają pełnego dostępu (`403`); zlecać może administrator albo każdy, kt
 | DELETE 🔒 | `/api/tracks/{id}/stems` | przerywa zadanie lub usuwa gotowy wynik, `204` |
 | GET | `/api/tracks/{id}/stems/{vocals\|instrumental\|instrumental_level}/stream` | audio, Range jak w `/stream`; `404`, gdy niegotowe |
 | GET | `/api/tracks/{id}/stems/mix/stream` | wokal i podkład w jednym pliku FLAC z 4 kanałami (0–1 wokal, 2–3 podkład), Range jak w `/stream`. Pierwsze użycie trwa kilka sekund. `403`, gdy `mixer` i `karaoke` są wyłączone |
-| GET | `/api/tracks/{id}/karaoke` | `{"lines":[{"start":12.0,"end":15.5,"text":"…"}]}`, puste bez tekstu z czasami; `403`, gdy `karaoke` jest wyłączone |
+| GET | `/api/tracks/{id}/karaoke` | `{"lines":[{"start":12.0,"end":15.5,"text":"…"}]}`, puste bez tekstu z czasami, a z `duet`, gdy pytający podzielił piosenkę („Podział na głosy”); `403`, gdy `karaoke` jest wyłączone |
 | GET | `/api/tracks/{id}/stems/mix_level/stream` | to samo z wyrównanym podkładem; adres jest w `mix_level_url` (`null`, gdy utwór go nie ma) |
 | POST | `/api/tracks/{id}/mixes` | Z `"levelled": true` w miksie jest wyrównany podkład, a `name` ma na końcu `w` (`409`, gdy utwór go nie ma). `{"semitones": 2}` = plik miksera w innej tonacji (FLAC, 4 kanały); `{"semitones": 0, "vocals": 30, "instrumental": 100}` = gotowy miks do pobrania (0–100, co 5; format jak przy zmianie tonacji). `200` gotowe, `202` w toku: `{"name":"0v30i100","label":"wokal 30%, podkład 100%","status":"none\|queued\|processing\|ready\|error","progress":0.4,"error":null,"url":null}`. `409` bez rozdzielonych ścieżek, `422` zła wartość, `429` pełna kolejka, `403`, gdy funkcja (`mixer`/`karaoke` albo `mixdown`) jest wyłączona, `404` przy wyłączonej separacji lub, dla innej tonacji, wyłączonej zmianie tonacji |
 | GET | `/api/tracks/{id}/mixes/{name}` | stan; `none`, gdy nikt go nie zamówił. Miks bez niepożądanych treści może mieć też `clean` albo `unchecked`, gdy nie ma już czego wyciszać. Każdy stan poza `queued` i `processing` kończy odpytywanie |
@@ -1598,7 +1636,7 @@ Kończy się, gdy zajęte jest 95% `kept_limit_mb` albo na dysku zostaje mniej n
 ```json
 Processing = {
   "features": {"demo": true, "pitch": true, "stems": true, "lyrics": true, "content": true, "bpm": true, "mixer": true, "karaoke": false, "tempo": true, "metronome": true,
-               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true, "labels": true, "tv": true, "loops": true},
+               "mixdown": true, "stage": true, "stage_text": false, "clean": true, "cleanmix": true, "clean_smooth": false, "matching": true, "voice": true, "labels": true, "tv": true, "duet": true, "loops": true},
                // demo, pitch i bpm są też w `features` z /api/auth/me; `tempo` to zmiana szybkości, a `bpm` rozpoznane tempo utworu. mixer, karaoke, tempo, mixdown, stage_text i cleanmix dotyczą użytkowników z pełnym dostępem, stage każdego konta, a clean, matching, voice i labels także gości
                // (administrator ma je zawsze, a voice, gdy działa pitch); /api/auth/me podaje te, które ma pytający
   "schedule": {"when": "daily",      // off | scan (po każdym skanowaniu) | daily | weekly | once
@@ -1627,7 +1665,7 @@ Wymaga pełnego dostępu oraz funkcji `karaoke` i `tv` (administrator ma ją zaw
 |---|---|---|
 | POST | `/api/tv` | nowy ekran albo dalszy ciąg tego samego (ciasteczko `melodex_tv`): `{"paired":false,"code":"123456"}` lub `{"paired":true}`. `429` przy zbyt wielu nowych. Kod jest ważny 10 minut i działa raz |
 | POST | `/api/tv/sync` | ekran zgłasza `{"rev","state":"idle\|loading\|playing\|paused\|ended\|blocked\|error","position","duration"}` i dostaje `{"paired":true,"who","rev","track","url","semitones","want","progress","vocals","playing","seek":{"n","to"},"position"}`. `url: null`, gdy utwór czeka na plik w tonacji `want`. `401`: serwer nie zna już tego ekranu |
-| GET | `/api/tv/lines?track_id=` | tekst z czasami wybranego utworu; `409`, gdy wybrany jest inny |
+| GET | `/api/tv/lines?track_id=` | tekst z czasami wybranego utworu i `duet` osoby, która steruje ekranem; `409`, gdy wybrany jest inny |
 | GET | `/api/tv/audio/{id}/{półtony}` | plik miksera wybranego utworu, z Range; innego utworu ekran nie dostanie (`409`) |
 | DELETE | `/api/tv` | zamyka ekran |
 | GET 👤 | `/api/me/tv` | `{"paired":false}` albo stan ekranu: `online`, `track`, `semitones`, `want`, `progress`, `error`, `vocals`, `playing`, `state`, `position`, `duration` |
@@ -1635,6 +1673,17 @@ Wymaga pełnego dostępu oraz funkcji `karaoke` i `tv` (administrator ma ją zaw
 | PUT 👤 | `/api/me/tv` | `{"track_id","semitones","vocals","playing","seek"}`, każde pole osobno; `409` bez ekranu, bez wybranego utworu albo gdy utwór nie jest gotowy do karaoke |
 | DELETE 👤 | `/api/me/tv` | rozłącza |
 | GET 👤 | `/api/me/tv/tracks?q=&limit=&offset=` | utwory rozdzielone i z tekstem z czasami: `{"state":"online\|offline\|off","total","offset","items":[Track]}` |
+
+## Podział na głosy
+
+Kto śpiewa który wers w karaoke. Podział należy do konta i nikt inny go nie widzi; ekran telewizora pokazuje podział osoby, która nim steruje. Działa, gdy serwer zgłosi `"duet"` w `features` (razem z `"karaoke"`), i wymaga pełnego dostępu.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| PUT 👤 | `/api/me/duets/{track_id}` | `{"names": ["Ola", "Tomek"], "parts": [1, 2, 0, 3]}` → `{"duet": {"names", "parts"}}`. `parts` ma tyle pozycji, ile wersów: 0 nikt, 1 i 2 osoby, 3 razem. Same zera usuwają podział (`duet: null`). Imię do 30 znaków, może być puste. `409`: tekst ma teraz inną liczbę wersów |
+| DELETE 👤 | `/api/me/duets/{track_id}` | `204`; działa także po wyłączeniu funkcji |
+
+Podział przychodzi razem z tekstem (`GET /api/tracks/{id}/karaoke` i `GET /api/tv/lines`). Po poprawce tekstu zostaje przy wersach, które się nie zmieniły, a zmienione i nowe są bez podpisu.
 
 ## Teksty piosenek 🔒
 

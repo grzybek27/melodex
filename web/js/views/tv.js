@@ -121,9 +121,9 @@ export async function tvView(root, { signal }) {
     }
     if (other) {
       if (loaded) { player.stop(); loaded = null; }
-      const { lines } = await accounts.tvLines(r.track.id, signal);
+      const { lines, duet } = await accounts.tvLines(r.track.id, signal);
       trackId = r.track.id;
-      text = lyricsView(lines);
+      text = lyricsView(lines, null, duet);
       show(`song-${trackId}-${r.rev}`, h('div.tv-lines', text.els));
       foot.hidden = false;
       trouble = null;

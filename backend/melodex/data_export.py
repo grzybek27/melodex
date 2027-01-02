@@ -82,6 +82,8 @@ def collect(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
         "tonacje": rows(_tracks("user_keys", "x.semitones AS poltony", "x.user_id = ?")),
         "fragmenty": rows(_tracks("loops", "x.name AS nazwa, x.start_sec AS od_sekundy, x.end_sec AS do_sekundy, x.tempo AS tempo_procent, x.created_at AS kiedy", "x.user_id = ? ORDER BY x.track_id, x.start_sec")),
         "uklady": [{**r, "czesci": json.loads(r["czesci"])} for r in rows(_tracks("arrangements", "x.name AS nazwa, x.parts AS czesci, x.ending AS wyciszenie_na_koncu, x.semitones AS poltony, x.created_at AS kiedy", "x.user_id = ? ORDER BY x.track_id, x.id"))],
+        "podzial_na_glosy": [{**r, "imiona": json.loads(r["imiona"]), "wersy": json.loads(r["wersy"])} for r in rows(_tracks("duets", "x.names AS imiona, x.parts AS wersy, x.updated_at AS kiedy", "x.user_id = ? ORDER BY x.track_id"))],
+        "wiele_urzadzen_naraz": one("SELECT devices AS najwiecej_urzadzen, addresses AS z_ilu_adresow, since AS od, last_at AS ostatnio, days AS dni FROM account_sharing WHERE user_id = ?"),
         "glos": one("SELECT low AS najnizszy_midi, high AS najwyzszy_midi, at AS kiedy FROM user_voice WHERE user_id = ?"),
         "komentarze": [{"kiedy": c["created_at"], "utwor": _name(conn, c["track_id"]) if c["track_id"] else None, "lista": c["list_name"], "tresc": c["text"]} for c in conn.execute(
             "SELECT c.*, (SELECT name FROM lists WHERE id = c.list_id) AS list_name FROM comments c WHERE c.user_id = ? ORDER BY c.id", (me,)).fetchall()],

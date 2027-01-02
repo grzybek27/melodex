@@ -17,6 +17,7 @@ const TODO = {
   processing: [(n) => `${plural(n, 'błąd', 'błędy', 'błędów')} w ostatnim przygotowywaniu biblioteki.`, 'Zobacz przygotowywanie', 'dzwiek', 'prepare-now'],
   access: [(n) => `${plural(n, 'osoba prosi', 'osoby proszą', 'osób prosi')} o pełny dostęp.`, 'Odpowiedz', 'uzytkownicy', 'access-requests'],
   ending: [(n) => `${plural(n, 'osobie', 'osobom', 'osobom')} pełny dostęp kończy się w ciągu 7 dni.`, 'Przedłuż', 'uzytkownicy', 'ending-list'],
+  sharing: [(n) => `${plural(n, 'konto wygląda na dzielone', 'konta wyglądają na dzielone', 'kont wygląda na dzielone')} z innymi.`, 'Sprawdź konta', 'uzytkownicy', 'sharing-list'],
   support: [(n) => `${plural(n, 'rozmowa z klientem czeka', 'rozmowy z klientami czekają', 'rozmów z klientami czeka')} na odpowiedź.`, 'Odpowiedz', 'wiadomosci', 'support-threads'],
   requests: [(n) => `${plural(n, 'nowe zgłoszenie utworu', 'nowe zgłoszenia utworów', 'nowych zgłoszeń utworów')} do rozpatrzenia.`, 'Otwórz zgłoszenia', 'zgloszenia', 'requests-search'],
   reports: [(n) => `${plural(n, 'utwór ma zgłoszoną pomyłkę', 'utwory mają zgłoszone pomyłki', 'utworów ma zgłoszone pomyłki')}.`, 'Zobacz pomyłki', 'zgloszenia', 'reports-count'],
@@ -24,7 +25,7 @@ const TODO = {
   comments: [(n) => `${plural(n, 'zgłoszony komentarz', 'zgłoszone komentarze', 'zgłoszonych komentarzy')} do sprawdzenia.`, 'Otwórz komentarze', 'konto', 'comments-enabled'],
   mail: [() => 'Poczta nie jest ustawiona, więc nikt nie odzyska hasła samodzielnie.', 'Ustaw pocztę', 'konto', 'mail-host'],
 };
-const SOURCES = { accounts: 'konta', access: 'prośby o dostęp', ending: 'kończące się dostępy', support: 'wiadomości od klientów', library: 'biblioteka', requests: 'zgłoszenia utworów', reports: 'zgłoszone pomyłki', visibility: 'ukryte utwory', comments: 'komentarze', mail: 'poczta', update: 'aktualizacje', update_stems: 'aktualizacje kontenera separacji', queue: 'kolejka separacji', processing: 'przygotowywanie na zapas', server: 'stan serwera', first_steps: 'pierwsze kroki' };
+const SOURCES = { accounts: 'konta', access: 'prośby o dostęp', ending: 'kończące się dostępy', sharing: 'dzielenie kont', support: 'wiadomości od klientów', library: 'biblioteka', requests: 'zgłoszenia utworów', reports: 'zgłoszone pomyłki', visibility: 'ukryte utwory', comments: 'komentarze', mail: 'poczta', update: 'aktualizacje', update_stems: 'aktualizacje kontenera separacji', queue: 'kolejka separacji', processing: 'przygotowywanie na zapas', server: 'stan serwera', first_steps: 'pierwsze kroki' };
 
 const href = (cat) => `#/settings/${cat}`;
 const percent = (done, all) => (all ? Math.floor((done / all) * 100) : 0);
@@ -49,7 +50,7 @@ export function dashboardSettings(signal, onUnauthorized, open) {
     const [text, label, cat, target] = x.kind === 'server' ? [() => x.title, 'Zobacz stan serwera', 'system'] : TODO[x.kind] || [];
     if (!text) return null; // nowszy serwer, starsza karta w przeglądarce
     const sentence = text(x.count), key = x.kind === 'server' ? `server-${x.id}-${i}` : x.kind;
-    return h('li', { 'data-key': key, testid: `todo-${x.kind}` }, icon(['access', 'ending', 'support', 'requests', 'visibility', 'comments', 'mail'].includes(x.kind) ? 'info' : 'error'),
+    return h('li', { 'data-key': key, testid: `todo-${x.kind}` }, icon(['access', 'ending', 'sharing', 'support', 'requests', 'visibility', 'comments', 'mail'].includes(x.kind) ? 'info' : 'error'),
       h('div', h('b', { text: sentence }), x.hint ? h('span.muted', { text: x.hint }) : null),
       h('a.btn', { href: href(cat), testid: 'todo-open', 'aria-label': `${label}: ${sentence}`, text: label, on: target ? go(target) : {} }));
   }

@@ -29,6 +29,7 @@ ROUTES = {
              "POST /api/auth/forgot", "GET /api/users/{user_id}/avatar", f"GET {T}/comments", "GET /api/shared/{token}/comments",
              "GET /api/home", "GET /api/packs", "GET /api/packs/{pack_id}", "GET /api/packs/{pack_id}/cover", "GET /api/pages", "GET /api/pages/{slug}", "GET /api/brand", "GET /api/brand/logo", "GET /api/brand/icon/{kind}", "GET /api/brand/style.css",
              "GET /u/{track_id}", "GET /tv", "POST /api/tv", "POST /api/tv/sync", "DELETE /api/tv", "GET /api/tv/lines", "GET /api/tv/audio/{track_id}/{semitones}",  # ekran karaoke; bez połączenia z kontem 401 albo 409 (test_tv.py)
+             "GET /api/full/{token}", "GET /api/full/{token}/cover", "POST /api/full/{token}/listen", "GET /api/full/{token}/stream",  # cały utwór, ale tylko z ważnym linkiem i przepustką (test_track_links.py)
              "GET /api/digest/unsubscribe/{token}", "POST /api/digest/unsubscribe/{token}"],
     "demo": [f"GET {T}/stream", f"GET {T}/demo"],
     "full": [f"GET {T}/download", "POST /api/download/zip", f"POST {T}/pitch", f"GET {T}/pitch/{{semitones}}/stream",
@@ -49,7 +50,7 @@ ROUTES = {
              "POST /api/me/following/seen", "GET /api/me/watches", "POST /api/me/watches", "DELETE /api/me/watches/{watch_id}", "GET /api/me/watches/{watch_id}/new", "POST /api/me/watches/seen", "GET /api/me/prefs", "PUT /api/me/prefs", "DELETE /api/me/prefs", "POST /api/me/prefs/hint", "GET /api/me/genres/new",
              "GET /api/me/inbox", "POST /api/me/inbox/read", "DELETE /api/me/inbox", "DELETE /api/me/inbox/{entry_id}", "GET /api/me/inbox/settings", "PUT /api/me/inbox/settings",
              "GET /api/me/digest", "PUT /api/me/digest", "GET /api/me/recommended", "PUT /api/me/keys/{track_id}", "DELETE /api/me/keys/{track_id}", "GET /api/me/voice", "PUT /api/me/voice", "DELETE /api/me/voice",
-             "GET /api/me/arrangements/{track_id}", "POST /api/me/arrangements/{track_id}", "PUT /api/me/arrangements/{track_id}/{item_id}", "DELETE /api/me/arrangements/{track_id}/{item_id}", "GET /api/me/loops/{track_id}", "POST /api/me/loops/{track_id}", "PUT /api/me/loops/{track_id}/{loop_id}", "DELETE /api/me/loops/{track_id}/{loop_id}",
+             "GET /api/me/arrangements/{track_id}", "POST /api/me/arrangements/{track_id}", "PUT /api/me/arrangements/{track_id}/{item_id}", "DELETE /api/me/arrangements/{track_id}/{item_id}", "PUT /api/me/duets/{track_id}", "DELETE /api/me/duets/{track_id}", "GET /api/me/loops/{track_id}", "POST /api/me/loops/{track_id}", "PUT /api/me/loops/{track_id}/{loop_id}", "DELETE /api/me/loops/{track_id}/{loop_id}",
              f"PUT {T}/rating", f"DELETE {T}/rating", f"POST {T}/comments", f"POST {T}/reports", "POST /api/shared/{token}/comments",
              "DELETE /api/comments/{comment_id}", "POST /api/comments/{comment_id}/report",
              "GET /api/requests/matches", "POST /api/requests", "POST /api/requests/link", "POST /api/requests/batch", "PUT /api/requests/{request_id}/vote", "DELETE /api/requests/{request_id}/vote",
@@ -70,6 +71,8 @@ ROUTES = {
               "GET /api/users/log", "POST /api/users/bulk", "POST /api/users/import/check", "POST /api/users/import", "GET /api/users/{user_id}", "DELETE /api/users/{user_id}/sessions", "PATCH /api/users/{user_id}",
               "DELETE /api/users/{user_id}", "POST /api/users/{user_id}/reset-link", "GET /api/settings/accounts", "PUT /api/settings/accounts",
               "GET /api/settings/status",
+              "GET /api/settings/journal", "PUT /api/settings/journal", "GET /api/settings/sharing", "PUT /api/settings/sharing", "POST /api/settings/sharing/{user_id}/fine",
+              "GET /api/settings/track-links", "PUT /api/settings/track-links", "POST /api/settings/track-links", "DELETE /api/settings/track-links", "DELETE /api/settings/track-links/{link_id}",
               "GET /api/settings/first-steps", "PUT /api/settings/first-steps",
               "GET /api/settings/link-preview", "PUT /api/settings/link-preview",
               "GET /api/settings/update", "GET /api/settings/update/log", "PUT /api/settings/update", "POST /api/settings/update/run",
@@ -175,7 +178,7 @@ def shop(admin, monkeypatch):
 
 
 def request(c, method, path, track_id, **kw):
-    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, version=999, label_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, loop_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="no_bass" if "/instruments/" in path else "0-" + "0" * 16 if "/arranged/" in path else "0-900" if "/retimed/" in path else "0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
+    url = path.format(track_id=track_id, semitones=2, stem="vocals", list_id=1, user_id=999, token="zmyslony", action="next", session_id=999, entry_id=999, comment_id=999, group_id=999, pack_id=999, code_id=999, thread_id=999, broadcast_id=999, page_id=999, version=999, label_id=999, slug="nie-ma", model_id="nie-ma", request_id=999, item_id=999, watch_id=999, loop_id=999, link_id=999, upload_id="0" * 32, kind="stems", key="1_1", name="no_bass" if "/instruments/" in path else "0-" + "0" * 16 if "/arranged/" in path else "0-900" if "/retimed/" in path else "0v100i100c1" if path.endswith("{name}/stream") and "/mixes/" in path else "0v0i100" if "/mixes/" in path else "melodex-1.3.0-20260101-030000-nocna.zip")
     body = {"parts": [[0, 1]]} if path.endswith("/arranged") else {"speed": 90} if path.endswith("/retimed") else {"ids": [track_id]} if path.endswith("/zip") else {"semitones": 2} if path.endswith(("/pitch", "/mixes")) else {}
     return c.request(method, url, json=body if method not in ("GET", "HEAD") else None, **kw)
 

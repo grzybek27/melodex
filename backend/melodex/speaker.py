@@ -185,6 +185,7 @@ class Speaker:
         self.db_path = db_path
         self._lock, self._wake = threading.RLock(), threading.Event()
         self._run, self._panel = 0, None
+        self._told = 0                      # ile razy ktoś wstrzymał albo wznowił: odpowiedź odtwarzacza sprzed polecenia jest nieaktualna
         self.on, self.note = False, None
         self._clear()
 
@@ -256,8 +257,12 @@ class Speaker:
         else:
             p.tell("/api/pause" if on else "/api/resume")
         with self._lock:        # odpowiedź od razu z nowym stanem, zanim wątek zapyta odtwarzacz
-            if now and self._now is now:
-                self._now = {**now, "hold": on} if now["queue"] == "break" else {**now, "state": "paused" if on else "playing"}
+            self._told += 1
+            if now and self._now and self._now["url"] == now["url"]:
+                if now["queue"] == "break":
+                    self._now = {**self._now, "hold": on}
+                elif self._now["state"] in ("playing", "paused"):
+                    self._now = {**self._now, "state": "paused" if on else "playing"}
         self._wake.set()
 
     def stop(self) -> None:
@@ -327,9 +332,10 @@ class Speaker:
                 self._replay = False
                 self._fresh(old["url"])
         self._look(run)
+        told = self._told
         now = self._panel.now()
         with self._lock:
-            if self._mine(run) and not self._todo and self._request:
+            if self._mine(run) and not self._todo and self._request and told == self._told:     # inaczej zapyta od razu jeszcze raz
                 self._watch(run, now)
 
     def _look(self, run: int) -> None:
