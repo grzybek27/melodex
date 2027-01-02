@@ -148,7 +148,7 @@ export function tidySettings(signal, onUnauthorized) {
   unskip.addEventListener('click', () => guard(async () => { await api.unskipTidy(); if (signal.aborted) return; await reload(); setTimeout(() => count.focus()); }, 'Nie udało się przywrócić propozycji'));
 
   const el = h('section.card-panel', { testid: 'settings-tidy' }, h('h2', { text: 'Porządki w opisach' }),
-    h('p.muted', { text: 'Melodex szuka opisów, które wyglądają na pomylone, i proponuje poprawkę. Nic nie zmienia się bez Twojej zgody, pliki na dysku zostają takie same, a zmianę można cofnąć przez dobę.' }),
+    h('p.muted', { text: 'Melodex szuka opisów, które wyglądają na pomylone, i proponuje poprawkę. Nic nie zmienia się bez Twojej zgody, a zmianę można cofnąć przez dobę.' }),
     h('div.segmented.quality-tabs', { role: 'group', 'aria-label': 'Które propozycje pokazać' }, tabs.map((t) => t.el)), last, count, bar, list, h('div.set-actions', more), skipped);
   // Dopiero gdy ktoś dojdzie do tej karty: serwer porównuje wtedy całą bibliotekę.
   const seen = new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting)) { seen.disconnect(); guard(reload); } }, { rootMargin: '200px' });

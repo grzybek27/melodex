@@ -311,11 +311,11 @@ def test_quick_and_sizes_once_a_minute(admin, monkeypatch):
         d = admin.get(URL).json()
         times.append(time.monotonic() - t)
     assert max(times) < 1 and sorted(times)[2] < 0.2, times  # limit z zapasem na wolny komputer
-    assert d["sizes"]["covers"] is None and len(calls) == 1
+    assert d["sizes"]["covers"] is None and sorted(f.name for f in calls) == ["cofanie", "covers"]
     assert s.sizes["covers"]._done.wait(5)
     assert admin.get(URL).json()["sizes"]["covers"] == 5
     admin.get(URL)
-    assert len(calls) == 1
+    assert sorted(f.name for f in calls) == ["cofanie", "covers"]
 
 
 def test_targets_exist_in_the_settings_index():

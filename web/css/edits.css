@@ -84,3 +84,58 @@
   .genre-list .t-text a { display: inline-flex; align-items: center; min-height: 44px; }
   .genre-buttons { width: 100%; justify-content: flex-start; }
 }
+
+/* Zapisywanie w plikach: stan folderów, postęp i to, co się zmieni w każdym pliku */
+.files-folders, .files-errors { list-style: none; margin: var(--s-3) 0; padding: 0; }
+.files-folders li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s-2) var(--s-3); padding: var(--s-2) 0; overflow-wrap: anywhere; }
+.files-folders .ok > :first-child { color: var(--accent-soft); }
+.files-folders .bad > :first-child { color: var(--danger); }
+.files-folders .muted { font-size: 13px; }
+.files-folders code, .files-path code { font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.files-bin { margin: var(--s-4) 0; padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.files-bin > b, .files-bin > .muted, .files-bin code { display: block; }
+.files-bin code { font: 12.5px/1.6 var(--mono); overflow-wrap: anywhere; margin-top: var(--s-1); }
+.files-bin .btn { min-height: 44px; }
+.files-bin .hint { margin-top: var(--s-3); }
+.files-job { margin: var(--s-3) 0; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.files-job > p { margin: 0 0 var(--s-2); overflow-wrap: anywhere; outline: none; }
+.files-errors li { padding: var(--s-2) 0; border-top: 1px solid var(--line); font-size: 13.5px; overflow-wrap: anywhere; }
+.files-errors { max-height: 260px; overflow-y: auto; }
+.files-list > li { align-items: flex-start; }
+.files-list .tidy-pick { margin-top: -10px; }
+.files-changes { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 2px var(--s-3); margin: var(--s-1) 0; }
+.files-changes dt { color: var(--text-2); }
+.files-changes dd { margin: 0; overflow-wrap: anywhere; }
+.files-changes b { font-weight: 600; }
+.files-old { color: var(--text-2); }
+.files-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); font-size: 13px; }
+.files-path code { color: var(--text-2); min-width: 0; }
+.files-list + .set-actions .btn, .files-job .btn { min-height: 44px; }
+
+/* Porównywanie kopii i podmiana pliku: jeden odtwarzacz, a pod nim pliki z literami */
+.compare-player { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: var(--s-3); margin: var(--s-3) 0; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.compare-player .play-btn { width: 48px; height: 48px; }
+.compare-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); min-width: 0; overflow-wrap: anywhere; }
+.compare-seek { display: flex; align-items: center; gap: var(--s-3); }
+.compare-seek input { flex: 1; min-width: 0; height: 32px; accent-color: var(--accent); }
+.compare-files { list-style: none; margin: var(--s-3) 0; padding: 0; }
+.compare-file { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.compare-letter { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; }
+.compare-about { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.compare-about code { color: var(--text-2); font: 12.5px/1.5 var(--mono); }
+.compare-pick { min-height: 44px; min-width: 112px; }
+.compare-pick[aria-pressed="true"] { border-color: var(--accent); }
+.compare-choices { display: flex; gap: var(--s-3); }
+.compare-choice { display: inline-flex; align-items: center; gap: var(--s-2); min-height: 44px; cursor: pointer; }
+.compare-choice input { width: 20px; height: 20px; accent-color: var(--accent); }
+.compare-choice:has(input:disabled) { color: var(--text-2); cursor: default; }
+.is-dropped .compare-about { opacity: .7; }
+.compare-sum { margin: var(--s-3) 0 0; }
+.file-dialog { padding-bottom: var(--s-5); }
+.file-dialog p { overflow-wrap: anywhere; outline: none; }
+.file-dialog .btn { min-height: 44px; }
+.quality-list .set-actions .btn { min-height: 44px; }
+@media (max-width: 767px) {
+  .compare-file { grid-template-columns: 32px minmax(0, 1fr); align-items: start; }
+  .compare-file > .compare-pick, .compare-file > .compare-choices { grid-column: 2; justify-self: start; }
+}

@@ -133,6 +133,21 @@ export const api = {
     if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
     saveBlob(await r.blob(), { duplicates: 'melodex-duplikaty.csv', damaged: 'melodex-uszkodzone.csv', low: 'melodex-niski-bitrate.csv' }[kind]);
   },
+  /** Podobne nagrania i fałszywa jakość (administrator). `kind`: similar | fake. Porównywanie dźwięku trwa w tle. */
+  sound: (signal) => req('/api/settings/sound', { signal }),
+  saveSound: (d) => req('/api/settings/sound', json('PUT', d)),
+  soundList: (kind, p, signal) => req(`/api/settings/sound/${kind}?${qs(p)}`, { signal }),
+  soundCheck: (signal) => req('/api/settings/sound/check', { signal }),
+  soundStart: (full) => req('/api/settings/sound/check', json('POST', { full })),
+  soundStop: () => req('/api/settings/sound/check', { method: 'DELETE' }),
+  skipSound: (kind, ids) => req('/api/settings/sound/skips', json('POST', { kind, ids })),
+  /** Bez `ids` wracają wszystkie odrzucone. */
+  restoreSound: (kind, ids = []) => req(`/api/settings/sound/skips?${[`kind=${kind}`, ...ids.map((i) => `ids=${i}`)].join('&')}`, { method: 'DELETE' }),
+  async soundCsv(kind) {
+    const r = await doFetch(`/api/settings/sound/csv?${qs({ kind })}`, { credentials: 'same-origin' });
+    if (!r.ok) throw new ApiError(r.status, await errorDetail(r));
+    saveBlob(await r.blob(), { similar: 'melodex-podobne-nagrania.csv', fake: 'melodex-falszywa-jakosc.csv' }[kind]);
+  },
   saveTrackKey: (id, key) => req(`/api/tracks/${id}/key`, json('PUT', { key })),
   /** Poprawki opisu (administrator): wartość obowiązująca i z pliku. `d`: zmienione pola i `reset: [pole]`. Pliku z muzyką nie zmieniają. */
   trackEdits: (id, signal) => req(`/api/tracks/${id}/edits`, { signal }),
@@ -145,11 +160,59 @@ export const api = {
   saveManyEdits: (d) => req('/api/edits', json('POST', d)),
   undoManyEdits: (id) => req('/api/edits/undo', json('POST', { id })),
   editedTracks: (p, signal) => req(`/api/settings/edits?${qs(p)}`, { signal }),
+  /** Zapisywanie poprawek w plikach i kosz na powtórki (administrator). `list`: pending | history | copies | trash. Zadania odpowiadają {job}. */
+  files: (signal) => req('/api/settings/files', { signal }),
+  saveFiles: (d) => req('/api/settings/files', json('PUT', d)),
+  checkFiles: () => req('/api/settings/files/check', json('POST', {})),
+  filesList: (list, p, signal) => req(`/api/settings/files/${list}?${qs(p)}`, { signal }),
+  filesWrite: (d) => req('/api/settings/files/write', json('POST', d)),
+  filesJob: () => req('/api/settings/files/job'),
+  filesTrashTracks: (tracks) => req('/api/settings/files/trash/tracks', json('POST', { tracks })),
+  replaceCheck: (id) => req(`/api/settings/files/replace/${id}/check`, json('POST', {})),
+  replaceApprove: (id, track_id) => req(`/api/settings/files/replace/${id}`, json('POST', { track_id })),
+  replaceCancel: (id) => req(`/api/settings/files/replace/${id}`, { method: 'DELETE' }),
+  decideCopies: (keep, drop) => req('/api/settings/merges/decide', json('POST', { keep, drop })),
+  showKept: () => req('/api/settings/quality/kept', { method: 'DELETE' }),
+  filesStop: () => req('/api/settings/files/job', { method: 'DELETE' }),
+  filesUndo: (ids) => req('/api/settings/files/history/undo', json('POST', { ids })),
+  filesForget: () => req('/api/settings/files/history', { method: 'DELETE' }),
+  filesTrash: (d) => req('/api/settings/files/trash', json('POST', d)),
+  filesTrashFolder: (folder) => req('/api/settings/files/trash', json('PUT', { folder })),
+  filesRestore: (ids) => req('/api/settings/files/trash/restore', json('POST', { ids })),
+  filesDelete: (ids) => req('/api/settings/files/trash/delete', json('POST', { ids, confirm: 'na zawsze' })),
+  /** Nazwy plików z opisu (administrator). `list`: pending | history. Zatrzymuje je filesStop. */
+  filenames: (signal) => req('/api/settings/filenames', { signal }),
+  saveFilenames: (on) => req('/api/settings/filenames', json('PUT', { on })),
+  filenamesList: (list, p, signal) => req(`/api/settings/filenames/${list}?${qs(p)}`, { signal }),
+  filenamesRename: (d) => req('/api/settings/filenames/rename', json('POST', d)),
+  filenamesUndo: (ids) => req('/api/settings/filenames/history/undo', json('POST', { ids })),
+  filenamesForget: () => req('/api/settings/filenames/history', { method: 'DELETE' }),
   tidy: (p, signal) => req(`/api/settings/tidy?${qs(p)}`, { signal }),
   approveTidy: (d) => req('/api/settings/tidy', json('POST', d)),
   undoTidy: (id) => req('/api/settings/tidy/undo', json('POST', { id })),
   skipTidy: (d) => req('/api/settings/tidy/skips', json('POST', d)),
   unskipTidy: () => req('/api/settings/tidy/skips', { method: 'DELETE' }),
+  /** Lista braków (administrator). `kind`: cover | album | year | genre | lyrics. Wartości zapisują zwykłe poprawki, a `copyCover` bierze okładkę z innego utworu. */
+  gapCounts: (signal) => req('/api/settings/gaps', { signal }),
+  switchGaps: (enabled) => req('/api/settings/gaps', json('PUT', { enabled })),
+  gaps: (kind) => req(`/api/settings/gaps/${kind}`),
+  gap: (kind, id) => req(`/api/settings/gaps/${kind}/${id}`),
+  copyCover: (id, source) => req('/api/settings/gaps/cover', json('POST', { id, source })),
+  skipGap: (kind, id) => req('/api/settings/gaps/skips', json('POST', { kind, id })),
+  unskipGaps: (kind) => req(`/api/settings/gaps/skips/${kind}`, { method: 'DELETE' }),
+  lyrics: (id) => req(`/api/tracks/${id}/lyrics`),
+  saveLyrics: (id, text) => req(`/api/tracks/${id}/lyrics`, json('PUT', { text })),
+  removeLyrics: (id) => req(`/api/tracks/${id}/lyrics`, { method: 'DELETE' }),
+  /** Porządek w albumach (administrator). `items`: [{id, name | track_id | numbers}]; `albumCompare` to sam postęp porównywania okładek. */
+  albumIssues: (p, signal) => req(`/api/settings/albums?${qs(p)}`, { signal }),
+  switchAlbums: (enabled) => req('/api/settings/albums', json('PUT', { enabled })),
+  fixAlbums: (items) => req('/api/settings/albums', json('POST', { items })),
+  undoAlbums: (id) => req('/api/settings/albums/undo', json('POST', { id })),
+  skipAlbum: (id) => req('/api/settings/albums/skips', json('POST', { ids: [id] })),
+  unskipAlbums: () => req('/api/settings/albums/skips', { method: 'DELETE' }),
+  albumCompare: (signal) => req('/api/settings/albums/compare', { signal }),
+  startAlbumCompare: () => req('/api/settings/albums/compare', { method: 'POST' }),
+  stopAlbumCompare: () => req('/api/settings/albums/compare', { method: 'DELETE' }),
   /** Podpowiedzi gatunku (administrator); `genreState` to sam postęp, do częstego odpytywania. */
   genreProposals: (p, signal) => req(`/api/settings/genres?${qs(p)}`, { signal }),
   genreState: (signal) => req('/api/settings/genres/state', { signal }),

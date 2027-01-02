@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import artists, db, metadata, pitch, search
-from .config import AUDIO_EXTENSIONS, SKIP_DIRS, Settings, may_be_library
+from .config import AUDIO_EXTENSIONS, SKIP_DIRS, Settings, in_trash, may_be_library
 from .scanner import Scanner, _inside, fingerprint, utcnow
 from .text import fold
 
@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 
 SETTING = FEATURE = "uploads"        # {"on": bool, "folder": str | None, "past": [dawne foldery]}
 TEMP = ".melodex-wgrywanie"
+TRASH = "files_trash"                # folder wybrany na kosz (filetrash.py)
 MB, GB = 1024 ** 2, 1024 ** 3
 PART, PART_MAX = 8 * MB, 16 * MB     # pośrednicy odrzucają duże żądania: Cloudflare od 100 MB, nginx zwykle dużo mniejsze
 MAX_FILE = 2 * GB
@@ -71,6 +72,13 @@ def active(conn: sqlite3.Connection) -> str | None:
     """Folder, do którego trafiają pliki. None, gdy wgrywanie jest wyłączone albo folder usunięto z biblioteki."""
     cfg = load(conn)
     return cfg["folder"] if cfg["on"] and cfg["folder"] in db.get_setting(conn, "library_dirs", []) else None
+
+
+def trash_clash(conn: sqlite3.Connection, folder: Path) -> str | None:
+    """Kosz na powtórki (filetrash.py) nie może być folderem z muzyką ani na wgrane pliki."""
+    if in_trash(folder) or os.path.realpath(folder) == db.get_setting(conn, TRASH):
+        return f"Folder {folder} to kosz na powtórki. Wybierz inny."
+    return None
 
 
 def features(conn: sqlite3.Connection, admin: bool) -> list[str]:
@@ -210,6 +218,8 @@ class UploadService:
 
     def _clash(self, conn: sqlite3.Connection, folder: Path) -> str | None:
         """Dlaczego folder nie nadaje się na wgrane pliki: jest w nim muzyka użytkownika albo inne dane Melodexa."""
+        if clash := trash_clash(conn, folder):
+            return clash
         cfg, own = load(conn), self.settings.uploads_dir
         for d in db.get_setting(conn, "library_dirs", []):
             music = Path(os.path.realpath(d))
@@ -249,6 +259,8 @@ class UploadService:
     def validated(self, conn: sqlite3.Connection, raw: str) -> Path:
         """Nowo wybrany folder. Zapis sprawdza prawdziwym plikiem; własny folder Melodexa powstaje przy pierwszym wyborze."""
         folder = Path(raw)
+        if clash := trash_clash(conn, folder):
+            raise Refused(clash, 422)
         if not folder.is_absolute() or not may_be_library(folder, self.settings):
             raise Refused(f"Folder poza dozwolonymi lokalizacjami: {raw}", 422)
         folder = Path(os.path.realpath(folder))
@@ -451,9 +463,10 @@ class UploadService:
     def _same(conn: sqlite3.Connection, mark: str, size: int) -> int | None:
         """Utwór, który ma już dokładnie ten plik. Zniknięty z dysku się nie liczy: Scanner.add przekaże jego id nowemu plikowi."""
         missing = [Path(d) for d in db.get_setting(conn, "library_dirs", []) if not os.path.isdir(d)]
-        for r in conn.execute("SELECT id, path, fingerprint FROM tracks WHERE fingerprint = ? OR (fingerprint IS NULL AND size = ?) ORDER BY id", (mark, size)):
+        for r in conn.execute("SELECT id, path, fingerprint, disk_mark FROM tracks WHERE ? IN (fingerprint, disk_mark) OR (fingerprint IS NULL AND size = ?) ORDER BY id", (mark, size)):
             with suppress(OSError):   # skrótu może jeszcze brakować przy utworach sprzed wersji, która je zapisuje
-                if (r["fingerprint"] or fingerprint(Path(r["path"]), size)) == mark and (os.path.exists(r["path"]) or _inside(r["path"], missing)):
+                # Także plik sprzed zapisu poprawek (filewrites.py): to samo nagranie z dawnym opisem.
+                if mark in (r["fingerprint"] or fingerprint(Path(r["path"]), size), r["disk_mark"]) and (os.path.exists(r["path"]) or _inside(r["path"], missing)):
                     return r["id"]
         return None
 
@@ -478,7 +491,7 @@ class UploadService:
         for n in range(1, 10_000):
             target = folder / (f"{stem} ({n}){ext}" if n > 1 else f"{stem}{ext}")
             # Nazwa bywa zajęta też w bazie: przez utwór, którego plik zniknął, a skan jeszcze tego nie zauważył.
-            row = conn.execute("SELECT fingerprint FROM tracks WHERE path = ?", (str(target),)).fetchone()
+            row = conn.execute("SELECT COALESCE(disk_mark, fingerprint) AS fingerprint FROM tracks WHERE path = ?", (str(target),)).fetchone()
             if os.path.lexists(target) or (row and row["fingerprint"] != mark):
                 continue
             try:

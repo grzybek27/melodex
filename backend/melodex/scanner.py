@@ -20,11 +20,12 @@ log = logging.getLogger(__name__)
 
 BATCH = 50
 SAMPLE = 64 * 1024     # trzy fragmenty tej wielkości rozpoznają przeniesiony plik bez czytania go w całości
+TEMP = ".melodex-zapis-"     # początek nazwy pliku roboczego przy zapisie poprawek (filewrites.py)
 FILL_SECONDS = 10      # tyle najwyżej trwa dopełnianie skrótów po skanie z melodex-cli; usługa kończy je w tle
 
 
-def utcnow() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def utcnow(at: float | None = None) -> str:
+    return datetime.fromtimestamp(time.time() if at is None else at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass
@@ -47,8 +48,8 @@ class ScanState:
             return {f.name: getattr(self, f.name) for f in fields(self) if f.name != "_lock"}
 
 
-def iter_audio_files(dirs: list[Path], sidecars: dict[str, list[Path]] | None = None):
-    """Pliki audio; do `sidecars` trafiają leżące obok pliki z tekstem (.lrc, .txt) o tej samej nazwie."""
+def iter_audio_files(dirs: list[Path], sidecars: dict[str, list[Path]] | None = None, leftovers: list[Path] | None = None):
+    """Pliki audio; do `sidecars` trafiają leżące obok pliki z tekstem (.lrc, .txt) o tej samej nazwie, a do `leftovers` porzucone pliki robocze."""
     seen: set[str] = set()
     for root in dirs:
         if not root.is_dir():
@@ -62,6 +63,8 @@ def iter_audio_files(dirs: list[Path], sidecars: dict[str, list[Path]] | None = 
                 if ext.lower() in lyrics.SIDECARS and not name.startswith("."):
                     texts.setdefault(stem, []).append(Path(dirpath, name))
             for name in sorted(filenames):
+                if leftovers is not None and name.startswith(TEMP):
+                    leftovers.append(Path(dirpath, name))
                 if name.startswith(".") or os.path.splitext(name)[1].lower() not in AUDIO_EXTENSIONS:
                     continue
                 full = os.path.join(dirpath, name)
@@ -70,6 +73,14 @@ def iter_audio_files(dirs: list[Path], sidecars: dict[str, list[Path]] | None = 
                     if sidecars is not None and (found := texts.get(os.path.splitext(name)[0])):
                         sidecars[full] = found
                     yield Path(full)
+
+
+def _stat(path: Path) -> tuple[float, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_mtime, st.st_size
 
 
 def fingerprint(path: Path, size: int) -> str:
@@ -98,6 +109,11 @@ def unmounted(conn, path: str) -> bool:
 _GONE = ("SELECT g.id, g.path, g.fingerprint, COALESCE(t.file_value, g.title) AS title, COALESCE(a.file_value, g.artist) AS artist "
          "FROM gone_tracks g LEFT JOIN track_edits t ON t.track_id = g.id AND t.field = 'title' "
          "LEFT JOIN track_edits a ON a.track_id = g.id AND a.field = 'artist' ")
+
+
+def on_disk(row) -> tuple[float, int]:
+    """(czas zmiany, rozmiar), jakie plik miał przy ostatnim odczycie. Po zapisie poprawek inne niż `mtime` i `size` nagrania."""
+    return (row["mtime"], row["size"]) if row["disk_mtime"] is None else (row["disk_mtime"], row["disk_size"])
 
 
 def _inside(path: str, folders: list[Path]) -> bool:
@@ -134,6 +150,7 @@ class Scanner:
         self._fill_lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
+        self._leftovers: list[Path] = []
         self.after_scan: Callable[[], None] = lambda: None  # pobranie gatunków z Navidrome
 
     # --- API publiczne -------------------------------------------------------
@@ -145,6 +162,10 @@ class Scanner:
             self.state.running = True  # ustawione od razu, żeby GET /api/scan nie „mrugał”
         threading.Thread(target=self._run_locked, name="melodex-scan", daemon=True).start()
         return True
+
+    def take_leftovers(self) -> list[Path]:
+        found, self._leftovers = self._leftovers, []
+        return found
 
     def scan_blocking(self) -> None:
         with self._run_lock:
@@ -189,15 +210,18 @@ class Scanner:
             st.running, st.processed, st.total = True, 0, 0
             st.added = st.updated = st.removed = st.errors = st.missing = 0
             st.last_error = None
-        started = time.monotonic()
+        started, started_at = time.monotonic(), time.time() - 2
         try:
             with db.closing(db.connect(self.settings.db_path)) as conn:
                 dirs = [Path(p) for p in db.get_setting(conn, "library_dirs", [])]
                 # Najpierw baza, potem dysk: utwór dodany w tym czasie przez add() nie wygląda wtedy na zniknięty.
                 known = {r["path"]: (r["id"], r["mtime"], r["size"], r["lyrics_sig"], r["fingerprint"])
-                         for r in conn.execute("SELECT id, path, mtime, size, lyrics_sig, fingerprint FROM tracks")}
+                         for r in conn.execute("SELECT id, path, COALESCE(disk_mtime, mtime) AS mtime, COALESCE(disk_size, size) AS size, lyrics_sig, "
+                                                "COALESCE(disk_mark, fingerprint) AS fingerprint FROM tracks")}
                 sidecars: dict[str, list[Path]] = {}
-                files = list(iter_audio_files(dirs, sidecars))
+                leftovers: list[Path] = []
+                files = list(iter_audio_files(dirs, sidecars, leftovers))
+                self._leftovers = leftovers
                 with st._lock:
                     st.total = len(files)
 
@@ -260,6 +284,11 @@ class Scanner:
 
                 # Bez przeniesionych, także tych, których nowego pliku nie dało się teraz odczytać: następny skan spróbuje znowu.
                 removed = [(row[0], p) for p, row in vanished.items() if row[0] not in kept and not _inside(p, missing)]
+                if removed:   # plik, który właśnie zamieniamy na poprawiony (filewrites.py), mógł wypaść z listy plików folderu
+                    busy = {r[0] for r in conn.execute("SELECT track_id FROM file_writes WHERE state != 'done' OR at > ? "
+                                                     "UNION SELECT track_id FROM file_trash WHERE kind = 'swap' AND (state != 'trashed' OR at > ?) "
+                                                     "UNION SELECT track_id FROM file_renames WHERE state != 'done' OR at > ?", (utcnow(started_at),) * 3)}
+                    removed = [(i, p) for i, p in removed if i not in busy]
                 if removed:
                     with db.transaction(conn):  # ścieżka też: utwór mógł już dostać nowy plik z add()
                         removed = [(i, p) for i, p in removed if conn.execute("DELETE FROM tracks WHERE id = ? AND path = ?", (i, p)).rowcount]
@@ -348,7 +377,8 @@ class Scanner:
             sig, texts = lyrics.signature([p for p in map(path.with_suffix, lyrics.SIDECARS) if p.is_file()], dirs)
             missing = [d for d in dirs if not d.is_dir()]
             vanished = {r["path"]: (r["id"], r["mtime"], r["size"], r["lyrics_sig"], r["fingerprint"])
-                        for r in conn.execute("SELECT * FROM tracks WHERE fingerprint = ?", (mark,))
+                        for r in conn.execute("SELECT id, path, mtime, size, lyrics_sig, COALESCE(disk_mark, fingerprint) AS fingerprint FROM tracks "
+                                              "WHERE disk_mark = ? OR (disk_mark IS NULL AND fingerprint = ?)", (mark, mark))
                         if not os.path.exists(r["path"]) and not _inside(r["path"], missing)}
             gone = {r["path"]: r for r in conn.execute(f"{_GONE} WHERE g.path = ? OR g.fingerprint = ? ORDER BY g.id", (key, mark))}
             moved, _ = self._recognize([path], vanished, gone)
@@ -357,6 +387,21 @@ class Scanner:
             track_id, artist = conn.execute("SELECT id, artist FROM tracks WHERE path = ?", (key,)).fetchone()
             artists.unify(conn, artist)
         return track_id
+
+    def refresh(self, conn, track_id: int, path: Path, mark: str, prepare: Callable[[str | None], None]) -> None:
+        """Katalog po zapisie poprawek w pliku (filewrites.py). Nagranie jest to samo, więc zostają gotowe wyniki, data dodania i liczniki.
+        `prepare(skrót tekstu z pliku)` działa w tej samej transakcji, przed odczytem opisów do katalogu."""
+        stt, meta = path.stat(), metadata.read(path)
+        dirs = [Path(p) for p in db.get_setting(conn, "library_dirs", [])]
+        sig, texts = lyrics.signature([p for p in map(path.with_suffix, lyrics.SIDECARS) if p.is_file()], dirs)
+        found = lyrics.from_files(texts, lambda: meta.lyrics)
+        with db.transaction(conn):
+            conn.execute("UPDATE tracks SET disk_mtime = ?, disk_size = ?, disk_mark = ? WHERE id = ? AND path = ?", (stt.st_mtime, stt.st_size, mark, track_id, str(path)))
+            prepare(lyrics.digest(found))
+            self._flush(conn, [(track_id, path, stt, meta, sig, found, mark)], count=False)
+            row = conn.execute("SELECT artist FROM tracks WHERE id = ?", (track_id,)).fetchone()
+            if row:
+                artists.unify(conn, row["artist"])
 
     def _flush(self, conn, pending: list[tuple], count: bool = True) -> None:
         if not pending:
@@ -370,10 +415,19 @@ class Scanner:
                                    "COALESCE((SELECT MAX(id) FROM gone_tracks), 0)) + 1").fetchone()[0]
             for track_id, path, stt, m, sig, found, mark in pending:
                 # Od początku skanu mogło się to zmienić: plik wgrany przez stronę ma już swój wiersz, a skasowanego przez nią już nie ma.
-                if row := conn.execute("SELECT id FROM tracks WHERE path = ?", (str(path),)).fetchone():
+                if row := conn.execute("SELECT * FROM tracks WHERE path = ?", (str(path),)).fetchone():
                     track_id = row["id"]
                 elif not path.exists():
                     continue
+                row = row or conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+                seen = (stt.st_mtime, stt.st_size)
+                # Zapis poprawek w pliku (filewrites.py) trwa albo skończył się po naszym odczycie. Nowy stan jest już w bazie lub zaraz w niej będzie.
+                if count and row and (conn.execute("SELECT 1 FROM file_writes WHERE track_id = ? AND state != 'done'", (row["id"],)).fetchone()
+                                      or (row["disk_mtime"] is not None and seen != on_disk(row) and _stat(path) == on_disk(row))):
+                    continue
+                ours = bool(row) and row["disk_mtime"] is not None and (seen == on_disk(row) or mark == row["disk_mark"])
+                back = None if row else conn.execute("SELECT fingerprint FROM gone_tracks WHERE id = ?", (track_id,)).fetchone()
+                changed = seen != on_disk(row) if row else bool(back and back["fingerprint"] != mark)
                 values = dict(
                     path=str(path), mtime=stt.st_mtime, size=stt.st_size, title=m.title,
                     artist=m.artist, album=m.album, genre=m.genre, file_genre=m.genre, year=m.year,
@@ -383,7 +437,11 @@ class Scanner:
                     main_artist=main_artist(m.artist), own_artist=None,
                     folder=str(path.parent),
                     song_key=song_key(m.title), lyrics_sig=sig, fingerprint=mark,
+                    disk_mtime=None, disk_size=None, disk_mark=None,
                 )
+                if ours:     # to samo nagranie z nowym opisem, także przeniesione w inne miejsce
+                    values |= {"mtime": row["mtime"], "size": row["size"], "fingerprint": row["fingerprint"],
+                               "disk_mtime": stt.st_mtime, "disk_size": stt.st_size, "disk_mark": mark}
                 if track_id is None or conn.execute("SELECT 1 FROM tracks WHERE id = ?", (track_id,)).fetchone() is None:
                     if track_id is None:
                         track_id, next_id = next_id, next_id + 1
@@ -399,7 +457,9 @@ class Scanner:
                     sets = ", ".join(f"{k}=:{k}" if k != "genre" else "genre=COALESCE(nav_genre, :genre)" for k in values)
                     conn.execute(f"UPDATE tracks SET {sets} WHERE id=:id", {**values, "id": track_id})
                     updated += 1
-                edits.overlay(conn, track_id, scanned=True)
+                edits.overlay(conn, track_id, scanned=True, changed=changed)
+                if changed:
+                    lyrics.follow_file(conn, track_id, found)
                 if not self._store_lyrics(conn, track_id, found):  # zapis tekstu sam odświeża indeks
                     search.index_track(conn, track_id)
             visibility.arrived(conn, fresh)
@@ -420,6 +480,8 @@ class Scanner:
 
     @staticmethod
     def _store_lyrics(conn, track_id: int, found: lyrics.Lyrics | None) -> bool:
+        if found and conn.execute("SELECT 1 FROM lyrics WHERE track_id = ? AND written = ?", (track_id, lyrics.digest(found))).fetchone():
+            return False     # nasz własny zapis; w bazie jest dokładniejszy, z końcami wersów
         if found:
             return lyrics.save(conn, track_id, found[0], source="file", lines=found[1])
         return lyrics.delete(conn, track_id, source="file")

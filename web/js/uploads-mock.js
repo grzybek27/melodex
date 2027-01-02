@@ -25,7 +25,7 @@ export async function send(method, url, { json, blob, onProgress, signal } = {})
     do await sleep(STEP_MS, signal); while (window.__hold);
     if (offline()) return lost;
     onProgress?.(Math.round((blob.size * i) / STEPS));
-    if (i === STEPS / 2 && once(job.name, 'zrywa')) { // połowa części zdążyła dotrzeć
+    if (i === STEPS / 2 && job && once(job.name, 'zrywa')) { // połowa części zdążyła dotrzeć
       job.received += Math.floor(blob.size / 2);
       return lost;
     }

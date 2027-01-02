@@ -24,7 +24,9 @@ MIME_TYPES = {
 }
 
 SKIP_DIRS = frozenset({"System Volume Information", "$RECYCLE.BIN", "@eaDir", "lost+found",
-                       "melodex-tonacje"})
+                       "melodex-tonacje", "melodex-kosz"})
+# Foldery kosza na powtórki (filetrash.py): ukryty w folderze biblioteki i zwykły w miejscu, które wybrał administrator.
+TRASH_DIRS = (".melodex-kosz", "melodex-kosz")
 
 SCAN_INTERVALS = (0, 15, 30, 60, 360, 1440)  # minuty; 0 = wyłączone
 
@@ -96,4 +98,9 @@ def is_within(path: Path, roots: tuple[Path, ...] | list[Path]) -> bool:
 
 def may_be_library(path: Path, settings: Settings) -> bool:
     """Czy z tego folderu wolno zrobić folder biblioteki."""
-    return is_within(path, settings.allowed_roots) or os.path.realpath(path) == str(settings.uploads_dir)
+    return not in_trash(path) and (is_within(path, settings.allowed_roots) or os.path.realpath(path) == str(settings.uploads_dir))
+
+
+def in_trash(path: Path) -> bool:
+    """Czy to folder kosza albo coś w nim: takich plików nie wolno wziąć za muzykę."""
+    return any(part in TRASH_DIRS for part in (*path.parts, *Path(os.path.realpath(path)).parts))

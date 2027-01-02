@@ -289,6 +289,7 @@ class StatusService:
             "demo": Probe(lambda: state.demo.usage()["used_bytes"], SIZES_TTL),
             "pitch": Probe(self._pitch, SIZES_TTL),
             "covers": Probe(lambda: _size(settings.cover_cache), SIZES_TTL),
+            "undo": Probe(lambda: _size(settings.data_dir / "cofanie"), SIZES_TTL),
             "backups": Probe(lambda: _backups(data), SIZES_TTL),
         }
         self.stems = Probe(self._stems, STEMS_TTL)
@@ -401,7 +402,7 @@ class StatusService:
         folders = self.folders(conn, (*self.sizes.values(), self.stems))
         disk, ram = self.disk(), memory()
         pitch, backups = self.sizes["pitch"].value or {}, self.sizes["backups"].value or {}
-        sizes = {"demo": self.sizes["demo"].value, "pitch": pitch.get("bytes"), "covers": self.sizes["covers"].value, "backups": backups.get("bytes")}
+        sizes = {"demo": self.sizes["demo"].value, "pitch": pitch.get("bytes"), "covers": self.sizes["covers"].value, "undo": self.sizes["undo"].value, "backups": backups.get("bytes")}
         worker = {"enabled": on["stems"] or on["lyrics"], "state": None, "version": None, "active": None, "queued": None, **(self.stems.value or {})}
         ready, stems_update = worker.pop("model_ready", True), worker.pop("update_error", None)
         worker.pop("updating", None)

@@ -109,6 +109,15 @@ def _wide(_conn, _params, body) -> tuple[str, str]:
     return "", "; ".join(said + (["przygotowywanie na zapas"] if body.get("schedule") else []))
 
 
+def _albums(_conn, _params, body) -> tuple[str, str]:
+    return _n(len(body.get("items") or []), "album", "albumy", "albumów"), ""
+
+
+def _sound(_conn, _params, body) -> tuple[str, str]:
+    names = {"similar": "Podobne nagrania", "fake": "Fałszywa jakość"}
+    return "", "; ".join(f"{'włączono' if body[k] else 'wyłączono'}: {name}" for k, name in names.items() if isinstance(body.get(k), bool))
+
+
 def _request(conn, params, body) -> tuple[str, str]:
     r = conn.execute("SELECT title, artist FROM requests WHERE id = ?", (params["request_id"],)).fetchone()
     status = {"new": "nowe", "talks": "w trakcie", "added": "dodane", "rejected": "odrzucone"}.get(body.get("status"), "")
@@ -136,6 +145,31 @@ def _new_link(conn, _params, body) -> tuple[str, str]:
 def _person(conn, params, _body) -> tuple[str, str]:
     r = conn.execute("SELECT name FROM users WHERE id = ?", (params["user_id"],)).fetchone()
     return r[0] if r else "", ""
+
+
+def _files(conn, _params, body) -> tuple[str, str]:
+    before, on, asr = db.get_setting(conn, "files", {}), body.get("on"), body.get("asr")
+    tools, kept = body.get("tools"), before.get("tools", True)
+    said = [("włączono" if on else "wyłączono")] if on != bool(before.get("on")) else []
+    return "", ", ".join(said + ([f"rozpoznane teksty: {'tak' if asr else 'nie'}"] if asr != bool(before.get("asr")) else []) + ([f"usuwanie i podmiana przy utworach: {'tak' if tools else 'nie'}"] if tools is not None and tools != kept else []))
+
+
+def _approved(*path: str) -> Describe:
+    """Zgoda na całą listę naraz przychodzi bez spisu utworów."""
+    return lambda conn, params, body: _count(*path)(conn, params, body) if any(body.get(k) for k in path) else ("wszystkie z listy", "")
+
+
+def _decided(conn, _params, body) -> tuple[str, str]:
+    return _track_name(conn, (body.get("keep") or [0])[0]), f"zostaje: {len(body.get('keep') or [])}, do kosza: {len(body.get('drop') or [])}"
+
+
+def _files_of(table: str) -> Describe:
+    """Wpisy z historii zapisów albo z kosza: mają własne numery, a nie numery utworów."""
+    def describe(conn, _params, body):
+        ids = body.get("ids") or []
+        r = conn.execute(f"SELECT artist, title FROM {table} WHERE id = ?", (ids[0],)).fetchone() if len(ids) == 1 else None
+        return (" – ".join(filter(None, r)) if r else _n(len(ids), "utwór", "utwory", "utworów")), ""
+    return describe
 
 
 # trasa -> (dział, zdanie[, opis]); bez opisu sam przełącznik mówi „włączono” albo „wyłączono”
@@ -177,10 +211,15 @@ ENTRIES: dict[str, tuple] = {
     f"PUT {S}/personal": ("settings", "Personalizacja"),
     f"PUT {S}/visibility": ("settings", "Nowe utwory czekają na decyzję"),
     f"PUT {S}/genres": ("settings", "Podpowiedzi gatunku"),
+    f"PUT {S}/gaps": ("settings", "Lista braków"),
+    f"PUT {S}/albums": ("settings", "Porządek w albumach"),
     f"PUT {S}/uploads": ("settings", "Wgrywanie utworów"),
+    f"PUT {S}/sound": ("settings", "Podobne nagrania i fałszywa jakość", _sound),
     f"PUT {S}/sharing": ("settings", "Ostrzeżenia o dzieleniu konta"),
     f"PUT {S}/track-links": ("settings", "Linki do pełnych utworów"),
     f"PUT {S}/content/words": ("settings", "Słownik niepożądanych treści"),
+    f"PUT {S}/files": ("settings", "Zapisywanie poprawek w plikach", _files),
+    f"PUT {S}/files/trash": ("settings", "Folder kosza na powtórki", lambda _conn, _params, body: (str(body.get("folder") or "domyślny"), "")),
     "PUT /api/requests/speaker": ("settings", "Odtwarzanie zgłoszeń przez nagłośnienie"),
 
     f"PUT {T}/key": ("tracks", "Poprawiono tonację", _track),
@@ -203,6 +242,9 @@ ENTRIES: dict[str, tuple] = {
     f"POST {S}/tidy/undo": ("tracks", "Cofnięto porządki w opisach"),
     f"POST {S}/genres": ("tracks", "Wpisano podpowiedziane gatunki", _count("items")),
     f"POST {S}/genres/undo": ("tracks", "Cofnięto podpowiedziane gatunki"),
+    f"POST {S}/gaps/cover": ("tracks", "Zmieniono okładkę", lambda conn, _p, body: (_track_name(conn, body.get("id")), "")),
+    f"POST {S}/albums": ("tracks", "Porządek w albumach", _albums),
+    f"POST {S}/albums/undo": ("tracks", "Cofnięto porządek w albumach"),
     "POST /api/visibility": ("tracks", "Zmieniono widoczność", _seen),
     f"POST {S}/merges": ("tracks", "Scalono utwory", lambda conn, _p, body: (_track_name(conn, body.get("keep")), f"kopii: {len(body.get('copies') or [])}")),
     f"POST {S}/merges/identical": ("tracks", "Scalono wszystkie identyczne utwory"),
@@ -213,6 +255,19 @@ ENTRIES: dict[str, tuple] = {
     f"POST {S}/reports/done": ("tracks", "Rozpatrzono zgłoszone pomyłki"),
     "POST /api/uploads/{upload_id}/finish": ("tracks", "Wgrano utwór"),
     "DELETE /api/uploads/tracks/{track_id}": ("tracks", "Usunięto wgrany utwór", _track),
+    f"PUT {S}/filenames": ("settings", "Nazwy plików z opisu"),
+    f"POST {S}/filenames/rename": ("tracks", "Zlecono zmianę nazw plików", _approved("items")),
+    f"POST {S}/filenames/history/undo": ("tracks", "Zlecono przywrócenie nazw plików", _files_of("file_renames")),
+    f"DELETE {S}/filenames/history": ("tracks", "Usunięto listę zmienionych nazw plików"),
+    f"POST {S}/files/write": ("tracks", "Zlecono zapis poprawek w plikach", _approved("items")),
+    f"POST {S}/files/history/undo": ("tracks", "Zlecono cofnięcie zapisu w plikach", _files_of("file_writes")),
+    f"DELETE {S}/files/history": ("tracks", "Usunięto dane do cofania zapisów w plikach"),
+    f"POST {S}/files/trash": ("tracks", "Zlecono przeniesienie powtórek do kosza", _approved("ids")),
+    f"POST {S}/files/trash/tracks": ("tracks", "Zlecono przeniesienie utworów do kosza", _count("tracks")),
+    f"POST {S}/files/replace/{{key}}": ("tracks", "Zlecono podmianę pliku na lepszy", lambda conn, _params, body: (_track_name(conn, body.get("track_id")), "")),
+    f"POST {S}/merges/decide": ("tracks", "Porównano kopie utworu", _decided),
+    f"POST {S}/files/trash/restore": ("tracks", "Zlecono przywrócenie plików z kosza", _files_of("file_trash")),
+    f"POST {S}/files/trash/delete": ("tracks", "Zlecono usunięcie plików z kosza na zawsze", _files_of("file_trash")),
     f"POST {S}/track-links": ("tracks", "Utworzono link do pełnego utworu", _new_link),
     f"DELETE {S}/track-links/{{link_id}}": ("tracks", "Usunięto link do pełnego utworu", _link),
 
@@ -278,13 +333,18 @@ SKIPPED: dict[str, str] = {
                      "POST /api/users/{user_id}/reset-link", f"POST {S}/ending/extend", f"POST {S}/groups", f"PUT {S}/groups/{{group_id}}", f"DELETE {S}/groups/{{group_id}}",
                      f"POST {S}/joining/codes", f"POST {S}/joining/requests/{{user_id}}", "DELETE /api/requests/{request_id}"), _ACCOUNT_LOG),
     **dict.fromkeys(("POST /api/users/import/check", "POST /api/edits/preview", "PUT /api/edits/cover", f"POST {S}/uploads/check", f"POST {S}/brand/logo", "POST /api/labels/of"), "podgląd albo sprawdzenie, niczego nie zmienia"),
-    **dict.fromkeys(("POST /api/scan", f"POST {S}/navidrome/sync", f"POST {T}/lyrics", f"POST {S}/content/check", f"POST {S}/quality/check", f"DELETE {S}/quality/check", f"POST {S}/genres/run", f"DELETE {S}/genres/run",
+    **dict.fromkeys(("POST /api/scan", f"POST {S}/navidrome/sync", f"POST {T}/lyrics", f"POST {S}/content/check", f"POST {S}/quality/check", f"DELETE {S}/quality/check", f"POST {S}/albums/compare", f"DELETE {S}/albums/compare", f"POST {S}/sound/check", f"DELETE {S}/sound/check", f"POST {S}/genres/run", f"DELETE {S}/genres/run",
                      f"POST {S}/mail/test", f"POST {S}/notices/test", f"POST {S}/digest/test", "POST /api/requests/speaker/{action}"), _WORK),
     **dict.fromkeys((f"PUT {S}/stems/queue", f"DELETE {S}/stems/queue", f"POST {S}/stems/queue/batch", f"POST {S}/stems/queue/{{kind}}/{{key}}/first", f"DELETE {S}/stems/queue/{{kind}}/{{key}}"), "kolejka przetwarzania, a nie stan sklepu"),
     **dict.fromkeys((f"PUT {S}/packs/order", "PUT /api/packs/{pack_id}/order", f"PUT {S}/pages/order", f"PUT {S}/labels/order"), _ORDER),
     **dict.fromkeys(("POST /api/uploads", "PUT /api/uploads/{upload_id}", "DELETE /api/uploads/{upload_id}"), "przesyłanie w częściach; wpis powstaje po zakończeniu"),
-    **dict.fromkeys(("PUT /api/preview", "DELETE /api/preview", f"PUT {S}/first-steps", f"POST {S}/tidy/skips", f"DELETE {S}/tidy/skips", f"POST {S}/genres/skips", f"DELETE {S}/genres/skips", f"POST {S}/missing/delete"),
+    **dict.fromkeys(("PUT /api/preview", "DELETE /api/preview", f"PUT {S}/first-steps", f"POST {S}/tidy/skips", f"DELETE {S}/tidy/skips", f"POST {S}/genres/skips", f"DELETE {S}/genres/skips", f"POST {S}/gaps/skips", f"DELETE {S}/gaps/skips/{{kind}}",
+                     f"POST {S}/albums/skips", f"DELETE {S}/albums/skips", f"POST {S}/sound/skips", f"DELETE {S}/sound/skips", f"POST {S}/missing/delete"),
                     "widok administratora, klienci nic z tego nie mają"),
+    f"POST {S}/files/check": "próbny zapis, po którym nic nie zostaje",
+    **dict.fromkeys((f"POST {S}/files/replace", f"PUT {S}/files/replace/{{key}}", f"DELETE {S}/files/replace/{{key}}", f"POST {S}/files/replace/{{key}}/check"), "przesyłanie i sprawdzenie pliku; wpis powstaje po zatwierdzeniu"),
+    f"DELETE {S}/quality/kept": "widok administratora, klienci nic z tego nie mają",
+    f"DELETE {S}/files/job": "zatrzymuje zadanie; jego rozpoczęcie ma już wpis",
     f"DELETE {S}/track-links": "usuwa tylko linki, które i tak nie działają",
 }
 

@@ -39,7 +39,12 @@ def snap_size(size: int) -> int:
 
 def cover_version(track) -> str:
     """Zmienia się razem z okładką: część adresu, więc przeglądarka może ją trzymać długo."""
-    return track["cover_edit"] or str(int(track["mtime"]))
+    return track["cover_edit"] or str(_changed(track))
+
+
+def _changed(track) -> int:
+    """Kiedy zmienił się plik. Po zapisie poprawek (filewrites.py) może mieć inną okładkę, choć nagranie jest to samo."""
+    return int(track["disk_mtime"] if "disk_mtime" in track.keys() and track["disk_mtime"] else track["mtime"])
 
 
 def cover_jpeg(track: dict, size: int, cache_dir: Path, edits_dir: Path | None = None) -> bytes | None:
@@ -50,7 +55,7 @@ def cover_jpeg(track: dict, size: int, cache_dir: Path, edits_dir: Path | None =
         log.warning("Brak pliku okładki %s", sent)
         sent = None
     # Przesłana okładka bywa wspólna dla wielu utworów, więc jej miniatura nie zależy od utworu.
-    cached = cache_dir / (f"0_e{track['cover_edit']}_{size}.jpg" if sent else f"{track['id']}_{int(track['mtime'])}_{size}.jpg")
+    cached = cache_dir / (f"0_e{track['cover_edit']}_{size}.jpg" if sent else f"{track['id']}_{_changed(track)}_{size}.jpg")
     if cached.is_file():
         return cached.read_bytes()
     raw = sent.read_bytes() if sent else metadata.cover_bytes(Path(track["path"]))

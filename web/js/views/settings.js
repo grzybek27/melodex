@@ -26,8 +26,12 @@ import { contentSettings } from './content-settings.js';
 import { reviewSettings } from './review-settings.js';
 import { wordsSettings } from './words-settings.js';
 import { editsSettings } from './edits-settings.js';
+import { filesSettings } from './files-settings.js';
+import { filenamesSettings } from './filenames-settings.js';
 import { tidySettings } from './tidy-settings.js';
 import { genreSettings } from './genre-settings.js';
+import { gapsSettings } from './gaps-settings.js';
+import { albumsSettings } from './albums-settings.js';
 import { visibilitySettings } from './visibility-settings.js';
 import { navidromeSettings } from './navidrome-settings.js';
 import { statsSettings } from './stats-settings.js';
@@ -206,6 +210,10 @@ async function adminPanel(root, signal, cat) {
     artistMergesSettings(signal, expired),
     tidySettings(signal, expired),
     genreSettings(signal, expired),
+    gapsSettings(signal, expired),
+    albumsSettings(signal, expired),
+    filesSettings(signal, expired, (onPick) => folderPicker(roots, onPick, 'Wybierz folder na kosz')),
+    filenamesSettings(signal, expired),
     qualitySettings(signal, expired), // na końcu: lista wczytuje się później i zsunęłaby kartę pod sobą
     saveBar,
   ];

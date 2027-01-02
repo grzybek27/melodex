@@ -10,6 +10,7 @@ import { addToPackDialog } from './packs.js';
 import { bulkEditDialog } from './bulk-edit.js';
 import { labelsDialog } from './labels.js';
 import { visibilityDialog } from './visibility.js';
+import { trashTracks } from './file-tools.js';
 
 /** Tyle utworów przyjmuje jedno dodanie do listy. */
 const MAX = 500;
@@ -108,6 +109,7 @@ function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', 
     try { await labelsDialog(pickedTracks(), { opener: tags, onSaved: stop, redraw }); } finally { if (bar) paint(); }
   });
   const seen = session.isAdmin && btn('', 'select-visibility', 'eye', 'Widoczność', () => visibilityDialog(pickedTracks(), { onSaved: stop, redraw }));
+  const bin = session.features.has('file_tools') && btn('', 'select-trash', 'trash', 'Do kosza', () => trashTracks(pickedTracks(), { done: () => { stop(); redraw(); } }), 'Kosz');
   const del = remove && btn('', 'select-remove', 'trash', removeLabel, async () => {
     const mine = bar;
     el.inert = true;
@@ -134,9 +136,9 @@ function begin(loadAll, opener, { remove = null, removeLabel = 'Usuń z listy', 
   all.setAttribute('aria-label', 'Zaznacz wszystkie');
   const none = btn('.ghost', 'select-none', null, 'Odznacz', () => { picked.clear(); bar.full = false; paint(); all.focus(); });
   const close = h('button.icon-btn', { type: 'button', testid: 'select-cancel', title: 'Zakończ zaznaczanie', 'aria-label': 'Zakończ zaznaczanie', on: { click: stop } }, icon('close'));
-  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, pack, zip, edit, tags, seen, del));
+  const el = h('div.select-bar', { role: 'toolbar', testid: 'select-bar', 'aria-label': 'Zaznaczone utwory' }, close, count, all, none, h('div.sb-main', add, pack, zip, edit, tags, seen, bin, del));
   el.classList.toggle('has-remove', many);
-  bar = { el, count, all, none, full: false, opener, del, needTracks: [add, pack, zip, edit, tags, seen].filter(Boolean) };
+  bar = { el, count, all, none, full: false, opener, del, needTracks: [add, pack, zip, edit, tags, seen, bin].filter(Boolean) };
   path = location.hash;
   opener.setAttribute('aria-pressed', 'true');
   document.body.classList.add('selecting');

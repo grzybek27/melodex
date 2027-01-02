@@ -8,9 +8,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import mutagen
+from mutagen.aac import AAC
 from mutagen.flac import Picture
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
+from mutagen.wave import WAVE
 
 from . import lyrics
 from .text import clean_tag, resolve_artist_title
@@ -20,7 +22,7 @@ log = logging.getLogger(__name__)
 UNKNOWN_ARTIST = "Nieznany wykonawca"
 # Podbij przy każdej zmianie reguł parsowania: skaner raz przeczyta ponownie wszystkie pliki
 # (bez tego niezmienione pliki — ten sam mtime — zachowałyby stare metadane).
-PARSER_VERSION = 8  # v7: song_key (inne wersje utworu)
+PARSER_VERSION = 9  # v9: opisy ID3 w plikach WAV i AAC
 FOLDER_COVERS = ("cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "album.jpg")
 
 _INT = re.compile(r"\d+")
@@ -68,12 +70,17 @@ def _first_int(text: str | None, lo: int, hi: int) -> int | None:
 
 def read(path: Path) -> TrackMeta:
     easy = None
+    ext = path.suffix.lower()
     try:
-        easy = mutagen.File(path, easy=True)
+        # Plik AAC z tagiem ID3 mutagen bierze za MP3, więc jego rodzaj podajemy sami.
+        easy = AAC(path) if ext == ".aac" else mutagen.File(path, easy=True)
     except Exception as exc:  # uszkodzone pliki nie mogą zatrzymać skanu
         log.warning("Nie można odczytać tagów %s: %s", path, exc)
 
+    raw = raw_tags(path)
     tags = easy.tags if easy is not None else None
+    if ext in (".wav", ".aac") and isinstance(raw, ID3):
+        tags = _easy(raw)
     info = getattr(easy, "info", None)
 
     tag_title = _first(tags, "title")
@@ -82,7 +89,6 @@ def read(path: Path) -> TrackMeta:
     artist = artist or UNKNOWN_ARTIST
     title = title or path.stem
 
-    raw = raw_tags(path)
     bitrate = getattr(info, "bitrate", None)
     return TrackMeta(
         title=title,
@@ -99,11 +105,20 @@ def read(path: Path) -> TrackMeta:
     )
 
 
+def _easy(raw: ID3) -> dict[str, list[str]]:
+    """Podstawowe pola ID3 w plikach, dla których mutagen nie ma uproszczonych tagów (WAV, AAC)."""
+    names = {"title": "TIT2", "artist": "TPE1", "albumartist": "TPE2", "album": "TALB", "date": "TDRC", "tracknumber": "TRCK"}
+    found = {k: [str(x) for x in raw[f].text] for k, f in names.items() if f in raw}
+    return found | ({"genre": raw["TCON"].genres} if "TCON" in raw else {})
+
+
 def raw_tags(path: Path):
     """Tagi w oryginalnym formacie pliku (okładka i tekst piosenki), None gdy ich nie ma."""
     ext = path.suffix.lower()
     try:
-        if ext in (".mp3", ".wav", ".aac"):
+        if ext == ".wav":
+            return WAVE(path).tags
+        if ext in (".mp3", ".aac"):
             return ID3(path)
         if ext == ".m4a":
             return MP4(path).tags

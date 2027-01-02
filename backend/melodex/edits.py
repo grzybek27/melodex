@@ -1,5 +1,5 @@
-"""Poprawki opisów utworów. Trafiają tylko do bazy, plików z muzyką nigdy nie zmieniamy.
-Poprawiony opis dostaje dopiero pobierana kopia (tagcopy.py). Kontrakt: docs/API.md.
+"""Poprawki opisów utworów. Trafiają do bazy, a poprawiony opis dostaje pobierana kopia (tagcopy.py). Kontrakt: docs/API.md.
+Plik z muzyką zmienia dopiero zapis zatwierdzony przez administratora (filewrites.py); `written` znaczy, że poprawka jest już w pliku.
 
 `track_edits` pamięta poprawione pola, a przy każdym wartość z pliku (`file_value`). Kolumny w `tracks` to opis obowiązujący,
 więc reszta Melodexa nie musi wiedzieć o poprawkach. Kto zapisuje do `tracks` wartości z pliku (skaner, gatunki z Navidrome),
@@ -29,7 +29,7 @@ from .text import fold, main_artist, song_key
 
 log = logging.getLogger(__name__)
 
-FIELDS = ("title", "artist", "album", "year", "genre")
+FIELDS = ("title", "artist", "album", "year", "genre", "track_no")
 COVER = "cover"
 LIMITS = {"title": 300, "artist": 300, "album": 300, "genre": 100}
 LABELS = {"title": "Tytuł", "artist": "Wykonawca", "album": "Album", "genre": "Gatunek"}
@@ -81,13 +81,20 @@ def _rows(conn: sqlite3.Connection, track_id: int) -> dict[str, sqlite3.Row]:
     return {r["field"]: r for r in conn.execute("SELECT * FROM track_edits WHERE track_id = ?", (track_id,))}
 
 
-def overlay(conn: sqlite3.Connection, track_id: int, *, scanned: bool = False) -> None:
-    """Nakłada poprawki po zapisie do `tracks`. `scanned`: wiersz ma właśnie komplet wartości z pliku, więc zapamiętujemy je."""
+def overlay(conn: sqlite3.Connection, track_id: int, *, scanned: bool = False, changed: bool = False) -> None:
+    """Nakłada poprawki po zapisie do `tracks`. `scanned`: wiersz ma właśnie komplet wartości z pliku, więc zapamiętujemy je.
+    `changed`: ktoś zmienił plik. Poprawka, która już w nim była, ustępuje wtedy temu, co plik mówi teraz."""
     edits = _rows(conn, track_id)
     if not edits:
         return
     if scanned:
         row = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+        for f in [f for f, e in edits.items() if changed and e["written"]
+                  and (f in (COVER, "genre") or e["file_value"] == e["value"] or row[f] != e["file_value"])]:
+            conn.execute("DELETE FROM track_edits WHERE track_id = ? AND field = ?", (track_id, f))
+            del edits[f]
+            if f == COVER:
+                _write(conn, track_id, {"cover_edit": None})
         conn.executemany("UPDATE track_edits SET file_value = ? WHERE track_id = ? AND field = ?",
                          [(row["has_cover"] if f == COVER else row[f], track_id, f) for f in edits if f != "genre"])
     columns: dict = {}
@@ -102,6 +109,8 @@ def normalize(field: str, value) -> tuple[object, str | None]:
     """(wartość do zapisania, błąd). Pusty tekst to brak wartości; tytuł i wykonawca są wymagane."""
     if field == "year":
         return value, None if value is None or 1000 <= value <= 2999 else "Rok musi mieć cztery cyfry, od 1000 do 2999"
+    if field == "track_no":
+        return value, None if value is None or 1 <= value <= 9999 else "Numer utworu to liczba od 1 do 9999"
     text = clean(value or "")
     if text is None:
         return None, f"{LABELS[field]}: usuń znaki sterujące"
@@ -185,6 +194,7 @@ def _follow(conn: sqlite3.Connection, old: str, new: str) -> None:
 BULK_MAX = 500          # tyle utworów da się naraz zaznaczyć (web/js/components/select.js)
 BULK_FIELDS = ("artist", "album", "year", "genre", COVER)
 UNDO_FOR = 24 * 3600    # tak długo czekają okładki potrzebne do cofnięcia
+COVER_UNDO = ("albums_undo",)   # History.setting tych zatwierdzeń, które zmieniają też okładki
 _UNDO = "edits_undo"    # {"id", "at", "values": {pole: wartość}, "before": {id utworu: {pole: null | [value, at]}}}
 
 
@@ -275,22 +285,22 @@ class History:
     def __init__(self, setting: str, limit: int):
         self.setting, self.limit = setting, limit      # [{"id", "at", "values": {id utworu: {pole: wartość}}, "before": jak w save_each()}], najnowsze na końcu
 
-    def _batches(self, conn: sqlite3.Connection) -> list[dict]:
+    def batches(self, conn: sqlite3.Connection) -> list[dict]:
         since = iso(time.time() - UNDO_FOR)
         return [b for b in db.get_setting(conn, self.setting) or [] if b["at"] > since]
 
     def last(self, conn: sqlite3.Connection) -> dict | None:
-        return (self._batches(conn) or [None])[-1]
+        return (self.batches(conn) or [None])[-1]
 
     def save(self, conn: sqlite3.Connection, values: dict[int, dict]) -> str:
         at, before = save_each(conn, values)
         batch = {"id": secrets.token_hex(8), "at": at, "values": {str(i): v for i, v in values.items()}, "before": before}
-        db.set_setting(conn, self.setting, [*self._batches(conn), batch][-self.limit:])
+        db.set_setting(conn, self.setting, [*self.batches(conn), batch][-self.limit:])
         return batch["id"]
 
     def undo(self, conn: sqlite3.Connection, token: str) -> tuple[int, int]:
         """Jak restore_each(). KeyError, gdy tego zatwierdzenia nie da się cofnąć."""
-        batches = {b["id"]: b for b in self._batches(conn)}
+        batches = {b["id"]: b for b in self.batches(conn)}
         batch = batches.pop(token)
         out = restore_each(conn, batch["at"], batch["before"], batch["values"])
         db.set_setting(conn, self.setting, list(batches.values()))
@@ -302,7 +312,7 @@ def _restore(conn: sqlite3.Connection, at: str, saved: dict, values) -> tuple[in
     for key, before in saved.items():
         track_id, wanted = int(key), values(key)
         row, now = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone(), _rows(conn, track_id)
-        mine = {f: old for f, old in before.items() if row is not None and _changing({**dict(row), "artist": _own(row, "artist")}, {f: wanted[f]}) == {} and (f not in now or now[f]["at"] == at)}
+        mine = {f: old for f, old in before.items() if row is not None and _changing({**dict(row), "artist": _own(row, "artist")}, {f: wanted[f]}) == {} and (f not in now or (now[f]["at"] == at and not now[f]["written"]))}
         skipped += len(mine) < len(before)
         if mine:
             back = {f: old[0] for f, old in mine.items() if old}
@@ -337,46 +347,59 @@ def in_file(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
 
 
 def for_download(conn: sqlite3.Connection, row: sqlite3.Row, folder: Path, version: str | None = None) -> tagcopy.Changes | None:
-    """Co wpisać do pobieranego pliku; None, gdy utwór nie ma poprawek. `version`: dopisek do tytułu, np. „+2 półtony”."""
-    found = _rows(conn, row["id"])
+    """Co wpisać do pobieranego pliku; None, gdy nie ma czego. `version`: dopisek do tytułu, np. „+2 półtony”.
+
+    Bez `version` chodzi o plik z biblioteki, więc liczy się tylko to, czego jeszcze w nim nie ma. Inne wersje mogły powstać
+    przed zapisem poprawek w pliku, dlatego dostają wszystkie.
+    """
+    found = {f: e for f, e in _rows(conn, row["id"]).items() if version or not e["written"]}
     values, names = {f: found[f]["value"] for f in FIELDS if f in found}, set()
     if row["own_artist"] and fold(main_artist(row["own_artist"])) != fold(row["main_artist"]):
         values["artist"] = row["artist"]    # inny wykonawca, a nie tylko inna pisownia: administrator połączył nazwy (artists.merge)
-    if not values and not found:
+    stale = version is not None and row["disk_mtime"] is not None
+    if not values and not found and not stale:
         return None
-    if "title" in values or "artist" in values:
+    if "title" in values or "artist" in values or stale:
         # Stary tag bywa w całości w tytule („Wykonawca - Tytuł”) albo mówi co innego niż katalog, więc oba pola idą razem.
         for f in ("title", "artist"):
             if f not in values and row[f] != UNKNOWN_ARTIST:
                 values[f] = row[f]
                 names.add(f)
-    if version and "title" in values:
+    if version and "title" in values and not (stale and "title" in names):
         values["title"] = f"{values['title']} ({version})"
     return tagcopy.Changes(values, frozenset(names), cover_path(folder, found[COVER]["value"]) if COVER in found else None)
 
 
 # --- odczyt ----------------------------------------------------------------------
 
+SETTLED = "(e.written AND (e.field IN ('genre', 'cover') OR e.file_value IS e.value))"
+
+
+def settled(field: str, edit: sqlite3.Row) -> bool:
+    """Plik mówi już to samo, więc dla administratora nie jest to poprawka. Jak SETTLED."""
+    return bool(edit["written"]) and (field in ("genre", COVER) or edit["file_value"] == edit["value"])
+
+
 def describe(conn: sqlite3.Connection, track_id: int) -> dict | None:
     """Obowiązująca wartość każdego pola i ta z pliku. None, gdy nie ma utworu."""
     row = conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
     if row is None:
         return None
-    edits = _rows(conn, track_id)
+    edits = {f: e for f, e in _rows(conn, track_id).items() if not settled(f, e)}
     file = {f: edits[f]["file_value"] if f in edits else _own(row, f) for f in FIELDS} | {"genre": _file_genre(row)}
     has_file_cover = bool(edits[COVER]["file_value"] if COVER in edits else row["has_cover"])
     return {"id": track_id, "fields": {f: {"value": row[f], "file": file[f], "edited": f in edits} for f in FIELDS},
             "genre_source": "navidrome" if row["nav_genre"] else "file",
             "cover": {"edited": COVER in edits, "file": has_file_cover,
-                      "file_url": f"/api/tracks/{track_id}/edits/cover?v={int(row['mtime'])}" if has_file_cover else None}}
+                      "file_url": f"/api/tracks/{track_id}/edits/cover?v={int(row['disk_mtime'] or row['mtime'])}" if has_file_cover else None}}
 
 
 def edited(conn: sqlite3.Connection, limit: int, offset: int) -> tuple[int, list[tuple[int, str, list[dict]]]]:
     """(liczba poprawionych utworów, [(id, kiedy, pola)]), ostatnio poprawione pierwsze. Bez tych, których plik zniknął."""
-    total = conn.execute("SELECT COUNT(DISTINCT e.track_id) FROM track_edits e JOIN tracks t ON t.id = e.track_id").fetchone()[0]
+    total = conn.execute(f"SELECT COUNT(DISTINCT e.track_id) FROM track_edits e JOIN tracks t ON t.id = e.track_id WHERE NOT {SETTLED}").fetchone()[0]
     out = []
     for r in conn.execute("SELECT e.track_id, MAX(e.at) AS at FROM track_edits e JOIN tracks t ON t.id = e.track_id "
-                          "GROUP BY e.track_id ORDER BY at DESC, e.track_id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall():
+                          f"WHERE NOT {SETTLED} GROUP BY e.track_id ORDER BY at DESC, e.track_id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall():
         d = describe(conn, r["track_id"])
         fields = [{"field": f, "value": v["value"], "file": v["file"]} for f, v in d["fields"].items() if v["edited"]]
         if d["cover"]["edited"]:
@@ -422,7 +445,8 @@ def store_cover(folder: Path, track_id: int | None, data: bytes) -> str:
 def _used_covers(conn: sqlite3.Connection) -> set[str]:
     """Okładki z poprawek i paczek oraz te, które wrócą po „Cofnij”. Jeden plik może należeć do wielu utworów."""
     used = {r[0] for r in conn.execute("SELECT value FROM track_edits WHERE field = ? UNION SELECT cover FROM packs WHERE cover IS NOT NULL", (COVER,))}
-    return used | {old[COVER][0] for old in (last_bulk(conn) or {"before": {}})["before"].values() if old.get(COVER)}
+    undo = [last_bulk(conn) or {"before": {}}, *(b for name in COVER_UNDO for b in History(name, 1).batches(conn))]
+    return used | {old[COVER][0] for b in undo for old in b["before"].values() if old.get(COVER)}
 
 
 def drop_cover(conn: sqlite3.Connection, folder: Path, cache: Path, *names: str | None) -> None:

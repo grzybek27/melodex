@@ -41,7 +41,10 @@ import { initWatches } from './watches-mock.js';
 import { contentFetch, contentOf, contentWhere, CONTENT_HINT } from './content-mock.js';
 import { cleanFetch, cleanDemo, cleanLabel, cleanMix, reviewFetch } from './clean-mock.js';
 import { bpmFetch, beatsOf, bpmOf, bpmWhere, BPM_HINT } from './bpm-mock.js';
-import { mergesFetch, qualityFetch } from './quality-mock.js';
+import { filesFetch, trashed } from './files-mock.js';
+import { filenamesFetch, filenamesStop } from './filenames-mock.js';
+import { mergedCopies, mergesFetch, qualityFetch } from './quality-mock.js';
+import { soundFetch } from './sound-mock.js';
 import { tvFetch } from './tv-mock.js';
 import { labelsFetch, labelsOf, labelRule, labelWhere, labelCategories } from './labels-mock.js';
 import { artistMergesFetch } from './artist-merges-mock.js';
@@ -49,6 +52,8 @@ import { tidyFetch } from './tidy-mock.js';
 import { retimedFetch } from './smart-order-mock.js';
 import { arrangedFetch } from './arrange-mock.js';
 import { genresFetch } from './genres-mock.js';
+import { gapsFetch } from './gaps-mock.js';
+import { albumsFetch } from './albums-mock.js';
 import { matchesOf } from './matching-mock.js';
 import { trackVoice } from './voice-mock.js';
 import { keyName } from './views/pitch.js';
@@ -205,7 +210,7 @@ const state = {
 
 function visibleTracks() {
   const all = EMPTY || state.settings.library_dirs.length === 0 ? [] : TRACKS;
-  return all.filter((t) => !isUnseen(t.id));
+  return all.filter((t) => !isUnseen(t.id) && !trashed.has(t.id));
 }
 
 function dirExists(p) {
@@ -222,7 +227,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mainArtist = (a) => String(a).replace(/\s*[([]?\s*\b(?:ft|feat|featuring)\b\.?\s.*$/i, '').trim() || a;
 const pub = (t) => { const { _file, _lyrics, ...rest } = t; return { ...rest, has_lyrics: !!_lyrics, main_artist: mainArtist(t.artist), rating: trackRating(t.id), ...(switches.content ? { content: contentOf(t) } : {}), ...(switches.bpm ? { bpm: bpmOf(t) } : {}), ...(isAdmin() ? hiddenOf(t.id) : {}) }; };
 const unseen = isUnseen;
-const known = (id) => (unseen(id) ? undefined : TRACKS.find((x) => x.id === id));
+const known = (id) => (unseen(id) || trashed.has(id) ? undefined : TRACKS.find((x) => x.id === id));
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
@@ -727,6 +732,16 @@ export async function mockFetch(input, init = {}) {
     const call = { path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, mainArtist, json, err };
     return path === '/api/settings/artist-merges' ? artistMergesFetch(call) : mergesFetch(call);
   }
+  if (path.startsWith('/api/settings/filenames')) {
+    const a = needAuth(); if (a) return a;
+    return filenamesFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
+  }
+  if (path.startsWith('/api/settings/files')) {
+    const a = needAuth(); if (a) return a;
+    const other = path === '/api/settings/files/job' && method === 'DELETE' && filenamesStop();
+    if (other) return json(other);
+    return filesFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
+  }
   if (path.startsWith('/api/settings/tidy')) {
     const a = needAuth(); if (a) return a;
     return tidyFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), json, err });
@@ -735,9 +750,22 @@ export async function mockFetch(input, init = {}) {
     const a = needAuth(); if (a) return a;
     return genresFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
   }
+  if (path.startsWith('/api/settings/gaps')) {
+    const a = needAuth(); if (a) return a;
+    return gapsFetch({ path, method, body, tracks: visibleTracks(), pub, textOf: (t) => lyricsState(t).lyrics?.text, json, err,
+      copyCover: (t, url) => editsFetch(u, `/api/tracks/${t.id}/cover`, 'PUT', { dataUrl: url }, { json, err, pub }) });
+  }
+  if (path.startsWith('/api/settings/albums')) {
+    const a = needAuth(); if (a) return a;
+    return albumsFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
+  }
   if (path.startsWith('/api/settings/quality')) {
     const a = needAuth(); if (a) return a;
     return qualityFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), pub, json, err });
+  }
+  if (path.startsWith('/api/settings/sound')) {
+    const a = needAuth(); if (a) return a;
+    return soundFetch({ path, method, body, params: u.searchParams, tracks: visibleTracks(), gone: mergedCopies(), pub, json, err });
   }
   if ((m = /^\/api\/tracks\/(\d+)\/clean(\/places)?$/.exec(path))) {
     const a = m[2] && needAuth(); if (a) return a;

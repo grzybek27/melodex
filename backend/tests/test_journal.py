@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from melodex import journal, processing
+from melodex import db, journal, processing
 from test_access import ROUTES, all_routes
 from test_accounts import PASSWORD, admin, make_user, me, other  # noqa: F401 — fixtures
 from test_api import client, library, tracks  # noqa: F401 — fixtures
@@ -46,6 +46,20 @@ def test_who_changed_what(admin, ids):
     assert admin.delete(f"/api/packs/{pack}").status_code in (200, 204) and last(admin)[1:3] == ("Usunięto paczkę", "Wesele")     # nazwa sprzed usunięcia
     assert admin.post("/api/visibility", json={"ids": ids[:2], "state": "hidden"}).status_code == 200 and last(admin)[1:] == ("Zmieniono widoczność", "2 utwory", "ukryte")
     assert admin.post("/api/visibility", json={"ids": ids[:1], "state": "visible"}).status_code == 200 and last(admin)[2] == f"{t['artist']} – Nowy tytuł"
+
+
+def test_files_say_what_was_approved(admin, ids):
+    """Opis powstaje przed zmianą i nie może się wywrócić na żadnym kształcie zgody."""
+    with db.closing(db.connect(admin.app.state.settings.db_path)) as conn:
+        name = journal._track_name(conn, ids[0])
+        say = lambda route, **body: journal.ENTRIES[f"{route.split()[0]} /api/settings/files{route.split()[1]}"][2](conn, {}, body)
+        assert say("POST /write", items=[{"id": ids[0], "mark": "x"}]) == (name, "") and say("POST /write", all="x") == ("wszystkie z listy", "")
+        assert say("POST /trash", ids=ids[:2]) == ("2 utwory", "") and say("POST /trash", all="x") == ("wszystkie z listy", "")
+        conn.execute("INSERT INTO file_writes(id, track_id, path, at, state, title, artist, fields, old_mark) VALUES(77, 1, '/x', 'x', 'done', 'Tytuł', 'Zespół', '{}', 'x')")
+        assert say("POST /history/undo", ids=[77]) == ("Zespół – Tytuł", "") and say("POST /trash/restore", ids=[5]) == ("1 utwór", "")
+    assert admin.put("/api/settings/files", json={"on": True, "asr": False}).status_code == 200
+    assert last(admin)[1] == "Zapisywanie poprawek w plikach" and last(admin)[3].startswith("włączono")
+    assert admin.put("/api/settings/files", json={"on": True, "asr": True}).status_code == 200 and last(admin)[3] == "rozpoznane teksty: tak"
 
 
 def test_failed_changes_and_visitors_leave_nothing(admin, ola, ids):

@@ -24,7 +24,8 @@ class EditsUpdate(BaseModel):
     album: Text = None
     genre: Text = None
     year: StrictInt | None = None
-    reset: list[Literal["title", "artist", "album", "genre", "year", "cover"]] = Field([], max_length=20)
+    track_no: StrictInt | None = None
+    reset: list[Literal["title", "artist", "album", "genre", "year", "track_no", "cover"]] = Field([], max_length=20)
 
 
 class BulkFields(BaseModel):

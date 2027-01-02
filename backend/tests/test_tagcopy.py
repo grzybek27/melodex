@@ -26,7 +26,7 @@ from test_edits import image, patch, put_cover, scan
 CODECS = {"mp3": ["-c:a", "libmp3lame", "-b:a", "128k"], "flac": ["-c:a", "flac"], "m4a": ["-c:a", "aac"], "ogg": ["-c:a", "libvorbis"],
           "opus": ["-c:a", "libopus", "-b:a", "48k"], "wav": ["-c:a", "pcm_s16le"], "aac": ["-c:a", "aac", "-f", "adts"]}
 TAGS = {"title": "Stary tytuł", "artist": "Stary Wykonawca", "album": "Stara płyta", "date": "2001", "genre": "Rock", "composer": "Kompozytor", "track": "7"}
-NEW = {"title": "Zażółć gęślą", "artist": "Nowy Wykonawca", "album": "Nowa płyta", "year": 1994, "genre": "Pop"}
+NEW = {"title": "Zażółć gęślą", "artist": "Nowy Wykonawca", "album": "Nowa płyta", "year": 1994, "genre": "Pop", "track_no": 12}
 
 
 def audio(data: bytes) -> str:
@@ -130,7 +130,7 @@ def test_every_format_keeps_sound_and_other_tags(tmp_path, ext, with_cover):
     assert embedded(out) == big
     if ext not in ("wav", "aac"):
         meta = metadata.read(out)
-        assert (meta.title, meta.artist, meta.album, meta.year, meta.genre, meta.track_no) == (*NEW.values(), 7)
+        assert (meta.title, meta.artist, meta.album, meta.year, meta.genre, meta.track_no) == tuple(NEW.values())
     if with_cover and ext in ("mp3", "flac"):  # drugi obraz (tył okładki) zostaje
         kinds = [p.type for p in (FLAC(out).pictures if ext == "flac" else id3.ID3(out).getall("APIC"))]
         assert sorted(kinds) == [3, 4]

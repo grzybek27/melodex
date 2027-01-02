@@ -951,7 +951,7 @@ ServerStatus = {
   "cpu": {"cpus": 2, "percent": 12},                 // cały kontener od poprzedniego odczytu; percent null = za mało odczytów
   "memory": {"total": 1073741824, "available": 671088640, "source": "meminfo"},   // meminfo | cgroup
   "disk": {"total": 8589934592, "used": 2791728742, "free": 5798205850},          // dysk z danymi Melodexa
-  "sizes": {"demo": 432013312, "pitch": 159383552, "covers": 100663296, "backups": 220200960}, "pitch_own_disk": false,
+  "sizes": {"demo": 432013312, "pitch": 159383552, "covers": 100663296, "undo": 41943040, "backups": 220200960}, "pitch_own_disk": false,
   "database": {"bytes": 25165824, "backups": 10, "last_backup": "2026-12-24T03:07:00Z"},
   "folders": [{"path": "/music", "state": "ok"}],    // ok | empty | missing | unreadable | timeout | null
   "stems": {"enabled": true, "state": "online", "version": "1.2.2", "active": true, "queued": 3},   // state jak w /api/settings/stems albo null
@@ -1025,14 +1025,15 @@ Trafienie wbudowanego słownika, które zahacza o `skip`, przepada. Oznaczenia i
 
 ### Poprawianie opisów 🔒
 
-Administrator poprawia tytuł, wykonawcę, album, rok, gatunek i okładkę. Zmiana trafia tylko do bazy (okładka do `covers/` w katalogu danych);
-**plik z muzyką na dysku nigdy się nie zmienia**. Poprawiony opis dostaje pobierana kopia (niżej, „Pobierany plik”).
+Administrator poprawia tytuł, wykonawcę, album, rok, gatunek, numer utworu i okładkę. Zmiana trafia tylko do bazy (okładka do `covers/` w katalogu danych);
+plik z muzyką na dysku zmienia dopiero zatwierdzony zapis (niżej, „Zapisywanie w plikach”). Poprawiony opis dostaje pobierana kopia (niżej, „Pobierany plik”).
+Poprawka zapisana w pliku nie jest już na liście poprawionych: plik mówi to samo.
 Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, także gdy plik się zmieni; pozostałe pola dalej idą za plikiem.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET 🔒 | `/api/tracks/{id}/edits` | TrackEdits: wartość obowiązująca i ta z pliku |
-| PATCH 🔒 | `/api/tracks/{id}/edits` | dowolne z `{title, artist, album, genre, year, reset: ["album", "cover"]}` -> TrackEdits. `reset` przywraca wartość z pliku; wpisanie takiej samej jak w pliku działa tak samo. Puste `album`, `genre` i `year: null` znaczą „brak”; pusty tytuł lub wykonawca, rok spoza czterech cyfr i zbyt długi tekst (300 znaków, gatunek 100) dają `422` |
+| PATCH 🔒 | `/api/tracks/{id}/edits` | dowolne z `{title, artist, album, genre, year, track_no, reset: ["album", "cover"]}` -> TrackEdits. `reset` przywraca wartość z pliku; wpisanie takiej samej jak w pliku działa tak samo. Puste `album`, `genre`, `year: null` i `track_no: null` znaczą „brak”; pusty tytuł lub wykonawca, rok spoza czterech cyfr, numer spoza 1–9999 i zbyt długi tekst (300 znaków, gatunek 100) dają `422` |
 | DELETE 🔒 | `/api/tracks/{id}/edits` | cofa wszystkie poprawki, także okładkę -> TrackEdits |
 | GET 🔒 | `/api/tracks/{id}/edits/cover?size=300` | okładka z pliku, także gdy obowiązuje przesłana |
 | PUT 🔒 | `/api/tracks/{id}/cover` | treść żądania to sam obraz JPG, PNG albo WebP -> TrackEdits. Najwyżej 10 MB (`413`) i 24 megapiksele (`422`); serwer zapisuje go od nowa jako JPEG o boku do 1400 px |
@@ -1046,7 +1047,7 @@ Zapamiętywane są wyłącznie poprawione pola. Przetrwają ponowne skanowanie, 
 ```json
 TrackEdits = {
   "id": 42,
-  "fields": {"title": {"value": "Yellow", "file": "yellow_final2", "edited": true}, "artist": {…}, "album": {…}, "year": {…}, "genre": {…}},
+  "fields": {"title": {"value": "Yellow", "file": "yellow_final2", "edited": true}, "artist": {…}, "album": {…}, "year": {…}, "genre": {…}, "track_no": {…}},
   "genre_source": "file",      // "navidrome": `file` przy gatunku to nazwa z Navidrome
   "cover": {"edited": false, "file": true, "file_url": "/api/tracks/42/edits/cover?v=1766570400"}   // file_url: null bez okładki w pliku
 }
@@ -1061,10 +1062,111 @@ TrackEdits = {
   Obsługiwane: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV i AAC. Pliku uszkodzonego albo nietypowego (np. M4A w kawałkach, WAV powyżej 4 GB) Melodex nie rusza: pobiera się oryginał, a w dzienniku jest powód.
 - Kopia bazy robiona przy aktualizacji nie obejmuje folderu `covers/` (kopia zapasowa z panelu tak). Gdy brakuje pliku przesłanej okładki, widać tę z utworu.
 
+### Zapisywanie w plikach 🔒
+
+Domyślnie wyłączone. Poprawki opisu, okładki i teksty trafiają do samych plików z muzyką, ale tylko te, które administrator zobaczył na liście i zatwierdził.
+Do tego kosz na pliki scalonych kopii. Bez włączenia wszystko poza odczytem ustawień, historii i kosza daje `409`. Odpowiedzi mają `Cache-Control: no-store`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/files` | FilesState |
+| PUT 🔒 | `/api/settings/files` | `{on, asr, tools?}` -> FilesState. `tools`: usuwanie i podmiana przy utworach (domyślnie tak, a `file_tools` w `features` konta); pominięte zostaje bez zmian. `asr`: zapisuj też teksty rozpoznane automatycznie, a nie tylko wpisane lub poprawione przez administratora. `409` w trakcie zadania |
+| POST 🔒 | `/api/settings/files/check` | próbny zapis w każdym folderze biblioteki (plik próbny od razu znika) -> `{"folders": […]}` |
+| GET 🔒 | `/api/settings/files/job` | `{"job"}`: sam stan zadania, bez sprawdzania folderów |
+| DELETE 🔒 | `/api/settings/files/job` | zatrzymuje zadanie po bieżącym pliku, a skończone usuwa z ekranu -> `{"job"}` |
+| GET 🔒 | `/api/settings/files/pending?limit=20&offset=0` | `{"total": 34, "mark": "…", "items": [{"track": Track, "path", "mark": "…", "fields": [Field]}]}`, ostatnio poprawione pierwsze, `limit` do 50. Bez scalonych kopii |
+| POST 🔒 | `/api/settings/files/write` | `{"items": [{"id", "mark"}]}` (1–1000) albo `{"all": "<mark całej listy>"}` -> `202 {"job"}`. `409`, gdy poprawki zmieniły się od pokazania listy |
+| GET 🔒 | `/api/settings/files/history?limit=20&offset=0` | `{"total", "bytes", "items": [{"id", "track_id", "title", "artist", "at", "path", "fields": [Field], "can_undo"}]}`; `bytes`: miejsce na dane do cofania |
+| POST 🔒 | `/api/settings/files/history/undo` | `{"ids": [7]}` -> `202 {"job"}`. Plik wraca co do bajta, a poprawki znowu czekają na zapis |
+| DELETE 🔒 | `/api/settings/files/history` | usuwa dane do cofania -> FilesState. Plików z muzyką nie zmienia |
+| GET 🔒 | `/api/settings/files/copies?limit=20&offset=0` | `{"total", "bytes", "mark", "items": [{"id", "title", "artist", "path", "format", "bitrate", "size", "kept": {…}}]}`: pliki scalonych kopii; `kept` to utwór, który zostaje |
+| POST 🔒 | `/api/settings/files/trash` | `{"ids": [12]}` albo `{"all": "<mark>"}` -> `202 {"job"}`: przenosi kopie do kosza |
+| POST 🔒 | `/api/settings/files/trash/tracks` | `{"tracks": [12]}` (1–1000) -> `202 {"job"}`: dowolne utwory znikają ze sklepu, a ich pliki trafiają do kosza |
+| PUT 🔒 | `/api/settings/files/trash` | `{"folder": "/mnt/x/Kosz"}` albo `null` (ukryty folder w bibliotece) -> FilesState. `422` z powodem, gdy folderu nie ma, leży poza dozwolonymi lokalizacjami, jest folderem z muzyką albo na wgrane utwory, nie da się w nim pisać albo cała biblioteka jest na innym dysku |
+| GET 🔒 | `/api/settings/files/trash?limit=20&offset=0` | `{"total", "bytes", "items": [{"id", "kind", "title", "artist", "path", "file", "size", "at", "kept": {…} \| null}]}`; `path`: dawne miejsce, `file`: gdzie plik leży teraz; `kind`: `copy` scalona kopia, `track` utwór usunięty ze sklepu, `swap` plik zastąpiony lepszym |
+| POST 🔒 | `/api/settings/files/trash/restore` | `{"ids": [3]}` -> `202 {"job"}`: pliki wracają na miejsce z tym samym id; kopie dalej scalone, a przy `swap` pliki zamieniają się miejscami |
+| POST 🔒 | `/api/settings/files/trash/delete` | `{"ids": [3], "confirm": "na zawsze"}` -> `202 {"job"}`: usuwa pliki z dysku |
+
+```json
+FilesState = {
+  "on": true, "asr": false, "tools": true,
+  "folders": [{"path": "/music", "state": "ok", "message": null, "help": null}],   // ok | readonly | denied | full | missing | stuck | error
+  "pending": 34, "copies": 5,                                                      // jak folders: null, gdy wyłączone albo trwa zadanie
+  "history": {"total": 120, "bytes": 5242880}, "trash": {"total": 2, "bytes": 9437184, "folder": "/mnt/x/Kosz",              // null: domyślny
+            "places": ["/mnt/x/Kosz/melodex-kosz"],                               // dokąd trafią następne pliki
+            "problem": null, "apart": []},                                         // dlaczego kosz teraz nie działa; foldery biblioteki na innym dysku niż kosz
+  "job": {"kind": "write", "total": 34, "done": 12, "failed": 1, "current": "Akcent – Królowa Nocy", "errors": [{"id", "label", "message"}],
+          "started_at", "finished_at": null, "stopping": false, "halted": null}    // kind: write | undo | trash | restore | delete | swap; "made": [7] numery nowych wpisów w koszu, do cofnięcia; halted: dlaczego zadanie zatrzymało się samo
+}
+Field = {"field": "title", "old": "krolowa nocy", "new": "Królowa Nocy"}           // cover: old/new mówią, czy okładka jest; lyrics: początek tekstu, "timed", "source": "manual" | "asr"
+```
+
+- **Zapis.** Nowa wersja powstaje obok jako `.melodex-zapis-*`, na tym samym dysku. Zanim zajmie miejsce starej, Melodex odtwarza z niej stary plik i porównuje sumę SHA-256, sprawdza odczyt i długość, a na koniec, czy nikt nie zmienił oryginału. Podmiana to jedna operacja systemu plików.
+- **Przerwany zapis** (brak prądu, zerwany udział) kończy się albo cofa przy starcie usługi, po skanie i przed następnym zadaniem. Dopóki dysk nie odpowiada, nic się nie zmienia.
+- Melodex nie rusza plików zmienionych od ostatniego skanu, dowiązań, plików z kilkoma nazwami (twarde dowiązanie) i tych o nietypowej budowie. Powód jest w `errors`.
+- Teksty: MP3, AAC i WAV dostają `USLT`, a przy znanych czasach wersów także `SYLT`; FLAC, Ogg i Opus pole `LYRICS`, a M4A `©lyr` (z czasami w formacie LRC).
+- Id utworu, data dodania, liczniki, tonacje, tempo, ścieżki i dema zostają, bo dźwięk się nie zmienił. `tracks.mtime`, `size` i `fingerprint` opisują nagranie, a `disk_*` plik na dysku po zapisie.
+- Gdy inny program zmieni plik po zapisie, obowiązuje to, co jest w pliku, a cofnięcie tamtego zapisu dostaje odmowę.
+- Kosz to domyślnie ukryty folder `.melodex-kosz` w folderze biblioteki, a po wybraniu miejsca podfolder `melodex-kosz` w nim. Skaner pomija tylko te podfoldery, a folderem biblioteki ani folderem na wgrane utwory nie mogą zostać.
+- Przeniesienie to zawsze zmiana nazwy na tym samym dysku. Gdy kosz jest na innym (także wtedy, gdy ten sam udział podłączono drugi raz), plik zostaje, a `errors` mówi dlaczego; Melodex nie kopiuje i nie kasuje. Sprawdza to przy każdym pliku, więc odłączony udział nie założy kosza na dysku kontenera.
+- Zmiana miejsca niczego nie przenosi: każdy wpis pamięta swój plik. Na zawsze znika tylko plik, który Melodex sam tam włożył i którego nikt nie podmienił.
+- Kopia trafia do niego tylko wtedy, gdy jej główny utwór ma na dysku dobry plik, a na zawsze usuwa ją dopiero `confirm`, też tylko przy istniejącym głównym pliku. Utwór usunięty wprost ze sklepu (`track`) takiego zabezpieczenia nie ma: może być jedynym plikiem nagrania.
+- Przywrócony utwór ma z powrotem to, co ginie z bazy razem z plikiem: wpisany albo rozpoznany tekst, liczniki (chyba że w tym czasie wyczyszczono statystyki) i datę dodania. Listy, ulubione, oceny i poprawki opisu czekają na niego same.
+- Dane do cofania są w `cofanie/` w katalogu danych i nie wchodzą do kopii zapasowej.
+
+### Podmiana pliku 🔒
+
+Utwór dostaje lepszy plik, a poza tym nic się nie zmienia: id, opis, okładka, tekst, listy, ulubione, oceny i liczniki. Wymaga włączonego zapisu w plikach i `tools`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST 🔒 | `/api/settings/files/replace` | `{"track_id": 12, "name": "Utwór.flac", "size": 31457280}` -> `201 {"id", "received": 0}` |
+| GET 🔒 | `/api/settings/files/replace/{key}` | `{"id", "name", "size", "received"}`, do wznowienia |
+| PUT 🔒 | `/api/settings/files/replace/{key}?offset=0` | surowa treść kolejnej części, jak w „Wgrywaniu utworów” -> `{"received"}` |
+| POST 🔒 | `/api/settings/files/replace/{key}/check` | `{"id", "track_id", "old": {"format", "bitrate", "sample_rate", "duration", "size", "title", "artist"}, "new": {…}, "warnings": ["length"], "same_as": {…} \| null}`. `422` dla pliku, który się nie odtwarza albo jest identyczny |
+| POST 🔒 | `/api/settings/files/replace/{key}` | `{"track_id": 12}` -> `202 {"job"}`; tylko po udanym sprawdzeniu |
+| DELETE 🔒 | `/api/settings/files/replace/{key}` | rezygnacja -> `204` |
+
+- `warnings`: `length` (długość różni się o ponad 2 s), `bitrate` (niższy niż teraz), `lossy` (stratny zamiast bezstratnego). Ostrzeżenie niczego nie blokuje.
+- Plik czeka w `podmiana/` w katalogu danych, najwyżej dobę. Nowy powstaje w całości obok dawnego i dopiero wtedy dawny trafia do kosza, a nowy na jego miejsce, pod tą samą nazwą (z innym rozszerzeniem, gdy zmienia się format). Po nagłym wyłączeniu podmiana kończy się albo cofa przy starcie.
+- Opis dawnego pliku zostaje jako poprawki. Z nowego wchodzą tylko pola, których dotąd brakowało. Tempo, tonacja, demo i ścieżki liczą się od nowa, bo to inny plik.
+
+### Porównywanie kopii 🔒
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST 🔒 | `/api/settings/merges/decide` | `{"keep": [12, 15], "drop": [13]}` -> `{"job": {…} \| null}`. `drop` scala się z pierwszym z `keep` i trafia do kosza (wymaga zapisu w plikach). Gdy zostaje kilka, ta grupa znika z listy powtórzonych, dopóki nie dojdzie do niej nowy plik |
+| DELETE 🔒 | `/api/settings/quality/kept` | zostawione w całości grupy wracają na listę -> `204` |
+
+`GET /api/settings/quality` ma też `writes` (czy włączono zapis w plikach) i `duplicates.kept` (ile grup zostawiono w całości).
+
+
+### Nazwy plików 🔒
+
+Nazwy plików według opisu w sklepie: `Wykonawca - Tytuł.mp3`. Domyślnie wyłączone, wymaga też włączonego zapisywania w plikach; inaczej lista i zmiany dają `409`.
+Zmienia się tylko nazwa, folder nigdy. Zadanie jest wspólne z „Zapisywaniem w plikach”: naraz działa jedno, a zatrzymuje je i zamyka `DELETE /api/settings/files/job`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/filenames` | `{"on", "files", "pending": 26, "history": 3, "busy", "job"}`. `files`: czy zapisywanie w plikach jest włączone; `pending`: `null`, gdy wyłączone albo trwa zadanie; `job` jak w FilesState, kind `rename` albo `unrename` |
+| PUT 🔒 | `/api/settings/filenames` | `{"on"}` -> to samo co GET |
+| GET 🔒 | `/api/settings/filenames/pending?limit=20&offset=0` | `{"total", "mark", "items": [{"track": Track, "folder", "old": "01.mp3", "new": "Akcent - Królowa Nocy.mp3", "mark"}]}`, `limit` do 100 |
+| POST 🔒 | `/api/settings/filenames/rename` | `{"items": [{"id", "mark"}]}` (1–1000) albo `{"all": "<mark całej listy>"}` -> `202 {"job"}`. `409`, gdy lista się zmieniła |
+| GET 🔒 | `/api/settings/filenames/history?limit=20&offset=0` | `{"total", "items": [{"id", "track_id", "title", "artist", "at", "folder", "old", "new", "can_undo"}]}` |
+| POST 🔒 | `/api/settings/filenames/history/undo` | `{"ids": [7]}` -> `202 {"job"}`: dawne nazwy wracają |
+| DELETE 🔒 | `/api/settings/filenames/history` | czyści listę zmian; nazw plików nie rusza |
+
+- Nazwa przechodzi przez te same zasady co wgrywane pliki: bez znaków, których nie przyjmie Windows, i najwyżej 180 bajtów. `/` w opisie zamienia się w `-`.
+- Zajęta nazwa dostaje numer: `… (2).mp3`. Zajęta jest także wtedy, gdy różni się tylko wielkością liter albo gdy pod nią leży cudzy plik z tekstem. Ostatnie słowo ma dysk, więc numer może być inny niż na liście.
+- Pliki `.lrc` i `.txt` o tej samej nazwie idą razem z utworem. Gdy korzystają z nich dwa nagrania obok siebie, oba zostają bez zmian.
+- Na liście nie ma scalonych kopii ani utworów bez znanego wykonawcy. Plików zmienionych od ostatniego skanu i dowiązań Melodex nie rusza.
+- Utwór zostaje ten sam: numer, opis, tekst, liczniki, tonacje i ścieżki. Przerwaną zmianę Melodex kończy albo cofa tak jak przerwany zapis.
+- Przywrócić nie da się nazwy pliku, który od tego czasu znowu zmienił nazwę, ani takiej, pod którą leży już inny plik.
+
 ### Porządki w opisach 🔒
 
 Podejrzane opisy z gotową poprawką. Melodex porównuje tytuły i wykonawców w samej bazie: nic nie wychodzi do internetu i nic nie zmienia się bez zgody administratora.
-Zatwierdzona propozycja to zwykła poprawka z rozdziału wyżej, więc plik zostaje bez zmian, a utwór pojawia się też na liście poprawionych opisów.
+Zatwierdzona propozycja to zwykła poprawka z rozdziału wyżej, więc utwór pojawia się też na liście poprawionych opisów.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
@@ -1080,10 +1182,51 @@ Zatwierdzona propozycja to zwykła poprawka z rozdziału wyżej, więc plik zost
 - Jeśli wykonawca ma już ten sam tytuł z polskimi znakami, propozycja bierze pisownię z niego.
 - Utwory z tytułem albo wykonawcą poprawionym wcześniej przez administratora nie dostają propozycji.
 
+### Lista braków 🔒
+
+Utwory bez okładki, albumu, roku, gatunku albo tekstu, do uzupełniania po kolei. Ten rozdział tylko liczy braki i podpowiada.
+Wartości zapisują trasy, które już są: `PATCH /api/tracks/{id}/edits`, `PUT /api/tracks/{id}/cover` i `PUT /api/tracks/{id}/lyrics`, więc każda jest zwykłą poprawką i można ją cofnąć.
+`{kind}` to `cover`, `album`, `year`, `genre` albo `lyrics`. Gdy lista jest wyłączona, wszystko poza dwiema pierwszymi trasami zwraca `409`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/gaps` | `{"enabled": true, "tracks": 5120, "counts": {"cover": 31, "album": 840, "year": 1210, "genre": 355, "lyrics": 2900}, "skipped": {"cover": 0, …}}`; wyłączona: `{"enabled": false}` |
+| PUT 🔒 | `/api/settings/gaps` | `{"enabled": true}` -> jak wyżej. Domyślnie włączona |
+| GET 🔒 | `/api/settings/gaps/{kind}` | `{"ids": [42, 7, …]}`: wszystkie utwory z tym brakiem, wykonawcami i albumami |
+| GET 🔒 | `/api/settings/gaps/{kind}/{track_id}` | `{"track": Track, "missing": true, "hints": [{"value": "Dobra płyta", "why": "z tego samego folderu"}], "from": [], "known": ["Dobra płyta"]}`. `missing: false`: ktoś uzupełnił go w międzyczasie. `from` (okładka i tekst): utwory, od których można je wziąć, `{"id", "title", "artist", "why"}`, dla okładki też `album` i `cover_url`. `known`: albumy tego wykonawcy |
+| POST 🔒 | `/api/settings/gaps/cover` | `{"id": 42, "source": 7}`: utwór `42` dostaje okładkę utworu `7` -> jak `GET /api/tracks/{id}/edits`. `409`, gdy okładki nie da się odczytać |
+| POST 🔒 | `/api/settings/gaps/skips` | `{"kind": "album", "id": 42}`: utwór ma zostać bez albumu, więc nie jest już brakiem -> `204` |
+| DELETE 🔒 | `/api/settings/gaps/skips/{kind}` | takie utwory wracają na listę -> `204` |
+
+- Brakiem jest też album albo gatunek z nazwą bez treści, np. „Unknown Album” czy „Other”. Pole celowo wyczyszczone przez administratora to decyzja, a nie brak.
+- Utwór, w którym rozpoznawanie tekstu nie znalazło śpiewu, nie liczy się jako utwór bez tekstu.
+- Podpowiedzi biorą się tylko z tej biblioteki: z innych plików tego samego utworu, z tego samego albumu, z folderu i jego nazwy oraz z innych utworów wykonawcy. Nic nie wychodzi do internetu.
+
+### Porządek w albumach 🔒
+
+Ten sam album pod kilkoma nazwami, różne okładki w jednym albumie oraz powtórzone i brakujące numery utworów. Nic nie zmienia się bez zgody administratora, a zatwierdzona poprawka to zwykła poprawka opisu.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/albums?kind=spelling&limit=20&offset=0` | `{"enabled": true, "counts": {"spelling": {"total": 12, "sure": 9}, "covers": {…}, "numbers": {…}}, "total": 12, "skipped": 1, "last": {"id", "at", "tracks": 4}, "compare": {…}, "items": […]}`; wyłączony: `{"enabled": false}`. Bez `kind` wszystkie rodzaje, `limit` do 100 |
+| PUT 🔒 | `/api/settings/albums` | `{"enabled": true}` -> `{"enabled": true}`. Domyślnie włączony |
+| POST 🔒 | `/api/settings/albums` | `{"items": [{"id", "name": "Dobra płyta"}]}`, 1–100; zamiast `name` dla okładek `"track_id"` (utwór z dobrą okładką), a dla numerów `"numbers": {"42": 3, "43": null}` -> `{"changed": 4, "stale": 0, "undo": "…"}`. `changed`: utwory, `stale`: albumy, które w międzyczasie wyglądają inaczej i zostają bez zmian. `409`, gdy wybranej okładki nie da się odczytać |
+| POST 🔒 | `/api/settings/albums/undo` | `{"id"}` -> `{"restored": 4, "skipped": 0}`. 20 ostatnich zatwierdzeń, każde przez dobę; potem `409`. Opis poprawiony później zostaje (`skipped`) |
+| POST 🔒, DELETE 🔒 | `/api/settings/albums/skips` | `{"ids": […]}`: „to nie pomyłka”; `DELETE` przywraca wszystkie -> `204` |
+| GET 🔒 | `/api/settings/albums/compare` | `{"running": true, "done": 40, "total": 300, "waiting": 260, "failed": 0}`: porównywanie okładek |
+| POST 🔒, DELETE 🔒 | `/api/settings/albums/compare` | zaczyna porównywanie w tle (`202`) i przerywa je -> stan. Po zleceniu nowe okładki porównują się same po każdym skanie, aż do przerwania |
+
+- Każda pozycja: `{"id", "kind", "sure", "album", "artists", "artist_count", "total", "tracks": [Track]}`. `id` opisuje to, co administrator widział, więc po zmianie albumu ta sama pozycja ma inny `id`. `tracks` ma najwyżej 500 utworów.
+  Nazwy: `"names": [{"name", "count"}]`, a `album` to propozycja. Okładki: `"covers": [{"track_id", "count"}]` od najczęstszej i `"bare"`, czyli utwory bez okładki. Numery: `"repeated": [2]`, `"missing": [3]`, `"suggested": {"43": 3}`.
+- Album to nazwa i główny wykonawca. Ten sam tytuł u różnych wykonawców to różne albumy. Składanka jest jednym albumem tylko wtedy, gdy ma własny folder, i zawsze trafia „do sprawdzenia” (`sure: false`).
+- Pewne nazwy różnią się tylko wielkością liter, polskimi znakami, odstępami albo interpunkcją. Literówki są do sprawdzenia, a nazwy z innym numerem („Vol. 1” i „Vol. 2”) to różne albumy.
+- Numery liczą się w każdym folderze osobno, żeby druga płyta nie wyglądała jak powtórka. Dwa pliki tego samego utworu mogą mieć ten sam numer. Propozycje biorą się z początku nazwy pliku. Luka w numeracji pokazuje się, gdy jest co najmniej połowa albumu.
+- Okładki porównują się po obrazie, więc inny rozmiar i jakość nie przeszkadzają. Jeden wątek czyta je z plików, a wynik zostaje w bazie.
+
 ### Podpowiedzi gatunku 🔒
 
 Dwa gatunki do wyboru dla utworów, które go nie mają. Domyślnie wyłączone. Utworów słucha sieć w kontenerze Melodexa (`backend/melodex/genrenet.py`, trafność: `tools/gatunki/WYNIKI.md`), a z internetu pobierają się raz same jej wagi.
-Nic nie ustawia się samo. Wybrany gatunek to zwykła poprawka opisu, więc plik zostaje bez zmian, a utwór pojawia się też na liście poprawionych opisów.
+Nic nie ustawia się samo. Wybrany gatunek to zwykła poprawka opisu, więc utwór pojawia się też na liście poprawionych opisów.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
@@ -1190,6 +1333,65 @@ QualityCheck = {
 - Bez sprawdzania widać tylko pliki puste i takie, których długości nie odczytał skaner (`header`). Sprawdzanie dekoduje pliki przez ffmpeg:
   jeden wątek, najniższy priorytet, tylko na polecenie. Po restarcie usługi trzeba je wznowić, ale wyniki zostają (`sprawdzone-pliki.json` w folderze danych).
 - MP3 bez nagłówka z długością i surowe AAC mają długość tylko szacowaną, więc przy nich nie zgłaszamy ucięcia. Uszkodzeń w WAV, które nie skracają pliku, nie da się wykryć.
+
+### Podobne nagrania i fałszywa jakość
+
+Dwie zakładki karty „Duplikaty i jakość”. **Podobne nagrania** to powtórki, których nie widać w „Powtórzonych”, bo mają inną pisownię albo długość: poznaje je porównanie dźwięku.
+**Fałszywa jakość** to pliki FLAC, WAV, ALAC i MP3 320, które wyglądają na zrobione ze słabszych. Obie listy są tylko do sprawdzenia: nic się samo nie łączy, a pliki muzyki zostają nietknięte.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET 🔒 | `/api/settings/sound` | `{"similar": {on, total, skipped}, "fake": {on, total, skipped}, "check": SoundCheck}`; `skipped` = ile decyzji zapamiętano |
+| PUT 🔒 | `/api/settings/sound` | `{"similar": false}`, `{"fake": true}` albo oba; odpowiedź jak wyżej. Domyślnie obie są włączone. Wyłączenie obu zatrzymuje sprawdzanie |
+| GET 🔒 | `/api/settings/sound/similar?limit=&offset=` | `{total, items: [{match, share, files: [{track, path}, {track, path}]}]}`, pierwszy plik jest lepszy. `share` = zgodna część krótszego nagrania (0–1) |
+| GET 🔒 | `/api/settings/sound/fake?limit=&offset=` | `{total, items: [{track, path, hz, source}]}`; `hz` = gdzie nagle kończy się dźwięk, `source` = jaki plik tak wygląda, np. `"MP3 128 kb/s"` |
+| GET 🔒 | `/api/settings/sound/csv?kind=similar\|fake` | cała lista jako CSV, w tym samym układzie co przy duplikatach |
+| GET 🔒 | `/api/settings/sound/check` | SoundCheck = QualityCheck bez `damaged`; w trakcie odpytuj co 2 s |
+| POST 🔒 | `/api/settings/sound/check` | `{"full": false}` → `202` SoundCheck. Jeden przebieg liczy obie listy. `409`, gdy już trwa, gdy trwa sprawdzanie uszkodzeń (i odwrotnie) albo gdy obie funkcje są wyłączone |
+| DELETE 🔒 | `/api/settings/sound/check` | zatrzymuje, wyniki zostają; `204` |
+| POST 🔒 | `/api/settings/sound/skips` | `{"kind": "similar", "ids": [5, 9]}`: to różne nagrania, `{"kind": "fake", "ids": [5]}`: plik jest dobry. `204`, `422` |
+| DELETE 🔒 | `/api/settings/sound/skips?kind=similar&ids=5&ids=9` | cofa decyzję, a bez `ids` wszystkie tego rodzaju; `204` |
+
+- `match`: `same` (prawdopodobnie to samo nagranie), `version` (w tytule albo nazwie pliku jest inna wersja lub inny gość) albo `part` (wspólny jest tylko fragment lub długość różni się o ponad 20 s).
+  Remiks, wersja na żywo, cover, „radio edit” itp. nigdy nie dostają `same`, jeśli wynika to z opisu. Scalanie idzie zwykłą drogą: `POST /api/settings/merges`.
+- Kopie z „Powtórzonych” liczą się tu jako jeden utwór, pokazywany najlepszym plikiem. Para scalona albo odrzucona znika, podmieniony plik też, do następnego sprawdzenia.
+  Decyzja „to różne nagrania” dotyczy pary utworów, a „plik jest dobry” tego jednego pliku: po podmianie ocenia się go od nowa.
+- Przebieg: na polecenie, po jednym utworze, z najniższym priorytetem; po zatrzymaniu i po restarcie rusza od miejsca, w którym skończył. Liczy się najwyżej 20 pierwszych minut pliku.
+  Wyniki leżą w `brzmienie.db` w folderze danych (około 22 KB na utwór), poza kopiami zapasowymi, bo zawsze da się je policzyć od nowa. Decyzje są w bazie (`sound_skips`).
+- Odcisk dźwięku liczy ffmpeg (Chromaprint) zainstalowany w systemie. Nic nie wychodzi do internetu.
+
+**Zmierzona trafność** (nagrania na wolnych licencjach z archive.org: elektronika i rock, koncerty, klasyka, płyty z lat 1920–1950; przerobione kopie zrobione przez ffmpeg)
+
+Podobne nagrania, 27 wycinków po 2,5 minuty, każdy w 15 odmianach:
+
+| Przerobiona kopia | Znalezione |
+|---|---|
+| MP3 128 i 64 kb/s, Opus 96 kb/s, mono, głośniej, inny początek, dodana cisza, tylko pierwsza minuta | 27 z 27 w każdej odmianie |
+| Wycięte 25 s ze środka | 27 z 27, w tym 26 jako `part` |
+| Mocna korekcja i kompresja, jak w radiu | 23 z 27 |
+| Tempo zmienione o 3% bez zmiany tonacji | 27 z 27, wszystkie jako `part` |
+| Szybciej o 1% (razem z tonacją) | 17 z 27, wszystkie jako `part` |
+| Szybciej o 3%, tonacja o pół tonu wyżej, wycięty wokal | 0 z 27: tego ta funkcja nie znajdzie |
+
+Różne nagrania: 27 par remiks i oryginał oraz 45 par tego samego utworu z różnych koncertów: żadna nie trafiła na listę. Wśród 15 853 par pozostałych nagrań znalazły się dwie:
+jedna to prawdziwa powtórka z dwóch wydań tej samej płyty, druga (wspólna pętla, 60% zgodności) byłaby pokazana jako `part`. Coverów osobno nie zmierzono, a instrumental z wyciętym wokalem nie jest uznawany za to samo.
+
+Fałszywa jakość, 31 nagrań po około minucie (17 elektronika i rock, 11 klasyka, 3 koncerty); przy pozycjach z gwiazdką 20:
+
+| Plik | Zgłoszony |
+|---|---|
+| Oryginał w pełnej jakości | 1 z 31 (ma ostry uskok już w źródle, więc nie wiadomo, czy nie jest przerobiony) |
+| Oryginał ściszony o 30 dB; oryginał z obciętą łagodnie górą, jak stare nagranie | 0 z 31 i 0 z 31 |
+| Uczciwe MP3 320 z oryginału | 2 z 31 |
+| FLAC z MP3 64*, 96*, 128, 192, 256 kb/s | 80%, 80%, 74%, 68%, 61% |
+| FLAC z AAC 128 kb/s | 71% |
+| MP3 320 z MP3 128 i 192 kb/s, z AAC 128 kb/s | 81%, 74%, 77% |
+| FLAC z MP3 128 kb/s zrobionego z nagrania ściszonego, z nagrania bez góry | 26%, 6% |
+| FLAC z Opusa 128 kb/s* | 0%: Opus nie zostawia takiego śladu |
+
+Brak na liście nie znaczy więc, że plik jest dobry: najczęściej umykają nagrania, które i tak nie mają wysokich dźwięków. `source` to przybliżenie, bo przy ciemnych nagraniach uskok wypada niżej.
+Progi dobrano na tych samych nagraniach, a prawdziwych cyfrowych kopii starych płyt w tej części nie było, więc na innej bibliotece wynik może być gorszy.
+Czas: około 2–3 s na czterominutowy utwór, czyli kilka godzin na 5000 utworów; przy muzyce na dysku sieciowym dłużej.
 
 ### Etykiety
 

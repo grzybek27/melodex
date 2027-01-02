@@ -13,7 +13,7 @@ const stamp = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) % 600 / 10).to
 const button = (label, ic, testid, onClick, cls = 'btn') => h(`button.${cls}`, { type: 'button', testid, on: { click: onClick } }, ic ? icon(ic) : null, label);
 
 /** Pliki z tekstami bywają w UTF-16 albo w starym polskim kodowaniu Windows. */
-function decode(buffer) {
+export function decode(buffer) {
   const [a, b] = new Uint8Array(buffer);
   if ((a === 0xff && b === 0xfe) || (a === 0xfe && b === 0xff)) return new TextDecoder(a === 0xff ? 'utf-16le' : 'utf-16be').decode(buffer);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); } catch { return new TextDecoder('windows-1250').decode(buffer); }

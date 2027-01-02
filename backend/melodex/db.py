@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from . import content_rules, search
 
-SCHEMA_VERSION = 49
+SCHEMA_VERSION = 53
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
@@ -723,6 +723,76 @@ CREATE TABLE IF NOT EXISTS account_sharing (
     days        INTEGER NOT NULL,         -- w ilu dniach to zauważono
     quiet_until TEXT                      -- administrator uznał, że jest w porządku
 );
+-- v50: zapisy poprawek w plikach z muzyką (filewrites.py). track_id bez klucza obcego: plik może zniknąć i wrócić.
+CREATE TABLE IF NOT EXISTS file_writes (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    track_id INTEGER NOT NULL,
+    path     TEXT NOT NULL,
+    at       TEXT NOT NULL,
+    state    TEXT NOT NULL,                -- writing | done | undoing; „writing” i „undoing” po nagłym wyłączeniu rozstrzyga settle()
+    title    TEXT NOT NULL,                -- opis z chwili zapisu, do listy
+    artist   TEXT NOT NULL,
+    fields   TEXT NOT NULL,                -- JSON {pole: [było, jest]}
+    temp     TEXT,                         -- plik roboczy obok utworu, dopóki zapis trwa
+    old_mark TEXT NOT NULL,                -- scanner.fingerprint() pliku przed zapisem i po nim
+    new_mark TEXT,
+    kept     TEXT,                         -- nazwa pliku z tym, co zapis zastąpił; NULL = cofnąć się już nie da
+    bytes    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_file_writes_track ON file_writes(track_id, id);
+-- v50: pliki przeniesione do kosza (filetrash.py)
+CREATE TABLE IF NOT EXISTS file_trash (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    track_id INTEGER NOT NULL,
+    kind     TEXT NOT NULL,                -- copy = scalona kopia | track = utwór usunięty ze sklepu | swap = plik zastąpiony lepszym (fileswap.py)
+    into_id  INTEGER,                      -- utwór, który został w sklepie; przy swap ten sam, przy track NULL
+    path     TEXT NOT NULL,                -- gdzie plik leżał
+    file     TEXT NOT NULL,                -- gdzie leży teraz
+    title    TEXT NOT NULL,
+    artist   TEXT NOT NULL,
+    size     INTEGER NOT NULL,
+    at       TEXT NOT NULL,
+    state    TEXT NOT NULL,                -- moving | trashed | restoring | deleting
+    known    TEXT NOT NULL                 -- JSON: stan utworu do przywrócenia (Trash.remember)
+);
+-- v53: zmienione nazwy plików (filenames.py). track_id bez klucza obcego: plik może zniknąć i wrócić.
+CREATE TABLE IF NOT EXISTS file_renames (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    track_id INTEGER NOT NULL,
+    old      TEXT NOT NULL,                -- pełne ścieżki; folder jest zawsze ten sam
+    new      TEXT NOT NULL,
+    texts    TEXT NOT NULL,                -- JSON [[dawna nazwa, nowa nazwa]]: pliki .lrc i .txt, które idą razem z utworem
+    title    TEXT NOT NULL,
+    artist   TEXT NOT NULL,
+    at       TEXT NOT NULL,
+    state    TEXT NOT NULL                 -- moving | texts | done | undoing | untexts
+);
+CREATE INDEX IF NOT EXISTS ix_file_renames_track ON file_renames(track_id);
+-- v51: braki, których administrator nie chce uzupełniać (gaps.py). Bez klucza obcego: plik, który zniknął, może wrócić.
+CREATE TABLE IF NOT EXISTS gap_skips (
+    track_id INTEGER NOT NULL,
+    kind     TEXT NOT NULL,               -- gaps.KINDS
+    PRIMARY KEY (track_id, kind)
+) WITHOUT ROWID;
+-- v51: „to nie pomyłka” w porządku w albumach (albums.py); mark to skrót tego, co administrator widział, więc po zmianie pytamy od nowa
+CREATE TABLE IF NOT EXISTS album_skips (
+    mark TEXT PRIMARY KEY
+) WITHOUT ROWID;
+-- v51: pomniejszone okładki do porównywania w albumach
+CREATE TABLE IF NOT EXISTS cover_marks (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+    version  TEXT NOT NULL,               -- albums.version(): zmienia się razem z okładką
+    mark     BLOB                         -- NULL = obrazu nie da się odczytać
+);
+
+-- v52: decyzje z „Podobnych nagrań” i „Fałszywej jakości” (sound.py). Bez kluczy obcych: plik, który zniknie i wróci, nie wraca na listę.
+CREATE TABLE IF NOT EXISTS sound_skips (
+    kind TEXT NOT NULL,                   -- similar: to różne nagrania | fake: plik jest dobry
+    a    INTEGER NOT NULL,                -- utwór; przy similar ten o niższym numerze
+    b    INTEGER NOT NULL,                -- similar: drugi utwór | fake: rozmiar ocenionego pliku, żeby podmieniony sprawdzić jeszcze raz
+    at   TEXT NOT NULL,
+    PRIMARY KEY (kind, a, b)
+) WITHOUT ROWID;
 """
 
 
@@ -761,9 +831,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS ix_tracks_sort_title ON tracks(sort_title)")
     if "fingerprint" not in cols:  # v7: rozmiar i skrót fragmentów pliku; po nim skaner poznaje przeniesiony plik
         conn.execute("ALTER TABLE tracks ADD COLUMN fingerprint TEXT")
-    conn.execute("CREATE TRIGGER IF NOT EXISTS tr_tracks_gone AFTER DELETE ON tracks BEGIN "
+    # v50: po zapisie poprawek w pliku mtime, size i fingerprint dalej mówią, z którego nagrania są policzone wyniki, a disk_* opisują plik na dysku.
+    # NULL = plik jest taki jak nagranie. Kto porównuje z dyskiem, czyta disk_*; kto szuka gotowych wyników, tamte.
+    _add_columns(conn, "tracks", {"disk_mtime": "REAL", "disk_size": "INTEGER", "disk_mark": "TEXT"})
+    conn.execute("DROP TRIGGER IF EXISTS tr_tracks_gone")
+    conn.execute("CREATE TRIGGER tr_tracks_gone AFTER DELETE ON tracks BEGIN "
                  "INSERT OR REPLACE INTO gone_tracks(id, path, title, artist, fingerprint) "
-                 "VALUES(OLD.id, OLD.path, OLD.title, OLD.artist, OLD.fingerprint); END")
+                 "VALUES(OLD.id, OLD.path, OLD.title, OLD.artist, COALESCE(OLD.disk_mark, OLD.fingerprint)); END")
     if "file_genre" not in cols:  # v8: `genre` to gatunek obowiązujący, czyli nav_genre (z Navidrome), a bez niego file_genre (z pliku)
         conn.execute("ALTER TABLE tracks ADD COLUMN file_genre TEXT")
         conn.execute("ALTER TABLE tracks ADD COLUMN nav_genre TEXT")
@@ -820,6 +894,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
                                  "version": "INTEGER NOT NULL DEFAULT 0",    # numer ostatniej treści; 0 = zgoda nie była jeszcze wymagana
                                  "required": "INTEGER NOT NULL DEFAULT 0"})  # od której wersji zgoda jest ważna
     conn.execute("CREATE INDEX IF NOT EXISTS ix_users_group ON users(group_id) WHERE group_id IS NOT NULL")
+    _add_columns(conn, "track_edits", {"written": "INTEGER NOT NULL DEFAULT 0"})   # v50: poprawka jest już w pliku
+    _add_columns(conn, "lyrics", {"written": "TEXT"})     # v50: tekst jest już w pliku; skrót tego, co skaner z niego odczytał
 
 
 def _add_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:

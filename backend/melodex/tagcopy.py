@@ -1,13 +1,15 @@
 """Pobierany plik z poprawionym opisem i okładką. Kopia nigdzie nie powstaje w całości: nowe są tylko tagi (w pamięci),
 a dźwięk idzie prosto z oryginału, bajt w bajt. Nie potrzeba więc miejsca na dysku, a duży FLAC nie trafia do pamięci.
 
-make() zwraca None, gdy pliku nie da się bezpiecznie opisać. Wtedy pobiera się oryginał.
+make() zwraca None, gdy pliku nie da się bezpiecznie opisać. Wtedy pobiera się oryginał. Zapis w bibliotece (filewrites.py) woła build(),
+które mówi dlaczego, a z recipe() i restored() odtwarza plik sprzed zapisu co do bajta.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
 import io
+import json
 import logging
 import struct
 import zlib
@@ -28,7 +30,7 @@ from mutagen.mp4 import MP4, MP4Cover
 from mutagen.ogg import OggPage
 from PIL import Image
 
-from . import media
+from . import lyrics, media
 from .text import clean
 
 log = logging.getLogger(__name__)
@@ -43,13 +45,32 @@ class Unsupported(Exception):
 
 
 @dataclass(frozen=True)
+class Words:
+    """Tekst piosenki do wpisania w plik. `lines`: wersy z czasami, jak w lyrics.py."""
+    text: str
+    lines: list | None = None
+    language: str | None = None       # „pl”, „en”…
+
+    def tagged(self) -> str:
+        """Jedno pole na tekst (Vorbis, MP4): z czasami jako LRC, bo tak czytają je odtwarzacze."""
+        return lyrics.to_lrc(self.lines) if self.lines else self.text
+
+
+@dataclass(frozen=True)
 class Changes:
     values: dict                      # pole -> nowa wartość; None = pole ma zniknąć
     names: frozenset = frozenset()    # pola bez poprawki, dopisywane tylko wtedy, gdy plik mówi co innego niż katalog
     cover: Path | None = None         # JPEG
+    words: Words | None = None
 
     def due(self, current: Callable[[str], object]) -> dict:
         return {f: v for f, v in self.values.items() if f not in self.names or clean(str(current(f) or "")) != v}
+
+
+def _said(field: str, value, old) -> str:
+    """Wartość do zwykłego pola tekstowego. „3/12” po zmianie numeru na 4 to „4/12”."""
+    total = str(old or "").partition("/")[2] if field == "track_no" else ""
+    return f"{value}/{total}" if total else str(value)
 
 
 class Source(Protocol):
@@ -131,7 +152,7 @@ class _OggPages(_Range):
 
     def __init__(self, src: Source, start: int, end: int, serial: int, shift: int):
         super().__init__(src, start, end)
-        self.shift, self.at = shift, array("Q")
+        self.serial, self.shift, self.at = serial, shift, array("Q")
         f = io.BufferedReader(_Reader(src), 1 << 16)
         pos = start
         while pos < end:  # cały plik musi być jednym ciągiem poprawnych stron
@@ -199,6 +220,60 @@ def make(src: Source, changes: Changes) -> Copy | None:
         return None
 
 
+def build(src: Source, changes: Changes) -> Copy:
+    """Jak make(), ale mówi, czego nie da się zapisać: Unsupported albo OSError."""
+    cover = changes.cover.read_bytes() if changes.cover else None
+    try:
+        return Copy(src, _parts(src, changes, cover))
+    except (Unsupported, OSError):
+        raise
+    except Exception as exc:
+        raise Unsupported(f"{type(exc).__name__}: {exc}") from exc
+
+
+# --- powrót do pliku sprzed zmian ---------------------------------------------------------------
+
+def recipe(src: Source, copy: Copy) -> bytes:
+    """To, czego nie ma w kopii: dawne opisy, i skąd w niej wziąć resztę. Z tego restored() składa oryginał."""
+    steps, gaps, at, pos = [], [], 0, 0        # at: miejsce w kopii, pos: w oryginale
+    for p in copy.parts:
+        if isinstance(p, _Range):
+            if p.start < pos:
+                raise Unsupported("kolejność części pliku")
+            if p.start > pos:
+                gaps.append(_head(src, pos, p.start - pos))
+                steps.append([len(gaps[-1])])
+            steps.append([at, p.size, *((p.serial, p.shift) if isinstance(p, _OggPages) else ())])
+            pos = p.start + p.size
+        at += p.size
+    if pos < src.size:
+        gaps.append(_head(src, pos, src.size - pos))
+        steps.append([len(gaps[-1])])
+    head = json.dumps({"size": src.size, "copy": copy.size, "steps": steps}).encode()
+    return zlib.compress(struct.pack("<I", len(head)) + head + b"".join(gaps), 6)
+
+
+def restored(copy: Source, kept: bytes) -> Copy:
+    data = zlib.decompress(kept)
+    at = 4 + struct.unpack_from("<I", data)[0]
+    head = json.loads(data[4:at])
+    if copy.size != head["copy"]:
+        raise Unsupported("to nie jest plik po zapisie")
+    parts: list = []
+    for step in head["steps"]:
+        if len(step) == 1:
+            parts.append(_Bytes(data[at:at + step[0]]))
+            at += step[0]
+        elif len(step) == 2:
+            parts.append(_Range(copy, step[0], step[0] + step[1]))
+        else:
+            parts.append(_OggPages(copy, step[0], step[0] + step[1], step[2], -step[3]))
+    out = Copy(copy, parts)
+    if out.size != head["size"]:
+        raise Unsupported("rozmiar po złożeniu")
+    return out
+
+
 def _cover(path: Path | None) -> bytes | None:
     try:
         return path.read_bytes() if path else None
@@ -236,18 +311,22 @@ def _head(src: Source, start: int, length: int) -> bytes:
 # --- ID3 (MP3, AAC, WAV) -----------------------------------------------------------
 
 _ID3 = {"title": ("TIT2", "TSOT"), "artist": ("TPE1", "TSOP", "TXXX:ARTISTS", "TXXX:Artists"), "album": ("TALB", "TSOA"),
-        "year": ("TDRC",), "genre": ("TCON",)}
+        "year": ("TDRC",), "genre": ("TCON",), "track_no": ("TRCK",)}
 
 
 def _edit_id3(tags: id3.ID3, ch: Changes, cover: bytes | None) -> dict:
     """Wpisuje zmiany; zwraca pola, które naprawdę zmieniły tag."""
-    due = ch.due(lambda f: next(iter(getattr(tags.get(_ID3[f][0]), "text", [])), None))
+    def current(field: str):
+        return next(iter(getattr(tags.get(_ID3[field][0]), "text", [])), None)
+
+    due = ch.due(current)
     for field, value in due.items():
+        old = current(field)
         for name in _ID3[field]:
             tags.delall(name)
         if value is not None:
             frame = _ID3[field][0]
-            tags.add(id3.Frames[frame](encoding=3, text=[str(value)]))
+            tags.add(id3.Frames[frame](encoding=3, text=[_said(field, value, old)]))
     if cover:
         keep = [p for p in tags.getall("APIC") if p.type not in _FRONT]
         used = {""}
@@ -256,7 +335,25 @@ def _edit_id3(tags: id3.ID3, ch: Changes, cover: bytes | None) -> dict:
                 p.desc += " "
             used.add(p.desc)
         tags.setall("APIC", [id3.APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=cover), *keep])
+    if ch.words:
+        _words_id3(tags, ch.words)
     return due
+
+
+_LANGUAGES = {"pl": "pol", "en": "eng", "de": "deu", "fr": "fra", "es": "spa", "it": "ita", "uk": "ukr", "ru": "rus", "cs": "ces", "sk": "slk"}
+
+
+def _words_id3(tags: id3.ID3, words: Words) -> None:
+    """USLT ze zwykłym tekstem dla każdego odtwarzacza, a gdy znamy czasy wersów, także SYLT."""
+    lang = _LANGUAGES.get(words.language or "", "XXX")
+    tags.delall("USLT")
+    timings = [f for f in tags.getall("SYLT") if f.type != 1]    # 1 = tekst piosenki; np. akordy zostają
+    for frame in [f for f in tags.getall("TXXX") if f.desc.lower() in _WORDS]:
+        del tags[frame.HashKey]
+    tags.add(id3.USLT(encoding=3, lang=lang, desc="", text=words.text))
+    if words.lines:
+        timings.append(id3.SYLT(encoding=3, lang=lang, format=2, type=1, desc="", text=[(text, round(at * 1000)) for at, text in lyrics.pauses(words.lines)]))
+    tags.setall("SYLT", timings)
 
 
 def _id3_bytes(tags: id3.ID3) -> bytes:
@@ -316,7 +413,7 @@ def _trailer(src: Source, ch: Changes, cover: bytes | None, tags: id3.ID3 | None
         end -= size
         out = io.BytesIO(_head(src, end, size))
         found = APEv2(out)
-        names = {"title": "Title", "artist": "Artist", "album": "Album", "year": "Year", "genre": "Genre"}
+        names = {"title": "Title", "artist": "Artist", "album": "Album", "year": "Year", "genre": "Genre", "track_no": "Track"}
         for field, value in ch.due(lambda f: found.get(names[f])).items():
             if names[field] in found:
                 del found[names[field]]
@@ -325,6 +422,8 @@ def _trailer(src: Source, ch: Changes, cover: bytes | None, tags: id3.ID3 | None
         if cover:
             for key in [k for k in found.keys() if k.lower() == "cover art (front)"]:
                 del found[key]
+        if ch.words and "Lyrics" in found:
+            found["Lyrics"] = ch.words.tagged()
         found.save(out)
         ape = out.getvalue()
     return tags, end, ape, has_v1
@@ -342,8 +441,9 @@ def _mpeg(src: Source, ch: Changes, cover: bytes | None, tags: id3.ID3 | None, s
 
 # --- FLAC, Ogg Vorbis i Opus ----------------------------------------------------------
 
+_WORDS = ("lyrics", "unsyncedlyrics", "unsynced lyrics", "syncedlyrics")
 _VORBIS = {"title": ("title", "titlesort"), "artist": ("artist", "artists", "artistsort"), "album": ("album", "albumsort"),
-           "year": ("date", "year"), "genre": ("genre",)}
+           "year": ("date", "year"), "genre": ("genre",), "track_no": ("tracknumber",)}
 
 
 def _edit_vorbis(tags: VCommentDict, ch: Changes) -> None:
@@ -351,11 +451,17 @@ def _edit_vorbis(tags: VCommentDict, ch: Changes) -> None:
         return next((tags[k][0] for k in _VORBIS[field][:1] if k in tags), None)
 
     for field, value in ch.due(current).items():
+        old = current(field)
         for key in _VORBIS[field]:
             if key in tags:
                 del tags[key]
         if value is not None:
-            tags[_VORBIS[field][0]] = [str(value)]
+            tags[_VORBIS[field][0]] = [_said(field, value, old)]
+    if ch.words:
+        for key in _WORDS:
+            if key in tags:
+                del tags[key]
+        tags["lyrics"] = [ch.words.tagged()]
 
 
 def _picture(cover: bytes) -> Picture:
@@ -452,7 +558,7 @@ def _ogg(src: Source, ch: Changes, cover: bytes | None) -> list:
 # --- M4A ------------------------------------------------------------------------------
 
 _MP4 = {"title": ("\xa9nam", "sonm"), "artist": ("\xa9ART", "soar", "----:com.apple.iTunes:ARTISTS"), "album": ("\xa9alb", "soal"),
-        "year": ("\xa9day",), "genre": ("\xa9gen",)}
+        "year": ("\xa9day",), "genre": ("\xa9gen",), "track_no": ("trkn",)}
 
 
 class _Tail(io.RawIOBase):
@@ -533,12 +639,15 @@ def _mp4(src: Source, ch: Changes, cover: bytes | None) -> list:
     if m.tags is None:
         m.add_tags()
     for field, value in ch.due(lambda x: next(iter(m.tags.get(_MP4[x][0], [])), None)).items():
+        total = next(iter(m.tags.get("trkn", [])), (0, 0))[1]
         for key in _MP4[field]:
             m.tags.pop(key, None)
         if value is not None:
-            m.tags[_MP4[field][0]] = [str(value)]
+            m.tags[_MP4[field][0]] = [(value, total) if field == "track_no" else str(value)]
     if cover:
         m.tags["covr"] = [MP4Cover(cover, MP4Cover.FORMAT_JPEG)]
+    if ch.words:
+        m.tags["\xa9lyr"] = [ch.words.tagged()]
     f.seek(0)
     m.save(f, padding=lambda _info: PADDING)
     return [_Range(src, 0, base), _Bytes(bytes(f.data)), _Range(src, end, src.size)]
@@ -546,7 +655,7 @@ def _mp4(src: Source, ch: Changes, cover: bytes | None) -> list:
 
 # --- WAV ---------------------------------------------------------------------------
 
-_INFO = {"title": b"INAM", "artist": b"IART", "album": b"IPRD", "year": b"ICRD", "genre": b"IGNR"}
+_INFO = {"title": b"INAM", "artist": b"IART", "album": b"IPRD", "year": b"ICRD", "genre": b"IGNR", "track_no": b"ITRK"}
 
 
 def _chunks(read: Callable[[int, int], bytes], pos: int, end: int) -> Iterator[tuple[bytes, int, int]]:

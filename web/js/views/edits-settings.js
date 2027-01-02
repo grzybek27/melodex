@@ -96,5 +96,5 @@ export function editsSettings(signal, onUnauthorized) {
     if (e.status === 401) onUnauthorized(); else count.replaceWith(h('p.field-error', { role: 'alert', text: e.message }));
   });
   return h('section.card-panel', { testid: 'settings-edits' }, h('h2', { text: 'Poprawione opisy' }),
-    h('p.muted', { text: 'Tytuł, wykonawcę, album, rok, gatunek i okładkę poprawisz przyciskiem „Popraw opis” na stronie utworu, a wiele utworów naraz po kliknięciu „Zaznacz” na liście. Pobrane pliki mają poprawiony opis, oryginały na dysku się nie zmieniają.' }), last, count, list, more);
+    h('p.muted', { text: 'Tytuł, wykonawcę, album, rok, gatunek i okładkę poprawisz przyciskiem „Popraw opis” na stronie utworu, a wiele utworów naraz po kliknięciu „Zaznacz” na liście. Pobrane pliki mają poprawiony opis. Pliki na dysku zmieni dopiero „Zapisywanie w plikach”.' }), last, count, list, more);
 }

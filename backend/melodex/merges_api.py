@@ -49,7 +49,7 @@ def register(app: FastAPI) -> None:
     def post_identical(conn=Depends(get_conn)):
         """Wszystkie grupy plików o identycznej zawartości: tu nie ma czego wybierać."""
         broken = {i for i, _, _ in app.state.quality.problems(conn)[0]}
-        groups = [[r["id"] for r in g["files"]] for g in quality.duplicates(conn, broken) if g["match"] == "content"]
+        groups = [[r["id"] for r in g["files"]] for g in quality.undecided(conn, quality.duplicates(conn, broken))[0] if g["match"] == "content"]
         try:
             return {"merged": merges.merge_groups(conn, groups)}
         except (merges.Gone, merges.Refused) as exc:      # biblioteka zmieniła się w tej chwili

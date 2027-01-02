@@ -169,6 +169,11 @@ _OTHER_VERSION = re.compile(r"\b(remix|rmx|live|na żywo|acoustic|akustyczn|inst
                             r"extended|radio edit|bootleg|remaster|demo)", re.IGNORECASE)
 
 
+def same_mix(title: str) -> str:
+    """Bez dopisku „Original Mix” albo „Album Version”, który nie oznacza innej wersji."""
+    return _SAME_MIX.sub("", title)
+
+
 def recording_key(artist: str, title: str, stem: str = "") -> tuple[str, str, str, str] | None:
     """(wykonawca, tytuł z wersją, wersje z nazwy pliku, goście). „Song (Remix)” ma inny klucz niż „Song”; por. song_key()."""
     guests = [a or b for part in (artist, title) for a, b in _GUESTS.findall(part)]

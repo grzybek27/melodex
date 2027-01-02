@@ -227,7 +227,7 @@ collect_settings() {
   pick_storage
   pick_music_dir "/"
   if [[ -n "$MUSIC_HOST" && "$NI" != 1 ]]; then
-    if ask_yesno "Tryb montowania" "Zamontować folder TYLKO DO ODCZYTU?\n\nZalecane: Melodex nigdy nie zmienia plików muzyki.\nBaza i cache są w kontenerze."; then MUSIC_RO=1; else MUSIC_RO=0; fi
+    if ask_yesno "Tryb montowania" "Zamontować folder TYLKO DO ODCZYTU?\n\nZalecane. Melodex nie zmienia plików muzyki, dopóki nie włączysz tego w Ustawieniach. Wybierz „Nie”, jeśli ma zapisywać w nich poprawki."; then MUSIC_RO=1; else MUSIC_RO=0; fi
   fi
 
   if [[ "$NI" != 1 ]]; then
@@ -360,7 +360,7 @@ do_change_folder() {
     restart_with "$CTID" "Odmontowanie /music" -- --delete mp0
   else
     local mp="$MUSIC_HOST,mp=/music"
-    ask_yesno "Tryb montowania" "Tylko do odczytu? (zalecane)" && mp+=",ro=1"
+    ask_yesno "Tryb montowania" "Tylko do odczytu? (zalecane)\n\nWybierz „Nie”, jeśli Melodex ma zapisywać poprawki w plikach albo folder jest na wgrane utwory." && mp+=",ro=1"
     restart_with "$CTID" "Zmiana folderu /music" -- --mp0 "$mp"
   fi
   printf ' Melodex przeskanuje /music przy starcie.\n'
@@ -381,7 +381,7 @@ do_add_folder() {
   pick_music_dir "/" "/mnt/…"
   [[ -n "$MUSIC_HOST" ]] || die "Nie wybrano folderu"
   local opts=""
-  ask_yesno "Tryb montowania" "Tylko do odczytu? (zalecane)" && opts=",ro=1"
+  ask_yesno "Tryb montowania" "Tylko do odczytu? (zalecane)\n\nWybierz „Nie”, jeśli Melodex ma zapisywać poprawki w plikach albo folder jest na wgrane utwory." && opts=",ro=1"
   mount_under_mnt "$MUSIC_HOST" "$opts"
   printf ' Folder widoczny w kontenerze jako %s%s%s — dodaj go w Melodex: Ustawienia → Dodaj folder.\n' "$BD" "$TARGET" "$CL"
 }

@@ -170,7 +170,7 @@ export function genreSettings(signal, onUnauthorized) {
   unskip.addEventListener('click', () => guard(async () => { await api.unskipGenres(); if (signal.aborted) return; await reload(); setTimeout(() => count.focus()); }, 'Nie udało się przywrócić utworów'));
 
   const el = h('section.card-panel', { testid: 'settings-genres' }, h('h2', { text: 'Podpowiedzi gatunku' }),
-    h('p.muted', { text: 'Melodex słucha utworów, które nie mają gatunku, i podpowiada dwa do wyboru. Nic nie ustawia się samo: Ty klikasz, pliki na dysku zostają takie same, a wybór można cofnąć przez dobę.' }),
+    h('p.muted', { text: 'Melodex słucha utworów, które nie mają gatunku, i podpowiada dwa do wyboru. Nic nie ustawia się samo: Ty klikasz, a wybór można cofnąć przez dobę.' }),
     h('label.check-row', on, h('span', h('b', { text: 'Podpowiadaj gatunek' }), h('span.muted', { text: 'Po włączeniu serwer raz pobierze model (258 MB). Potem liczy w nocy, sam, i nie wysyła utworów do internetu.' }))),
     work, last, count, list, h('div.set-actions', more), skipped,
     h('p.note', icon('info'), h('span', { text: 'W próbie dobry gatunek był jedną z dwóch podpowiedzi w 88% utworów. Melodex uczy się z tego, co wybierzesz. Najczęściej myli pokrewne gatunki taneczne. Model: CLAP2, LAION.' })));

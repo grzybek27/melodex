@@ -67,7 +67,7 @@ def _damaged(page, q, name):
     q.check(not q.tid(page, "quality-stop").is_visible() and "Sprawdzone: 0 z" in q.tid(page, "quality-status").inner_text(), f"{name}: sprawdzanie nie rusza samo")
     q.tid(page, "quality-start").click(); expect(q.tid(page, "quality-stop")).to_be_focused()
     expect(rows).not_to_have_count(1, timeout=8000)
-    now = int(page.locator(f"{AREA} [role=progressbar]").get_attribute("aria-valuenow"))
+    now = int(page.locator(f"{AREA} [data-testid=quality-check] [role=progressbar]").get_attribute("aria-valuenow"))
     q.check(0 < now < 100, f"{name}: postęp widoczny, lista rośnie w trakcie ({now}%)")
     _look(page, q, name, "sprawdzanie")
     q.tid(page, "quality-stop").click(); expect(q.tid(page, "quality-status")).to_contain_text("zatrzymane")

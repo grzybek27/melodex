@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import (access, accounts, auth, consents, content, data_export, db, demo_variants, digest, first_steps, groups, helpers, home, inbox, joining, link_preview, list_trash, live_lists, mail, missing, pages,
+from . import (access, accounts, auth, consents, content, data_export, db, demo_variants, digest, filewrites, first_steps, groups, helpers, home, inbox, joining, link_preview, list_trash, live_lists, mail, missing, pages,
                panel, prefs, preview, processing, reports, requests, social, sonic, support, uploads, watches)
 from .consents_api import Accepted, pairs
 
@@ -126,7 +126,7 @@ def register(app: FastAPI) -> None:
             "registration": setup is None and accounts.registration(conn), "mail": mail.enabled(conn),
             "features": FEATURES + (["prefs"] if any(prefs.options(conn).values()) else []) + (["inbox"] if inbox.offered(conn) else []) + (["digest"] if digest.offered(conn) else []) + (["live-lists"] if live_lists.settings(conn)["on"] else []) + ([list_trash.FEATURE] if list_trash.enabled(conn) else []) + (["watches"] if watches.settings(conn)["on"] else []) + (["comments"] if social.comments_on(conn) else []) + (["requests"] + (["request-links"] if requests.links_on(conn) else []) if requests.enabled(conn) else []) + (["similar"] if sonic.available(conn) else [])
             + link_preview.features(conn)
-            + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in listener if (f in processing.EVERYONE or (user if f in processing.ANY_ACCOUNT else full)) and (switches[f] or is_admin(request, conn))] + (["instruments"] if full and switches["instruments"] else []) + versions + joining.features(conn, user) + support.features(conn, user) + data_export.features(conn, user) + reports.features(conn, user) + missing.features(conn, is_admin(request, conn)) + uploads.features(conn, is_admin(request, conn)),
+            + [f for f in ("demo", "pitch", "bpm") if switches[f]] + (["content"] if switches["content"] or is_admin(request, conn) else []) + [f for f in listener if (f in processing.EVERYONE or (user if f in processing.ANY_ACCOUNT else full)) and (switches[f] or is_admin(request, conn))] + (["instruments"] if full and switches["instruments"] else []) + versions + joining.features(conn, user) + support.features(conn, user) + data_export.features(conn, user) + reports.features(conn, user) + missing.features(conn, is_admin(request, conn)) + uploads.features(conn, is_admin(request, conn)) + filewrites.features(conn, is_admin(request, conn)),
             "access": "full" if full else "demo"}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/auth/setup")

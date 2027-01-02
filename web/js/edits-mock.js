@@ -1,5 +1,5 @@
 // Atrapa poprawiania opisów (tylko ?mock=1). Dwa utwory są poprawione od początku: w katalogu widać już dobre nazwy.
-const FIELDS = ['title', 'artist', 'album', 'year', 'genre'];
+const BULK = ['artist', 'album', 'year', 'genre'], FIELDS = ['title', ...BULK, 'track_no'];
 const LIMITS = { title: 300, artist: 300, album: 300, genre: 100 };
 const edits = new Map(); // id utworu -> {at, file: {pole: wartość z pliku}}
 let tracks = [];
@@ -40,9 +40,9 @@ const describe = (t) => ({ id: t.id, genre_source: 'file', fields: Object.fromEn
 function clean(body) {
   const out = {};
   for (const f of FIELDS.filter((x) => x in body)) {
-    const v = f === 'year' ? body.year : String(body[f] ?? '').trim().replace(/\s+/g, ' ') || null;
+    const v = f === 'year' || f === 'track_no' ? body[f] : String(body[f] ?? '').trim().replace(/\s+/g, ' ') || null;
     if (!v && (f === 'title' || f === 'artist')) return `${f === 'title' ? 'Tytuł' : 'Wykonawca'} nie może być pusty`;
-    if (f === 'year' ? v !== null && !(v >= 1000 && v <= 2999) : (v || '').length > LIMITS[f]) return 'Nieprawidłowa wartość';
+    if (f === 'track_no' ? v !== null && !(v >= 1 && v <= 9999) : f === 'year' ? v !== null && !(v >= 1000 && v <= 2999) : (v || '').length > LIMITS[f]) return 'Nieprawidłowa wartość';
     out[f] = v;
   }
   return out;
@@ -74,7 +74,7 @@ function bulkFetch(path, body, { json, err }) {
   if (path === '/api/edits/preview') {
     const covers = new Set(found.map((t) => t.cover_url || null)), one = covers.size === 1;
     return json({ total: found.length, changed: changed.length, cover: { mixed: !one, track_id: one && found[0].cover_url ? found[0].id : null, changes: changes('cover') },
-      fields: Object.fromEntries(FIELDS.slice(1).map((f) => {
+      fields: Object.fromEntries(BULK.map((f) => {
         const all = [...new Set(found.map((t) => current(t, f)))];
         return [f, { mixed: all.length > 1, value: all.length > 1 ? null : all[0], distinct: all.length, examples: all.slice(0, 3), changes: changes(f) }];
       })) });
@@ -95,14 +95,14 @@ export function editsFetch(u, path, method, body, { json, err, denied, pub }) {
   if (!m) {
     const all = [...edits].map(([id, e]) => ({ e, t: tracks.find((x) => x.id === id) })).sort((a, b) => b.e.at.localeCompare(a.e.at));
     const from = Number(u.searchParams.get('offset')) || 0, n = Number(u.searchParams.get('limit')) || 20;
-    return json({ total: all.length, last_bulk: lastBulk && { id: lastBulk.id, at: lastBulk.at, tracks: lastBulk.before.length, fields: [...FIELDS.slice(1), 'cover'].filter((f) => f in lastBulk.values) }, items: all.slice(from, from + n).map(({ e, t }) => ({ track: pub(t), at: e.at,
+    return json({ total: all.length, last_bulk: lastBulk && { id: lastBulk.id, at: lastBulk.at, tracks: lastBulk.before.length, fields: [...BULK, 'cover'].filter((f) => f in lastBulk.values) }, items: all.slice(from, from + n).map(({ e, t }) => ({ track: pub(t), at: e.at,
       fields: [...FIELDS, 'cover'].filter((f) => f in e.file).map((f) => ({ field: f, value: f === 'cover' ? true : current(t, f), file: f === 'cover' ? !!e.file.cover : e.file[f] })) })) });
   }
   const t = tracks.find((x) => x.id === Number(m[1]));
   if (!t) return err(404, 'Nie znaleziono utworu');
   if (m[2] === 'cover') {
     if (method === 'DELETE') reset(t, 'cover');
-    else if (/^data:image\/(jpeg|png|webp);/.test(body?.dataUrl || '')) set(t, 'cover', body.dataUrl);
+    else if (/^data:image\/(jpeg|png|webp|svg\+xml)[;,]/.test(body?.dataUrl || '')) set(t, 'cover', body.dataUrl);
     else return err(422, 'Wybierz obraz JPG, PNG albo WebP, najwyżej 24 megapikseli');
   } else if (method === 'DELETE') [...FIELDS, 'cover'].forEach((f) => reset(t, f));
   else if (method === 'PATCH') {

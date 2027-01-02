@@ -53,6 +53,7 @@ export function serverStatus(signal, onUnauthorized, open) {
         tile('demo', 'Dema', size(sizes.demo)),
         tile('pitch', s.pitch_own_disk ? 'Tonacje (na innym dysku)' : 'Tonacje', size(sizes.pitch)),
         tile('covers', 'Okładki', size(sizes.covers)),
+        sizes.undo ? tile('undo', 'Cofanie zapisów w plikach', size(sizes.undo)) : null,
         tile('database', 'Baza danych', size(base.bytes)),
         tile('backups', base.backups ? `Kopie bazy (${fmtNum(base.backups)})` : 'Kopie bazy', size(sizes.backups))),
       ...group('Praca', 'work',

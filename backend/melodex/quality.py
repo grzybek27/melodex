@@ -22,7 +22,7 @@ from mutagen.mp3 import MP3, BitrateMode
 from . import db, text
 from .config import is_within
 from .metadata import UNKNOWN_ARTIST
-from .scanner import utcnow
+from .scanner import on_disk, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +64,25 @@ def _by_length(rows: list) -> list[list]:
         else:
             out.append([r])
     return out
+
+
+KEPT = "copies_kept"             # [[numery utworów]]: administrator porównał je i zostawił kilka
+
+
+def keep_all(conn: sqlite3.Connection, ids: list[int]) -> None:
+    found = [g for g in db.get_setting(conn, KEPT) or [] if not set(g) <= set(ids)]
+    db.set_setting(conn, KEPT, [*found, sorted(ids)][-5000:])
+
+
+def forget_kept(conn: sqlite3.Connection) -> None:
+    db.set_setting(conn, KEPT, [])
+
+
+def undecided(conn: sqlite3.Connection, groups: list[dict]) -> tuple[list[dict], int]:
+    """(grupy do decyzji, ile pominięto, bo administrator zostawił w nich wszystkie pliki). Nowa kopia w grupie pyta od nowa."""
+    kept = [set(g) for g in db.get_setting(conn, KEPT) or []]
+    left = [g for g in groups if not any({r["id"] for r in g["files"]} <= k for k in kept)] if kept else groups
+    return left, len(groups) - len(left)
 
 
 def duplicates(conn: sqlite3.Connection, broken: set[int]) -> list[dict]:
@@ -246,9 +265,13 @@ class QualityService:
 
     # --- przebieg ------------------------------------------------------------------------
 
+    def running(self) -> bool:
+        with self._lock:
+            return self._run is not None
+
     def start(self, conn: sqlite3.Connection, *, full: bool = False) -> bool:
         """False, gdy sprawdzanie już trwa. Bez `full` pomija pliki sprawdzone i od tego czasu niezmienione."""
-        rows = conn.execute("SELECT id, path, mtime, size, duration FROM tracks ORDER BY id").fetchall()
+        rows = conn.execute("SELECT id, path, mtime, size, duration, disk_mtime, disk_size FROM tracks ORDER BY id").fetchall()
         roots = [Path(p) for p in db.get_setting(conn, "library_dirs", [])]
         with self._lock:
             if self._run is not None:
@@ -302,7 +325,7 @@ class QualityService:
             st = os.stat(r["path"])
         except OSError:
             return False
-        return (st.st_mtime, st.st_size) == (r["mtime"], r["size"])
+        return (st.st_mtime, st.st_size) == on_disk(r)
 
     def check(self, r: dict, roots: list[Path]) -> tuple[str, str] | None:
         """None: pliku nie dało się teraz ocenić (zniknął, zmienił się, leży poza biblioteką, dysk nie odpowiada)."""

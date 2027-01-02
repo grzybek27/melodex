@@ -28,7 +28,7 @@ export const uploadsApi = {
 const aborted = () => new DOMException('Przerwano', 'AbortError');
 
 /** {status, body}; status 0 = brak połączenia. Przez XMLHttpRequest, bo fetch nie mówi, ile już wysłał. */
-async function call(method, url, opts = {}) {
+export async function call(method, url, opts = {}) {
   const { json: data, blob, onProgress, signal } = opts;
   if (signal?.aborted) throw aborted();
   if (MOCK) return (await import('./uploads-mock.js')).send(method, url, opts);

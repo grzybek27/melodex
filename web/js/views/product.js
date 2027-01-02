@@ -1,4 +1,5 @@
 // Strona produktu: odsłuch z waveformem, pobranie, zmiana tonacji, inne wersje, więcej od wykonawcy, kolekcja.
+import { fileButton } from '../components/file-tools.js';
 import { api } from '../api.js';
 import { h, fmtTime, artistHref, plural } from '../util.js';
 import { icon, setIcon } from '../components/icons.js';
@@ -104,7 +105,7 @@ function hero(t, bpm) {
       session.features.has('ratings') ? ratingPanel(t) : null,
       h('div.ph-actions',
         playButton(t, { cls: 'play-btn.big', testid: 'product-play' }),
-        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null, session.isAdmin ? labelsButton(t) : null, session.isAdmin ? visibilityButton([t]) : null),
+        ctaButton(t, { size: 'lg', testid: 'product-cta', detail: (t.format || '').toUpperCase() }), actions, session.isAdmin ? editTrackButton(t) : null, session.isAdmin ? labelsButton(t) : null, session.features.has('file_tools') ? fileButton(t) : null, session.isAdmin ? visibilityButton([t]) : null),
       h('div.ph-count.muted', { text: t.downloads ? `Pobrano ${plural(t.downloads, 'raz', 'razy', 'razy')}` : session.canDownload ? 'Jeszcze nikt nie pobrał — bądź pierwszy' : '' }),
       session.features.has('track-reports') ? mistakeButton(t, session.features.has('support') ? reportLink(t, 'Napisz do sklepu') : null) : session.features.has('support') ? reportLink(t) : null));
   applyGradient(el, t.artist);

@@ -20,14 +20,14 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.staticfiles import NotModifiedResponse
 
-from . import (access, accounts, accounts_api, arrange_api, asr, asr_api, auth, backup, backup_api, bpm, bpm_api, brand, brand_api, broadcasts_api, categories, clean, clean_api, consents_api, content, content_api, dashboard_api, db, digest_api, duets_api,
-               demo_api, edits, edits_api, ending_api, first_steps, genres_api,
-               groups_api, helpers, helpers_api, home, home_api, inbox_api, instruments_api, joining_api, journal, journal_api, keys_api, labels, labels_api, link_preview, list_trash_api, lists_api, live_lists_api, loops_api, mail, mail_api, media, merges, merges_api, missing_api, mixes, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, pairing_api, panel,
-               panel_api, pitch, pitch_api, prefs_api, preview, processing, processing_api, profile_api, quality_api, reports_api, requests_api, retempo_api, search, sharing_api, social_api, sonic, speaker_api, stage_api, stats_api,
+from . import (access, accounts, accounts_api, albums_api, arrange_api, asr, asr_api, auth, backup, backup_api, bpm, bpm_api, brand, brand_api, broadcasts_api, categories, clean, clean_api, consents_api, content, content_api, dashboard_api, db, digest_api, duets_api,
+               demo_api, edits, edits_api, ending_api, first_steps, filenames_api, fileswap_api, gaps_api, genres_api,
+               filewrites, files_api, groups_api, helpers, helpers_api, home, home_api, inbox_api, instruments_api, joining_api, journal, journal_api, keys_api, labels, labels_api, link_preview, list_trash_api, lists_api, live_lists_api, loops_api, mail, mail_api, media, merges, merges_api, missing_api, mixes, mixes_api, mp3seek, navidrome, navidrome_api, notices_api, packs_api, pages_api, pairing_api, panel,
+               panel_api, pitch, pitch_api, prefs_api, preview, processing, processing_api, profile_api, quality_api, reports_api, requests_api, retempo_api, search, sharing_api, social_api, sonic, sound_api, speaker_api, stage_api, stats_api,
                status_api, stems, stems_api, stems_manage_api, stems_queue_api, support_api, tagcopy, text, tidy_api, track_links_api, trends, trends_api, tv_api,
                update_api, uploads, uploads_api, users_api, visibility, visibility_api, voice_api, watches_api)
 from .artists import current as current_artist
-from .config import MIME_TYPES, SCAN_INTERVALS, VERSION, Settings, is_within, load_settings, may_be_library
+from .config import MIME_TYPES, SCAN_INTERVALS, TRASH_DIRS, VERSION, Settings, is_within, load_settings, may_be_library
 from .metadata import UNKNOWN_ARTIST
 from .scanner import Scanner
 from .zipstream import stream_zip, unique_names
@@ -146,6 +146,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
             app.state.backup.start()
             app.state.trends.start()
             app.state.premieres.start()
+            app.state.files.recover_soon()
         yield
         scanner.stop()
         genres.stop()
@@ -154,6 +155,8 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.trends.stop()
         app.state.premieres.stop()
         app.state.quality.stop()
+        app.state.albums.stop()
+        app.state.sound.stop()
         similar.stop()
         app.state.demo_variants.stop()
         app.state.demo.stop()
@@ -168,6 +171,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         app.state.notices.stop()
         app.state.digest.stop()
         app.state.uploads.stop()
+        app.state.files.stop()
         app.state.speaker.stop()
 
     app = FastAPI(title="Melodex", version=VERSION, lifespan=lifespan,
@@ -187,6 +191,7 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     app.state.backup = backup.BackupService(settings)
     app.state.trends = trends.Ticker(settings.db_path)
     app.state.uploads = uploads.UploadService(settings, scanner, pitch_service)
+    app.state.files = filewrites.FileService(settings, scanner)
     app.state.premieres = visibility.Premieres(settings.db_path)
     _register(app)
     pitch_api.register(app)
@@ -204,8 +209,11 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     stems_queue_api.register(app)
     stems_manage_api.register(app)
     quality_api.register(app)
+    sound_api.register(app)
     edits_api.register(app)
     tidy_api.register(app)
+    gaps_api.register(app)
+    albums_api.register(app)
     visibility_api.register(app)
     content_api.register(app)
     bpm_api.register(app)
@@ -221,7 +229,9 @@ def _build(settings: Settings, background: bool) -> FastAPI:
         genres.after_scan()
         app.state.processing.after_scan()
         app.state.sweep_covers()
+        app.state.albums.after_scan()
         app.state.uploads.after_scan()
+        app.state.files.recover()
 
     scanner.after_scan = after_scan
     accounts_api.register(app)
@@ -263,6 +273,9 @@ def _build(settings: Settings, background: bool) -> FastAPI:
     link_preview.register(app)
     uploads_api.register(app)
     merges_api.register(app)
+    files_api.register(app)
+    fileswap_api.register(app)
+    filenames_api.register(app)
     labels_api.register(app)
     tv_api.register(app)
     track_links_api.register(app)
@@ -460,7 +473,7 @@ def track_out(r: sqlite3.Row) -> dict:
         "duration": r["duration"],
         "bitrate": r["bitrate"],
         "sample_rate": r["sample_rate"],
-        "size": r["size"],
+        "size": r["disk_size"] or r["size"],
         "format": r["format"],
         "has_cover": bool(r["has_cover"]),
         "has_lyrics": bool(r["has_lyrics"]),
@@ -1021,6 +1034,8 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
             if not p.is_absolute():
                 raise HTTPException(422, f"Ścieżka musi być absolutna: {raw}")
             p = p.resolve()
+            if clash := uploads.trash_clash(conn, p):
+                raise HTTPException(422, clash)
             if not may_be_library(p, S):
                 raise HTTPException(422, f"Folder poza dozwolonymi lokalizacjami: {raw}")
             if not p.is_dir():
@@ -1052,7 +1067,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 — płaska lista endpointów
         try:
             dirs = sorted(
                 (e for e in os.scandir(p)
-                 if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")),
+                 if e.is_dir(follow_symlinks=False) and not e.name.startswith(".") and e.name not in TRASH_DIRS),
                 key=lambda e: e.name.casefold(),
             )
         except PermissionError:

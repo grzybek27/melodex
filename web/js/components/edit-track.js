@@ -11,8 +11,9 @@ import { render } from '../router.js';
 import { session } from '../session.js';
 
 /** Kolejność i nazwy pól; korzysta z nich też lista w Ustawieniach. */
-export const FIELD_NAMES = { title: 'Tytuł', artist: 'Wykonawca', album: 'Album', year: 'Rok', genre: 'Gatunek', cover: 'Okładka' };
-const ATTRS = { title: { maxlength: 300 }, artist: { maxlength: 300 }, album: { maxlength: 300 }, year: { maxlength: 4, inputmode: 'numeric' }, genre: { maxlength: 100, list: 'edit-genres' } };
+export const FIELD_NAMES = { title: 'Tytuł', artist: 'Wykonawca', album: 'Album', year: 'Rok', genre: 'Gatunek', track_no: 'Numer w albumie', cover: 'Okładka' };
+const ATTRS = { title: { maxlength: 300 }, artist: { maxlength: 300 }, album: { maxlength: 300 }, year: { maxlength: 4, inputmode: 'numeric' }, genre: { maxlength: 100, list: 'edit-genres' }, track_no: { maxlength: 4, inputmode: 'numeric' } };
+const NUMBERS = ['year', 'track_no'];
 const COVER_PX = 1400, SEND_AS_IS = 2 * 1024 * 1024;
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const text = (v) => String(v ?? '').trim().replace(/\s+/g, ' ');
@@ -50,7 +51,7 @@ function editDialog(t, first, after) {
     return { name, f, el: h('div.edit-row', f.el, back) };
   });
   rows[0].f.input.autofocus = true;
-  const year = rows.find((r) => r.name === 'year').f;
+  const year = rows.find((r) => r.name === 'year').f, no = rows.find((r) => r.name === 'track_no').f;
   const genres = h('datalist', { id: 'edit-genres' });
   api.genres().then(({ items }) => genres.append(...items.map((g) => h('option', { value: g.name })))).catch(() => { /* zostaje zwykłe pole */ });
 
@@ -105,6 +106,7 @@ function editDialog(t, first, after) {
     check: () => [
       ...rows.filter((r) => ['title', 'artist'].includes(r.name)).map(({ name, f }) => [f, !text(f.value) && (name === 'title' ? 'Wpisz tytuł.' : 'Wpisz wykonawcę.')]),
       [year, text(year.value) && !/^[12]\d{3}$/.test(text(year.value)) && 'Wpisz rok czterema cyframi, np. 1998.'],
+      [no, text(no.value) && !/^[1-9]\d{0,3}$/.test(text(no.value)) && 'Wpisz liczbę od 1 do 9999.'],
     ],
     send: async () => {
       if (picked?.blob && !picked.sent) { // osobno od pól; gdy dalej coś się nie uda, ponowienie nie wyśle jej drugi raz
@@ -116,7 +118,7 @@ function editDialog(t, first, after) {
       const body = { reset: picked === 'file' ? ['cover'] : [] };
       for (const { name, f } of rows) {
         const now = text(f.value), was = info.fields[name];
-        if (now === text(was.file)) { if (was.edited) body.reset.push(name); } else if (now !== text(was.value)) body[name] = name === 'year' ? (now ? Number(now) : null) : now;
+        if (now === text(was.file)) { if (was.edited) body.reset.push(name); } else if (now !== text(was.value)) body[name] = NUMBERS.includes(name) ? (now ? Number(now) : null) : now;
       }
       if (body.reset.length || Object.keys(body).length > 1) {
         await api.saveTrackEdits(t.id, body);

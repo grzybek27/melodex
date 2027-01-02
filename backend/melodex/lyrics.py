@@ -5,6 +5,7 @@ Pełny tekst nie wychodzi przez publiczne API: na zewnątrz trafia tylko krótki
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -26,6 +27,7 @@ SIDECARS = (".lrc", ".txt")       # w kolejności pierwszeństwa, oba przed taga
 MAX_FILE = 256 * 1024
 MAX_CHARS = 100_000
 MIN_WORDS = 3                     # mniej różnych słów to podpis lub reklama, nie tekst piosenki
+PAUSE = 1.5                       # dłuższa cisza po wersie trafia do pliku jako pusty wers
 LAST_LINE = 5.0                   # .lrc nie podaje końca ostatniego wersu
 # Podbij przy zmianie reguł odczytu: skaner raz przeczyta teksty ze wszystkich plików jeszcze raz.
 RULES_VERSION = 1
@@ -63,7 +65,7 @@ def save(conn: sqlite3.Connection, track_id: int, text: str, *, source: str, lin
         cur = conn.execute(
             "INSERT INTO lyrics(track_id, text, lines, source, model, language, updated_at) VALUES(?,?,?,?,?,?,?) "
             "ON CONFLICT(track_id) DO UPDATE SET text=excluded.text, lines=excluded.lines, source=excluded.source, "
-            "model=excluded.model, language=excluded.language, updated_at=excluded.updated_at "
+            "model=excluded.model, language=excluded.language, updated_at=excluded.updated_at, written=NULL "
             "WHERE excluded.source = 'manual' OR lyrics.source = 'asr' OR (excluded.source = 'file' AND lyrics.source = 'file')",
             (track_id, text, json.dumps(lines, ensure_ascii=False) if lines and text else None, source, model, language,
              datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
@@ -87,6 +89,23 @@ def delete(conn: sqlite3.Connection, track_id: int, *, source: str) -> bool:
             conn.execute("UPDATE main.tracks SET lyrics_sig = NULL WHERE id = ?", (track_id,))
         _refresh(conn, track_id, False)
     return True
+
+
+def digest(found: Lyrics | None) -> str | None:
+    """Skrót tekstu odczytanego z pliku: poznajemy po nim własny zapis."""
+    return hashlib.sha256(json.dumps([found[0], found[1]], ensure_ascii=False).encode()).hexdigest()[:32] if found else None
+
+
+def follow_file(conn: sqlite3.Connection, track_id: int, found: Lyrics | None) -> None:
+    """Ktoś zmienił plik po naszym zapisie. Inny tekst w pliku jest nowszy niż ten z bazy, ale samo jego zniknięcie z pliku nie kasuje pracy administratora."""
+    row = conn.execute("SELECT text, written FROM lyrics WHERE track_id = ? AND written IS NOT NULL", (track_id,)).fetchone()
+    if row is None or row["written"] == digest(found):
+        return
+    if found is None or found[0].split() == row["text"].split():    # np. inny program wyrzucił czasy wersów
+        conn.execute("UPDATE lyrics SET written = ? WHERE track_id = ?", (digest(found), track_id))
+        return
+    conn.execute("DELETE FROM lyrics WHERE track_id = ?", (track_id,))
+    _refresh(conn, track_id, False)
 
 
 def restore(conn: sqlite3.Connection, track: sqlite3.Row, roots: list[Path]) -> bool:
@@ -190,6 +209,25 @@ def parse_lrc(raw: str) -> Lyrics | None:
         return plain("\n".join(loose)) if loose else None
     timed.sort(key=lambda x: x[0])
     return _timed(timed)
+
+
+def _stamp(seconds: float) -> str:
+    n = max(0, round(seconds * 100))
+    return f"[{n // 6000:02d}:{n // 100 % 60:02d}.{n % 100:02d}]"
+
+
+def pauses(lines: Lines) -> list[tuple[float, str]]:
+    """Wersy z początkami, a tam, gdzie po wersie jest przerwa, i po ostatnim, także jego koniec jako pusty wers."""
+    out: list[tuple[float, str]] = []
+    for x, after in zip(lines, [*lines[1:], None]):
+        out.append((x["start"], x["text"]))
+        if after is None or after["start"] - x["end"] > PAUSE:
+            out.append((max(x["end"], x["start"]), ""))
+    return out
+
+
+def to_lrc(lines: Lines) -> str:
+    return "\n".join(_stamp(at) + text for at, text in pauses(lines))
 
 
 def _timed(timed: list[tuple[float, str]]) -> Lyrics | None:

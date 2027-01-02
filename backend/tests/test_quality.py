@@ -146,7 +146,7 @@ def verdict(tmp_path, path):
     from melodex import metadata
     st = path.stat()
     service = quality.QualityService(tmp_path / "x.db", tmp_path / "x.json")
-    return service.check({"id": 1, "path": str(path), "mtime": st.st_mtime, "size": st.st_size, "duration": metadata.read(path).duration}, [tmp_path])
+    return service.check({"id": 1, "path": str(path), "mtime": st.st_mtime, "size": st.st_size, "disk_mtime": None, "disk_size": None, "duration": metadata.read(path).duration}, [tmp_path])
 
 
 NAMES = ["a.mp3", "vbr.mp3", "a.flac", "a.wav", "a.m4a", "a.ogg", "a.opus", "a.aac"]
@@ -184,7 +184,7 @@ def test_events_not_lines():
 def test_file_outside_library_or_changed_is_not_judged(sounds, tmp_path):
     service = quality.QualityService(tmp_path / "x.db", tmp_path / "x.json")
     st = (sounds / "a.mp3").stat()
-    r = {"id": 1, "path": str(sounds / "a.mp3"), "mtime": st.st_mtime, "size": st.st_size, "duration": 12.0}
+    r = {"id": 1, "path": str(sounds / "a.mp3"), "mtime": st.st_mtime, "size": st.st_size, "disk_mtime": None, "disk_size": None, "duration": 12.0}
     assert service.check(r, [tmp_path]) is None and service.check({**r, "size": 1}, [sounds]) is None
     assert service.check({**r, "path": str(sounds / "brak.mp3")}, [sounds]) is None and service.check(r, [sounds]) == ("", "")
 

@@ -59,11 +59,11 @@ CAUTION = 3.0            # im więcej, tym wolniej uczą zatwierdzenia; dobrane 
 _EMPTY = "(t.genre IS NULL OR LOWER(TRIM(t.genre)) IN ('', " + ", ".join(f"'{g}'" for g in sorted(IGNORED_GENRES)) + "))"
 _EDIT = "SELECT 1 FROM track_edits e WHERE e.track_id = t.id AND e.field = 'genre'"
 # Bez gatunku i bez decyzji administratora. Gatunek celowo wyczyszczony to też decyzja.
-_OPEN = f"{_EMPTY} AND NOT EXISTS ({_EDIT})"
+OPEN = f"{_EMPTY} AND NOT EXISTS ({_EDIT})"
 _SKIPPED = "EXISTS (SELECT 1 FROM genre_skips s WHERE s.track_id = t.id)"
 _FRESH = f"g.mtime = t.mtime AND g.version = {ANALYSIS_VERSION}"
 # Do policzenia: utwory bez gatunku oraz te, którym nadał go administrator, bo na nich uczą się propozycje.
-_WANTED = f"((({_OPEN}) AND NOT {_SKIPPED}) OR EXISTS ({_EDIT} AND e.value IS NOT NULL))"
+_WANTED = f"((({OPEN}) AND NOT {_SKIPPED}) OR EXISTS ({_EDIT} AND e.value IS NOT NULL))"
 _PENDING = f"FROM tracks t LEFT JOIN track_sounds g ON g.track_id = t.id WHERE (g.track_id IS NULL OR NOT ({_FRESH})) AND {_WANTED}"
 
 
@@ -133,7 +133,7 @@ class Proposal(NamedTuple):
 def pending(conn: sqlite3.Connection) -> list[Proposal]:
     """Utwory bez gatunku z dwiema propozycjami, w kolejności liczenia: najczęściej słuchane na początku, a nowe na końcu, więc lista nie przesuwa się pod ręką."""
     todo = conn.execute(f"SELECT t.*, g.sound, g.families FROM tracks t JOIN track_sounds g ON g.track_id = t.id "
-                        f"WHERE g.sound IS NOT NULL AND {_FRESH} AND {_OPEN} AND NOT {_SKIPPED} ORDER BY g.at, t.plays DESC, t.id").fetchall()
+                        f"WHERE g.sound IS NOT NULL AND {_FRESH} AND {OPEN} AND NOT {_SKIPPED} ORDER BY g.at, t.plays DESC, t.id").fetchall()
     if not todo:
         return []
     import numpy as np
@@ -155,7 +155,7 @@ HISTORY = edits.History("genres_undo", 50)
 def approve(conn: sqlite3.Connection, wanted: dict[int, str]) -> tuple[int, int, str | None]:
     """(ilu utworom nadano gatunek, ile pominięto, bo zniknęły albo mają już gatunek, identyfikator do cofnięcia)."""
     with db.transaction(conn):
-        values = {i: {"genre": g} for i, g in wanted.items() if conn.execute(f"SELECT 1 FROM tracks t WHERE t.id = ? AND {_OPEN}", (i,)).fetchone()}
+        values = {i: {"genre": g} for i, g in wanted.items() if conn.execute(f"SELECT 1 FROM tracks t WHERE t.id = ? AND {OPEN}", (i,)).fetchone()}
         return len(values), len(wanted) - len(values), HISTORY.save(conn, values) if values else None
 
 
@@ -243,9 +243,9 @@ class GenreService:
         return {"enabled": cfg["enabled"], "now": cfg["now"], "night": self.night(), "from": NIGHT[0], "until": NIGHT[1],
                 "model": {"ready": ready, "bytes": MODEL_BYTES, "loaded": loaded, "error": failure[0] if failure and not ready and loaded is None else None},
                 "waiting": len(waiting) - failed, "failed": failed,
-                "without": conn.execute(f"SELECT COUNT(*) FROM tracks t WHERE {_OPEN}").fetchone()[0],
+                "without": conn.execute(f"SELECT COUNT(*) FROM tracks t WHERE {OPEN}").fetchone()[0],
                 "taught": conn.execute("SELECT COUNT(*) FROM track_edits e JOIN tracks t ON t.id = e.track_id WHERE e.field = 'genre' AND e.value IS NOT NULL").fetchone()[0],
-                "skipped": conn.execute(f"SELECT COUNT(*) FROM tracks t WHERE {_OPEN} AND {_SKIPPED}").fetchone()[0]}
+                "skipped": conn.execute(f"SELECT COUNT(*) FROM tracks t WHERE {OPEN} AND {_SKIPPED}").fetchone()[0]}
 
     # --- wagi ---
 
